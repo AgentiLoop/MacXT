@@ -45,8 +45,9 @@ Local ROM probes on December 2, 2026:
 
 - 68040 Rev_2.5_v66: completes 4,742 instructions, then stops at PC `$0100007A`
   on an explicit unsupported SCR2 ROM-overlay control write.
-- 68030 Rev_1.2: completes 33 instructions before an unimplemented write
-  at `$02004188`, PC `$0000008C` (previously stopped at memory timing after 21 instructions).
+- 68030 Rev_1.2: reaches the 100,000-instruction probe limit without an exception,
+  with `stopped=false`, after adding video-DMA pointer storage. This is not evidence
+  of successful boot or forward progress; the execution location/loop needs investigation.
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
 64-byte register bank with disconnected-Ethernet heartbeat readback. Byte, word and
@@ -60,6 +61,12 @@ big-endian bus readback. Adjacent addresses remain unmapped. Host and guest RESE
 clear these latches without clearing RAM/VRAM. Zero on reset is a deterministic
 emulator default, not a verified hardware reset value; memory-cycle timing is absent.
 
+Video-DMA next/limit/start/stop pointers at `$02004180/$02004184/$02004188/$0200418C`
+retain aligned 32-bit writes and return stored values. Byte, word, misaligned and
+adjacent accesses remain unsupported. Host and guest RESET clear the pointers
+(an emulator default); RAM/VRAM are preserved. DMA control, transfers and completion
+interrupts are not implemented. Tests exercise all four CPU adapters.
+
 SCR2 at `$0200D000` now latches idle configuration and drives software interrupt
 bits 0/1. Interrupt status (`$02007000`) and mask (`$02007800`) support big-endian
 access, priority selection and timer-to-level-7 routing. All four CPU adapters
@@ -71,12 +78,11 @@ ROM-overlay activation fail explicitly; configuration readback is not device emu
 The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
 modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
 option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
-tests and 19 MacXT tests passed. This CPU addition does not remove the observed
-68030/68040 device blockers.
+tests and 22 MacXT tests passed. The CPU addition is separate from the device work.
 
-Next step: implement verified ROM-overlay semantics or investigate the 68030
-video DMA start-register write at `$02004188`. No new generic CPU instruction gap
-was established by these probes; M68K was not changed in the memory-timing cycle.
+Next step: locate the 68030 execution loop at the probe limit, or implement verified
+ROM-overlay semantics. No new generic CPU instruction gap was established by these
+probes; M68K was not changed in the video-DMA pointer cycle.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
@@ -100,5 +106,8 @@ Memory-timing readback follows Previous `src/ioMemTabNEXT.c` lines 165–170 and
 `src/ioMem.c` byte storage/readback and trace-only handlers. This is emulator-model
 evidence, not independent hardware documentation. The same table identifies
 `$02004188` as the video DMA start register (lines 127–131).
+Video-DMA pointer readback follows that table and `src/dma.c` lines 260–298.
+Aligned-long-only access is the current supported subset, not a claim that every
+other read width faults on hardware. Hardware reset values remain unverified.
 The implementation is intentionally incomplete: memory-write-function aliases, device
 space, bus-error exception delivery and model-dependent maps remain future work.
