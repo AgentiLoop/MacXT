@@ -4,6 +4,37 @@
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
 
+### Shared CPU update (cycle 47)
+
+Updated the generic sibling M68K package through `b147b42`: MC68040 MOVES
+function codes 0, 3, 4 and 7 now bypass translation, including warm ATC entries,
+TTR protection and page tables. Codes 1/2 and 5/6 retain user/supervisor data
+translation. This completes missing behavior of an existing instruction, not a
+new opcode, and introduces no NeXT-specific CPU code.
+
+Implementation: `../M68K/Sources/M68K/M68KBus.swift:35–57` (compatible bus hook),
+`MC68040MMU.swift:100,144–151,248–263` (alternate-space selection and bypass),
+and `MC68020Instructions.swift:261–296` (selection around operand access with
+restoration on exit). The MC68030 translation path retains its existing behavior.
+
+Three regressions in `../M68K/Tests/M68KTests/MovesAlternateSpaceTests.swift`
+cover all eight codes, byte/word/long reads and writes through step/run,
+nonidentity code mappings, warm ATC entries, unchanged descriptor history,
+protected TTR bypass and restoration after thrown errors. The initial test
+recorded 132 issues before the fix. Both builds pass; **249 M68K tests,
+125 external-enabled MacXT tests (469.710 seconds), and 50 CLI checks pass**.
+
+Reference actually retrieved with web.run in the final verification of this
+cycle: NXP-hosted MC68040UM section 3.2.5, page 3-22 (PDF page index 70),
+Table 3-2 and its preceding paragraph. Earlier chat citation markers were
+unsupported; the final retrieval verifies the untranslated alternate accesses.
+
+Remaining: alternate-space bus-error TT/TM fields and external signal routing
+are not implemented by this change; SSW SIZE and other previously documented
+CPU limitations remain. **NeXTSTEP boot is still unverified**; no boot improvement
+was measured. Metal and custom guest resolutions are unchanged. No external
+ROM/media files were modified. No parity folders were supplied.
+
 ### Shared CPU update (cycle 46)
 
 M68K commit `3edca29` corrects the special status word of the MC68040
