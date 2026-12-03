@@ -1,12 +1,32 @@
-## Early alpha stage: NeXTSTEP installs onto a hard disk image and starts from it into the graphical installer.
+## Early alpha stage: NeXTSTEP installs onto a hard disk image and starts from it.
 
 # MacXT
 
 Native macOS NeXT emulator under construction. The window app now boots NeXTSTEP 3.3
 with a hard disk image and the installation image attached, at full speed, with the
-Mac's keyboard and mouse. **Still open:** finishing the graphical installation and
-reaching the Workspace are unverified, a blank hard disk needs a boot command typed at
-the ROM monitor, and there is no sound, network or custom guest resolution.
+Mac's keyboard and mouse. The graphical installation completes, and the installed disk
+starts up to NeXTSTEP's first-run "Welcome" language and keyboard panel. **Still open:**
+everything after that panel (login, Workspace) is unverified, a blank hard disk needs a
+boot command typed at the ROM monitor, sound is silent, and there is no network or
+custom guest resolution.
+
+### Sound output without sound (cycle 52)
+
+NeXTSTEP's system beep starts sound output with KMS command `$1F`, which used to halt
+the emulator ("Unimplemented KMS command $1F") — for instance on a stray click while
+the installer's final "Restart" panel was up. Sound output is now run the way
+Previous's `SND_Out_Handler` runs it without host audio (`Sources/MacXT/KMS.swift`,
+`DMAController.soundOut`): each request takes up to 2048 bytes from the sound-out DMA
+channel, waits 23 µs per sample frame (twice that for doubled 22 kHz samples), raises
+the channel's interrupt when a buffer is finished and reports an underrun when nothing
+is left. The samples are discarded; nothing is played on the Mac. Sound input still
+fails explicitly. Reference: Previous `snd.c`, `kms.c` (`kms_sndout_request`) and
+`dma.c` (`dma_sndout_read_memory`, `dma_sndout_intr`); emulator evidence.
+
+Measured: a beep on the installed system's Welcome panel runs through two chained
+buffers, the DMA interrupt and the underrun, and the guest carries on. A full graphical
+installation in the test harness finished at 5.17 billion instructions with
+"NEXTSTEP has been installed successfully".
 
 ### Window app with disks, keyboard and mouse (cycle 51)
 
@@ -129,7 +149,7 @@ What changed, each modelled on Previous with the device absent rather than emula
   A looped-back DMA data request still fails explicitly.
 - **Sound control.** KMS commands `$C4` (volume control logic) and `$C7` (one analog
   sample) are accepted and dropped; no sound is played (Previous `snd.c` 216–316).
-  Sound DMA transfers still fail explicitly.
+  (Sound output DMA runs, silently, since cycle 52; sound input still fails explicitly.)
 
 These files were fetched from the itomato/Previous GitHub mirror this cycle and read
 directly. They are reference-emulator evidence, not NeXT hardware documentation.
