@@ -817,5 +817,31 @@ Metal/custom guest modes were unchanged; further floppy commands, DMA/media,
 GUI attachment, writable storage, input and custom guest resolutions remain work.
 No parity folders were supplied, so no parity mirroring was performed.
 
+### Cycle 39 — Disconnected floppy SPECIFY
+
+`7abd1df` accepts SPECIFY ($03) and exactly two parameter bytes without a result
+phase or interrupt side effects. Transfer timing and DMA-mode effects remain
+unmodeled without a drive. Reset clears partial commands. `53912e7` updates the
+CONFIGURE unsupported-command check; `1c70f0b` adds four SPECIFY regressions for
+framing, command-valued parameters, reset cancellation and interrupt preservation.
+
+Reference retrieved in this continuation: itomato/Previous `src/floppy.c`, web
+lines 211–224 (command lengths), 592–600 (SPECIFY), and 217 (PERPENDICULAR opcode).
+The earlier cycle-39 citation IDs were unsupported; only the subsequent actual
+web tool results provide evidence. This is emulator comparison, not hardware
+validation. Reset cancellation retains the existing local subset policy.
+
+`5e3e48f` tracks the new boundary: **PERPENDICULAR MODE ($12)**, write `$02014105`
+at PC `$04081E44`, opcode `$1142`, D2 low byte `$12`. Full run: **111,178,616
+instructions** (counts vary). **NeXTSTEP boot is not verified.** Build and diff
+check passed; **118 external-enabled tests passed** in 172.717 seconds and
+**50 CLI checks passed**.
+
+No M68K instructions changed: the observed blocker was a device command, not a
+demonstrated generic CPU defect. Sibling status was clean at `369b45f`; CPU
+completeness is not established. Next investigate PERPENDICULAR MODE. Metal and
+custom guest modes were not changed. Remaining commands/media, writable storage,
+input and custom guest resolutions remain unfinished. No parity folders supplied.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
