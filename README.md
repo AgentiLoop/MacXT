@@ -634,5 +634,47 @@ were added or changed this cycle**: this work demonstrated a ROM media-type
 distinction, not a new generic CPU defect. Metal rendering and host resizing are
 unchanged; host size presets still do not provide custom guest resolutions.
 
+### Cycle 33 — Bootloader transfer padding
+
+Extended disk execution reproduced a controller failure beyond the ROM handoff:
+the loader issued ESP **$98 (DMA transfer pad)** after receiving 7,240 bytes of a
+READ(10). The controller returned illegal-command interrupt **$40**, and the loader
+printed **"software error"** and retried. Its repeated PCs near `$04382D90` were
+event-counter reads in a delay routine, not evidence of a missing CPU instruction.
+
+`9376ba6` implements DATA IN transfer padding: discard remaining target bytes up
+to the programmed count or status-phase transition, preserve FIFO/DMA memory,
+update residual count/terminal-count status, and raise bus service. Zero programmed
+count encodes 65,536 bytes through the existing DMA-command counter load. Other
+phases remain illegal; DATA OUT padding is not implemented. Completion is immediate,
+not hardware-timed. Behavioral reference retrieved and checked this cycle: Previous
+itomato mirror `src/esp.c`, `esp_transfer_pad` lines 858–880 and
+`esp_transfer_done` lines 773–793; this is emulator evidence, not hardware validation.
+
+Regression `b009c4e` covers the 7,240-byte DMA prefix and discarded 440-byte tail
+on all four CPU adapters, untouched sentinel memory and DMA pointer, residual
+72-byte count, FIFO preservation, status/message completion, 65,536-byte zero count,
+invalid phases and reset. `b955156` adds an opt-in extended disk-boot diagnostic:
+
+```sh
+MACXT_BOOT_DIAG=1 \
+MACXT_DIAG_ROM="$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
+MACXT_SCSI_MEDIA="$HOME/Downloads/NeXTSTEP33" \
+swift test --filter diskBootExecutionDiagnostic
+```
+
+The supplied loader now prints **"Booting from SCSI target %d lun %d"**, advances
+into lower RAM, and stops at **PC $0400183C**, reading unmapped **$02014100**.
+The full-suite run reached this boundary after **111,622,688 instructions**;
+counts vary. The test requires this exact read/PC boundary and rejects the prior
+SCSI error path. It does not treat hitting its 150-million-instruction cap as success.
+This is further boot-path execution, **not verified NeXTSTEP boot**.
+
+Build passed; **104 tests passed** with all external-media/ROM/extended-boot options
+enabled, and **50 CLI checks passed**. Original media remain read-only. No generic
+M68K implementation was changed: the reproduced failure was an ESP device command.
+Next investigate the floppy register read at `$02014100`; GUI attachment, writable
+storage, host input and custom guest resolutions remain unfinished. Metal is unchanged.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
