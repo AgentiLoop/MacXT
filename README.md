@@ -10,6 +10,40 @@ everything after that panel (login, Workspace) is unverified, a blank hard disk 
 boot command typed at the ROM monitor, sound is silent, and there is no network or
 custom guest resolution.
 
+### NeXTstation Color, and a start on the turbo boards (cycle 53)
+
+The machine is now a choice: the monochrome **NeXTcube** as before, or the non-turbo
+**NeXTstation Color** (the Machine menu in the window, `--color` on the command line,
+68040 only, same `Rev_2.5_v66.BIN` ROM). The color station reports system type 3 in
+SCR1 and has four 8 MiB RAM banks (32 MiB), 2 MiB of video memory at `$2C000000` with
+one 16-bit word per pixel (4 bits each of red, green and blue: 4096 colors), the Bt463
+RAMDAC registers at `$02018100` (`Sources/MacXT/Bt463.swift`, storage only) and the
+color video command register at `$02018180` with its retrace interrupt. It has no
+memory-write-function aliases, NBIC or NextBus; those addresses are bus errors.
+Reference: Previous `cpu/memory.c`, `sysReg.c`, `ramdac.c`, `screen.c`,
+`ioMemTabNEXT.c`; emulator evidence.
+
+Measured in the test harness with a copy of the hard disk installed on the cube: the
+ROM reports 32 MB and "System test passed", NeXTSTEP 3.3 starts and the Workspace is
+up at 800 million instructions with a color desktop (602 distinct colors on screen).
+Not yet tried in the window by hand. Previous draws a CPU board's video only as 2-bit
+grey or this 12-bit color (`screen.c` `blitBW`, `blitColor`); its only other format is
+the NeXTdimension board's 32-bit picture (`Screen_BlitDimension`), and that board runs
+its own i860 processor (`src/dimension/i860.cpp`), which is not modeled here. There is
+no 256-color mode to emulate.
+
+**Turbo boards are a work in progress** and are reachable only through the probe
+(`--probe-rom Rev_3.3_v74.BIN --turbo`, with `--color` for the NeXTstation Turbo Color,
+otherwise a NeXTcube Turbo). In place so far: four 32 MiB RAM banks, video memory at
+`$0C000000`, the turbo SCR1/SCR2 reset values and interrupt mask, the turbo memory
+controller (`Sources/MacXT/TMC.swift`, including its video interrupt), the ADB
+controller with no devices (`Sources/MacXT/ADB.swift`), and the turbo DMA CSR commands
+and SCSI flush. Measured: the v74 ROM reports "CPU MC68040 33 MHz", 128 MB and
+"System test failed. Error code 73" after the Ethernet test, boots the kernel from the
+hard disk, and the kernel reaches "root on sd0" and then waits with the Ethernet
+transmit interrupt pending. Still the non-turbo versions, and next in line: the Ethernet
+controller, the MCCS1850 clock chip, the KMS revision and 33 MHz timing.
+
 ### Sound output without sound (cycle 52)
 
 NeXTSTEP's system beep starts sound output with KMS command `$1F`, which used to halt
