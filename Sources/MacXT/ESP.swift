@@ -4,7 +4,8 @@
 /// and ioMemTabNEXT.c 248–269 (itomato mirror, decode mask $1E12F); emulator evidence,
 /// not NeXT hardware documentation. Previous delays interrupts by a few microseconds;
 /// here they are raised at once. PIO selection, one-byte transfer information and
-/// status/message completion follow esp.c's initiator path. DMA is not implemented.
+/// status/message completion follow esp.c's initiator path. DATA IN DMA is serviced
+/// by the board once per bus tick; DATA OUT and DMA selection remain unsupported.
 struct ESP {
     enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8)
@@ -39,6 +40,37 @@ struct ESP {
     private var target: SCSITarget?
     private var reply: SCSITarget.Reply?
     private var dataOffset = 0
+    private var dmaActive = false
+    private var flushPending = false
+
+    mutating func takeDMAFlush() -> Bool {
+        defer { flushPending = false }
+        return flushPending
+    }
+
+    /// Count decrements when the device byte enters DMA staging, not when RAM is
+    /// written. Both DMA gates must be enabled; disabling one pauses the transfer.
+    mutating func dmaByte() -> UInt8? {
+        guard dmaActive, dmaControl & 0x18 == 0x18, counter > 0,
+              phase == 1, let reply, dataOffset < reply.data.count else { return nil }
+        let byte = reply.data[reply.data.startIndex + dataOffset]
+        dataOffset += 1
+        counter -= 1
+        if dataOffset == reply.data.count { phase = Self.phaseStatus }
+        return byte
+    }
+
+    mutating func dmaServiceComplete(filledBurst: Bool, interrupts: inout UInt32) {
+        if filledBurst {
+            // Previous labels this status-state toggle a guess, not hardware evidence.
+            dmaStatus = (dmaStatus & 0x3F) | (dmaStatus & 0xC0 == 0x40 ? 0xC0 : 0x40)
+        }
+        guard dmaActive, counter == 0 || phase != 1 else { return }
+        dmaActive = false
+        if counter == 0 { status |= Self.statusTC } else { clearCommand() }
+        interruptStatus = 0x10
+        raiseInterrupt(&interrupts)
+    }
 
     private var dmaControl: UInt8 = 0
     private var dmaStatus: UInt8 = 0
@@ -116,6 +148,7 @@ struct ESP {
             if register < 2 { timing[3 + register] = value }
         case 0x20:
             dmaControl = value
+            if value & 0x04 != 0 { flushPending = true }
             if value & 0x02 != 0 { hardReset(interrupts: &interrupts) }
             if value & 0x20 != 0 {
                 if status & Self.statusInt != 0 { interrupts |= Self.interrupt }
@@ -217,9 +250,12 @@ struct ESP {
             clearCommand()
             raiseInterrupt(&interrupts)
         case 0x10:                                               // transfer information
-            guard value & 0x80 == 0 else { throw Unsupported.command(value) }
             guard phase == 1, let reply, dataOffset < reply.data.count else {
                 illegal(&interrupts)
+                return
+            }
+            if value & 0x80 != 0 {
+                dmaActive = true
                 return
             }
             guard fifo.count < 16 else {
@@ -292,6 +328,8 @@ struct ESP {
     }
 
     private mutating func softReset() {
+        dmaActive = false
+        flushPending = false
         reply = nil
         dataOffset = 0
         fifo.removeAll()
