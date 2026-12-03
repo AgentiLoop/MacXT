@@ -70,10 +70,10 @@ struct BoardRegisters {
         return pending & 1 != 0 ? 1 : 0
     }
 
-    init(model: CPUModel, rom: [UInt8]? = nil) {
+    init(model: CPUModel, rom: [UInt8]? = nil, scsiTarget: SCSITarget? = nil) {
         self.model = model
         rtc = RTCSerial(rom: rom)
-        esp = ESP(is53C90A: model == .m68040)
+        esp = ESP(is53C90A: model == .m68040, target: scsiTarget)
     }
 
     private var systemControl1: UInt32 {
