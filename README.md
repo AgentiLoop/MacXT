@@ -552,5 +552,48 @@ measured blocker is MacXT's ESP DMA command, not a demonstrated CPU instruction
 failure. The package dependency is `../M68K`, not `../M64K`. CPU semantic coverage
 beyond the observed execution path is not established by this test.
 
+### Cycle 31 — SCSI receive DMA
+
+ESP `$90` DATA IN now feeds the SCSI DMA channel through bounded 16-byte bursts.
+The channel implements longword RAM writes, residual staging, explicit one-word
+flush with zero padding, initial-pointer offsets, single-update chaining, limit
+completion and bus-exception interrupts. ESP count exhaustion and early target
+phase changes generate separate controller interrupts. A DMA-bit command with
+board DMA mode disabled instead fills the CPU-visible ESP FIFO; prefetched bytes
+can subsequently drain to DMA without consuming the count twice. This distinction
+was required by the observed ROM path.
+
+Behavioral reference checked by web retrieval this cycle: Previous `src/esp.c`
+339–410 and 774–855, `src/dma.c` 350–450, and `src/includes/esp.h` 17–34 in the
+itomato mirror. These are emulator references, not hardware validation. Transfers
+run once per instruction, not at measured hardware timing; flush is deferred to
+the next bus tick. Controller CSR direction gates receive DMA. Full board direction
+semantics, floppy DMA arbitration, DATA OUT and DMA command selection remain
+outside this implementation. Alignment beyond word-aligned next/16-byte limit
+remains an explicit diagnostic. Only main RAM is a DMA destination.
+
+Seven new DMA tests cover all four CPU adapters, mirrored registers, count zero
+(65,536 bytes), partial count, early phase changes, residual flushes/padding,
+chaining, direction gating, reset, alignment/bus exceptions, FIFO fallback and
+prefetched-byte draining. First, block-16 and final sectors of both supplied images
+matched direct file reads through mapped DMA registers. Original media were opened
+read-only. Build passed; the full suite reported **101 tests passed** with both
+external-ROM diagnostics and media tests enabled; all **28 CLI checks passed**.
+
+The v66 ROM no longer stops on `$90`. Its first observed counted transfer advanced
+the DMA next pointer from **$07FFC190 to $07FFC1B0** and reached ESP status **$83**
+(interrupt/status phase, residual count). However, it still printed **"no SCSI
+disk"** at 82,216,984 instructions, then **"NeXT>"** at 82,252,016 in the full-suite
+run. The 100-million-instruction probe ended at **PC $010024F0**. Counts vary across
+runs. The diagnostic checks transfer progress, not DMA channel-limit completion
+or successful OS boot. **NeXTSTEP has not booted.**
+
+Next investigate the ROM's disk-acceptance path and exact command/reply/residual
+handling; do not assume that removing the `$90` exception fixes disk discovery.
+GUI/CLI media attachment, writable storage, host input and custom guest modes
+remain unfinished. M68K was not changed this cycle and remains clean at `369b45f`:
+no generic CPU defect was demonstrated by these tests. CPU correctness beyond
+tested execution paths is not established.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
