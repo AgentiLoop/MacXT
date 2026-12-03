@@ -435,5 +435,28 @@ Rev 2.5 v66 on the 68040 passes the optical ECC self-test. It now stops after
 MC68HC68T1 status register. That clock and calendar register block (Previous
 `rtcnvram.c` 162–340) is the next blocker. NeXTSTEP still does not boot.
 
+Cycle 27 (`304574c`, `834a919`, `a585861`, `f684470`) adds the clock and timer devices.
+- The **MC68HC68T1 clock** (`RTCSerial.swift`, Previous `rtcnvram.c`) now models time,
+  alarm, status, clock control and interrupt control. Its time is host UTC plus a
+  guest-set offset, and the year is in Previous's decade-overflow form (2026 reads
+  `$C6`). Bursts wrap from `$1F` to `$00` and from `$32` to `$20`. Powering down
+  stops the probe.
+- The **hardclock** (`Hardclock.swift`, `$02016000`) is a 16-bit microsecond
+  periodic timer that drives interrupt bit 29.
+- The **event counter** (`$0201A000`) is a 20-bit microsecond count, latched by
+  reading byte 0 and restarted by writing it.
+- **Device time** is now counted in 25 MHz CPU clocks (`M68KClock.mhz25`) at an
+  assumed 4 clocks per instruction. The ROM's own `delay(1000)` must last
+  899–1100 µs (`$01003C7E`), and its `DBF` loop runs 6.25 iterations per µs, which
+  puts a `DBF` at about 4 clocks. The old fixed rate of 5 instructions per µs failed
+  this check with error code `$D2`. The optical ECC step is now exactly Previous's
+  250 clocks.
+
+With these, Rev 2.5 v66 on the 68040 prints **"System test passed."** It then reads
+its boot command and, because NVRAM is blank, prints **"Requesting BOOTP
+information"** and polls Ethernet transmit until the 100-million-instruction cap.
+Next is Previous's default NVRAM (`nvram_init`, boot from SCSI disk) and a SCSI disk
+for the NeXTSTEP 3.3 image.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
