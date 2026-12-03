@@ -48,6 +48,8 @@ func diskBootExecutionDiagnostic() throws {
         // Current measured boundary: floppy FIFO commands remain unsupported
         // after CCR initialization. This is not a successful OS boot.
         print("Unmapped disk boot access: $\(String(address, radix: 16)), write=\(write)")
+        print("Boundary instruction: $\(String(try machine.bus.readWord(at: machine.cpu.programCounter), radix: 16))")
+        print("FIFO boundary CPU: \(machine.cpu.registerSnapshot)")
         reachedBoundary = address == 0x0201_4105 && write && machine.cpu.programCounter == 0x0408_1E44
         #expect(reachedBoundary)
     } catch {
