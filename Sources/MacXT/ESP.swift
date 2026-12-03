@@ -1,18 +1,21 @@
 /// NCR53C90/53C90A SCSI controller ("ESP") at $02014000 and its DMA control/FIFO status
-/// bytes at $02014020/$02014021, with an empty SCSI bus: every selection times out.
+/// bytes at $02014020/$02014021, with an optional read-only target at SCSI ID 0.
 /// Reference: Previous src/esp.c, src/scsi.c 994–1009, includes/esp.h, includes/scsi.h
 /// and ioMemTabNEXT.c 248–269 (itomato mirror, decode mask $1E12F); emulator evidence,
 /// not NeXT hardware documentation. Previous delays interrupts by a few microseconds;
-/// here they are raised at once. Commands Previous aborts on, and DMA buffer flushes,
-/// are not modeled (no data ever reaches the DMA buffer without a target).
+/// here they are raised at once. PIO selection, one-byte transfer information and
+/// status/message completion follow esp.c's initiator path. DMA is not implemented.
 struct ESP {
     enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8)
+        case identify(UInt8)
         var description: String {
-            if case .command(let value) = self {
+            switch self {
+            case .command(let value):
                 return "Unimplemented ESP command $" + String(value, radix: 16, uppercase: true)
+            case .identify(let value):
+                return "Unimplemented ESP message $" + String(value, radix: 16, uppercase: true)
             }
-            return ""
         }
     }
 
@@ -33,6 +36,9 @@ struct ESP {
 
     /// The 68030 Computer has the NCR53C90; 68040 boards the NCR53C90A (configuration.c 855–910).
     private let is53C90A: Bool
+    private var target: SCSITarget?
+    private var reply: SCSITarget.Reply?
+    private var dataOffset = 0
 
     private var dmaControl: UInt8 = 0
     private var dmaStatus: UInt8 = 0
@@ -55,14 +61,16 @@ struct ESP {
     // 53C90A, configuration 2 (IoMem storage, not reset).
     private var latched = [UInt8](repeating: 0, count: 3)
 
-    init(is53C90A: Bool) {
+    init(is53C90A: Bool, target: SCSITarget? = nil) {
         self.is53C90A = is53C90A
+        self.target = target
         var ignored: UInt32 = 0
         hardReset(interrupts: &ignored)
     }
 
     /// ESP_Reset. The DMA control and status bytes are not reset, as in Previous.
     mutating func reset(interrupts: inout UInt32) {
+        target?.reset()
         hardReset(interrupts: &interrupts)
     }
 
@@ -158,9 +166,9 @@ struct ESP {
 
     private mutating func start(_ value: UInt8, interrupts: inout UInt32) throws {
         inProgress = true
-        // With no target the controller is always disconnected, so initiator and target
-        // commands are illegal (esp_start_command state check).
-        if value & 0x70 != 0 && value & 0x40 == 0 {
+        // Only disconnected and initiator states are supported, never target mode.
+        let kind = value & 0x70
+        if kind != 0 && (reply == nil ? kind != 0x40 : kind != 0x10) {
             illegal(&interrupts)
             return
         }
@@ -174,6 +182,7 @@ struct ESP {
         case 0x01: fifo.removeAll(); try finishCommand(&interrupts) // flush FIFO
         case 0x02: hardReset(interrupts: &interrupts)
         case 0x03:                                                // SCSI bus reset
+            target?.reset()
             softReset()
             if configuration & 0x40 == 0 {
                 interruptStatus = Self.intBusReset
@@ -183,11 +192,63 @@ struct ESP {
                 try finishCommand(&interrupts)
             }
         case 0x41, 0x42:                                          // select (with ATN)
-            // SCSIdisk_Select fails for every target: selection timeout.
             sequenceStep = 0
-            phase = Self.phaseStatus
-            interruptStatus = Self.intDisconnect
+            guard target != nil, selectBusID & 7 == 0, configuration & 7 != 0 else {
+                phase = Self.phaseStatus
+                interruptStatus = Self.intDisconnect
+                clearCommand()
+                raiseInterrupt(&interrupts)
+                return
+            }
+            guard value & 0x80 == 0 else { throw Unsupported.command(value) }
+            var cdb = fifo
+            if value & 0x7F == 0x42 {
+                let identify = cdb.isEmpty ? 0 : cdb.removeFirst()
+                // IDENTIFY may permit disconnect, but only its LUN affects this target.
+                guard identify & 0xB8 == 0x80 else { throw Unsupported.identify(identify) }
+                if cdb.count > 1 { cdb[1] = (cdb[1] & 0x1F) | (identify & 7) << 5 }
+            }
+            fifo.removeAll()
+            reply = target?.execute(cdb)
+            dataOffset = 0
+            phase = reply!.data.isEmpty ? Self.phaseStatus : 1
+            sequenceStep = 4
+            interruptStatus = 0x18 // bus service and function complete
             clearCommand()
+            raiseInterrupt(&interrupts)
+        case 0x10:                                               // transfer information
+            guard value & 0x80 == 0 else { throw Unsupported.command(value) }
+            guard phase == 1, let reply, dataOffset < reply.data.count else {
+                illegal(&interrupts)
+                return
+            }
+            guard fifo.count < 16 else {
+                status |= 0x40
+                illegal(&interrupts)
+                return
+            }
+            fifo.append(reply.data[reply.data.startIndex + dataOffset])
+            dataOffset += 1
+            if dataOffset == reply.data.count { phase = Self.phaseStatus }
+            // PIO does not use/decrement the DMA transfer counter.
+            interruptStatus = 0x10
+            raiseInterrupt(&interrupts)
+        case 0x11:                                               // initiator command complete
+            guard value & 0x80 == 0 else { throw Unsupported.command(value) }
+            guard phase == Self.phaseStatus, fifo.count <= 14, let reply else {
+                illegal(&interrupts)
+                return
+            }
+            fifo.append(contentsOf: [reply.status, reply.message])
+            phase = 7
+            interruptStatus = 0x08
+            raiseInterrupt(&interrupts)
+        case 0x12:                                               // message accepted
+            guard phase == 7 else { illegal(&interrupts); return }
+            reply = nil
+            dataOffset = 0
+            phase = 0
+            interruptStatus = Self.intDisconnect
             raiseInterrupt(&interrupts)
         case 0x44: try finishCommand(&interrupts)                 // enable selection
         case 0x40, 0x43, 0x45: throw Unsupported.command(value)
@@ -231,6 +292,9 @@ struct ESP {
     }
 
     private mutating func softReset() {
+        reply = nil
+        dataOffset = 0
+        fifo.removeAll()
         status &= ~Self.statusTC
         counter = 0
         sequenceStep = 0
