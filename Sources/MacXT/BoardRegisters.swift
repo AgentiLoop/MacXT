@@ -70,8 +70,9 @@ struct BoardRegisters {
         return pending & 1 != 0 ? 1 : 0
     }
 
-    init(model: CPUModel) {
+    init(model: CPUModel, rom: [UInt8]? = nil) {
         self.model = model
+        rtc = RTCSerial(rom: rom)
         esp = ESP(is53C90A: model == .m68040)
     }
 
