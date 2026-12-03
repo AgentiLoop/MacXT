@@ -41,6 +41,7 @@ struct ESP {
     private var reply: SCSITarget.Reply?
     private var dataOffset = 0
     private var dmaActive = false
+    private var dmaDrainPending = false
     private var flushPending = false
 
     mutating func takeDMAFlush() -> Bool {
@@ -62,7 +63,11 @@ struct ESP {
     mutating func dmaByte() -> UInt8? {
         guard dmaControl & 0x10 != 0 else { return nil }
         // Bytes already prefetched into the ESP FIFO have already consumed count.
-        if !fifo.isEmpty && (dmaActive || command.current == 0x90) { return fifo.removeFirst() }
+        if !fifo.isEmpty && dmaDrainPending {
+            let byte = fifo.removeFirst()
+            if fifo.isEmpty && !dmaActive { dmaDrainPending = false }
+            return byte
+        }
         return transferByte()
     }
 
@@ -273,6 +278,7 @@ struct ESP {
             }
             if value & 0x80 != 0 {
                 dmaActive = true
+                dmaDrainPending = true
                 return
             }
             guard fifo.count < 16 else {
@@ -346,6 +352,7 @@ struct ESP {
 
     private mutating func softReset() {
         dmaActive = false
+        dmaDrainPending = false
         flushPending = false
         reply = nil
         dataOffset = 0
