@@ -59,9 +59,15 @@ struct NeXTBus: M68KBus {
     static let instructionsPerMicrosecond = 5
     private var ethernetCountdown = 0
     private var opticalCountdown = 0
+    private var microsecondCountdown = 0
 
     /// Advances device time by one instruction and runs device events that fall due.
     mutating func tick() throws {
+        microsecondCountdown -= 1
+        if microsecondCountdown <= 0 {
+            microsecondCountdown = Self.instructionsPerMicrosecond
+            board.advanceMicrosecond()
+        }
         if opticalCountdown > 0 {
             opticalCountdown -= 1
         } else if try board.opticalECCStep(ram: &ram) {

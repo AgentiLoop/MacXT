@@ -11,6 +11,9 @@ struct BoardRegisters {
     // Zero on reset is an emulator default; physical brightness semantics are unverified.
     private var brightness = [UInt8](repeating: 0, count: 4)
     private var optical = OpticalController()
+    private var hardclock = Hardclock()
+    // Device time in microseconds, advanced by the bus.
+    private var microseconds: UInt64 = 0
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
@@ -86,6 +89,7 @@ struct BoardRegisters {
             || Self.floppyRegister(address) != nil
             || ESP.register(address) != nil
             || Ethernet.register(address) != nil
+            || Hardclock.register(address) != nil
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -113,6 +117,9 @@ struct BoardRegisters {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
         }
         if Ethernet.register(address) != nil { return ethernet.readByte(at: address) }
+        if let register = Hardclock.register(address) {
+            return hardclock.readByte(register, now: microseconds, interrupts: &interruptStatus)
+        }
         if let register = OpticalController.register(address) { return optical.readByte(register) }
         switch address {
         case 0x0200_E000..<0x0200_F000:
@@ -158,6 +165,10 @@ struct BoardRegisters {
         }
         if Ethernet.register(address) != nil {
             ethernet.writeByte(value, at: address, interrupts: &interruptStatus)
+            return
+        }
+        if let register = Hardclock.register(address) {
+            hardclock.writeByte(value, register: register, now: microseconds, interrupts: &interruptStatus)
             return
         }
         if let register = OpticalController.register(address) {
@@ -253,6 +264,12 @@ struct BoardRegisters {
         return true
     }
 
+    /// One microsecond of device time.
+    mutating func advanceMicrosecond() {
+        microseconds += 1
+        hardclock.advance(now: microseconds, interrupts: &interruptStatus)
+    }
+
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
         // enet_state: loopback unless TXMODE_DIS_LOOP is set or, on BMAP boards, the
         // twisted-pair transceiver is selected; no external network exists.
@@ -265,6 +282,7 @@ struct BoardRegisters {
         memoryTiming = [UInt8](repeating: 0, count: 5)
         brightness = [UInt8](repeating: 0, count: 4)
         optical.reset(interrupts: &interruptStatus)
+        hardclock.reset()
         systemControl2 = [UInt8](repeating: 0, count: 4)
         rtc.reset() // Battery-backed RAM survives a board reset.
         kms.reset()

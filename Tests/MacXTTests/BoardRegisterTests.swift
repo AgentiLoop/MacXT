@@ -301,3 +301,29 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
         Issue.record("Unexpected CPU adapter")
     }
 }
+
+// Previous sysReg.c 614–689: latch, load + enable, periodic timer interrupt, CSR releases it.
+@Test func hardclockCountsMicrosecondsAndInterrupts() throws {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    var bus = try NeXTBus(rom: rom, model: .m68040)
+    try bus.writeByte(0x00, at: 0x0211_6000) // mirrored device space
+    try bus.writeByte(100, at: 0x0201_6001)
+    #expect(try bus.readByte(at: 0x0201_6000) == 0xFF) // counter $FFFF after reset
+    try bus.writeByte(0xC0, at: 0x0201_6004)           // load and enable
+    #expect(try bus.readByte(at: 0x0201_6004) == 0x80)
+    for _ in 0..<(40 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    let low = try bus.readByte(at: 0x0201_6009)         // repeats every 8 bytes
+    #expect((59...61).contains(low))
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
+    for _ in 0..<(61 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 != 0)
+    _ = try bus.readByte(at: 0x0201_6004)
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
+    for _ in 0..<(101 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() } // periodic reload
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 != 0)
+    try bus.writeByte(0x00, at: 0x0201_6004)            // disable: stops and releases
+    for _ in 0..<(200 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
+    #expect(throws: (any Error).self) { try bus.readByte(at: 0x0201_6002) }
+}
