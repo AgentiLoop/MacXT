@@ -21,11 +21,12 @@ struct BoardRegisters {
     private var kms = KMS()
     private var scc = SCC()
     private var dma = DMAController()
+    private var esp: ESP
     // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
     // decode mask $1E12F (Previous src/floppy.c 880–903, 1213–1355, ioMemTabNEXT.c
     // 272–282, itomato 3c34677). No floppy drive is connected. Bit $40 of a control
-    // write selects the 82077 instead of SCSI on non-68030 boards; not modeled until the
-    // SCSI controller is.
+    // write selects the 82077 instead of SCSI for DMA on non-68030 boards; no DMA
+    // transfer runs, so the selection is not stored.
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -61,6 +62,7 @@ struct BoardRegisters {
 
     init(model: CPUModel) {
         self.model = model
+        esp = ESP(is53C90A: model == .m68040)
     }
 
     private var systemControl1: UInt32 {
@@ -81,6 +83,7 @@ struct BoardRegisters {
             || (0x0200_E000..<0x0200_F000).contains(address)
             || SCC.contains(address)
             || Self.floppyRegister(address) != nil
+            || ESP.register(address) != nil
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -103,6 +106,9 @@ struct BoardRegisters {
             if register == 8 { return isCube030 ? 0 : 0x04 }
             if isCube030 { throw NeXTBusError(address: address, write: false) }
             throw MachineError.unmapped(address, write: false) // 82077 not modeled
+        }
+        if ESP.register(address) != nil {
+            return try esp.readByte(at: address, interrupts: &interruptStatus)
         }
         switch address {
         case 0x0200_E000..<0x0200_F000:
@@ -148,6 +154,10 @@ struct BoardRegisters {
             }
             if isCube030 { throw NeXTBusError(address: address, write: true) }
             throw MachineError.unmapped(address, write: true)
+        }
+        if ESP.register(address) != nil {
+            try esp.writeByte(value, at: address, interrupts: &interruptStatus)
+            return
         }
         switch address {
         case 0x0200_E000..<0x0200_F000:
@@ -247,6 +257,7 @@ struct BoardRegisters {
         dma.reset()
         interruptStatus = 0
         scc.reset(interrupts: &interruptStatus)
+        esp.reset(interrupts: &interruptStatus)
         interruptMask = 0
     }
 }
