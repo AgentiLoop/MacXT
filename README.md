@@ -163,6 +163,16 @@ listed above pass after the fix. Repeated ROM probes still stop at the 68040 ove
 control and the 68030 10-million cap reported above. This defect was reproduced
 synthetically, not identified as either ROM's current boot blocker.
 
+Cycle 13 updates the shared M68K package (`980f419`): FNOP, FBcc, FDBcc,
+FScc and FTRAPcc now activate MC68881/MC68882 state, while preserving MC68040
+null state. This fixes existing instruction behavior, not a new opcode. The model
+distinction is documented in MC68040UM section 9.8, page 9-39. Three parameterized
+regressions exercise five CPU/FPU configurations, reset/null-restore paths and a
+taken trap through guest FSAVE instructions. Before the fix they reported 84 issues;
+afterward all 231 M68K tests, 40 MacXT tests (including Metal GPU readback), and
+28 CLI checks passed. Both packages build. ROM probes were not rerun this cycle;
+no NeXTSTEP boot progress or custom guest mode is claimed.
+
 Next step: investigate completion of the 68030 memory test or ROM-overlay semantics. The BKPT
 gap was reproduced with synthetic CPU tests, not identified as a ROM boot blocker.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
