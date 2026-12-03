@@ -14,15 +14,16 @@ python3 Scripts/test-probe.py
 swift run MacXT
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" --cpu 68040
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030
-swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030 --probe-limit 10000000
+swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030 --probe-limit 100000000
 ```
 
 Select the CPU before loading a ROM. Run executes bounded diagnostic instruction batches;
 Pause, Step and Reset are available. Reset retains RAM. Probe mode defaults to 100,000
-instructions; `--probe-limit` accepts 1 through 10,000,000. Exit codes: 0 for CPU STOP
+instructions; `--probe-limit` accepts 1 through 100,000,000. Exit codes: 0 for CPU STOP
 (not proof of boot), 1 for ROM load/limit errors, 2 for execution errors, and 3 for an
 incomplete probe at the instruction cap. Reports include the final PC and up to 16
-last attempted instruction PCs. The Python CLI checks use temporary synthetic ROMs.
+last attempted instruction PCs, plus D0–D7, A0–A7 and SR on STOP, cap or execution error.
+The Python CLI checks use temporary synthetic ROMs.
 ROMs and installation media are external user assets and are not bundled or modified.
 
 ## Implemented foundation
@@ -51,12 +52,16 @@ Local ROM probes on December 3, 2026:
 - 68040 Rev_2.5_v66: completes 4,742 instructions, then stops at PC `$0100007A`
   on an explicit unsupported SCR2 ROM-overlay control write.
 - 68030 Rev_1.2: the default cap ends at PC `$000025AE`, with the last 16 attempts
-  cycling through `$000025A8–$000025B8`. An extended 10,000,000-instruction probe
-  now reaches its cap at PC `$000038B0`, stopped=false (exit 3). The final trace
-  repeats `$000038AA–$000038B2`; whether this loop eventually finishes is not yet
-  established. The prior failure after 6,042,749 instructions writing `$02012004`
-  is resolved by the bounded optical startup subset. A cap is not successful boot.
-  Neither result establishes successful boot or complete CPU correctness.
+  cycling through `$000025A8–$000025B8`. Both 10,000,000- and 100,000,000-instruction
+  probes reach their caps at PC `$000038B0`, stopped=false, with a final trace
+  repeating `$000038AA–$000038B2`. At 10 million, A0=`$049035AC`, A2=`$04FFFFF8`,
+  A3=`$04000000`, D5=`$05000000` and D7=1. At 100 million, A0=`$0670182C`,
+  A2=`$06FFFFF8`, A3=`$06000000`, D5=`$07000000` and D7=2. These snapshots show
+  progress through different memory ranges despite the identical final PC; completion
+  of the ROM's overall memory test is not established. The 10-million run returned
+  exit 3; the background 100-million run's exit status was not captured.
+  The prior failure after 6,042,749 instructions writing `$02012004` is resolved by
+  the bounded optical startup subset. Neither cap establishes boot or complete CPU correctness.
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
 64-byte register bank with disconnected-Ethernet heartbeat readback. Byte, word and
@@ -111,7 +116,7 @@ recursive BKPT replacement remains an explicit diagnostic, and bus-cycle timing 
 not modeled. Implementation/tests are committed through `926247e`; API and limitations
 are documented through `88937bc` in M68K. References: Motorola M68000PM page 4-53
 and MC68040UM section 7.5.2, page 7-35, verified from NXP-hosted manuals.
-All 223 M68K tests, 40 MacXT tests (including Metal GPU readback), and 24 synthetic
+All 226 M68K tests, 40 MacXT tests (including Metal GPU readback), and 28 synthetic
 CLI checks passed. ROM probes have the outcomes reported above; this generic
 CPU addition does not establish NeXTSTEP boot or add guest display modes.
 
@@ -138,7 +143,14 @@ Five tests cover byte/word/long lanes, all byte values, bounds, interrupt releas
 and all four CPU adapters. Implementation `23b8881`, tests `485aec9`.
 M68K remains unchanged in this device cycle; no generic CPU defect was demonstrated.
 
-Next step: diagnose the 68030 loop at `$000038AA–$000038B2` or ROM-overlay semantics. The BKPT
+Generic loop regressions in M68K (`Tests/M68KTests/AddressLoopTests.swift`, `98b91c9`)
+cover three postincrement long stores followed by CMPA.L/BHI, unsigned comparison
+boundaries, and full-width SUBQ.W address-register arithmetic on 68020/68030/68040.
+These pass without CPU implementation changes; no generic CPU defect was demonstrated
+by this investigation. MacXT register snapshots and the extended probe limit are
+covered by four-CPU CLI checks (`9f448fb`).
+
+Next step: investigate completion of the 68030 memory test or ROM-overlay semantics. The BKPT
 gap was reproduced with synthetic CPU tests, not identified as a ROM boot blocker.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
