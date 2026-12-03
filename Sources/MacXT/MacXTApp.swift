@@ -12,8 +12,8 @@ struct MacXTEntry {
             var instructionLimit = 100_000
             if let index = args.firstIndex(of: "--probe-limit") {
                 guard args.indices.contains(index + 1), let value = Int(args[index + 1]),
-                      (1...10_000_000).contains(value) else {
-                    print("--probe-limit must be an integer from 1 through 10000000")
+                      (1...100_000_000).contains(value) else {
+                    print("--probe-limit must be an integer from 1 through 100000000")
                     Foundation.exit(1)
                 }
                 instructionLimit = value
@@ -34,6 +34,10 @@ struct MacXTEntry {
                 print("Last attempted instruction PCs: " + recentPCs.map {
                     String(format: "$%08X", $0)
                 }.joined(separator: " "))
+                let snapshot = machine.cpu.registerSnapshot
+                print(snapshot.data.enumerated().map { String(format: "D%d=$%08X", $0.offset, $0.element) }.joined(separator: " "))
+                print(snapshot.address.enumerated().map { String(format: "A%d=$%08X", $0.offset, $0.element) }.joined(separator: " "))
+                print(String(format: "SR=$%04X", snapshot.status))
             }
             do {
                 for _ in 0..<instructionLimit {
