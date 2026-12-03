@@ -375,5 +375,20 @@ Rev 2.5 v66 on the 68040 now runs 48,027,941 instructions and stops at PC
 controller reset register (`ioMemTabNEXT.c` 154–169), and it is the next blocker.
 NeXTSTEP still does not boot.
 
+Cycle 24 (`30ec8ff`) adds the non-Turbo **Ethernet controller** registers at
+`$02006000`–`$0200600F` (Previous `src/ethernet.c` 30–296 and 747–800, `ioMemTabNEXT.c`
+154–169, decode mask `$1F01F`, so they repeat every `$20` bytes). The model covers
+transmit/receive status (write-one-to-clear), masks, modes, the reset register, the
+six-byte node ID and the zero TDR counter. Transmit and receive interrupts
+(`$400`/`$200`, level 3) follow status AND mask. A reset leaves the transmitter
+ready. No network is attached, and no packets move.
+
+Rev 2.5 v66 on the 68040 no longer halts on an unimplemented device: it reaches the
+100,000,000-instruction cap at PC `$01007FFE`. It is polling the Ethernet-transmit
+DMA CSR (`$02000110`) for COMPLETE, and BMAP `$020C0034` bit 29. Each poll has a
+999,999-iteration timeout, then the ROM retries. DMA transfers are not modeled yet,
+so the transmit never completes; that is the next blocker. NeXTSTEP still does not
+boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
