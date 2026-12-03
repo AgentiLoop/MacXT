@@ -32,6 +32,10 @@ struct NeXTBus: M68KBus {
     var ram = [UInt8](repeating: 0, count: 64 * 1024 * 1024)
     var video = [UInt8](repeating: 0, count: 256 * 1024)
     private var board: BoardRegisters
+    // Next, limit, start, stop: Previous ioMemTabNEXT.c 127–131 / dma.c 260–298.
+    // Pointer storage only; DMA control/transfer is not implemented. Zero on reset
+    // is an emulator default, not a verified hardware reset value.
+    private var videoDMAPointers = [UInt32](repeating: 0, count: 4)
 
     var interruptLevel: Int { board.interruptLevel }
 
@@ -44,6 +48,7 @@ struct NeXTBus: M68KBus {
 
     mutating func resetDevices() {
         board.reset()
+        videoDMAPointers = [UInt32](repeating: 0, count: 4)
     }
 
     func readByte(at address: UInt32) throws -> UInt8 {
@@ -60,7 +65,11 @@ struct NeXTBus: M68KBus {
     }
 
     func readLong(at address: UInt32) throws -> UInt32 {
-        try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
+        // Only aligned long accesses are supported for this register subset.
+        if (0x0200_4180..<0x0200_4190).contains(address), address & 3 == 0 {
+            return videoDMAPointers[Int((address - 0x0200_4180) / 4)]
+        }
+        return try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
     }
 
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
@@ -79,6 +88,10 @@ struct NeXTBus: M68KBus {
     }
 
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
+        if (0x0200_4180..<0x0200_4190).contains(address), address & 3 == 0 {
+            videoDMAPointers[Int((address - 0x0200_4180) / 4)] = value
+            return
+        }
         try writeWord(UInt16(truncatingIfNeeded: value >> 16), at: address)
         try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
     }
