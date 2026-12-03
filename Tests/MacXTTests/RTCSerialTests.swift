@@ -43,7 +43,7 @@ private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
 // Previous rtcnvram.c: host UTC time in BCD, year as tm_year in decade-overflow form.
 @Test func rtcClockReadsHostTimeAndAcceptsWrites() throws {
     var rtc = RTCSerial()
-    rtc.hostSeconds = { 1_796_304_645 } // 2026-12-03 13:30:45 UTC, a Thursday
+    rtc.seconds = 1_796_304_645 // 2026-12-03 13:30:45 UTC, a Thursday
     rtc.reset()
     rtc.startInterface()
     _ = try rtcByte(0x20, rtc: &rtc)
@@ -61,7 +61,7 @@ private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     rtc.resetInterface()
     _ = try rtcByte(0xA0, rtc: &rtc)
     for value: UInt8 in [0x58, 0x59, 0x23, 0x07, 0x02, 0x07, 0x88] { _ = try rtcByte(value, rtc: &rtc) }
-    rtc.hostSeconds = { 1_796_304_655 }
+    rtc.seconds = 1_796_304_655
     rtc.resetInterface()
     rtc.startInterface()
     _ = try rtcByte(0x20, rtc: &rtc)
@@ -70,13 +70,13 @@ private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     #expect(registers == [0x08, 0x00, 0x00, 0x01, 0x03, 0x07, 0x88])
 
     // 12-hour mode reports 1 PM as $A1.
-    rtc.hostSeconds = { 1_796_304_645 }
+    rtc.seconds = 1_796_304_645
     rtc.reset()
     rtc.startInterface()
     rtc.resetInterface()
     _ = try rtcByte(0xA2, rtc: &rtc)
     _ = try rtcByte(0x81, rtc: &rtc) // 12-hour mode, 1 AM
-    rtc.hostSeconds = { 1_796_304_645 + 12 * 3600 }
+    rtc.seconds = 1_796_304_645 + 12 * 3600
     rtc.resetInterface()
     rtc.startInterface()
     _ = try rtcByte(0x22, rtc: &rtc)

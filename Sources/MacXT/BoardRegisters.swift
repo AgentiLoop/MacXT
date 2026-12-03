@@ -428,6 +428,7 @@ struct BoardRegisters {
     /// One microsecond of device time.
     mutating func advanceMicrosecond() {
         microseconds += 1
+        if microseconds % 1_000_000 == 0 { rtc.seconds += 1 }
         if let deadline = floppyPollDeadline, microseconds >= deadline {
             floppyPollDeadline = nil
             floppyMainStatus = (floppyMainStatus & ~0x0F) | 0x80

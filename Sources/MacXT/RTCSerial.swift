@@ -9,8 +9,11 @@ import Foundation
 ///   day of week, day, month, year in BCD), alarm $28–$2A (write only), status $30,
 ///   clock control $31 and interrupt control $32. Bursts wrap from $32 to $20, and other
 ///   clock addresses read 0 and ignore writes.
-/// - The time is the host's UTC clock plus an offset that guest writes adjust while the
-///   clock runs. It is latched when the serial interface starts, like Previous's.
+/// - The clock starts at the host's UTC time and then counts the machine's own seconds
+///   (`seconds`, advanced by the board), so its rate follows guest time however fast the
+///   emulation runs: the ROM's power-on test times one tick against its delay loop.
+///   Guest writes adjust an offset while the clock runs. The time is latched when the
+///   serial interface starts, like Previous's.
 ///   The year register holds tm_year (years since 1900) in Previous's "decade
 ///   overflow" form, so 2026 reads $C6.
 /// - The chip's interrupt pin is not connected (Previous). The alarm, periodic interrupt,
@@ -49,8 +52,8 @@ struct RTCSerial {
     private var bits = 0
     private var value: UInt8 = 0
 
-    // Seconds since 1970 from the host; replaceable for tests.
-    var hostSeconds: () -> Int = { Int(Date().timeIntervalSince1970) }
+    /// The running clock in seconds since 1970, before the guest's adjustment.
+    var seconds = Int(Date().timeIntervalSince1970)
     private var offset = 0
     private var time = [UInt8](repeating: 0, count: 7)
     private var alarm = [UInt8](repeating: 0, count: 3)
@@ -186,7 +189,7 @@ struct RTCSerial {
     }
 
     private mutating func latchTime() {
-        let seconds = hostSeconds() + offset
+        let seconds = seconds + offset
         let dayCount = Int((Double(seconds) / 86_400).rounded(.down))
         let secondOfDay = seconds - dayCount * 86_400
         // Inverse of days(year:month:day:).
@@ -209,6 +212,6 @@ struct RTCSerial {
         let days = Self.days(year: 1900 + Self.decimal(time[6]), month: Self.decimal(time[5]),
                              day: Self.decimal(time[4]))
         let seconds = days * 86_400 + hourValue() * 3600 + Self.decimal(time[1]) * 60 + Self.decimal(time[0])
-        offset = seconds - hostSeconds()
+        offset = seconds - self.seconds
     }
 }
