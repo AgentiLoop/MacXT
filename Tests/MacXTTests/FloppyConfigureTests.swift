@@ -17,7 +17,7 @@ import Testing
     #expect(board.interruptLevel == 0)
     #expect(try board.readByte(at: 0x0201_4102) == 4)
     #expect(try board.readByte(at: 0x0201_4105) == 0) // no result phase
-    #expect(throws: MachineError.self) { try board.writeByte(3, at: 0x0201_4105) }
+    #expect(throws: MachineError.self) { try board.writeByte(0x08, at: 0x0201_4105) }
     // A completed command permits a fresh CONFIGURE sequence.
     for value: UInt8 in [0x13, 0, 0, 0] { try board.writeByte(value, at: 0x0201_4105) }
     // Disable-poll is not a permanent inhibition of later reset polls.
