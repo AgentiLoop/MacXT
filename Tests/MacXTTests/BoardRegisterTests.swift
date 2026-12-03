@@ -198,6 +198,68 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     #expect(machine.bus.video[0] == 0x1B)
 }
 
+@Test(arguments: CPUModel.allCases) func memoryTimingLanesAndBounds(model: CPUModel) throws {
+    var bus = try NeXTBus(rom: boardTestROM(), model: model)
+    for lane in UInt32(0)..<5 {
+        #expect(try bus.readByte(at: 0x0200_6010 + lane) == 0)
+        try bus.writeByte(UInt8(lane + 1), at: 0x0200_6010 + lane)
+    }
+    #expect(try bus.readLong(at: 0x0200_6010) == 0x0102_0304)
+    #expect(try bus.readByte(at: 0x0200_6014) == 5)
+    try bus.writeLong(0x89AB_CDEF, at: 0x0200_6010)
+    #expect(try bus.readWord(at: 0x0200_6010) == 0x89AB)
+    #expect(try bus.readWord(at: 0x0200_6012) == 0xCDEF)
+    try bus.writeWord(0x1234, at: 0x0200_6012)
+    #expect(try bus.readLong(at: 0x0200_6010) == 0x89AB_1234)
+    #expect(try bus.readByte(at: 0x0200_6014) == 5)
+    for address: UInt32 in [0x0200_600F, 0x0200_6015, 0x8200_6010] {
+        #expect(throws: MachineError.self) { try bus.readByte(at: address) }
+        #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
+    }
+    #expect(throws: MachineError.self) { try bus.readWord(at: 0x0200_6014) }
+    #expect(throws: MachineError.self) { try bus.readLong(at: 0x0200_6012) }
+}
+
+@Test(arguments: CPUModel.allCases) func memoryTimingHostAndGuestReset(model: CPUModel) throws {
+    let machine = try NeXTMachine(rom: boardTestROM(), model: model)
+    for guestReset in [false, true] {
+        try machine.bus.writeLong(.max, at: 0x0200_6010)
+        try machine.bus.writeByte(.max, at: 0x0200_6014)
+        try machine.bus.writeLong(0x1234_5678, at: NeXTBus.ramBase)
+        try machine.bus.writeByte(0x1B, at: NeXTBus.videoBase)
+        if guestReset {
+            try machine.run(instructions: 1) // RESET from boardTestROM.
+            #expect(machine.cpu.programCounter == 0x102)
+        } else {
+            try machine.reset()
+        }
+        for lane in UInt32(0)..<5 {
+            #expect(try machine.bus.readByte(at: 0x0200_6010 + lane) == 0)
+        }
+        #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
+        #expect(machine.bus.video[0] == 0x1B)
+    }
+}
+
+@Test(arguments: CPUModel.allCases) func cpuExecutesMemoryTimingAccesses(model: CPUModel) throws {
+    var rom = boardTestROM()
+    // MOVE.L #$12345678,$02006010; MOVE.B #$9A,$02006014;
+    // MOVE.L $02006010,$04000000; MOVE.B $02006014,$04000004; STOP #$2700.
+    let program: [UInt8] = [
+        0x23, 0xFC, 0x12, 0x34, 0x56, 0x78, 0x02, 0, 0x60, 0x10,
+        0x13, 0xFC, 0, 0x9A, 0x02, 0, 0x60, 0x14,
+        0x23, 0xF9, 0x02, 0, 0x60, 0x10, 0x04, 0, 0, 0,
+        0x13, 0xF9, 0x02, 0, 0x60, 0x14, 0x04, 0, 0, 4,
+        0x4E, 0x72, 0x27, 0
+    ]
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    let machine = try NeXTMachine(rom: rom, model: model)
+    try machine.run(instructions: 10)
+    #expect(machine.instructions == 5 && machine.cpu.isStopped)
+    #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
+    #expect(try machine.bus.readByte(at: NeXTBus.ramBase + 4) == 0x9A)
+}
+
 @Test func cpuExecutesStartupBoardAccesses() throws {
     var rom = boardTestROM()
     // MOVE.L #$12345678,$020C0008; MOVE.L $0200C800,D0; STOP #$2700.
