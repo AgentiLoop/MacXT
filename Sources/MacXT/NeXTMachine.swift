@@ -86,11 +86,11 @@ struct NeXTBus: M68KBus {
         ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * Self.clocksPerMicrosecond
     }
 
-    init(rom: Data, model: CPUModel = .m68040) throws {
+    init(rom: Data, model: CPUModel = .m68040, scsiTarget: SCSITarget? = nil) throws {
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
-        board = BoardRegisters(model: model, rom: self.rom)
+        board = BoardRegisters(model: model, rom: self.rom, scsiTarget: scsiTarget)
         mirrorsDeviceSpace = model == .m68040
     }
 
@@ -319,9 +319,9 @@ final class NeXTMachine {
     private(set) var instructions = 0
     private var previousInterruptLevel = 0
 
-    init(rom: Data, model: CPUModel) throws {
+    init(rom: Data, model: CPUModel, scsiTarget: SCSITarget? = nil) throws {
         self.model = model
-        bus = try NeXTBus(rom: rom, model: model)
+        bus = try NeXTBus(rom: rom, model: model, scsiTarget: scsiTarget)
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
     }
