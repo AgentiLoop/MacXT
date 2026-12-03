@@ -67,11 +67,61 @@ struct SCSITarget {
         blockSize = 512
     }
 
-    private func read(_ range: Range<Int>) -> Data? {
+    private func stored(_ range: Range<Int>) -> Data? {
         guard let file else { return image.subdata(in: range) }
         var data = Data(count: range.count)
         let count = data.withUnsafeMutableBytes { pread(file.descriptor, $0.baseAddress, range.count, off_t(range.lowerBound)) }
         return count == range.count ? data : nil
+    }
+
+    /// The host's time in seconds since 1970, for a guest whose clock chip shows it.
+    ///
+    /// NeXTSTEP 3.3 believes the clock chip at startup only while it is within 90 days of
+    /// the time its root file system was last written (`fs_time` in the superblock). Past
+    /// that it prints "preposterous time in Real Time Clock", takes the file system's
+    /// time and sets the chip to it (kernel mk-171.9, `inittodr` at $040651FC), so a disk
+    /// last written in 1994 holds the clock in 1994. With this set, a read of the root
+    /// superblock returns a minute before it in that field while the stored value is more
+    /// than 60 days away. The image is not changed: the guest stores the field itself the
+    /// next time it writes the superblock.
+    var clockTime: Int?
+    // Where the root file system's superblock starts, according to the disk label; looked
+    // up on the first read and again after the guest writes the label.
+    private var rootSuperblock: Int??
+    private static let superblockTime = 32, superblockMagic = 1372
+
+    /// NeXT disk label in block 0 ("NeXT", "dlV2" or "dlV3"): sector size at 92, front porch
+    /// in sectors at 112, root partition letter at 188 and the partitions, 46 bytes each
+    /// with their base in sectors first, from 190. The superblock is 8192 bytes into the
+    /// partition (NeXTSTEP <nextdev/disk.h>, 4.3BSD <ufs/fs.h>).
+    private func labelledRootSuperblock() -> Int? {
+        guard byteCount >= 512, let label = stored(0..<512),
+              [Data("NeXT".utf8), Data("dlV2".utf8), Data("dlV3".utf8)].contains(label[0..<4]) else { return nil }
+        func long(_ offset: Int) -> Int { Int(Int32(bitPattern: label[offset..<offset + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) })) }
+        let sectorSize = long(92), front = Int(label[112]) << 8 | Int(label[113])
+        let partition = Int(label[188]) - 0x61
+        guard [512, 1024, 2048, 4096].contains(sectorSize), (0..<8).contains(partition) else { return nil }
+        let base = long(190 + partition * 46)
+        guard base >= 0 else { return nil }
+        let start = (front + base) * sectorSize + 8192
+        return start + Self.superblockMagic + 4 <= byteCount ? start : nil
+    }
+
+    private mutating func read(_ range: Range<Int>) -> Data? {
+        guard var data = stored(range) else { return nil }
+        guard let clockTime else { return data }
+        if rootSuperblock == nil { rootSuperblock = .some(labelledRootSuperblock()) }
+        guard let start = rootSuperblock ?? nil, range.lowerBound <= start,
+              start + Self.superblockMagic + 4 <= range.upperBound else { return data }
+        let block = start - range.lowerBound
+        func long(_ offset: Int) -> UInt32 { data[block + offset..<block + offset + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) } }
+        guard long(Self.superblockMagic) == 0x0001_1954 else { return data }
+        if abs(Int(Int32(bitPattern: long(Self.superblockTime))) - clockTime) > 60 * 86_400 {
+            let time = UInt32(truncatingIfNeeded: clockTime - 60)
+            data.replaceSubrange(block + Self.superblockTime..<block + Self.superblockTime + 4,
+                                 with: [UInt8(time >> 24), UInt8(truncatingIfNeeded: time >> 16), UInt8(truncatingIfNeeded: time >> 8), UInt8(truncatingIfNeeded: time)])
+        }
+        return data
     }
 
     /// Stores the next block of the WRITE in progress (Previous scsi_write_sector).
@@ -83,6 +133,7 @@ struct SCSITarget {
             senseLBA = writeLBA
             return false
         }
+        if writeLBA == 0 { rootSuperblock = nil } // a new label
         writeLBA += 1
         return true
     }

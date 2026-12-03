@@ -162,6 +162,9 @@ final class EmulatorSession: ObservableObject {
             var targets: [Int: SCSITarget] = [:]
             if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
             if let cdURL { targets[targets.count] = try SCSITarget(url: cdURL, medium: .disk) }
+            // The clock chip starts at the host's time; see `SCSITarget.clockTime`.
+            let now = Int(Date().timeIntervalSince1970)
+            for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
                                           scsiTargets: targets)
             color = machine.bus.color
