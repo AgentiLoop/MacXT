@@ -245,10 +245,22 @@ trigger the trace exception after successful execution with T0 set. The change i
 trace frames, instruction effects, STOP wakeup, and unchanged earlier-model behavior.
 Three regressions reproduced 378 issues before the fix; all 239 M68K tests now
 pass, along with both builds, 40 MacXT tests including Metal readback and 28 CLI
-checks. Reference: NXP MC68040UM section 8.2.6, printed pages 8-10–8-11,
-PDF indices 222–223, retrieved in this cycle. This completes existing instruction
+checks. Correction (cycle 17): the NXP manual retrieval claimed for cycles 12–16
+has no surviving tool evidence; treat those page references as unverified.
+This completes existing instruction
 behavior, not new opcodes. FPU trace classes remain outside this step. ROM probes
 were not rerun; this does not establish NeXTSTEP boot or custom guest modes.
+
+Cycle 17 (`08b528b`) latches SCR2 byte 3 bit `$80` (non-Turbo "ROM"/local-only)
+instead of faulting. Evidence: Previous `src/sysReg.c` lines 460–473 and
+`src/cpu/memory.c` lines 1075–1081, fetched from the itomato/Previous GitHub mirror
+(HEAD `3c34677`) during this cycle: the bit only toggles a logged local-only flag and
+ROM mapping never changes. This is reference-emulator evidence, not hardware
+documentation. DSP memory enable (`$20`) still faults: Previous toggles DSP memory
+for non-Turbo 68040 boards, and no DSP is modeled. Rev 2.5 v66 on the 68040 now
+runs 4,783 instructions (was 4,742) and stops at PC `$01000150` on an unimplemented
+write to `$02106010`. The 68030 Rev 1.2 probe still reaches the 10-million-instruction
+cap at `$000038B0`. The ROM does not boot yet.
 
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
