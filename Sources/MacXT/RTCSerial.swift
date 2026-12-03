@@ -1,44 +1,81 @@
-/// MC68HC68T1 RAM subset. SCR2 supplies one exchange per falling clock edge.
-/// References: Motorola MC68HC68T1/D address map; Previous rtcnvram.c interface.
-/// Clock/calendar, status/control and bursts crossing the RAM boundary are unsupported.
+import Foundation
+
+/// MC68HC68T1 real-time clock behind the SCR2 serial pins; SCR2 supplies one exchange per
+/// falling clock edge. References: Motorola MC68HC68T1/D address map; Previous
+/// rtcnvram.c 30–460 (old RTC), 784–833 and timing.c 137–153, 243–270. Emulator
+/// evidence, not NeXT hardware documentation.
+/// - Commands $00–$1F/$80–$9F address the 32 RAM bytes. Bursts wrap from $1F to $00.
+/// - Commands $20–$3F/$A0–$BF address the clock: time $20–$26 (seconds, minutes, hours,
+///   day of week, day, month, year in BCD), alarm $28–$2A (write only), status $30,
+///   clock control $31 and interrupt control $32. Bursts wrap from $32 to $20, and other
+///   clock addresses read 0 and ignore writes.
+/// - The time is the host's UTC clock plus an offset that guest writes adjust while the
+///   clock runs. It is latched when the serial interface starts, like Previous's.
+///   The year register holds tm_year (years since 1900) in Previous's "decade
+///   overflow" form, so 2026 reads $C6.
+/// - The chip's interrupt pin is not connected (Previous). The alarm, periodic interrupt,
+///   watchdog and power sense are latched without effect.
 struct RTCSerial {
     // Blank volatile backing is an emulator default, not factory NeXT configuration.
     private var ram = [UInt8](repeating: 0, count: 32)
     private var command: UInt8 = 0
     private var bits = 0
     private var value: UInt8 = 0
-    private var atBoundary = false
 
-    enum Unsupported: Error, CustomStringConvertible {
-        case command(UInt8), burstBoundary
+    // Seconds since 1970 from the host; replaceable for tests.
+    var hostSeconds: () -> Int = { Int(Date().timeIntervalSince1970) }
+    private var offset = 0
+    private var time = [UInt8](repeating: 0, count: 7)
+    private var alarm = [UInt8](repeating: 0, count: 3)
+    private var status: UInt8 = 0
+    private var clockControl: UInt8 = 0x80 // RTC_Reset starts the clock.
+    private var interruptControl: UInt8 = 0
+    private static let start: UInt8 = 0x80
+
+    enum Unsupported: Error, Equatable, CustomStringConvertible {
+        case command(UInt8), powerDown
 
         var description: String {
             switch self {
             case .command(let value): "Unimplemented RTC command: 0x" + String(value, radix: 16)
-            case .burstBoundary: "Unimplemented RTC burst across RAM boundary"
+            case .powerDown: "RTC power down requested"
             }
         }
+    }
+
+    /// RTC_Reset's time check: a year outside 1970–2037 becomes 1988.
+    mutating func reset() {
+        clockControl = Self.start
+        latchTime()
+        if !(70..<138).contains(Self.decimal(time[6])) {
+            time[6] = Self.yearBCD(88)
+            setTime()
+        }
+        resetInterface()
     }
 
     mutating func resetInterface() {
         command = 0
         bits = 0
         value = 0
-        atBoundary = false
+    }
+
+    /// Chip enable rising: the time counter is frozen while the interface is active.
+    mutating func startInterface() {
+        if clockControl & Self.start != 0 { latchTime() }
     }
 
     mutating func exchange(_ input: Bool) throws -> Bool {
         if bits < 8 {
             let next = (command << 1) | (input ? 1 : 0)
-            if bits == 7 && next & 0x7F >= 32 { throw Unsupported.command(next) }
+            // $40–$5F would address RAM beyond the chip's 32 bytes.
+            if bits == 7 && next & 0x60 == 0x40 { throw Unsupported.command(next) }
             command = next
             bits += 1
             return input
         }
-        guard !atBoundary else { throw Unsupported.burstBoundary }
-        let address = Int(command & 0x1F)
         let writing = command & 0x80 != 0
-        if bits == 8 { value = writing ? 0 : ram[address] }
+        if bits == 8 { value = writing ? 0 : read(command & 0x7F) }
         let output: Bool
         if writing {
             value = (value << 1) | (input ? 1 : 0)
@@ -48,11 +85,103 @@ struct RTCSerial {
         }
         bits += 1
         if bits == 16 {
-            if writing { ram[address] = value }
-            atBoundary = address == 31
-            if !atBoundary { command += 1 }
+            if writing { try write(value, to: command & 0x7F) }
+            switch command & 0x7F {
+            case 0x1F: command &= 0x80
+            case 0x32: command = command & 0x80 | 0x20
+            default: command += 1
+            }
             bits = 8
         }
         return output
+    }
+
+    private mutating func read(_ address: UInt8) -> UInt8 {
+        switch address {
+        case 0x00...0x1F: return ram[Int(address)]
+        case 0x20...0x26: return time[Int(address - 0x20)]
+        case 0x30:
+            let result = status & 0x5F
+            status &= 0x04 // reading clears all but power sense
+            return result
+        case 0x31: return clockControl
+        case 0x32: return interruptControl
+        default: return 0
+        }
+    }
+
+    private mutating func write(_ value: UInt8, to address: UInt8) throws {
+        switch address {
+        case 0x00...0x1F: ram[Int(address)] = value
+        case 0x20...0x26:
+            let masks: [UInt8] = [0xFF, 0xFF, 0xBF, 0x07, 0xFF, 0xFF, 0xFF]
+            time[Int(address - 0x20)] = value & masks[Int(address - 0x20)]
+            if clockControl & Self.start != 0 { setTime() }
+        case 0x28...0x2A: alarm[Int(address - 0x28)] = address == 0x2A ? value & 0x3F : value
+        case 0x31:
+            let started = value & ~clockControl & Self.start != 0
+            clockControl = value
+            if started { setTime() }
+        case 0x32:
+            interruptControl = value
+            if value & 0x40 != 0 { throw Unsupported.powerDown } // Previous quits.
+        default: break
+        }
+    }
+
+    // MARK: BCD time
+
+    private static func bcd(_ value: Int) -> UInt8 { UInt8((value / 10 % 10) << 4 | value % 10) }
+    private static func yearBCD(_ value: Int) -> UInt8 { UInt8((value / 10 & 0xF) << 4 | value % 10) }
+    private static func decimal(_ bcd: UInt8) -> Int { Int(bcd >> 4) * 10 + Int(bcd & 0xF) }
+
+    private func hourBCD(_ hour: Int) -> UInt8 {
+        guard time[2] & 0x80 != 0 else { return Self.bcd(hour) } // 24-hour mode
+        let twelve = hour % 12 == 0 ? hour + 12 : hour
+        return twelve > 12 ? Self.bcd(twelve - 12) | 0xA0 : Self.bcd(twelve) | 0x80
+    }
+
+    private func hourValue() -> Int {
+        var hour = time[2]
+        guard hour & 0x80 != 0 else { return Self.decimal(hour) }
+        if hour & 0x1F == 0x12 { hour &= 0xA0 }
+        return Self.decimal(hour & 0x1F) + (hour & 0x20 != 0 ? 12 : 0)
+    }
+
+    /// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm).
+    private static func days(year: Int, month: Int, day: Int) -> Int {
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yearOfEra = y - era * 400
+        let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146_097 + dayOfEra - 719_468
+    }
+
+    private mutating func latchTime() {
+        let seconds = hostSeconds() + offset
+        let dayCount = Int((Double(seconds) / 86_400).rounded(.down))
+        let secondOfDay = seconds - dayCount * 86_400
+        // Inverse of days(year:month:day:).
+        let shifted = dayCount + 719_468
+        let era = (shifted >= 0 ? shifted : shifted - 146_096) / 146_097
+        let dayOfEra = shifted - era * 146_097
+        let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        let monthIndex = (5 * dayOfYear + 2) / 153
+        let day = dayOfYear - (153 * monthIndex + 2) / 5 + 1
+        let month = monthIndex < 10 ? monthIndex + 3 : monthIndex - 9
+        let year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0)
+        let weekday = ((dayCount % 7) + 7 + 4) % 7 // 1970-01-01 was a Thursday; Sunday = 0
+        time = [Self.bcd(secondOfDay % 60), Self.bcd(secondOfDay / 60 % 60), hourBCD(secondOfDay / 3600),
+                Self.bcd(weekday + 1), Self.bcd(day), Self.bcd(month), Self.yearBCD(year - 1900)]
+    }
+
+    /// Timing_SetUnixTimeStruct: the clock now reads the time registers' date.
+    private mutating func setTime() {
+        let days = Self.days(year: 1900 + Self.decimal(time[6]), month: Self.decimal(time[5]),
+                             day: Self.decimal(time[4]))
+        let seconds = days * 86_400 + hourValue() * 3600 + Self.decimal(time[1]) * 60 + Self.decimal(time[0])
+        offset = seconds - hostSeconds()
     }
 }

@@ -24,19 +24,67 @@ private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     }
 }
 
-@Test func rtcBurstAndUnsupportedCommands() throws {
+@Test func rtcBurstWrapsAndRejectsMissingRAM() throws {
     var rtc = RTCSerial()
     _ = try rtcByte(0x80, rtc: &rtc)
     for value in UInt8(0)..<32 { _ = try rtcByte(value ^ 0xA5, rtc: &rtc) }
-    #expect(throws: RTCSerial.Unsupported.self) { try rtc.exchange(false) }
+    _ = try rtcByte(0x11, rtc: &rtc) // wraps to $00
     rtc.resetInterface()
     _ = try rtcByte(0, rtc: &rtc)
-    for value in UInt8(0)..<32 { #expect(try rtcByte(0xFF, rtc: &rtc) == value ^ 0xA5) }
-    #expect(throws: RTCSerial.Unsupported.self) { try rtc.exchange(false) }
-    for command in UInt16(0)...255 where command & 0x7F >= 32 {
+    #expect(try rtcByte(0xFF, rtc: &rtc) == 0x11)
+    for value in UInt8(1)..<32 { #expect(try rtcByte(0xFF, rtc: &rtc) == value ^ 0xA5) }
+    #expect(try rtcByte(0xFF, rtc: &rtc) == 0x11)
+    for command in UInt16(0)...255 where command & 0x60 == 0x40 {
         rtc.resetInterface()
         #expect(throws: RTCSerial.Unsupported.self) { try rtcByte(UInt8(command), rtc: &rtc) }
     }
+}
+
+// Previous rtcnvram.c: host UTC time in BCD, year as tm_year in decade-overflow form.
+@Test func rtcClockReadsHostTimeAndAcceptsWrites() throws {
+    var rtc = RTCSerial()
+    rtc.hostSeconds = { 1_796_304_645 } // 2026-12-03 13:30:45 UTC, a Thursday
+    rtc.reset()
+    rtc.startInterface()
+    _ = try rtcByte(0x20, rtc: &rtc)
+    var registers: [UInt8] = []
+    for _ in 0..<7 { registers.append(try rtcByte(0, rtc: &rtc)) }
+    #expect(registers == [0x45, 0x30, 0x13, 0x05, 0x03, 0x12, 0xC6])
+    rtc.resetInterface()
+    _ = try rtcByte(0x30, rtc: &rtc)
+    #expect(try rtcByte(0, rtc: &rtc) == 0)    // status: MC68HC68T1, nothing pending
+    #expect(try rtcByte(0, rtc: &rtc) == 0x80) // clock control: started
+    #expect(try rtcByte(0, rtc: &rtc) == 0)    // interrupt control
+    #expect(try rtcByte(0, rtc: &rtc) == 0x45) // burst wraps from $32 to $20
+
+    // Set 1988-07-02 23:59:58 (year 88), then let ten host seconds pass.
+    rtc.resetInterface()
+    _ = try rtcByte(0xA0, rtc: &rtc)
+    for value: UInt8 in [0x58, 0x59, 0x23, 0x07, 0x02, 0x07, 0x88] { _ = try rtcByte(value, rtc: &rtc) }
+    rtc.hostSeconds = { 1_796_304_655 }
+    rtc.resetInterface()
+    rtc.startInterface()
+    _ = try rtcByte(0x20, rtc: &rtc)
+    registers = []
+    for _ in 0..<7 { registers.append(try rtcByte(0, rtc: &rtc)) }
+    #expect(registers == [0x08, 0x00, 0x00, 0x01, 0x03, 0x07, 0x88])
+
+    // 12-hour mode reports 1 PM as $A1.
+    rtc.hostSeconds = { 1_796_304_645 }
+    rtc.reset()
+    rtc.startInterface()
+    rtc.resetInterface()
+    _ = try rtcByte(0xA2, rtc: &rtc)
+    _ = try rtcByte(0x81, rtc: &rtc) // 12-hour mode, 1 AM
+    rtc.hostSeconds = { 1_796_304_645 + 12 * 3600 }
+    rtc.resetInterface()
+    rtc.startInterface()
+    _ = try rtcByte(0x22, rtc: &rtc)
+    #expect(try rtcByte(0, rtc: &rtc) == 0xA1)
+
+    rtc.resetInterface()
+    _ = try rtcByte(0xB2, rtc: &rtc)
+    #expect(throws: RTCSerial.Unsupported.powerDown) { try rtcByte(0x40, rtc: &rtc) }
 }
 
 @Test func rtcPartialWritesAreDiscarded() throws {

@@ -198,9 +198,12 @@ struct BoardRegisters {
                 var readback = value
                 if value & 1 == 0 {
                     rtc.resetInterface()
-                } else if systemControl2[2] & 2 != 0 && value & 2 == 0 {
-                    let bit = try rtc.exchange(value & 4 != 0)
-                    readback = (value & ~4) | (bit ? 4 : 0)
+                } else {
+                    if systemControl2[2] & 1 == 0 { rtc.startInterface() }
+                    if systemControl2[2] & 2 != 0 && value & 2 == 0 {
+                        let bit = try rtc.exchange(value & 4 != 0)
+                        readback = (value & ~4) | (bit ? 4 : 0)
+                    }
                 }
                 systemControl2[2] = readback
                 return
@@ -263,7 +266,7 @@ struct BoardRegisters {
         brightness = [UInt8](repeating: 0, count: 4)
         optical.reset(interrupts: &interruptStatus)
         systemControl2 = [UInt8](repeating: 0, count: 4)
-        rtc.resetInterface() // Battery-backed RAM survives a board reset.
+        rtc.reset() // Battery-backed RAM survives a board reset.
         kms.reset()
         dma.reset()
         interruptStatus = 0
