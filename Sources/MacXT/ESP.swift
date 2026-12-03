@@ -48,10 +48,9 @@ struct ESP {
         return flushPending
     }
 
-    /// Count decrements when the device byte enters DMA staging, not when RAM is
-    /// written. Both DMA gates must be enabled; disabling one pauses the transfer.
-    mutating func dmaByte() -> UInt8? {
-        guard dmaActive, dmaControl & 0x18 == 0x18, counter > 0,
+    /// Count decrements on device consumption, not on the later RAM write.
+    private mutating func transferByte() -> UInt8? {
+        guard dmaActive, counter > 0,
               phase == 1, let reply, dataOffset < reply.data.count else { return nil }
         let byte = reply.data[reply.data.startIndex + dataOffset]
         dataOffset += 1
@@ -60,7 +59,19 @@ struct ESP {
         return byte
     }
 
+    mutating func dmaByte() -> UInt8? {
+        guard dmaControl & 0x10 != 0 else { return nil }
+        // Bytes already prefetched into the ESP FIFO have already consumed count.
+        if !fifo.isEmpty && (dmaActive || command.current == 0x90) { return fifo.removeFirst() }
+        return transferByte()
+    }
+
     mutating func dmaServiceComplete(filledBurst: Bool, interrupts: inout UInt32) {
+        // A DMA-bit command can run through the CPU-visible FIFO while the board
+        // DMA mode is off (Previous esp_dma_write_memory). The ROM uses this path.
+        if dmaControl & 0x10 == 0 {
+            while fifo.count < 16, let byte = transferByte() { fifo.append(byte) }
+        }
         if filledBurst {
             // Previous labels this status-state toggle a guess, not hardware evidence.
             dmaStatus = (dmaStatus & 0x3F) | (dmaStatus & 0xC0 == 0x40 ? 0xC0 : 0x40)
@@ -110,7 +121,13 @@ struct ESP {
         switch Self.register(address)! {
         case 0x00: return UInt8(truncatingIfNeeded: counter)
         case 0x01: return UInt8(truncatingIfNeeded: counter >> 8)
-        case 0x02: return fifo.isEmpty ? 0 : fifo.removeFirst()
+        case 0x02:
+            if !fifo.isEmpty { return fifo.removeFirst() }
+            if dmaControl & 0x10 == 0, let byte = transferByte() {
+                dmaServiceComplete(filledBurst: false, interrupts: &interrupts)
+                return byte
+            }
+            return 0
         case 0x03: return command.current
         case 0x04: return (status & 0xF8) | (phase & 7)
         case 0x05:
