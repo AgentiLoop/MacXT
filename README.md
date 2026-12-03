@@ -482,6 +482,37 @@ Next is SCSI target/image support. The supplied NeXTSTEP33 folder contains
 `user.iso`, `developer.iso` and `3.3_Moto_Boot_Disk.img`; none is attached or modified
 by this change. NeXTSTEP still does not boot.
 
+Cycle 29 adds a **read-only SCSI image command target** (`SCSITarget.swift`), not
+an attached controller device yet. It supports TEST UNIT READY, standard INQUIRY,
+READ CAPACITY(10), READ(6), READ(10), and fixed-format REQUEST SENSE. WRITE(6/10)
+returns DATA PROTECT; unsupported commands, invalid fields/LUNs and out-of-range
+reads return CHECK CONDITION. Disk images use 512-byte sectors and CD-ROM images
+2048-byte sectors. Images must be nonempty and aligned to their selected sector size.
+No host file writes are performed. This deliberately bounded command subset omits
+MODE SENSE, START/STOP, writable media, transport phases and timing.
+
+Command fields/status codes were checked against Previous `src/scsi.c` (helpers
+198–222, inquiry 133–148, request sense 690–729, command dispatch 856–943). Unlike
+Previous's 22-byte sense reply, this target uses 18 bytes and consumes pending sense
+on REQUEST SENSE. Its SCSI-1 zero allocation default returns four bytes.
+
+Six new tests cover synthetic images, CDB validation, allocation lengths, count-zero
+semantics, last-sector/overflow boundaries, sense reset, write protection and file
+readback. With `MACXT_SCSI_MEDIA=/path/to/NeXTSTEP33 swift test --filter scsi`, the
+optional external-media test checked blocks 0, 16 and the last block against direct
+file reads for both supplied images:
+- `user.iso`: 182,652 blocks of 2,048 bytes.
+- `developer.iso`: 196,988 blocks of 2,048 bytes.
+Both begin with `dlV3`; offset 32,768 begins `FE ED FA CE`, not an ISO9660 PVD.
+The media were read without mounting or modifying them.
+
+**Integration boundary:** ESP still has no attached target, so this does not change
+ROM boot behavior. Next connect the target to ESP selection/data/status/message
+phases, SCSI DMA and explicit image attachment, then probe the ROM. M68K was not
+changed: this step supplies machine I/O, not a demonstrated missing CPU instruction.
+NeXTSTEP boot and custom guest display modes remain unverified.
+
+
 
 
 The implementation is intentionally incomplete: device
