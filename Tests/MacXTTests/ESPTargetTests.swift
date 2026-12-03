@@ -186,23 +186,29 @@ func espTargetSuppliedMediaPIOReadback() throws {
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_DIAG_ROM"] != nil &&
-              ProcessInfo.processInfo.environment["MACXT_SCSI_MEDIA"] != nil))
-func espTargetROMDiagnostic() throws {
+              ProcessInfo.processInfo.environment["MACXT_SCSI_MEDIA"] != nil), arguments: [false, true])
+func espTargetROMDiagnostic(disk: Bool) throws {
     let env = ProcessInfo.processInfo.environment
     let target = try SCSITarget(url: URL(fileURLWithPath: env["MACXT_SCSI_MEDIA"]!)
-        .appendingPathComponent("user.iso"), medium: env["MACXT_DIAG_DISK"] == "1" ? .disk : .cdROM)
+        .appendingPathComponent("user.iso"), medium: disk ? .disk : .cdROM)
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: env["MACXT_DIAG_ROM"]!)),
                                  model: .m68040, scsiTarget: target)
     var reachedDMA = false
     var completedDMA = false
     var dmaStart: UInt32 = 0
     var loggedCompletion = false
+    var acceptedTypes = [UInt8]()
+    var bootingDisk = false
+    var noDisk = false
+    var enteredRAM = false
     do {
         for _ in 0..<100_000_000 {
             let pc = machine.cpu.programCounter
             if pc == 0x0100_AF7C {
                 let pointer = machine.cpu.registerSnapshot.address[0]
-                print("ROM INQUIRY acceptance: type=\(try machine.bus.readByte(at: pointer)), result=\(machine.cpu.registerSnapshot.data[0])")
+                let type = try machine.bus.readByte(at: pointer)
+                acceptedTypes.append(type)
+                print("ROM INQUIRY acceptance (disk=\(disk)): type=\(type), result=\(machine.cpu.registerSnapshot.data[0])")
             }
             if pc == 0x0100_6770 || pc == 0x0100_685A {
                 let sp = machine.cpu.registerSnapshot.address[7]
@@ -213,9 +219,13 @@ func espTargetROMDiagnostic() throws {
                     if byte == 0 { break }
                     bytes.append(byte)
                 }
-                print("ROM \(machine.instructions): \(String(decoding: bytes, as: UTF8.self).debugDescription)")
+                let text = String(decoding: bytes, as: UTF8.self)
+                bootingDisk = bootingDisk || text.contains("booting SCSI target")
+                noDisk = noDisk || text.contains("no SCSI disk")
+                print("ROM disk=\(disk) \(machine.instructions): \(text.debugDescription)")
             }
             try machine.run(instructions: 1)
+            if bootingDisk && (0x0400_0000..<0x0800_0000).contains(machine.cpu.programCounter) { enteredRAM = true }
             if !reachedDMA, try machine.bus.readByte(at: 0x0201_4003) == 0x90 {
                 reachedDMA = true
                 dmaStart = try machine.bus.readLong(at: 0x0200_4010)
@@ -234,10 +244,12 @@ func espTargetROMDiagnostic() throws {
         }
     } catch ESP.Unsupported.command(let command) {
         print("Attached ROM stopped at \(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16)), ESP=$\(String(command, radix: 16))")
-        #expect(command != 0x90)
+        Issue.record("Unexpected unsupported ESP command \(command)")
     } catch {
-        print("Attached ROM stopped at \(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16)): \(error)")
+        Issue.record("Attached ROM stopped at \(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16)): \(error)")
     }
     print("ROM DMA reached=\(reachedDMA), completed=\(completedDMA), instructions=\(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16))")
     #expect(reachedDMA && completedDMA) // Transport progress, not successful OS boot.
+    #expect(!acceptedTypes.isEmpty && acceptedTypes.allSatisfy { $0 == (disk ? 0 : 5) })
+    #expect(disk ? (bootingDisk && enteredRAM && !noDisk) : (noDisk && !bootingDisk))
 }
