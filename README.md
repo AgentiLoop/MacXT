@@ -2,6 +2,27 @@
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
 
+### Shared CPU update (cycle 44)
+
+M68K commit `feaa61f` completes a missing MC68040 FRESTORE null-frame case:
+only the version byte must be zero; the undefined size byte is ignored
+(`../M68K/Sources/M68K/MC68040.swift:749–757`). NXP's MC68040UM,
+Figure 9-10(b), page 9-41, was retrieved and visually checked after implementation.
+Earlier citation markers in this cycle were unsupported.
+
+Three new regressions cover all 256 size-byte values with indirect and
+postincrement addressing, FPU reset and subsequent FSAVE, privilege checks,
+and rejection of unknown nonzero versions
+(`../M68K/Tests/M68KTests/FRestoreNullFrameTests.swift:6–89`). Before the fix,
+the null-frame regression failed with 11,475 assertions; all 244 M68K tests
+now pass. Both packages build; 122 external-enabled MacXT tests and 50 CLI
+checks pass. This extends an existing instruction, not a new opcode, and adds
+no machine-specific CPU behavior.
+
+The 150-million-instruction diagnostic still reports target 1/LUN 0 pending
+and two returning timeout callbacks. NeXTSTEP boot remains unverified; no
+boot improvement or custom guest display support is claimed. Metal is unchanged.
+
 ### Shared CPU update (cycle 43)
 
 M68K commit `6dc2ae0` corrects MC68040 floating-point branch T0 tracing:
