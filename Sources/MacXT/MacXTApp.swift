@@ -21,9 +21,30 @@ struct MacXTEntry {
             let model = args.firstIndex(of: "--cpu").flatMap { index in
                 args.indices.contains(index + 1) ? CPUModel(rawValue: args[index + 1]) : nil
             } ?? .m68040
+            let mediaFlags = args.indices.filter { args[$0] == "--scsi-disk" || args[$0] == "--scsi-cdrom" }
+            guard mediaFlags.count <= 1 else {
+                print("Specify only one of --scsi-disk or --scsi-cdrom (one target at ID 0)")
+                Foundation.exit(1)
+            }
+            var target: SCSITarget?
+            if let index = mediaFlags.first {
+                guard args.indices.contains(index + 1), !args[index + 1].hasPrefix("--") else {
+                    print("\(args[index]) requires an image path")
+                    Foundation.exit(1)
+                }
+                let medium: SCSITarget.Medium = args[index] == "--scsi-disk" ? .disk : .cdROM
+                do {
+                    target = try SCSITarget(url: URL(fileURLWithPath: args[index + 1]), medium: medium)
+                } catch {
+                    print("SCSI image load failed: \(error)")
+                    Foundation.exit(1)
+                }
+                print("Read-only SCSI ID 0: \(medium == .disk ? "disk" : "CD-ROM"), \(target!.blockCount) blocks of \(target!.blockSize) bytes")
+            }
             let machine: NeXTMachine
             do {
-                machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model)
+                machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model,
+                                         scsiTarget: target)
             } catch {
                 print("ROM load failed: \(error)")
                 Foundation.exit(1)
