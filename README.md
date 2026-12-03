@@ -2,6 +2,21 @@
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
 
+### Current boot investigation (cycle 42)
+
+The 150-million-instruction diagnostic now checks the outer wait as well as the
+returning event-counter delay. Late samples show the pending flag still set for
+SCSI target 1, LUN 0; the controller timeout callback at `$0408A654` was called
+and returned twice after 140 million instructions. At its first sampled entry,
+no board interrupt was pending and ESP status was `$03`.
+
+Temporary selection tracing observed INQUIRY selections for absent IDs 1–6,
+then TEST UNIT READY for absent ID 1. That tracing and guest binary dumps were
+removed; the bounded regression remains in `Tests/MacXTTests/DiskBootTests.swift`.
+Why the request stays pending after timeout handling is not yet established.
+This is a diagnostic improvement, not a boot fix. No M68K instructions, Metal
+rendering, or guest display modes changed in this cycle.
+
 ## Build and run
 
 Requires macOS 14+, Swift 6, Metal, and the sibling `../M68K` Swift package.
