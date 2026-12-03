@@ -111,9 +111,21 @@ recursive BKPT replacement remains an explicit diagnostic, and bus-cycle timing 
 not modeled. Implementation/tests are committed through `926247e`; API and limitations
 are documented through `88937bc` in M68K. References: Motorola M68000PM page 4-53
 and MC68040UM section 7.5.2, page 7-35, verified from NXP-hosted manuals.
-All 223 M68K tests, 30 MacXT tests (including Metal GPU readback), and 24 synthetic
+All 223 M68K tests, 35 MacXT tests (including Metal GPU readback), and 24 synthetic
 CLI checks passed. Both ROM probes retain the blockers reported above; this generic
 CPU addition does not establish NeXTSTEP boot or add guest display modes.
+
+Monochrome memory-write functions now combine each two-bit pixel independently.
+RAM aliases occupy `$10000000–$1FFFFFFF` in four 64-MiB windows; VRAM aliases
+start at `$0C000000/$0D000000/$0E000000/$0F000000`, each bounded to 256 KiB.
+The four operations are rounded product, saturated sum, rounded destination times
+inverse source, and rounded union. Alias reads return all ones for function zero
+and zero for the other functions, not the backing memory contents. Byte/word/long
+writes update backing RAM/VRAM, preserved across host and guest RESET.
+Exhaustive byte-pair tests, bank/boundary tests, four-CPU execution and Metal readback
+cover this functional model. Timing, color/turbo profiles and hardware bus behavior
+at aperture-crossing accesses remain unverified. December 3, 2026 ROM probes retain
+both blockers above. M68K was unchanged in this machine-specific cycle.
 
 Next step: investigate the write to `$02012004` or ROM-overlay semantics. The BKPT
 gap was reproduced with synthetic CPU tests, not identified as a ROM boot blocker.
@@ -147,5 +159,9 @@ RTC serial RAM follows Previous `src/rtcnvram.c` lines 168–228 and `src/sysReg
 lines 274–299. Unlike that reference's wrap behavior, MacXT explicitly rejects
 bursts past byte 31. This validates the reference-emulator protocol subset, not
 physical bus timing or factory NVRAM contents.
-The implementation is intentionally incomplete: memory-write-function aliases, device
+Memory-write functions follow Previous `src/cpu/memory.c` lines 52–60 and 554–730:
+address apertures, pixel truth tables and alias read/write behavior. These were
+retrieved and checked against the implementation; this is reference-emulator evidence,
+not independent physical-hardware verification.
+The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
