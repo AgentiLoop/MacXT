@@ -36,6 +36,9 @@ struct NeXTBus: M68KBus {
     // Pointer storage only; DMA control/transfer is not implemented. Zero on reset
     // is an emulator default, not a verified hardware reset value.
     private var videoDMAPointers = [UInt32](repeating: 0, count: 4)
+    // Previous src/cpu/memory.c 1161–1172: every machine except the 68030 NeXT
+    // Computer maps the 128 KiB device bank again at $02100000 (BMAP boards).
+    private let mirrorsDeviceSpace: Bool
 
     var interruptLevel: Int { board.interruptLevel }
 
@@ -44,6 +47,12 @@ struct NeXTBus: M68KBus {
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
         board = BoardRegisters(model: model)
+        mirrorsDeviceSpace = model == .m68040
+    }
+
+    /// The device-bank address a mirrored access reaches; other addresses are unchanged.
+    private func deviceAddress(_ address: UInt32) -> UInt32 {
+        mirrorsDeviceSpace && (0x0210_0000..<0x0212_0000).contains(address) ? address - 0x0010_0000 : address
     }
 
     mutating func resetDevices() {
@@ -88,7 +97,8 @@ struct NeXTBus: M68KBus {
         if (Self.ramBase..<0x0800_0000).contains(address) { return ram[Int(address - Self.ramBase)] }
         if (Self.videoBase..<0x0B04_0000).contains(address) { return video[Int(address - Self.videoBase)] }
         if let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
-        if board.contains(address) { return try board.readByte(at: address) }
+        let device = deviceAddress(address)
+        if board.contains(device) { return try board.readByte(at: device) }
         throw MachineError.unmapped(address, write: false)
     }
 
@@ -98,8 +108,9 @@ struct NeXTBus: M68KBus {
 
     func readLong(at address: UInt32) throws -> UInt32 {
         // Only aligned long accesses are supported for this register subset.
-        if (0x0200_4180..<0x0200_4190).contains(address), address & 3 == 0 {
-            return videoDMAPointers[Int((address - 0x0200_4180) / 4)]
+        let device = deviceAddress(address)
+        if (0x0200_4180..<0x0200_4190).contains(device), device & 3 == 0 {
+            return videoDMAPointers[Int((device - 0x0200_4180) / 4)]
         }
         return try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
     }
@@ -115,7 +126,8 @@ struct NeXTBus: M68KBus {
             try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
             return
         }
-        if board.contains(address) { try board.writeByte(value, at: address); return }
+        let device = deviceAddress(address)
+        if board.contains(device) { try board.writeByte(value, at: device); return }
         throw MachineError.unmapped(address, write: true)
     }
 
@@ -125,8 +137,9 @@ struct NeXTBus: M68KBus {
     }
 
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
-        if (0x0200_4180..<0x0200_4190).contains(address), address & 3 == 0 {
-            videoDMAPointers[Int((address - 0x0200_4180) / 4)] = value
+        let device = deviceAddress(address)
+        if (0x0200_4180..<0x0200_4190).contains(device), device & 3 == 0 {
+            videoDMAPointers[Int((device - 0x0200_4180) / 4)] = value
             return
         }
         try writeWord(UInt16(truncatingIfNeeded: value >> 16), at: address)
