@@ -74,6 +74,7 @@ struct NeXTBus: M68KBus {
 
     /// Advances device time by one instruction and runs device events that fall due.
     mutating func tick() throws {
+        try board.scsiIO(ram: &ram)
         clocks += Self.clocksPerInstruction
         while clocks >= microsecondDue {
             microsecondDue += Self.clocksPerMicrosecond
