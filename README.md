@@ -705,5 +705,33 @@ floppy-device access. The sibling package remains clean at `369b45f`; this does 
 establish complete CPU semantics. Metal and custom guest resolutions are unchanged.
 GUI attachment, writable storage, host input and custom guest modes remain unfinished.
 
+### Cycle 35 — Disconnected floppy DOR/reset
+
+`5235712` adds DOR readback (motor bits clear without drives), reset-edge handling,
+a one-shot poll interrupt after 1,000,000 emulated microseconds, SRA interrupt
+status and empty-FIFO acknowledgement. External and machine reset clear DOR,
+release the interrupt and cancel pending polling while preserving MSR. Timing uses
+the existing instruction-derived device clock, not cycle-accurate hardware timing.
+`6672d2c` tests the deadline, non-reset writes, cancellation, masking, acknowledgement,
+aliases, reset preservation and absent-controller errors.
+
+Reference source was actually retrieved during final verification: itomato/Previous
+`src/floppy.c` lines 156–190, 233–246 and 747–825, plus `src/includes/sysReg.h`
+lines 21–28 and 58. Earlier citation markers in this cycle were unsupported and
+must not be treated as evidence. This is reference-emulator comparison, not hardware
+validation. Command execution, data-rate selection and floppy DMA/media remain absent.
+
+The disk diagnostic (`1c914ac`) passes the previous DOR-write boundary and now
+requires **write $02014104, PC $040819C4** (data-rate select). The full run reached
+this boundary after **111,595,904 instructions**; counts vary. **NeXTSTEP boot is
+not verified.** Build passed; **107 tests passed** with external ROM/media/boot
+diagnostics in 168.349 seconds, and **50 CLI checks passed**.
+
+**No M68K instructions changed this cycle.** The reproduced blocker is a device
+register, not a demonstrated generic CPU defect. The sibling remains clean at
+`369b45f`; this does not establish complete CPU correctness. Metal and guest display
+modes were not changed. Next investigate data-rate-select/reset behavior; GUI media
+attachment, writable storage, input and custom guest resolutions remain unfinished.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
