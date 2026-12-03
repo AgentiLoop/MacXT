@@ -224,6 +224,10 @@ struct NeXTBus: M68KBus {
             try board.writeKMSData(value) // One command per long write (Previous ioMem.c IoMem_lput).
             return
         }
+        if (0x0200_F000..<0x0201_0000).contains(device), device & 0xF == 4 {
+            try board.writePrinterData(value)
+            return
+        }
         try writeWord(UInt16(truncatingIfNeeded: value >> 16), at: address)
         try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
     }

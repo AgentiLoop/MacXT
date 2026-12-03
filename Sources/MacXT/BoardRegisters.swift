@@ -28,6 +28,7 @@ struct BoardRegisters {
     private var dma = DMAController()
     private var esp: ESP
     private var ethernet = Ethernet()
+    private var printer = Printer()
     // BMAP data register ($020C0034) bits 31 and 28 both set select the twisted-pair
     // transceiver, both clear thin wire (Previous bmap.c 120–130). No twisted-pair
     // network is attached, so that selection disconnects Ethernet loopback.
@@ -48,7 +49,7 @@ struct BoardRegisters {
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
-        case dspStart, remoteInterrupt, dspMemory, opticalFloppySelect
+        case remoteInterrupt, opticalFloppySelect
 
         var description: String {
             if case .opticalFloppySelect = self { return "Unimplemented optical control: floppy select" }
@@ -56,9 +57,7 @@ struct BoardRegisters {
         }
         private var selfName: String {
             switch self {
-            case .dspStart: "DSP start"
             case .remoteInterrupt: "remote interrupt"
-            case .dspMemory: "DSP memory enable"
             case .opticalFloppySelect: "optical/floppy select"
             }
         }
@@ -98,7 +97,9 @@ struct BoardRegisters {
             || (0x0200_6010..<0x0200_6015).contains(address)
             || (0x0201_0000..<0x0201_0004).contains(address)
             || OpticalController.register(address) != nil
+            || (0x0200_8000..<0x0200_A000).contains(address)
             || (0x0200_E000..<0x0200_F000).contains(address)
+            || Printer.register(address) != nil
             || SCC.contains(address)
             || Self.floppyRegister(address) != nil
             || ESP.register(address) != nil
@@ -145,6 +146,15 @@ struct BoardRegisters {
             case 6: return 0x41
             default: throw MachineError.unmapped(address, write: false)
             }
+        }
+        if (0x0200_8000..<0x0200_A000).contains(address) {
+            // DSP56001 host port, eight bytes repeating (Previous ioMemTabNEXT.c 182–190,
+            // decode mask $1E007). No DSP is emulated: these are the values Previous
+            // src/dsp/dsp.c 920–1060 returns for DSP_TYPE_NONE (ICR, CVR, ISR, IVR, data).
+            return [0x7F, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0][Int(address & 7)]
+        }
+        if let register = Printer.register(address) {
+            return printer.readByte(register, interrupts: &interruptStatus)
         }
         if ESP.register(address) != nil {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
@@ -273,6 +283,12 @@ struct BoardRegisters {
             }
             throw MachineError.unmapped(address, write: true)
         }
+        // Host-port writes reach no DSP (Previous DSP_*_Write with DSP_TYPE_NONE).
+        if (0x0200_8000..<0x0200_A000).contains(address) { return }
+        if let register = Printer.register(address) {
+            try printer.writeByte(value, register: register, interrupts: &interruptStatus)
+            return
+        }
         if ESP.register(address) != nil {
             try esp.writeByte(value, at: address, interrupts: &interruptStatus)
             return
@@ -319,7 +335,8 @@ struct BoardRegisters {
             let lane = Int(address - 0x0200_D000)
             // Unsupported device activation must not latch configuration.
             if lane == 0 {
-                if value & 0x80 != 0 { throw UnsupportedControl.dspStart }
+                // Bits $80–$08 start/reset the DSP and set its DMA modes (Previous
+                // sysReg.c 364–395). No DSP is emulated, so they are only latched.
                 if value & 0x04 != 0 { throw UnsupportedControl.remoteInterrupt }
                 let changed = UInt32((systemControl2[0] ^ value) & 3)
                 interruptStatus = (interruptStatus & ~changed) | (UInt32(value) & changed)
@@ -342,7 +359,8 @@ struct BoardRegisters {
                 // Bit $80 (SCR2_ROM): Previous src/sysReg.c 460–473 (itomato mirror
                 // 3c34677) only latches the inverted non-Turbo "local only" state;
                 // its memory.c 1075–1081 ROM mapping never changes. Latched here too.
-                if value & 0x20 != 0 { throw UnsupportedControl.dspMemory }
+                // Bits $40 (DSP interrupt level) and $20 (DSP memory, sysReg.c 475–505)
+                // act on the DSP only; with none emulated they are latched as well.
             }
             systemControl2[lane] = value
             return
@@ -362,6 +380,11 @@ struct BoardRegisters {
     /// Aligned long write to the KMS data register ($0200E004, aliased every 16 bytes).
     mutating func writeKMSData(_ value: UInt32) throws {
         try kms.writeData(value, interrupts: &interruptStatus)
+    }
+
+    /// Aligned long write to the printer data register ($0200F004, aliased every 16 bytes).
+    mutating func writePrinterData(_ value: UInt32) throws {
+        try printer.writeData(value, interrupts: &interruptStatus)
     }
 
     /// 32-bit DMA controller register access; `address` is a device-bank address.
@@ -435,6 +458,7 @@ struct BoardRegisters {
         interruptStatus = 0
         scc.reset(interrupts: &interruptStatus)
         esp.reset(interrupts: &interruptStatus)
+        printer.reset(interrupts: &interruptStatus)
         ethernet.reset(interrupts: &interruptStatus)
         twistedPairSelected = false
         interruptMask = 0
