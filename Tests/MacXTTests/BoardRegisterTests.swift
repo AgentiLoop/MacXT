@@ -53,7 +53,8 @@ private func boardTestROM() -> Data {
 @Test func boardMappingRemainsBounded() throws {
     var bus = try NeXTBus(rom: boardTestROM())
     for address: UInt32 in [0x0200_BFFF, 0x0200_C004, 0x0200_C7FF, 0x0200_C804,
-                           0x0200_D000, 0x020B_FFFF, 0x020C_0040, 0x820C_0020] {
+                           0x0200_D000, 0x020B_FFFF, 0x020C_0040, 0x820B_FFFF,
+                           0x820C_0040, 0x8200_C000] {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
     }
