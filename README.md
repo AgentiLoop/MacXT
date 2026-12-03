@@ -872,5 +872,31 @@ custom guest resolutions remain unfinished. No parity folders were supplied.
 
 
 
+### Cycle 41 — Distinguish repeated delays from a stalled timer
+
+`d127c7d` instruments the supplied guest's loop at `$0409F592` and its exit at
+`$0409F5DA` in `Tests/MacXTTests/DiskBootTests.swift`. The diagnostic now checks
+that delays return repeatedly after 140 million instructions, samples the elapsed
+value and comparison threshold, verifies the event-counter byte addresses, and
+prints a bounded frame-chain sample. These are asset-specific test hooks, not
+machine behavior or general guest symbol identification.
+
+The full 150-million-instruction run observed **1,214,257 loop iterations and
+8,608 exits**, including **1,584 exits after 140 million instructions**. Three
+late exits had D0=1003 and A0=1001; A1–A4 addressed `$0211A003` through `$0211A000`.
+The sampled return addresses were `$040146BA`, `$04014564`, `$0401381E`,
+`$04013496`, `$0401A718`. Counts vary between runs. Thus this is not one permanently
+stuck invocation of the observed delay loop. The outer caller's reason for
+repeated delays remains unknown; investigate `$040146BA` next. This does not
+establish successful boot or rule out CPU/device defects elsewhere.
+
+Build/diff check passed; **122 external-enabled tests passed** in 221.927 seconds
+and **50 CLI checks passed**. **NeXTSTEP boot is NOT verified.** No production
+CPU or device behavior changed. No missing CPU instruction was demonstrated, so
+none was added to M68K; sibling status was clean at `369b45f`. Metal and custom
+guest resolutions were unchanged. No parity folders were supplied. Evidence for
+this cycle is local instruction/register traces and executed tests, not a claimed
+external reference retrieval.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
