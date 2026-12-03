@@ -7,6 +7,9 @@ struct BoardRegisters {
     // Previous ioMemTabNEXT.c exposes five byte latches; no cycle timing is modeled.
     // Zero on reset is a deterministic emulator default, not a verified hardware value.
     private var memoryTiming = [UInt8](repeating: 0, count: 5)
+    // Previous ioMemTabNEXT.c: four-byte brightness storage, no display side effects.
+    // Zero on reset is an emulator default; physical brightness semantics are unverified.
+    private var brightness = [UInt8](repeating: 0, count: 4)
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
@@ -57,6 +60,7 @@ struct BoardRegisters {
             || (0x0200_7000..<0x0200_7004).contains(address)
             || (0x0200_7800..<0x0200_7804).contains(address)
             || (0x0200_6010..<0x0200_6015).contains(address)
+            || (0x0201_0000..<0x0201_0004).contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -64,6 +68,8 @@ struct BoardRegisters {
     func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
         switch address {
+        case 0x0201_0000..<0x0201_0004:
+            return brightness[Int(address - 0x0201_0000)]
         case 0x0200_6010..<0x0200_6015:
             return memoryTiming[Int(address - 0x0200_6010)]
         case 0x0200_7000..<0x0200_7004:
@@ -87,6 +93,9 @@ struct BoardRegisters {
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
         switch address {
+        case 0x0201_0000..<0x0201_0004:
+            brightness[Int(address - 0x0201_0000)] = value
+            return
         case 0x0200_6010..<0x0200_6015:
             memoryTiming[Int(address - 0x0200_6010)] = value
             return
@@ -135,6 +144,7 @@ struct BoardRegisters {
     mutating func reset() {
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
+        brightness = [UInt8](repeating: 0, count: 4)
         systemControl2 = [UInt8](repeating: 0, count: 4)
         rtc.resetInterface() // Battery-backed RAM survives a board reset.
         interruptStatus = 0
