@@ -18,9 +18,31 @@ private func floppyROM() -> Data {
     #expect(try bus.readByte(at: 0x0201_41D8) == 0x04) // mask $1E12F ignores bits 4, 6, 7
     try bus.writeByte(0xE0, at: 0x0201_4108)          // select, reset, eject: no drive
     #expect(try bus.readByte(at: 0x0201_4108) == 0x04)
-    // The 82077 is present on 68040 cubes but not modeled yet.
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0201_4104) }
+    // The present 82077 exposes cold registers; command execution remains unsupported.
+    #expect(try bus.readByte(at: 0x0201_4104) == 0)
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0201_4109) }
+}
+
+@Test func floppyColdRegistersAndAliases() throws {
+    var bus = try NeXTBus(rom: floppyROM(), model: .m68040)
+    let registers: [(UInt32, UInt8)] = [(0, 0x02), (1, 0xC0), (2, 0), (3, 3), (4, 0), (6, 0x41), (7, 0), (8, 4)]
+    for (offset, expected) in registers {
+        for base: UInt32 in [0x0201_4100, 0x0211_4100, 0x0201_41D0] {
+            #expect(try bus.readByte(at: base + offset) == expected)
+        }
+    }
+    #expect(try bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
+    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0201_4105) }
+    for offset: UInt32 in 0...7 {
+        #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: 0x0201_4100 + offset) }
+    }
+    try bus.writeByte(0xE0, at: 0x0201_4108)
+    for (offset, expected) in registers {
+        #expect(try bus.readByte(at: 0x0201_4100 + offset) == expected)
+    }
+    let machine = try NeXTMachine(rom: floppyROM(), model: .m68040)
+    try machine.reset()
+    #expect(try machine.bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
 }
 
 @Test(arguments: [CPUModel.m68000, .m68020, .m68030])
