@@ -88,19 +88,28 @@ struct MacXTEntry {
 struct MacXTApp: App {
     var body: some Scene {
         WindowGroup("MacXT") { EmulatorView() }
-            .defaultSize(width: 1120, height: 930)
+            .defaultSize(width: 1140, height: 940)
     }
 }
 
+/// The window's machine: its ROM and disk images, the emulation thread and the picture.
+/// `--rom PATH`, `--hd PATH` (writable hard disk image, SCSI ID 0) and `--cd PATH`
+/// (read-only image, the next ID) on the command line choose the files and start at once.
 @MainActor
 final class EmulatorSession: ObservableObject {
     @Published var model: CPUModel = .m68040
-    @Published var status = "Load a non-turbo NeXT ROM. Device emulation is not yet complete."
+    @Published var status = "Choose a non-turbo NeXT ROM and disk images, then Start."
     @Published var running = false
-    @Published var loaded = false
-    @Published var pixels = [UInt8](repeating: 255, count: NeXTBus.videoWidth * NeXTBus.videoHeight * 4)
+    @Published var captured = false
+    @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed } }
+    @Published var romURL: URL?
+    @Published var hardDiskURL: URL?
+    @Published var cdURL: URL?
     let renderer: MetalDisplay?
-    private var machine: NeXTMachine?
+    private var emulator: Emulator?
+    private weak var view: GuestView?
+    private var shownVideo: [UInt8] = []
+    private var frames = 0
 
     init() {
         do {
@@ -110,93 +119,119 @@ final class EmulatorSession: ObservableObject {
             renderer = nil
             status = "Metal initialization failed: \(error)"
         }
+        let arguments = CommandLine.arguments
+        func path(after flag: String) -> URL? {
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+            return URL(fileURLWithPath: arguments[index + 1])
+        }
+        romURL = path(after: "--rom")
+        hardDiskURL = path(after: "--hd")
+        cdURL = path(after: "--cd")
+        if romURL != nil { start() }
     }
 
-    func loadROM() {
-        running = false
+    func attach(_ view: GuestView) {
+        self.view = view
+        view.onInput = { [weak self] input in self?.emulator?.send(input) }
+        view.onCaptureChange = { [weak self] captured in self?.captured = captured }
+    }
+
+    func choose(_ title: String, in folder: String) -> URL? {
         let panel = NSOpenPanel()
-        panel.title = "Choose a 64 or 128 KiB non-turbo NeXT ROM"
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/NeXTROMS")
+        panel.title = title
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folder)
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            machine = try NeXTMachine(rom: Data(contentsOf: url), model: model)
-            loaded = true
-            refresh("Loaded \(url.lastPathComponent)")
-        } catch {
-            machine = nil
-            loaded = false
-            status = String(describing: error)
-        }
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
-    func reset() {
+    /// Builds the machine from the chosen files and starts it. The hard disk takes SCSI
+    /// ID 0 and the read-only image the next ID, so an installed hard disk is the startup disk.
+    func start() {
+        guard let romURL else { return }
+        emulator?.stop()
+        emulator = nil
         running = false
-        do { try machine?.reset(); refresh("CPU reset (RAM retained)") }
-        catch { status = String(describing: error) }
-    }
-
-    func advance(_ count: Int) {
-        guard let machine else { return }
         do {
-            try machine.run(instructions: count)
-            if machine.cpu.isStopped { running = false }
-            refresh(machine.cpu.isStopped ? "CPU stopped; interrupt devices not implemented" : "Paused/running diagnostic execution")
+            var targets: [Int: SCSITarget] = [:]
+            if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
+            if let cdURL { targets[targets.count] = try SCSITarget(url: cdURL, medium: .disk) }
+            let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, scsiTargets: targets)
+            let emulator = Emulator(machine: machine)
+            emulator.limitsSpeed = limitsSpeed
+            emulator.start()
+            self.emulator = emulator
+            running = true
+            status = "Started \(romURL.lastPathComponent)"
         } catch {
-            running = false
-            refresh("Halted: \(error)")
+            status = "Could not start: \(error)"
         }
     }
 
-    private func refresh(_ message: String) {
-        guard let machine else { return }
-        pixels = machine.bus.rgbaFrame()
-        status = String(format: "%@ | %d instructions | PC $%08X", message, machine.instructions, machine.cpu.programCounter)
+    func togglePause() {
+        guard let emulator else { return }
+        emulator.isPaused.toggle()
+        running = !emulator.isPaused
+    }
+
+    func reset() { emulator?.reset() }
+
+    /// Called 60 times a second: shows the guest's picture when it changed.
+    func refresh() {
+        guard let emulator else { return }
+        let snapshot = emulator.latest()
+        if snapshot.video != shownVideo {
+            shownVideo = snapshot.video
+            renderer?.upload(NeXTBus.rgba(video: snapshot.video))
+            if let view { view.setNeedsDisplay(view.bounds) }
+        }
+        frames += 1
+        guard frames % 20 == 0 || snapshot.failure != nil else { return }
+        let state = snapshot.failure.map { "Halted: \($0)" } ?? (running ? "Running" : "Paused")
+        let next = String(format: "%@ | %d million instructions | PC $%08X", state,
+                          snapshot.instructions / 1_000_000, snapshot.programCounter)
+        if next != status { status = next }
     }
 }
 
 struct EmulatorView: View {
     @StateObject private var session = EmulatorSession()
-    @State private var outputSize = "1120 × 832"
-    private let tick = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
+    private let tick = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 8) {
             HStack {
                 Picker("CPU", selection: $session.model) {
                     ForEach(CPUModel.allCases) { model in Text(model.rawValue).tag(model) }
-                }.frame(width: 150).disabled(session.loaded)
-                Button("Load ROM…") { session.loadROM() }
-                Button("Reset") { session.reset() }.disabled(!session.loaded)
-                Button("Step") { session.advance(1) }.disabled(!session.loaded || session.running)
-                Button(session.running ? "Pause" : "Run") { session.running.toggle() }.disabled(!session.loaded)
+                }.frame(width: 130)
+                Button(session.romURL?.lastPathComponent ?? "ROM…") {
+                    if let url = session.choose("Choose a 64 or 128 KiB non-turbo NeXT ROM", in: "Downloads") { session.romURL = url }
+                }
+                Button(session.hardDiskURL?.lastPathComponent ?? "Hard Disk…") {
+                    if let url = session.choose("Choose a hard disk image (it will be written to)", in: "Documents") { session.hardDiskURL = url }
+                }
+                Button(session.cdURL?.lastPathComponent ?? "CD Image…") {
+                    if let url = session.choose("Choose an installation image (read only)", in: "Downloads") { session.cdURL = url }
+                }
+                Button("Start") { session.start() }.disabled(session.romURL == nil)
+                Button(session.running ? "Pause" : "Resume") { session.togglePause() }
+                Button("Reset") { session.reset() }
+                Toggle("Real speed", isOn: $session.limitsSpeed)
                 Spacer()
-                Picker("Host size", selection: $outputSize) {
-                    Text("1024 × 768").tag("1024 × 768")
-                    Text("1120 × 832").tag("1120 × 832")
-                    Text("1440 × 1080").tag("1440 × 1080")
-                    Text("1920 × 1080").tag("1920 × 1080")
-                }.frame(width: 220)
             }
-            if let renderer = session.renderer {
-                MetalScreen(renderer: renderer, pixels: session.pixels)
-                    .frame(minWidth: 640, minHeight: 475)
+            if session.renderer != nil {
+                MetalScreen(session: session)
+                    .aspectRatio(CGFloat(NeXTBus.videoWidth) / CGFloat(NeXTBus.videoHeight), contentMode: .fit)
+                    .frame(minWidth: 560, minHeight: 416)
             } else {
                 ContentUnavailableView("Metal unavailable", systemImage: "display.trianglebadge.exclamationmark")
             }
-            Text(session.status).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            Text(session.status + (session.captured ? " | Esc releases the mouse" : " | Click the screen to use the mouse and keyboard"))
+                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Guest: 1120 × 832 monochrome. Host resizing does not change the guest video mode. 68000/68020 are experimental CPU selections. NeXTSTEP boot is not yet supported.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .padding(10)
-        .onReceive(tick) { _ in if session.running { session.advance(1000) } }
-        .onChange(of: outputSize) { _, size in
-            let dimensions = size.components(separatedBy: " × ").compactMap(Double.init)
-            if dimensions.count == 2 {
-                NSApplication.shared.keyWindow?.setContentSize(NSSize(width: dimensions[0] + 20, height: dimensions[1] + 100))
-            }
-        }
+        .onReceive(tick) { _ in session.refresh() }
+        .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
 }

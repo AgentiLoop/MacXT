@@ -109,22 +109,153 @@ enum DisplayError: Error {
     case resource(String)
 }
 
-struct MetalScreen: NSViewRepresentable {
-    let renderer: MetalDisplay
-    let pixels: [UInt8]
+/// The guest's screen, keyboard and mouse. A click captures the pointer, which then moves
+/// the guest's; Escape releases it. Keys go to the guest while the view has the focus.
+final class GuestView: MTKView {
+    var onInput: ((Emulator.Input) -> Void)?
+    var onCaptureChange: ((Bool) -> Void)?
+    private(set) var captured = false
+    private var remainder = CGPoint.zero
+    private var modifiers: UInt8 = 0
+    private var tracking: NSTrackingArea?
 
-    func makeNSView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: renderer.device)
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect,
+                                                         .enabledDuringMouseDrag], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
+                                                   name: NSWindow.didResignKeyNotification, object: window)
+        }
+    }
+
+    @objc private func windowResignedKey(_ notification: Notification) { releaseInput() }
+
+    /// NeXT key codes by macOS virtual key code (codes as in Previous's keymap.c).
+    private static let keyCodes: [UInt16: UInt8] = [
+        0: 0x39, 1: 0x3A, 2: 0x3B, 3: 0x3C, 4: 0x40, 5: 0x3D, 6: 0x31, 7: 0x32, 8: 0x33, 9: 0x34, 11: 0x35,
+        12: 0x42, 13: 0x43, 14: 0x44, 15: 0x45, 16: 0x47, 17: 0x48, 18: 0x4A, 19: 0x4B, 20: 0x4C, 21: 0x4D,
+        22: 0x4F, 23: 0x50, 24: 0x1C, 25: 0x1F, 26: 0x4E, 27: 0x1D, 28: 0x1E, 29: 0x20, 30: 0x04, 31: 0x07,
+        32: 0x46, 33: 0x05, 34: 0x06, 35: 0x08, 36: 0x2A, 37: 0x2D, 38: 0x3F, 39: 0x2B, 40: 0x3E, 41: 0x2C,
+        42: 0x03, 43: 0x2E, 44: 0x30, 45: 0x37, 46: 0x36, 47: 0x2F, 48: 0x41, 49: 0x38, 50: 0x26, 51: 0x1B,
+        53: 0x49, 123: 0x09, 124: 0x10, 125: 0x0F, 126: 0x16,
+        65: 0x0C, 67: 0x25, 69: 0x15, 75: 0x28, 76: 0x0D, 78: 0x24, 81: 0x27, 82: 0x0B, 83: 0x11, 84: 0x17,
+        85: 0x14, 86: 0x12, 87: 0x18, 88: 0x13, 89: 0x21, 91: 0x22, 92: 0x23,
+    ]
+
+    /// The seven modifier bits of a NeXT keyboard record: control, left and right shift,
+    /// left and right command, left and right alternate (Option). Caps Lock acts as shift.
+    private static func guestModifiers(_ flags: NSEvent.ModifierFlags) -> UInt8 {
+        // The low device-dependent bits of the flags name the left and right keys in this order.
+        let sides = UInt8(flags.rawValue & 0x7E)
+        var bits: UInt8 = flags.contains(.control) ? 0x01 : 0
+        if flags.contains(.shift) { bits |= sides & 0x06 != 0 ? sides & 0x06 : 0x02 }
+        if flags.contains(.capsLock) { bits |= 0x02 }
+        if flags.contains(.command) { bits |= sides & 0x18 != 0 ? sides & 0x18 : 0x08 }
+        if flags.contains(.option) { bits |= sides & 0x60 != 0 ? sides & 0x60 : 0x20 }
+        return bits
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 && captured { releaseInput(); return }
+        guard !event.isARepeat, let code = Self.keyCodes[event.keyCode] else { return }
+        onInput?(.key(code, modifiers: Self.guestModifiers(event.modifierFlags), down: true))
+    }
+
+    override func keyUp(with event: NSEvent) {
+        guard let code = Self.keyCodes[event.keyCode] else { return }
+        onInput?(.key(code, modifiers: Self.guestModifiers(event.modifierFlags), down: false))
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        let next = Self.guestModifiers(event.modifierFlags)
+        guard next != modifiers else { return }
+        // A modifier on its own is a record with key code 0 (Previous Keymap_KeyDown/KeyUp).
+        onInput?(.key(0, modifiers: next, down: next & ~modifiers != 0))
+        modifiers = next
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Command-Q stays the host's Quit; other Command keys go to the guest while it has
+        // the focus. AppKit reports no release for them, so the key is tapped.
+        guard window?.firstResponder === self, event.modifierFlags.contains(.command), event.keyCode != 12,
+              let code = Self.keyCodes[event.keyCode] else { return false }
+        let bits = Self.guestModifiers(event.modifierFlags)
+        onInput?(.key(code, modifiers: bits, down: true))
+        onInput?(.key(code, modifiers: bits, down: false))
+        return true
+    }
+
+    private func move(_ event: NSEvent) {
+        guard captured, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = min(bounds.width / CGFloat(NeXTBus.videoWidth), bounds.height / CGFloat(NeXTBus.videoHeight))
+        remainder.x += event.deltaX / scale
+        remainder.y += event.deltaY / scale
+        let dx = Int(remainder.x), dy = Int(remainder.y)
+        remainder.x -= CGFloat(dx)
+        remainder.y -= CGFloat(dy)
+        if dx != 0 || dy != 0 { onInput?(.move(dx: dx, dy: dy)) }
+    }
+
+    override func mouseMoved(with event: NSEvent) { move(event) }
+    override func mouseDragged(with event: NSEvent) { move(event) }
+    override func rightMouseDragged(with event: NSEvent) { move(event) }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        if !captured {
+            guard window?.isKeyWindow == true, CGAssociateMouseAndMouseCursorPosition(0) == .success else { return }
+            captured = true
+            remainder = .zero
+            NSCursor.hide()
+            flagsChanged(with: event)
+            onCaptureChange?(true)
+            return // The capturing click is not sent to the guest.
+        }
+        onInput?(.button(left: true, down: true))
+    }
+
+    override func mouseUp(with event: NSEvent) { if captured { onInput?(.button(left: true, down: false)) } }
+    override func rightMouseDown(with event: NSEvent) { if captured { onInput?(.button(left: false, down: true)) } }
+    override func rightMouseUp(with event: NSEvent) { if captured { onInput?(.button(left: false, down: false)) } }
+
+    func releaseInput() {
+        guard captured else { return }
+        captured = false
+        CGAssociateMouseAndMouseCursorPosition(1)
+        NSCursor.unhide()
+        onInput?(.button(left: true, down: false))
+        onInput?(.button(left: false, down: false))
+        if modifiers != 0 { onInput?(.key(0, modifiers: 0, down: false)) }
+        modifiers = 0
+        onCaptureChange?(false)
+    }
+}
+
+struct MetalScreen: NSViewRepresentable {
+    let session: EmulatorSession
+
+    func makeNSView(context: Context) -> GuestView {
+        let view = GuestView(frame: .zero, device: session.renderer?.device)
         view.colorPixelFormat = .bgra8Unorm
         view.clearColor = MTLClearColorMake(0, 0, 0, 1)
-        view.delegate = renderer
+        view.delegate = session.renderer
         view.isPaused = true
         view.enableSetNeedsDisplay = true
+        session.attach(view)
         return view
     }
 
-    func updateNSView(_ view: MTKView, context: Context) {
-        renderer.upload(pixels)
-        view.setNeedsDisplay(view.bounds)
-    }
+    func updateNSView(_ view: GuestView, context: Context) {}
 }
