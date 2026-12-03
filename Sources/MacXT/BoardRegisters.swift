@@ -22,6 +22,7 @@ struct BoardRegisters {
     private var scc = SCC()
     private var dma = DMAController()
     private var esp: ESP
+    private var ethernet = Ethernet()
     // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
     // decode mask $1E12F (Previous src/floppy.c 880–903, 1213–1355, ioMemTabNEXT.c
     // 272–282, itomato 3c34677). No floppy drive is connected. Bit $40 of a control
@@ -84,6 +85,7 @@ struct BoardRegisters {
             || SCC.contains(address)
             || Self.floppyRegister(address) != nil
             || ESP.register(address) != nil
+            || Ethernet.register(address) != nil
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -110,6 +112,7 @@ struct BoardRegisters {
         if ESP.register(address) != nil {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
         }
+        if Ethernet.register(address) != nil { return ethernet.readByte(at: address) }
         switch address {
         case 0x0200_E000..<0x0200_F000:
             return kms.readByte(at: address, interrupts: &interruptStatus)
@@ -157,6 +160,10 @@ struct BoardRegisters {
         }
         if ESP.register(address) != nil {
             try esp.writeByte(value, at: address, interrupts: &interruptStatus)
+            return
+        }
+        if Ethernet.register(address) != nil {
+            ethernet.writeByte(value, at: address, interrupts: &interruptStatus)
             return
         }
         switch address {
@@ -258,6 +265,7 @@ struct BoardRegisters {
         interruptStatus = 0
         scc.reset(interrupts: &interruptStatus)
         esp.reset(interrupts: &interruptStatus)
+        ethernet.reset(interrupts: &interruptStatus)
         interruptMask = 0
     }
 }

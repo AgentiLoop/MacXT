@@ -233,7 +233,7 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     try bus.writeWord(0x1234, at: 0x0200_6012)
     #expect(try bus.readLong(at: 0x0200_6010) == 0x89AB_1234)
     #expect(try bus.readByte(at: 0x0200_6014) == 5)
-    for address: UInt32 in [0x0200_600F, 0x0200_6015, 0x8200_6010] {
+    for address: UInt32 in [0x0200_6015, 0x0200_601F, 0x8200_6010] { // $0200600F is Ethernet
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
     }
