@@ -60,6 +60,60 @@ private func dmaTarget(_ count: Int = 512) throws -> SCSITarget {
 }
 
 @Test(arguments: CPUModel.allCases)
+func scsiDMATransferPadDiscardsTail(model: CPUModel) throws {
+    var host = try DMAHost(target: dmaTarget(7680), model: model)
+    try host.select([0x28, 0, 0, 0, 0, 0, 0, 0, 15, 0])
+    try host.configure(count: 7240, limit: 7680)
+    try host.ticks(453)
+    #expect(try host.read(4) == 0x91) // count exhausted, target still has DATA IN
+    #expect(try host.read(5) == 0x10)
+    // Flush the eight staged bytes, then ensure pad never feeds the enabled DMA.
+    try host.write(0x20, 0x3C)
+    try host.ticks(1)
+    try host.write(0x20, 0x3C)
+    try host.ticks(1)
+    let next = try host.bus.readLong(at: 0x0200_4010)
+    #expect(next == host.buffer + 7240)
+    for offset: UInt32 in 7240..<7680 { try host.bus.writeByte(0xA5, at: host.buffer + offset) }
+    for expected in [UInt8(0x91), UInt8(0x83)] {
+        try host.write(0, 0)
+        try host.write(1, 1)
+        try host.write(3, 0x98)
+        try host.ticks(1)
+        #expect(try host.read(4) == expected)
+        #expect(try host.read(7) == 0)
+        #expect(try host.bus.readLong(at: 0x0200_4010) == next)
+        if expected == 0x91 { #expect(try host.read(5) == 0x10) }
+    }
+    #expect(try host.read(0) == 72 && host.read(1) == 0)
+    #expect(try host.bytes(7240) == Data((0..<7240).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
+    #expect(try host.bytes(440, offset: 7240) == Data(repeating: 0xA5, count: 440))
+    try host.complete()
+}
+
+@Test func scsiTransferPadZeroCountAndInvalidPhase() throws {
+    var host = try DMAHost(target: dmaTarget(65536))
+    try host.select([8, 0, 0, 0, 128, 0])
+    try host.write(0x20, 0x20)
+    try host.write(0, 0)
+    try host.write(1, 0)
+    try host.write(3, 0x98) // zero encodes 65,536, and does not require board DMA mode
+    #expect(try host.read(4) == 0x93)
+    #expect(try host.read(0) == 0 && host.read(1) == 0)
+    #expect(try host.read(7) == 0)
+    try host.complete()
+    try host.write(3, 0x98) // disconnected
+    #expect(try host.read(5) == 0x40)
+    try host.select([0, 0, 0, 0, 0, 0]) // connected, but STATUS not DATA IN
+    try host.write(3, 0x98)
+    #expect(try host.read(5) == 0x40)
+    try host.write(3, 2)
+    try host.write(3, 0)
+    #expect(try host.read(0) == 0 && host.read(1) == 0)
+    #expect(try host.read(4) & 0x90 == 0)
+}
+
+@Test(arguments: CPUModel.allCases)
 func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     var host = try DMAHost(target: dmaTarget(), model: model)
     try host.select([8, 0, 0, 0, 1, 0])
