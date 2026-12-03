@@ -6,6 +6,14 @@ enum CPUModel: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// A guest bus error (/BERR or /TEA); the CPU library takes the bus-error exception.
+struct NeXTBusError: M68KAccessFault, Equatable {
+    let address: UInt32
+    let write: Bool
+    var faultAddress: UInt32 { address }
+    var faultIsWrite: Bool { write }
+}
+
 enum MachineError: Error, CustomStringConvertible {
     case invalidROM(Int)
     case unmapped(UInt32, write: Bool)
@@ -39,6 +47,11 @@ struct NeXTBus: M68KBus {
     // Previous src/cpu/memory.c 1161–1172: every machine except the 68030 NeXT
     // Computer maps the 128 KiB device bank again at $02100000 (BMAP boards).
     private let mirrorsDeviceSpace: Bool
+    // NBIC at $02020000–$0202FFFF, Previous src/nbic.c 29–36 and 146–244 (itomato
+    // HEAD 3c34677), mapped on every non-Station machine (src/cpu/memory.c 1189–1193).
+    // Zero after reset is an emulator default; nbic.c defines no reset value.
+    private var nbicControl: UInt32 = 0
+    private var nbicID: UInt32 = 0
 
     var interruptLevel: Int { board.interruptLevel }
 
@@ -58,6 +71,8 @@ struct NeXTBus: M68KBus {
     mutating func resetDevices() {
         board.reset()
         videoDMAPointers = [UInt32](repeating: 0, count: 4)
+        nbicControl = 0
+        nbicID = 0
     }
 
     // Previous src/cpu/memory.c: non-turbo monochrome MWF apertures. Decode only
@@ -99,6 +114,10 @@ struct NeXTBus: M68KBus {
         if let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
         let device = deviceAddress(address)
         if board.contains(device) { return try board.readByte(at: device) }
+        if (0x0202_0000..<0x0202_0004).contains(address) {
+            return UInt8(truncatingIfNeeded: nbicControl >> ((3 - (address & 3)) * 8))
+        }
+        if (0x0202_0004..<0x0203_0000).contains(address) { throw NeXTBusError(address: address, write: false) }
         throw MachineError.unmapped(address, write: false)
     }
 
@@ -128,6 +147,13 @@ struct NeXTBus: M68KBus {
         }
         let device = deviceAddress(address)
         if board.contains(device) { try board.writeByte(value, at: device); return }
+        if (0x0202_0000..<0x0202_0008).contains(address) {
+            let shift = (3 - (address & 3)) * 8
+            let merged = { (old: UInt32) in old & ~(0xFF << shift) | UInt32(value) << shift }
+            if address < 0x0202_0004 { nbicControl = merged(nbicControl) } else { nbicID = merged(nbicID) }
+            return
+        }
+        if (0x0202_0008..<0x0203_0000).contains(address) { throw NeXTBusError(address: address, write: true) }
         throw MachineError.unmapped(address, write: true)
     }
 
