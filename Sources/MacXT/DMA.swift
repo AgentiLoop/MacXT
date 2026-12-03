@@ -224,12 +224,19 @@ struct DMAController {
         if channels[channel].csr & Self.singleUpdate != 0 {
             channels[channel].current[0] = channels[channel].current[2]
             channels[channel].current[1] = channels[channel].current[3]
+            if turbo { channels[channel].saved[0] = channels[channel].current[0] }
             channels[channel].csr &= ~Self.singleUpdate
         } else {
             channels[channel].csr &= ~Self.enable
         }
         interrupts |= Self.layout[channel].interrupt
     }
+
+    /// Turbo boards: the last received frame's end modulo 16 (Ethernet register 7), and
+    /// the receive channel's saved limit, which they read at $02004050
+    /// (Previous dma.c 851–861, 1180–1183, ioMemTabTurbo.c 53).
+    private(set) var ethernetSavedNibble: UInt8 = 0
+    var ethernetSavedLimit: UInt32 { channels[Self.ethernetReceive].saved[1] }
 
     /// dma_enet_read_memory: appends next..limit (without its flag bits) to `buffer`,
     /// up to 64 KiB. Nil when the channel is disabled; true when the limit carried EOP.
@@ -272,6 +279,15 @@ struct DMAController {
         }
         if position == packet.count {
             channels[channel].saved[1] = channels[channel].current[0]
+            if turbo {
+                // The next pointer moves on to the next 16-byte boundary unless chaining.
+                let nibble = channels[channel].current[0] % 16
+                ethernetSavedNibble = UInt8(nibble)
+                if channels[channel].csr & Self.singleUpdate == 0 {
+                    channels[channel].current[0] -= nibble
+                    if channels[channel].current[0] < channels[channel].current[1] { channels[channel].current[0] += 16 }
+                }
+            }
             if endOfChain { channels[channel].current[0] |= Self.beginningOfPacket }
         }
         ethernetInterrupt(channel, interrupts: &interrupts)

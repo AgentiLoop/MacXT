@@ -20,7 +20,7 @@ struct MacXTEntry {
             let model = args.firstIndex(of: "--cpu").flatMap { index in
                 args.indices.contains(index + 1) ? CPUModel(rawValue: args[index + 1]) : nil
             } ?? .m68040
-            let machineType: MachineType = args.contains("--color") ? .colorStation : .cube
+            let machineType = MachineType(color: args.contains("--color"), turbo: args.contains("--turbo"))
             let mediaFlags = args.indices.filter { args[$0] == "--scsi-disk" || args[$0] == "--scsi-cdrom" }
             guard mediaFlags.count <= 1 else {
                 print("Specify only one of --scsi-disk or --scsi-cdrom (one target at ID 0)")
@@ -44,7 +44,7 @@ struct MacXTEntry {
             let machine: NeXTMachine
             do {
                 machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model,
-                                         machine: machineType, turbo: args.contains("--turbo"),
+                                         machine: machineType,
                                          scsiTargets: target.map { [0: $0] } ?? [:])
             } catch {
                 print("ROM load failed: \(error)")
@@ -96,12 +96,13 @@ struct MacXTApp: App {
 /// The window's machine: its ROM and disk images, the emulation thread and the picture.
 /// `--rom PATH`, `--hd PATH` (writable hard disk image, SCSI ID 0) and `--cd PATH`
 /// (read-only image, the next ID) on the command line choose the files and start at once;
-/// `--color` makes the machine a NeXTstation Color.
+/// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
+/// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
 @MainActor
 final class EmulatorSession: ObservableObject {
     @Published var model: CPUModel = .m68040
     @Published var machine: MachineType = .cube
-    @Published var status = "Choose a non-turbo NeXT ROM and disk images, then Start."
+    @Published var status = "Choose a NeXT ROM (Rev 3.x for the Turbo machines) and disk images, then Start."
     @Published var running = false
     @Published var captured = false
     @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed } }
@@ -112,6 +113,7 @@ final class EmulatorSession: ObservableObject {
     private var emulator: Emulator?
     private var shownFrame = -1
     private var color = false
+    private var turbo = false
     private var frames = 0
 
     init() {
@@ -131,7 +133,7 @@ final class EmulatorSession: ObservableObject {
         romURL = path(after: "--rom")
         hardDiskURL = path(after: "--hd")
         cdURL = path(after: "--cd")
-        if arguments.contains("--color") { machine = .colorStation }
+        machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         if romURL != nil { start() }
     }
 
@@ -163,6 +165,7 @@ final class EmulatorSession: ObservableObject {
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
                                           scsiTargets: targets)
             color = machine.bus.color
+            turbo = machine.bus.turbo
             shownFrame = -1
             let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
@@ -190,7 +193,7 @@ final class EmulatorSession: ObservableObject {
         let snapshot = emulator.latest()
         if snapshot.frame != shownFrame {
             shownFrame = snapshot.frame
-            renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color))
+            renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo))
         }
         frames += 1
         guard frames % 20 == 0 || snapshot.failure != nil else { return }
@@ -212,9 +215,9 @@ struct EmulatorView: View {
                 }.frame(width: 130)
                 Picker("Machine", selection: $session.machine) {
                     ForEach(MachineType.allCases) { machine in Text(machine.rawValue).tag(machine) }
-                }.labelsHidden().frame(width: 170)
+                }.labelsHidden().frame(width: 210)
                 Button(session.romURL?.lastPathComponent ?? "ROM…") {
-                    if let url = session.choose("Choose a 64 or 128 KiB non-turbo NeXT ROM", in: "Downloads") { session.romURL = url }
+                    if let url = session.choose("Choose a 64 or 128 KiB NeXT ROM (Rev 3.x for the Turbo machines)", in: "Downloads") { session.romURL = url }
                 }
                 Button(session.hardDiskURL?.lastPathComponent ?? "Hard Disk…") {
                     if let url = session.choose("Choose a hard disk image (it will be written to)", in: "Documents") { session.hardDiskURL = url }

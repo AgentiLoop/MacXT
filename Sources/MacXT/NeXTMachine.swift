@@ -7,11 +7,19 @@ enum CPUModel: String, CaseIterable, Identifiable {
 }
 
 /// The board a 68040 runs on; the other CPUs always use the cube's monochrome board.
-/// Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor. Each has a turbo
-/// counterpart, chosen separately.
+/// Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor, each with and without
+/// bTurbo. The turbo boards need a turbo ROM (Rev 3.x). There is no color cube: a cube
+/// gets color from a NeXTdimension board, which is not modeled.
 enum MachineType: String, CaseIterable, Identifiable {
     case cube = "NeXTcube", colorStation = "NeXTstation Color"
+    case cubeTurbo = "NeXTcube Turbo", colorStationTurbo = "NeXTstation Turbo Color"
     var id: String { rawValue }
+    var isColor: Bool { self == .colorStation || self == .colorStationTurbo }
+    var isTurbo: Bool { self == .cubeTurbo || self == .colorStationTurbo }
+
+    init(color: Bool, turbo: Bool) {
+        self = color ? (turbo ? .colorStationTurbo : .colorStation) : (turbo ? .cubeTurbo : .cube)
+    }
 }
 
 /// A guest bus error (/BERR or /TEA); the CPU library takes the bus-error exception.
@@ -176,13 +184,14 @@ struct NeXTBus: M68KBus {
 
     /// `scsiTargets` maps SCSI IDs 0–6 to attached devices. `turbo` makes the machine its
     /// turbo counterpart: a NeXTcube Turbo or a NeXTstation Turbo Color.
-    init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo: Bool = false,
+    init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          scsiTargets: [Int: SCSITarget] = [:]) throws {
+        let turbo = requested || machine.isTurbo
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
-        color = machine == .colorStation
+        color = machine.isColor
         self.turbo = turbo
         ram = [UInt8](repeating: 0, count: (turbo ? 128 : color ? 32 : 64) * 1024 * 1024)
         video = [UInt8](repeating: 0, count: color ? 2 * 1024 * 1024 : 256 * 1024)

@@ -12,10 +12,21 @@ struct Ethernet {
 
     /// Offset 0–$F for addresses that decode to the Ethernet block. Offsets $10–$14 are
     /// the memory-timing latches, modeled in BoardRegisters.
-    static func register(_ address: UInt32) -> UInt32? {
-        guard (0x0200_6000..<0x0200_7000).contains(address), address & 0x1F < 0x10 else { return nil }
-        return address & 0x1F
+    /// A turbo board decodes with mask $1F00F: the block repeats every $10 bytes.
+    static func register(_ address: UInt32, turbo: Bool = false) -> UInt32? {
+        guard (0x0200_6000..<0x0200_7000).contains(address) else { return nil }
+        if turbo { return address & 0x0F }
+        return address & 0x1F < 0x10 ? address & 0x1F : nil
     }
+
+    /// The turbo boards' controller (Previous ethernet.c 577–730, ioMemTabTurbo.c 78–93):
+    /// transmitter and receiver are enabled by bit $80 of their mode registers, bit $02 of
+    /// the transmit mode is loopback and bit $04 selects twisted pair; the status and
+    /// mask bits differ; register 6 reads the reset bit and "bad twisted pair" ($40),
+    /// register 7 the last received frame's length modulo 16. With neither loopback nor
+    /// twisted pair selected and no thin-wire network attached, reading the receive
+    /// status is a bus error.
+    var turbo = false
 
     private var transmitStatus: UInt8 = 0
     private var transmitMask: UInt8 = 0
@@ -47,12 +58,24 @@ struct Ethernet {
         receivePacket = []
         receivePosition = 0
         receiving = false
-        transmitStatus = 0x80
+        transmitStatus = turbo ? 0 : 0x80
         checkInterrupts(&interrupts)
     }
 
-    func readByte(at address: UInt32) -> UInt8 {
-        switch Self.register(address)! {
+    /// `savedNibble` is the DMA controller's count for register 7 of a turbo board.
+    func readByte(at address: UInt32, savedNibble: UInt8 = 0) throws -> UInt8 {
+        let register = Self.register(address, turbo: turbo)!
+        if turbo {
+            switch register {
+            case 0x2:
+                if transmitMode & 0x06 == 0 { throw NeXTBusError(address: address, write: false) }
+            case 0x6: return (inReset ? 0x80 : 0) | (transmitMode & 0x04 != 0 ? 0x40 : 0)
+            case 0x7: return savedNibble & 0x0F
+            case 0xE, 0xF: return 0
+            default: break
+            }
+        }
+        switch register {
         case 0x0: return transmitStatus
         case 0x1: return transmitMask
         case 0x2: return receiveStatus
@@ -67,18 +90,18 @@ struct Ethernet {
     }
 
     mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32) {
-        switch Self.register(address)! {
-        case 0x0: transmitStatus &= ~(value & 0x0F)
-        case 0x1: transmitMask = value & 0xAF
-        case 0x2: receiveStatus &= ~(value & 0x8F)
-        case 0x3: receiveMask = value & 0x9F
+        switch Self.register(address, turbo: turbo)! {
+        case 0x0: transmitStatus &= ~(value & (turbo ? 0xBE : 0x0F))
+        case 0x1: transmitMask = value & (turbo ? 0xBE : 0xAF)
+        case 0x2: receiveStatus &= ~(value & (turbo ? 0xDF : 0x8F))
+        case 0x3: receiveMask = value & (turbo ? 0xDF : 0x9F)
         case 0x4: transmitMode = value
         case 0x5: receiveMode = value
         case 0x6:
             latched[0] = value
             // enet_reset: entering reset makes the transmitter ready; leaving it starts io.
             inReset = value & 0x80 != 0
-            if inReset { transmitStatus = 0x80 }
+            if inReset { transmitStatus = turbo ? 0 : 0x80 }
         case 0x8...0xD: nodeID[Int(address & 0x1F) - 8] = value
         case 0xE: latched[1] = value
         default: break
@@ -92,7 +115,8 @@ struct Ethernet {
     mutating func io(loopback bmapLoopback: Bool, dma: inout DMAController, ram: inout [UInt8],
                      interrupts: inout UInt32) throws -> Int? {
         guard !inReset else { return nil }
-        let loopback = bmapLoopback && transmitMode & 0x02 == 0 // TXMODE_DIS_LOOP
+        // Non-turbo: loopback unless TXMODE_DIS_LOOP. Turbo: loopback when TXMODE_LOOP.
+        let loopback = turbo ? transmitMode & 0x02 != 0 : bmapLoopback && transmitMode & 0x02 == 0
         if receivePosition < receivePacket.count {
             if !receiving {
                 receiveChain = false
@@ -109,6 +133,7 @@ struct Ethernet {
                                         ram: &ram, interrupts: &interrupts)
                 if receivePosition == before {
                     receiveStatus |= 0x01 // overflow
+                    if turbo { receiveMode &= ~0x80 } // the receiver switches itself off
                     receiveChain = false
                     dropReceivedPacket()
                 } else if receivePosition < receivePacket.count {
@@ -121,7 +146,17 @@ struct Ethernet {
                 }
             }
         }
-        if transmitStatus & 0x80 != 0 && transmitStatus & 0x40 == 0 {
+        if turbo {
+            // new_enet_io: each DMA buffer goes out as it is and the transmitter is ready again.
+            if transmitMode & 0x80 != 0 && transmitStatus & 0x40 == 0 {
+                _ = dma.ethernetTransmit(into: &transmitBuffer, ram: ram, interrupts: &interrupts)
+                if !transmitBuffer.isEmpty {
+                    if loopback { receive(transmitBuffer) } else { transmitStatus |= 0x02 } // 16 collisions
+                    transmitBuffer = []
+                    transmitStatus |= 0x80
+                }
+            }
+        } else if transmitStatus & 0x80 != 0 && transmitStatus & 0x40 == 0 {
             let before = transmitBuffer.count
             var done = dma.ethernetTransmit(into: &transmitBuffer, ram: ram, interrupts: &interrupts) ?? false
             if !transmitBuffer.isEmpty {
@@ -164,12 +199,18 @@ struct Ethernet {
         let broadcast = frame[0..<6].allSatisfy { $0 == 0xFF }
         let me = frame[0..<5].elementsEqual(nodeID[0..<5]) && (frame[5] == nodeID[5] || receiveMode & 0x10 != 0)
         let accepted: Bool
+        if turbo {
+            // enet_packet_for_me: enabled ($80), any ($01), own ($02), else broadcast only.
+            let own = frame[0..<6].elementsEqual(nodeID)
+            accepted = receiveMode & 0x80 != 0 && (receiveMode & 0x01 != 0 || broadcast || (receiveMode & 0x02 != 0 && own))
+        } else {
         switch receiveMode & 3 {
         case 1: accepted = broadcast || me || (frame[0] & 1 != 0 && frame[0] & 0xFE == nodeID[0]
                                                && frame[1] == nodeID[1] && frame[2] == nodeID[2])
         case 2: accepted = broadcast || me || frame[0] & 1 != 0
         case 3: accepted = true
         default: accepted = false
+        }
         }
         guard accepted else { return }
         // Four CRC bytes; shorter frames are padded to the 64-byte minimum.

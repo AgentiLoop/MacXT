@@ -95,6 +95,10 @@ struct BoardRegisters {
         self.color = color
         self.turbo = turbo
         dma.turbo = turbo
+        ethernet.turbo = turbo
+        kms.revision = turbo ? 1 : 0
+        var ignored: UInt32 = 0
+        ethernet.reset(interrupts: &ignored)
         tmc = TMC(station: color, color: color)
         rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
         esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
@@ -154,7 +158,7 @@ struct BoardRegisters {
             || (turbo && ADB.contains(address))
             || Self.floppyRegister(address) != nil
             || ESP.register(address) != nil
-            || Ethernet.register(address) != nil
+            || Ethernet.register(address, turbo: turbo) != nil
             || Hardclock.register(address) != nil
             || (0x0201_A000..<0x0201_C000).contains(address)
             || (model == .m68040 && !turbo && ((0x020C_0000..<0x020C_0040).contains(address)
@@ -186,7 +190,9 @@ struct BoardRegisters {
             case 1: return 0xC0 // status B fixed high bits
             case 2: return floppyDOR & 0x0F // no connected motors
             case 7: return 0 // digital input
-            case 3: return 0x03 // non-turbo reserved-register identity
+            // Reserved-register identity (Previous floppy.c 1306–1330): turbo boards answer
+            // by machine, the station with 3 (color) and $C0, the cube with 0 and $F0.
+            case 3: return turbo ? (color ? 0x03 : 0) : 0x03
             case 4: return floppyMainStatus
             case 5:
                 // Empty FIFO reads return zero and leave the controller ready.
@@ -194,7 +200,7 @@ struct BoardRegisters {
                 floppyInterrupt = false
                 interruptStatus &= ~0x80
                 return 0
-            case 6: return 0x41
+            case 6: return turbo ? (color ? 0xC0 : 0xF0) : 0x41
             default: throw MachineError.unmapped(address, write: false)
             }
         }
@@ -210,7 +216,7 @@ struct BoardRegisters {
         if ESP.register(address) != nil {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
         }
-        if Ethernet.register(address) != nil { return ethernet.readByte(at: address) }
+        if Ethernet.register(address, turbo: turbo) != nil { return try ethernet.readByte(at: address, savedNibble: dma.ethernetSavedNibble) }
         if (0x0201_A000..<0x0201_C000).contains(address) {
             let lane = Int(address & 3)
             if lane == 0 {
@@ -355,7 +361,7 @@ struct BoardRegisters {
             try esp.writeByte(value, at: address, interrupts: &interruptStatus)
             return
         }
-        if Ethernet.register(address) != nil {
+        if Ethernet.register(address, turbo: turbo) != nil {
             ethernet.writeByte(value, at: address, interrupts: &interruptStatus)
             return
         }
@@ -488,7 +494,10 @@ struct BoardRegisters {
 
     /// 32-bit DMA controller register access; `address` is a device-bank address.
     func readDMALong(at address: UInt32) -> UInt32? {
-        DMAController.register(at: address).map { dma.readLong(channel: $0.channel, register: $0.register) }
+        if turbo, (0x0200_0000..<0x0202_0000).contains(address), (address - 0x0200_0000) & 0x1_EFFF == 0x4050 {
+            return dma.ethernetSavedLimit
+        }
+        return DMAController.register(at: address).map { dma.readLong(channel: $0.channel, register: $0.register) }
     }
 
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {

@@ -32,6 +32,9 @@ struct KMS {
     private var keyMouseData: UInt32 = 0
     private var scratch: UInt32 = 0 // $0200E00C: plain storage in Previous.
     private var deviceAddress: UInt32 = 0
+    /// Chip revision: 0 on non-turbo boards, 1 on turbo boards (Previous kms.c 176–178,
+    /// 730). Revision 1 keeps device address 0 and reports itself in version records.
+    var revision: UInt8 = 0
     private var pollMask: UInt32 = 0
     private var deviceData = [UInt32](repeating: 0, count: 16)
     private(set) var soundOutActive = false
@@ -238,7 +241,7 @@ struct KMS {
             deviceAddress = 0; pollMask = 0
             deviceData = [UInt32](repeating: 0, count: 16)
         } else if request == 0xEF {
-            deviceAddress = UInt32(argument & 0x0E) // Revision 0 keeps the address.
+            deviceAddress = revision == 0 ? UInt32(argument & 0x0E) : 0 // Only revision 0 keeps the address.
         } else if request & 0x10 != 0 {
             // Records carry address byte $20 (user poll; km_user_poll/km_version clear
             // the device bits). The magic-key check cannot match them, so try? never drops.
@@ -246,7 +249,7 @@ struct KMS {
             case 0: // User poll of the device's latest record, then a no-response record.
                 try? receive(deviceData[Int(device)] | 0x2000_0000, interrupts: &interrupts)
             case 7: // Version: revision 0, device revision 1, id 1 (keyboard) or 2 (mouse).
-                try? receive((device & 1 != 0 ? 0x0102 : 0x0101) | 0x2000_0000, interrupts: &interrupts)
+                try? receive((device & 1 != 0 ? 0x0102 : 0x0101) | UInt32(revision) << 16 | 0x2000_0000, interrupts: &interrupts)
                 return
             default: break
             }

@@ -156,3 +156,79 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     try bus.writeLong(0x0008_0000, at: 0x0200_0010)
     #expect(try bus.readLong(at: 0x0200_0010) == 0 && bus.readLong(at: 0x0200_7000) == 0)
 }
+
+@Test func machineTypesNameTheirBoards() throws {
+    #expect(MachineType(color: false, turbo: false) == .cube && MachineType(color: true, turbo: false) == .colorStation)
+    #expect(MachineType(color: false, turbo: true) == .cubeTurbo && MachineType(color: true, turbo: true) == .colorStationTurbo)
+    let cube = try NeXTBus(rom: turboROM(), machine: .cubeTurbo)
+    let station = try NeXTBus(rom: turboROM(), machine: .colorStationTurbo)
+    #expect(cube.turbo && !cube.color && cube.video.count == 256 * 1024)
+    #expect(station.turbo && station.color && station.video.count == 2 * 1024 * 1024)
+    #expect(throws: MachineError.self) { try NeXTBus(rom: turboROM(), model: .m68030, machine: .cubeTurbo) }
+}
+
+// Previous ethernet.c 139–200, 577–730 and ioMemTabTurbo.c 78–93 with no network attached.
+@Test func turboEthernetRegisters() throws {
+    var bus = try NeXTBus(rom: turboROM(), machine: .cubeTurbo)
+    var plain = try NeXTBus(rom: turboROM())
+    #expect(try bus.readByte(at: 0x0200_6000) == 0 && plain.readByte(at: 0x0200_6000) == 0x80)
+    try bus.writeByte(0xFF, at: 0x0200_6001)
+    try bus.writeByte(0xFF, at: 0x0200_6003)
+    #expect(try bus.readByte(at: 0x0200_6001) == 0xBE && bus.readByte(at: 0x0200_6003) == 0xDF)
+    #expect(try bus.readByte(at: 0x0200_6011) == 0xBE) // the block repeats every $10 bytes
+    // Neither loopback nor twisted pair and no thin-wire network: the receive status bus-errors.
+    #expect(throws: busError(0x0200_6002)) { try bus.readByte(at: 0x0200_6002) }
+    try bus.writeByte(0x04, at: 0x0200_6004) // twisted pair: readable, and reported bad
+    #expect(try bus.readByte(at: 0x0200_6002) == 0 && bus.readByte(at: 0x0200_6006) == 0xC0)
+    try bus.writeByte(0x00, at: 0x0200_6006)
+    #expect(try bus.readByte(at: 0x0200_6006) == 0x40 && bus.readByte(at: 0x0200_600E) == 0)
+    // The receive channel's saved limit is also read at $02004050.
+    try bus.writeLong(0x0400_2040, at: 0x0200_4144)
+    #expect(try bus.readLong(at: 0x0200_4050) == 0x0400_2040)
+}
+
+@Test func turboEthernetLoopbackAndCollision() throws {
+    var bus = try NeXTBus(rom: turboROM(), machine: .cubeTurbo)
+    let frame: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + (0..<51).map { UInt8($0) } // 57 bytes
+    for (index, byte) in frame.enumerated() { try bus.writeByte(byte, at: 0x0400_1000 + UInt32(index)) }
+    try bus.writeByte(0x3E, at: 0x0200_6001)                 // transmit interrupts
+    try bus.writeByte(0x80, at: 0x0200_6005)                 // receiver on: broadcast
+    try bus.writeLong(0x0400_2000, at: 0x0200_4150)          // RX next
+    try bus.writeLong(0x0400_2100, at: 0x0200_4154)          // RX limit
+    try bus.writeLong(0x0001_0000, at: 0x0200_0150)          // RX enable
+    try bus.writeLong(0x0400_1000, at: 0x0200_4110)          // TX next
+    try bus.writeLong(0x8400_1000 + UInt32(frame.count), at: 0x0200_4114) // TX limit + EOP: no 15 spare bytes
+    try bus.writeLong(0x0001_0000, at: 0x0200_0110)          // TX enable
+    try bus.writeByte(0x82, at: 0x0200_6004)                 // transmitter on, loopback
+    try bus.writeByte(0x00, at: 0x0200_6006)                 // leave reset
+    for _ in 0..<20_000 { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)   // packet OK
+    #expect(try bus.readByte(at: 0x0200_6000) & 0xA0 == 0xA0) // ready, transmitted packet received
+    for (index, byte) in frame.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
+    // 57 bytes and the CRC are 61, padded to 64: the saved limit, and the next pointer
+    // moved to the 16-byte boundary after it.
+    #expect(try bus.readLong(at: 0x0200_4050) == 0x0400_2040 && bus.readByte(at: 0x0200_6007) == 0)
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x0400 != 0) // transmit interrupt
+
+    // Without loopback nothing is on the wire: 16 collisions.
+    try bus.writeByte(0xBE, at: 0x0200_6000)
+    try bus.writeLong(0x0400_1000, at: 0x0200_4110)
+    try bus.writeLong(0x8400_1040, at: 0x0200_4114)
+    try bus.writeLong(0x0001_0000, at: 0x0200_0110)
+    try bus.writeByte(0x84, at: 0x0200_6004)                 // transmitter on, twisted pair
+    for _ in 0..<5_000 { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0200_6000) & 0x82 == 0x82)
+}
+
+// Previous kms.c 309–315, 369–380 and floppy.c 1306–1330.
+@Test func turboKeyboardChipRevisionAndFloppyIdentity() throws {
+    for (machine, revision, identity) in [(MachineType.cube, UInt32(0), [UInt8(0x03), 0x41]), (.cubeTurbo, 1, [0, 0xF0]),
+                                          (.colorStationTurbo, 1, [0x03, 0xC0])] {
+        var bus = try NeXTBus(rom: turboROM(), machine: machine)
+        try bus.writeByte(0x02, at: 0x0200_E002) // enable
+        try bus.writeByte(0xC5, at: 0x0200_E003) // access keyboard/mouse register
+        try bus.writeLong(0xF000_0000, at: 0x0200_E004) // version of device 0
+        #expect(try bus.readLong(at: 0x0200_E008) == 0x2000_0101 | revision << 16)
+        #expect(try [bus.readByte(at: 0x0201_4103), bus.readByte(at: 0x0201_4106)] == identity)
+    }
+}
