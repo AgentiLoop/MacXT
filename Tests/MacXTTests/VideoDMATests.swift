@@ -28,8 +28,8 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
             #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
         }
     }
-    // No adjacent channels, high alias, init register or DMA control stubs.
-    for address: UInt32 in [0x0200_417C, 0x0200_4190, 0x8200_4180, 0x0200_4380, 0x0200_0180] {
+    // Unassigned neighbours, high alias and the video channel's absent init register.
+    for address: UInt32 in [0x0200_417C, 0x0200_4190, 0x8200_4180, 0x0200_4380, 0x0200_0020] {
         #expect(throws: MachineError.self) { try bus.readLong(at: address) }
         #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
     }
@@ -53,8 +53,9 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         } else {
             try machine.reset()
         }
+        // Previous dma.c DMA_Reset clears only the CSRs; the pointers keep their values.
         for index in 0..<4 {
-            #expect(try machine.bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == 0)
+            #expect(try machine.bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == .max)
         }
         #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
         #expect(machine.bus.video[0] == 0x1B)

@@ -40,10 +40,6 @@ struct NeXTBus: M68KBus {
     var ram = [UInt8](repeating: 0, count: 64 * 1024 * 1024)
     var video = [UInt8](repeating: 0, count: 256 * 1024)
     private var board: BoardRegisters
-    // Next, limit, start, stop: Previous ioMemTabNEXT.c 127–131 / dma.c 260–298.
-    // Pointer storage only; DMA control/transfer is not implemented. Zero on reset
-    // is an emulator default, not a verified hardware reset value.
-    private var videoDMAPointers = [UInt32](repeating: 0, count: 4)
     // Previous src/cpu/memory.c 1161–1172: every machine except the 68030 NeXT
     // Computer maps the 128 KiB device bank again at $02100000 (BMAP boards).
     private let mirrorsDeviceSpace: Bool
@@ -73,7 +69,6 @@ struct NeXTBus: M68KBus {
 
     mutating func resetDevices() {
         board.reset()
-        videoDMAPointers = [UInt32](repeating: 0, count: 4)
         nbicControl = 0
         nbicID = 0
         nbicInterruptMask = 0
@@ -148,11 +143,8 @@ struct NeXTBus: M68KBus {
     }
 
     mutating func readLong(at address: UInt32) throws -> UInt32 {
-        // Only aligned long accesses are supported for this register subset.
-        let device = deviceAddress(address)
-        if (0x0200_4180..<0x0200_4190).contains(device), device & 3 == 0 {
-            return videoDMAPointers[Int((device - 0x0200_4180) / 4)]
-        }
+        // DMA controller registers support only aligned long accesses.
+        if let value = board.readDMALong(at: deviceAddress(address)) { return value }
         return try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
     }
 
@@ -194,10 +186,7 @@ struct NeXTBus: M68KBus {
 
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
         let device = deviceAddress(address)
-        if (0x0200_4180..<0x0200_4190).contains(device), device & 3 == 0 {
-            videoDMAPointers[Int((device - 0x0200_4180) / 4)] = value
-            return
-        }
+        if try board.writeDMALong(value, at: device) { return }
         if (0x0200_E000..<0x0200_F000).contains(device), device & 0xF == 4 {
             try board.writeKMSData(value) // One command per long write (Previous ioMem.c IoMem_lput).
             return

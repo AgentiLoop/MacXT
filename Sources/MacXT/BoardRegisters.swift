@@ -20,6 +20,7 @@ struct BoardRegisters {
     private var rtc = RTCSerial()
     private var kms = KMS()
     private var scc = SCC()
+    private var dma = DMAController()
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -192,6 +193,17 @@ struct BoardRegisters {
         try kms.writeData(value, interrupts: &interruptStatus)
     }
 
+    /// 32-bit DMA controller register access; `address` is a device-bank address.
+    func readDMALong(at address: UInt32) -> UInt32? {
+        DMAController.register(at: address).map { dma.readLong(channel: $0.channel, register: $0.register) }
+    }
+
+    mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
+        guard let target = DMAController.register(at: address) else { return false }
+        try dma.writeLong(value, channel: target.channel, register: target.register, interrupts: &interruptStatus)
+        return true
+    }
+
     mutating func reset() {
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
@@ -201,6 +213,7 @@ struct BoardRegisters {
         systemControl2 = [UInt8](repeating: 0, count: 4)
         rtc.resetInterface() // Battery-backed RAM survives a board reset.
         kms.reset()
+        dma.reset()
         interruptStatus = 0
         scc.reset(interrupts: &interruptStatus)
         interruptMask = 0
