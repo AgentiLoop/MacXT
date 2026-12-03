@@ -842,6 +842,35 @@ demonstrated generic CPU defect. Sibling status was clean at `369b45f`; CPU
 completeness is not established. Next investigate PERPENDICULAR MODE. Metal and
 custom guest modes were not changed. Remaining commands/media, writable storage,
 input and custom guest resolutions remain unfinished. No parity folders supplied.
+### Cycle 40 — Disconnected floppy PERPENDICULAR MODE
+
+`7a6809f` accepts command $12 and exactly one parameter without a result phase
+or interrupt changes. Recording-mode effects remain unmodeled without a drive.
+Reset discards a partial command. `4b04d63` adds four regressions covering framing,
+command-valued parameters, reset paths, interrupt preservation and absent boards.
+
+Reference checked during final verification: itomato/Previous `src/floppy.c`,
+command table at web lines 217–224 and handler at 618–621. The handler logs its
+parameter and sets ready. Earlier cycle-40 citation markers had no corresponding
+visible retrieval and must not be treated as evidence. This final retrieval is
+emulator comparison, not hardware validation; reset cancellation is local policy.
+
+`82552f1` replaces the old expected-failure diagnostic with completed FIFO-write
+tracking and a 150-million-instruction execution milestone. The supplied assets
+accepted bytes `13 00 58 00 03 A4 1E 12 03` and exhausted the budget without an
+unsupported-access error. The full run ended at PC `$0409F5AA`, with recent PCs
+in `$0409F592–$0409F5D8`. This does not establish forward boot progress beyond
+initialization or explain that loop. **NeXTSTEP boot is NOT verified.**
+
+Build and diff check passed; **122 external-enabled tests passed** in 216.249
+seconds; **50 CLI checks passed**. Next investigate execution around `$0409F592`
+and determine whether it is waiting for a device or exposes a generic CPU issue.
+No M68K instructions were added or changed this cycle; sibling status was clean
+at `369b45f`. CPU correctness/completeness is not established by this milestone.
+Metal/custom guest modes were unchanged; the requested complete emulator and
+custom guest resolutions remain unfinished. No parity folders were supplied.
+
+
 
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
