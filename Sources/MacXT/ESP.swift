@@ -83,6 +83,7 @@ struct ESP {
         }
         guard dmaActive, counter == 0 || phase != 1 else { return }
         dmaActive = false
+        if fifo.isEmpty { dmaDrainPending = false }
         if counter == 0 { status |= Self.statusTC } else { clearCommand() }
         interruptStatus = 0x10
         raiseInterrupt(&interrupts)
@@ -127,7 +128,11 @@ struct ESP {
         case 0x00: return UInt8(truncatingIfNeeded: counter)
         case 0x01: return UInt8(truncatingIfNeeded: counter >> 8)
         case 0x02:
-            if !fifo.isEmpty { return fifo.removeFirst() }
+            if !fifo.isEmpty {
+                let byte = fifo.removeFirst()
+                if fifo.isEmpty && !dmaActive { dmaDrainPending = false }
+                return byte
+            }
             if dmaControl & 0x10 == 0, let byte = transferByte() {
                 dmaServiceComplete(filledBurst: false, interrupts: &interrupts)
                 return byte
