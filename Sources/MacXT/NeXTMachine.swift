@@ -31,11 +31,17 @@ struct NeXTBus: M68KBus {
     let rom: [UInt8]
     var ram = [UInt8](repeating: 0, count: 64 * 1024 * 1024)
     var video = [UInt8](repeating: 0, count: 256 * 1024)
+    private var board: BoardRegisters
 
-    init(rom: Data) throws {
+    init(rom: Data, model: CPUModel = .m68040) throws {
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
+        board = BoardRegisters(model: model)
+    }
+
+    mutating func resetDevices() {
+        board.reset()
     }
 
     func readByte(at address: UInt32) throws -> UInt8 {
@@ -43,6 +49,7 @@ struct NeXTBus: M68KBus {
         if (0x0100_0000..<0x0102_0000).contains(address) { return rom[Int(address - 0x0100_0000)] }
         if (Self.ramBase..<0x0800_0000).contains(address) { return ram[Int(address - Self.ramBase)] }
         if (Self.videoBase..<0x0B04_0000).contains(address) { return video[Int(address - Self.videoBase)] }
+        if board.contains(address) { return try board.readByte(at: address) }
         throw MachineError.unmapped(address, write: false)
     }
 
@@ -60,6 +67,7 @@ struct NeXTBus: M68KBus {
         }
         if (Self.ramBase..<0x0800_0000).contains(address) { ram[Int(address - Self.ramBase)] = value; return }
         if (Self.videoBase..<0x0B04_0000).contains(address) { video[Int(address - Self.videoBase)] = value; return }
+        if board.contains(address) { try board.writeByte(value, at: address); return }
         throw MachineError.unmapped(address, write: true)
     }
 
@@ -148,7 +156,7 @@ final class NeXTMachine {
 
     init(rom: Data, model: CPUModel) throws {
         self.model = model
-        bus = try NeXTBus(rom: rom)
+        bus = try NeXTBus(rom: rom, model: model)
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
     }
@@ -156,6 +164,7 @@ final class NeXTMachine {
     func reset() throws {
         cpu = Processor(model)
         instructions = 0
+        bus.resetDevices()
         try cpu.reset(memory: &bus)
     }
 
