@@ -22,7 +22,7 @@ struct BoardRegisters {
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
-        case dspStart, remoteInterrupt, romOverlay, dspMemory, opticalFloppySelect
+        case dspStart, remoteInterrupt, dspMemory, opticalFloppySelect
 
         var description: String {
             if case .opticalFloppySelect = self { return "Unimplemented optical control: floppy select" }
@@ -32,7 +32,6 @@ struct BoardRegisters {
             switch self {
             case .dspStart: "DSP start"
             case .remoteInterrupt: "remote interrupt"
-            case .romOverlay: "ROM overlay"
             case .dspMemory: "DSP memory enable"
             case .opticalFloppySelect: "optical/floppy select"
             }
@@ -159,7 +158,9 @@ struct BoardRegisters {
                 return
             }
             if lane == 3 {
-                if value & 0x80 != 0 { throw UnsupportedControl.romOverlay }
+                // Bit $80 (SCR2_ROM): Previous src/sysReg.c 460–473 (itomato mirror
+                // 3c34677) only latches the inverted non-Turbo "local only" state;
+                // its memory.c 1075–1081 ROM mapping never changes. Latched here too.
                 if value & 0x20 != 0 { throw UnsupportedControl.dspMemory }
             }
             systemControl2[lane] = value

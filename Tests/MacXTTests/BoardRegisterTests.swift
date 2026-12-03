@@ -113,13 +113,34 @@ private func boardTestROM() -> Data {
 
 @Test func scr2UnsupportedDeviceActivationDoesNotLatch() throws {
     var bus = try NeXTBus(rom: boardTestROM())
-    for (lane, value): (UInt32, UInt8) in [(0, 0x83), (0, 7), (3, 0x80), (3, 0x20)] {
+    for (lane, value): (UInt32, UInt8) in [(0, 0x83), (0, 7), (3, 0xA0), (3, 0x20)] {
         #expect(throws: BoardRegisters.UnsupportedControl.self) {
             try bus.writeByte(value, at: 0x0200_D000 + lane)
         }
         #expect(try bus.readLong(at: 0x0200_D000) == 0)
         #expect(try bus.readLong(at: 0x0200_7000) == 0)
     }
+}
+
+// Previous sysReg.c 460–473: non-Turbo SCR2_ROM latches without remapping ROM.
+@Test func scr2ROMBitLatchesWithoutRemapping() throws {
+    let rom = boardTestROM()
+    var bus = try NeXTBus(rom: rom)
+    for value: UInt8 in [0x80, 0x81, 0x01, 0x00, 0x80] {
+        try bus.writeByte(value, at: 0x0200_D003)
+        #expect(try bus.readByte(at: 0x0200_D003) == value)
+        #expect(try bus.readLong(at: 0x0200_D000) == UInt32(value))
+        for offset: UInt32 in [0, 4, 0x1FFFC] {
+            let expected = rom.count > Int(offset) + 3
+                ? rom[Int(offset)..<Int(offset) + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) } : 0
+            #expect(try bus.readLong(at: offset) == expected)
+            #expect(try bus.readLong(at: 0x0100_0000 + offset) == expected)
+        }
+        #expect(throws: MachineError.self) { try bus.writeByte(0, at: 0) }
+        #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    }
+    bus.resetDevices()
+    #expect(try bus.readByte(at: 0x0200_D003) == 0)
 }
 
 private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data {
