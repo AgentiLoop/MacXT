@@ -457,6 +457,32 @@ its boot command and, because NVRAM is blank, prints **"Requesting BOOTP
 information"** and polls Ethernet transmit until the 100-million-instruction cap.
 Next is Previous's default NVRAM (`nvram_init`, boot from SCSI disk) and a SCSI disk
 for the NeXTSTEP 3.3 image.
+Cycle 28 (`9326cfb`, `23db0e1`, `8c39670`, `608a84c`, `7ad4d84`) initializes
+**checksummed NVRAM for SCSI boot** at machine creation. The layout follows
+Previous `rtcnvram.c` `nvram_init`/`nvram_checksum`: ROM Ethernet identity, four
+16 MiB page-mode banks, old RTC, slot-zero console, brightness 61, and `sd` as the
+NUL-terminated boot command. Verbose power-on and extended SCSI tests remain on.
+These are explicit emulator defaults, not persistent NVRAM storage. Guest writes
+survive a machine reset; a newly created machine starts with the defaults again.
+
+The opt-in `nvramROMBootDiagnostic` test intercepts v66 ROM printf calls without
+changing ROM instructions. With Rev 2.5 v66 / 68040 it observed:
+- No uninitialized-NVRAM warning; **"System test passed."** at 50,446,758 instructions.
+- **Boot command `sd`** at 50,506,336, with no BOOTP request.
+- **"no SCSI disk"** at 76,284,309, then **`NeXT>`** at 76,319,341.
+
+The regression is enabled with `MACXT_DIAG_ROM=/path/to/Rev_2.5_v66.BIN swift test
+--filter nvramROMBootDiagnostic`; no ROM is bundled. NVRAM unit tests cover checksum
+carry, byte layout and SCR2 read/write/reset on all four CPU adapters. M68K was not
+changed this cycle: no new generic CPU defect was demonstrated. Earlier opcode
+coverage results do not establish complete extension-word semantics, exception,
+MMU/FPU or timing correctness.
+
+Next is SCSI target/image support. The supplied NeXTSTEP33 folder contains
+`user.iso`, `developer.iso` and `3.3_Moto_Boot_Disk.img`; none is attached or modified
+by this change. NeXTSTEP still does not boot.
+
+
 
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
