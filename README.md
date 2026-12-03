@@ -225,5 +225,17 @@ Both packages build; 234 M68K tests, 40 MacXT tests (including Metal readback),
 and 28 CLI checks pass. ROM probes were not rerun; no boot advancement is claimed.
 This change does not implement physical LOCK/LOCKE timing or multiprocessor arbitration.
 
+Cycle 15 updates shared M68K integer branch tracing (`4bce3ef`, regressions
+`debf51d`). Bcc and DBcc now decide T0 tracing from the branch condition and
+counter, not whether the resulting PC differs from fall-through. Two regressions
+cover MC68020/030/040, taken/not-taken paths, counter expiration, T0/T1/off and
+trace-frame contents. They reproduced 72 issues before the fix and pass afterward.
+Both packages build; 236 M68K tests, 40 MacXT tests including Metal readback, and
+28 CLI checks pass. Reference: MC68040UM section 8.2.6, page 8-10 (PDF index 222),
+retrieved from NXP during final verification. This completes existing instruction
+behavior, not new opcodes or machine-specific code. ROM probes were not rerun;
+boot and custom guest modes remain unverified. Other trace instruction classes
+were not changed or comprehensively audited in this cycle.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
