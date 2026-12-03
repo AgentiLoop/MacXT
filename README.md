@@ -101,13 +101,22 @@ rendered brightness or add guest display modes. Tests exercise all four CPU adap
 
 The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
 modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
-option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
-tests, 30 MacXT tests and 24 synthetic CLI checks passed. The CPU addition is separate
-from the device and probe-diagnostic work.
+option-100 configurations remain explicit unsupported diagnostics.
 
-Next step: investigate the write to `$02012004` or ROM-overlay semantics. No new
-generic CPU instruction gap was established by the extended probe; M68K was not
-changed in the brightness-register cycle.
+The shared package also implements functional BKPT acknowledgement: MC68020/MC68030
+execute a bus-supplied replacement opcode without changing code memory; MC68040
+notifies the bus with zero and takes the illegal-instruction exception regardless
+of response. MC68000 does not acknowledge. The default bus response is no responder;
+recursive BKPT replacement remains an explicit diagnostic, and bus-cycle timing is
+not modeled. Implementation/tests are committed through `926247e`; API and limitations
+are documented through `88937bc` in M68K. References: Motorola M68000PM page 4-53
+and MC68040UM section 7.5.2, page 7-35, verified from NXP-hosted manuals.
+All 223 M68K tests, 30 MacXT tests (including Metal GPU readback), and 24 synthetic
+CLI checks passed. Both ROM probes retain the blockers reported above; this generic
+CPU addition does not establish NeXTSTEP boot or add guest display modes.
+
+Next step: investigate the write to `$02012004` or ROM-overlay semantics. The BKPT
+gap was reproduced with synthetic CPU tests, not identified as a ROM boot blocker.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
