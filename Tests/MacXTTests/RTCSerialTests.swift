@@ -1,0 +1,141 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
+    var result: UInt8 = 0
+    for bit in (0..<8).reversed() {
+        result = (result << 1) | (try rtc.exchange(value & (1 << bit) != 0) ? 1 : 0)
+    }
+    return result
+}
+
+@Test func rtcRAMAllAddressesAndValues() throws {
+    var rtc = RTCSerial()
+    for address in UInt8(0)..<32 {
+        for value in UInt16(0)...255 {
+            rtc.resetInterface()
+            _ = try rtcByte(0x80 | address, rtc: &rtc)
+            _ = try rtcByte(UInt8(value), rtc: &rtc)
+            rtc.resetInterface()
+            _ = try rtcByte(address, rtc: &rtc)
+            #expect(try rtcByte(0, rtc: &rtc) == UInt8(value))
+        }
+    }
+}
+
+@Test func rtcBurstAndUnsupportedCommands() throws {
+    var rtc = RTCSerial()
+    _ = try rtcByte(0x80, rtc: &rtc)
+    for value in UInt8(0)..<32 { _ = try rtcByte(value ^ 0xA5, rtc: &rtc) }
+    #expect(throws: RTCSerial.Unsupported.self) { try rtc.exchange(false) }
+    rtc.resetInterface()
+    _ = try rtcByte(0, rtc: &rtc)
+    for value in UInt8(0)..<32 { #expect(try rtcByte(0xFF, rtc: &rtc) == value ^ 0xA5) }
+    #expect(throws: RTCSerial.Unsupported.self) { try rtc.exchange(false) }
+    for command in UInt16(0)...255 where command & 0x7F >= 32 {
+        rtc.resetInterface()
+        #expect(throws: RTCSerial.Unsupported.self) { try rtcByte(UInt8(command), rtc: &rtc) }
+    }
+}
+
+@Test func rtcPartialWritesAreDiscarded() throws {
+    var rtc = RTCSerial()
+    _ = try rtcByte(0x80, rtc: &rtc)
+    _ = try rtcByte(0xA5, rtc: &rtc)
+    for count in 0..<8 {
+        rtc.resetInterface()
+        _ = try rtcByte(0x80, rtc: &rtc)
+        for _ in 0..<count { _ = try rtc.exchange(false) }
+        rtc.resetInterface()
+        _ = try rtcByte(0, rtc: &rtc)
+        #expect(try rtcByte(0, rtc: &rtc) == 0xA5)
+        rtc.resetInterface()
+        for _ in 0..<count { _ = try rtc.exchange(true) }
+        rtc.resetInterface()
+        _ = try rtcByte(0, rtc: &rtc)
+        #expect(try rtcByte(0, rtc: &rtc) == 0xA5)
+    }
+}
+
+private func rtcROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    return rom
+}
+
+private func rtcPins(_ value: UInt8, width: Int, bus: inout NeXTBus) throws {
+    switch width {
+    case 1: try bus.writeByte(value, at: 0x0200_D002)
+    case 2: try bus.writeWord(UInt16(value) << 8, at: 0x0200_D002)
+    default: try bus.writeLong(UInt32(value) << 8, at: 0x0200_D000)
+    }
+}
+
+private func rtcBusByte(_ value: UInt8, width: Int, bus: inout NeXTBus) throws -> UInt8 {
+    var result: UInt8 = 0
+    for bit in (0..<8).reversed() {
+        let pins: UInt8 = 0x81 | (value & (1 << bit) != 0 ? 4 : 0)
+        try rtcPins(pins | 2, width: width, bus: &bus)
+        try rtcPins(pins | 2, width: width, bus: &bus) // No extra edge.
+        try rtcPins(pins, width: width, bus: &bus)
+        let readback = try bus.readByte(at: 0x0200_D002)
+        #expect(readback & 0x83 == 0x81) // Timer route, CE and clock are preserved.
+        result = (result << 1) | ((readback & 4) != 0 ? 1 : 0)
+    }
+    return result
+}
+
+@Test(arguments: CPUModel.allCases) func rtcSCR2WidthsAndReset(model: CPUModel) throws {
+    let machine = try NeXTMachine(rom: rtcROM(), model: model)
+    for width in [1, 2, 4] {
+        // Clock transitions with CE low do not send command bits.
+        try rtcPins(6, width: width, bus: &machine.bus)
+        try rtcPins(4, width: width, bus: &machine.bus)
+        _ = try rtcBusByte(0x83, width: width, bus: &machine.bus)
+        _ = try rtcBusByte(0x96, width: width, bus: &machine.bus)
+        try machine.reset()
+        #expect(try machine.bus.readLong(at: 0x0200_D000) == 0)
+        _ = try rtcBusByte(3, width: width, bus: &machine.bus)
+        #expect(try rtcBusByte(0, width: width, bus: &machine.bus) == 0x96)
+        try machine.run(instructions: 1) // Guest RESET aborts the burst, retains RAM.
+        #expect(machine.cpu.programCounter == 0x102)
+        #expect(try machine.bus.readLong(at: 0x0200_D000) == 0)
+        _ = try rtcBusByte(3, width: width, bus: &machine.bus)
+        #expect(try rtcBusByte(0, width: width, bus: &machine.bus) == 0x96)
+        #expect(machine.bus.interruptLevel == 0)
+    }
+}
+
+@Test(arguments: CPUModel.allCases) func cpuBitBangsRTC(model: CPUModel) throws {
+    var program: [UInt8] = []
+    func pins(_ value: UInt8) {
+        program += [0x13, 0xFC, 0, value, 2, 0, 0xD0, 2] // MOVE.B #value,SCR2+2.
+    }
+    func byte(_ value: UInt8, sample: Bool = false) {
+        for bit in (0..<8).reversed() {
+            let value: UInt8 = 1 | (value & (1 << bit) != 0 ? 4 : 0)
+            pins(value | 2)
+            pins(value)
+            if sample {
+                // MOVE.B SCR2+2,RAM+bit: preserve each sampled data pin.
+                program += [0x13, 0xF9, 2, 0, 0xD0, 2, 4, 0, 0, UInt8(bit)]
+            }
+        }
+    }
+    pins(0)
+    byte(0x9F)
+    byte(0xA6)
+    pins(0)
+    byte(0x1F)
+    byte(0, sample: true)
+    program += [0x4E, 0x72, 0x27, 0]
+    let machine = try NeXTMachine(rom: rtcROM(program), model: model)
+    try machine.run(instructions: 100)
+    #expect(machine.cpu.isStopped && machine.instructions == 75)
+    for bit in 0..<8 {
+        let value = try machine.bus.readByte(at: NeXTBus.ramBase + UInt32(bit))
+        #expect((value & 4 != 0) == (0xA6 & (1 << bit) != 0))
+    }
+}
