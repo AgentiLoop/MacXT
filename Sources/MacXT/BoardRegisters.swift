@@ -382,6 +382,11 @@ struct BoardRegisters {
         try kms.writeData(value, interrupts: &interruptStatus)
     }
 
+    /// A host key press or release; see `KMS.key`.
+    mutating func key(_ keycode: UInt8, modifiers: UInt8, down: Bool) throws {
+        try kms.key(keycode, modifiers: modifiers, down: down, interrupts: &interruptStatus)
+    }
+
     /// Aligned long write to the printer data register ($0200F004, aliased every 16 bytes).
     mutating func writePrinterData(_ value: UInt32) throws {
         try printer.writeData(value, interrupts: &interruptStatus)

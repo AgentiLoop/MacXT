@@ -100,6 +100,11 @@ struct NeXTBus: M68KBus {
         mirrorsDeviceSpace && (0x0210_0000..<0x0212_0000).contains(address) ? address - 0x0010_0000 : address
     }
 
+    /// A host key press or release; see `KMS.key`.
+    mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) throws {
+        try board.key(keycode, modifiers: modifiers, down: down)
+    }
+
     mutating func resetDevices() {
         board.reset()
         nbicControl = 0

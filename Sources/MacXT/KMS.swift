@@ -2,7 +2,7 @@
 /// $0200EFFF). Reference: Previous src/kms.c and src/ioMemTabNEXT.c 205–211 (itomato
 /// mirror HEAD 3c34677); this is emulator evidence, not NeXT hardware documentation.
 /// Non-turbo chip revision 0. Keyboard/mouse register commands answer with Previous's
-/// "no response" or version records; no host keyboard or mouse is attached yet.
+/// "no response" or version records. Host key presses arrive through `key`; no mouse yet.
 /// Sound transfers and CODEC DMA are not modeled and throw `Unsupported`; single analog
 /// samples and volume control are accepted without playing anything.
 struct KMS {
@@ -152,6 +152,24 @@ struct KMS {
         if keyMouse & 0x40 != 0 { keyMouse |= 0x20 }
         keyMouse |= 0xC0
         interrupts |= Self.keyMouseInterrupt
+    }
+
+    /// A host key press or release (kms_keydown/kms_keyup): `keycode` is the 7-bit NeXT
+    /// key code and `modifiers` the seven modifier bits of a keyboard record (control,
+    /// left/right shift, left/right command, left/right alternate from bit 0 up). The
+    /// record is delivered only while the guest polls the keyboard's address
+    /// (km_internal_poll); a second record before the guest reads the first overruns it,
+    /// as on Previous. The power key ($58) drives the RTC power circuit, which is not
+    /// modeled, and is ignored.
+    mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool, interrupts: inout UInt32) throws {
+        guard keycode != 0x58 else { return }
+        let device = Int(deviceAddress & 0x0E)
+        deviceData[device] = 0x8000 | UInt32(modifiers & 0x7F) << 8 | (down ? 0 : 0x80) | UInt32(keycode & 0x7F)
+        // Previous compares the six address nibbles in bits 31–8 of the poll mask.
+        guard transmit & 2 != 0,
+              stride(from: 28, to: 4, by: -4).contains(where: { (pollMask >> $0) & 0x0F == UInt32(device) }) else { return }
+        // Address byte: master device, internal poll.
+        try receive(deviceData[device] | UInt32(0x10 | device) << 24, interrupts: &interrupts)
     }
 
     /// Keyboard/mouse register access (km_access); every path ends in a response record.
