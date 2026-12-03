@@ -45,10 +45,10 @@ func diskBootExecutionDiagnostic() throws {
             if machine.cpu.isStopped { break }
         }
     } catch MachineError.unmapped(let address, let write) {
-        // Current measured boundary: configuration-control writes remain unsupported
-        // after DSR initialization. This is not a successful OS boot.
+        // Current measured boundary: floppy FIFO commands remain unsupported
+        // after CCR initialization. This is not a successful OS boot.
         print("Unmapped disk boot access: $\(String(address, radix: 16)), write=\(write)")
-        reachedBoundary = address == 0x0201_4107 && write && machine.cpu.programCounter == 0x0408_19C8
+        reachedBoundary = address == 0x0201_4105 && write && machine.cpu.programCounter == 0x0408_1E44
         #expect(reachedBoundary)
     } catch {
         Issue.record("Unexpected disk boot failure: \(error)")
