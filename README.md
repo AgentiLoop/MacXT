@@ -1,3 +1,5 @@
+## Early alpha stage... not bootable yet.
+
 # MacXT
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
