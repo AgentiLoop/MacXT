@@ -296,5 +296,24 @@ MC68030 with an MC68882, plus all FPU command words) found no valid instruction
 that shared M68K rejects. Every rejected opcode was invalid for that CPU, so no CPU
 instructions were missing to add.
 
+Cycle 20 (`8252ec0`) adds the keyboard/mouse/sound monitor interface (KMS) at
+`$0200E000`. Its 16 bytes repeat through `$0200EFFF` and, on the 68040, through the
+`$0210E000` mirror. It is modeled from Previous `src/kms.c` and
+`src/ioMemTabNEXT.c` 205–211 (itomato `3c34677`), chip revision 0 for non-Turbo
+boards:
+- Status and control bytes, the command and data registers, and the received
+  keyboard/mouse record at `$0200E008`.
+- Loopback, and the reset and poll-mask commands.
+- Keyboard/mouse register commands, answered with Previous's version or
+  "no response" records.
+- Keyboard/mouse, sound-overrun and NMI interrupt bits.
+
+No host keyboard or mouse is connected yet. Enabling sound output or input, analog
+sound out, volume logic, CODEC input and the keyboard-reset key combination halt the
+host as unimplemented. Rev 2.5 v66 on the 68040 now runs 47,993,894 instructions and
+stops at PC `$01003214` reading `$02118001`. That is the 68040 mirror of the Z8530
+SCC channel A control register at `$02018001` (`ioMemTabNEXT.c` 290–295), the next
+blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
