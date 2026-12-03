@@ -262,5 +262,18 @@ runs 4,783 instructions (was 4,742) and stops at PC `$01000150` on an unimplemen
 write to `$02106010`. The 68030 Rev 1.2 probe still reaches the 10-million-instruction
 cap at `$000038B0`. The ROM does not boot yet.
 
+Cycle 18 (`95bf846`) mirrors the 128 KiB device bank at `$02100000` for the 68040
+profile, so `$02100000`–`$0211FFFF` reaches the same board registers and video-DMA
+pointers as `$02000000`–`$0201FFFF`. Evidence: Previous `src/cpu/memory.c` lines
+151–155 and 1161–1172 (mirror mapped on every machine except the 68030 NeXT
+Computer) and `src/ioMem.c` line 17 (17-bit I/O decode), same itomato mirror.
+BMAP and addresses past the bank remain unmapped through the mirror; the 68000,
+68020 and 68030 profiles have no mirror. Rev 2.5 v66 on the 68040 now runs
+9,511,973 instructions (was 4,783) and stops at PC `$01001CA4` on a read of
+`$02020000`, which Previous names `NEXT_NBIC_START` (`memory.c` line 170). The
+likely next step is delivering guest bus errors for unmapped addresses. Shared
+M68K already raises vector 2 when the bus throws `M68KAccessFault`. The 68030 probe
+is unchanged (10-million cap at `$000038B0`). NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
