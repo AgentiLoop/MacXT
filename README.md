@@ -32,17 +32,26 @@ the NeXTdimension board's 32-bit picture (`Screen_BlitDimension`), and that boar
 its own i860 processor (`src/dimension/i860.cpp`), which is not modeled here. There is
 no 256-color mode to emulate.
 
-**Turbo boards are a work in progress** and are reachable only through the probe
-(`--probe-rom Rev_3.3_v74.BIN --turbo`, with `--color` for the NeXTstation Turbo Color,
-otherwise a NeXTcube Turbo). In place so far: four 32 MiB RAM banks, video memory at
-`$0C000000`, the turbo SCR1/SCR2 reset values and interrupt mask, the turbo memory
-controller (`Sources/MacXT/TMC.swift`, including its video interrupt), the ADB
-controller with no devices (`Sources/MacXT/ADB.swift`), and the turbo DMA CSR commands
-and SCSI flush. Measured: the v74 ROM reports "CPU MC68040 33 MHz", 128 MB and
-"System test failed. Error code 73" after the Ethernet test, boots the kernel from the
-hard disk, and the kernel reaches "root on sd0" and then waits with the Ethernet
-transmit interrupt pending. Still the non-turbo versions, and next in line: the Ethernet
-controller, the MCCS1850 clock chip, the KMS revision and 33 MHz timing.
+**Turbo machines (cycle 55).** The Machine menu also offers **NeXTcube Turbo** and
+**NeXTstation Turbo Color** (`--turbo`, with `--color` for the station). They need a
+turbo ROM (`Rev_3.3_v74.BIN`) and the 68040. Modeled: four 32 MiB RAM banks (128 MiB),
+video memory at `$0C000000`, the turbo SCR1/SCR2 reset values and interrupt mask, the
+turbo memory controller (`Sources/MacXT/TMC.swift`, with its video interrupt), the ADB
+controller with no devices (`Sources/MacXT/ADB.swift`; keyboard and mouse stay on the
+keyboard/mouse interface, as revision 1), the turbo DMA CSR commands and SCSI flush, the
+turbo Ethernet controller (`Ethernet.turbo`, no network attached) and the turbo floppy
+identity bytes. Reference: Previous `tmc.c`, `adb.c`, `dma.c`, `ethernet.c`, `kms.c`,
+`floppy.c`, `ioMemTabTurbo.c`; emulator evidence.
+
+Measured in the test harness with a copy of the hard disk installed on the cube: the
+v74 ROM reports "CPU MC68040 33 MHz", 128 MB and "System test passed"; both machines
+start NeXTSTEP 3.3 to the Workspace by 900 million instructions, the station with the
+same color desktop as the non-turbo one; the pointer follows the mouse. Not yet tried
+in the window by hand. Still the non-turbo versions: the clock chip (the turbo boards
+have an MCCS1850; the old chip's protocol is answered) and device timing, which runs
+at 25 MHz, not 33. The Turbo Color station draws the same 12-bit color as the non-turbo
+one. There is no color NeXTcube: a cube gets color from a NeXTdimension board
+(32-bit, with its own i860 processor), which is not modeled.
 
 ### Sound output without sound (cycle 52)
 

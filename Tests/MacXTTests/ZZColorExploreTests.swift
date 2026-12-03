@@ -38,6 +38,16 @@ func exploreColor() throws {
         print("TEXT " + text.prefix(14).joined(separator: " | "))
     }
     if let failure { print("FAILURE at \(machine.instructions): \(failure)") }
+    if env["MACXT_COLOR_MOUSE"] != nil {
+        func settle(_ millions: Int) throws { for _ in 0..<millions * 100 { try machine.run(instructions: 10_000, skippingIdle: true) } }
+        machine.mouseMove(dx: -3000, dy: -3000); try settle(30)
+        let corner = machine.bus.video
+        machine.mouseMove(dx: 300, dy: 200); try settle(30)
+        let moved = zip(corner, machine.bus.video).reduce(0) { $0 + ($1.0 != $1.1 ? 1 : 0) }
+        // Command-q would log out; a plain key press on the desktop only has to be taken.
+        machine.key(0x39, down: true); machine.key(0x39, down: false); try settle(10)
+        print("MOUSE bytes changed after moving the pointer: \(moved); record pending after a key: \(machine.bus.keyboardMouseRecordPending)")
+    }
     var histogram: [UInt32: Int] = [:]
     for _ in 0..<200_000 {
         try? machine.run(instructions: 10)
