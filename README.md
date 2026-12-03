@@ -789,5 +789,33 @@ the FIFO command at the measured boundary. Floppy commands/DMA/media, GUI media
 attachment, writable storage, input and custom guest resolutions remain unfinished;
 Metal rendering was unchanged. No parity folders were supplied.
 
+### Cycle 38 — Disconnected floppy CONFIGURE
+
+`340e155` captured opcode `$1142` and D2=`$13` at the FIFO-write boundary.
+`4577a66` adds bounded CONFIGURE framing: three parameter bytes, ready status,
+no result phase, and cancellation of a pending reset poll when parameter 2 has
+bit `$10` set. Reset discards partial commands. Nonzero pretrack and other commands
+remain explicit unsupported accesses; implied seek and FIFO thresholds have no
+transfers to affect without a drive. `a1e1e0f` adds four regression tests.
+
+Reference was retrieved with web.run during final verification: itomato/Previous
+`src/floppy.c`, command table at web lines 193–224, CONFIGURE at 602–617 and FIFO
+parser at 727–746. Earlier cycle-38 citation IDs were unsupported and are invalid.
+This is emulator-reference evidence, not hardware validation; clearing partial
+commands on reset is an explicit local behavior, not established by that reference.
+
+The boot probe now reaches D2=`$03` (SPECIFY) at the same FIFO address `$02014105`
+and PC `$04081E44`. `247f332` checks the instruction and D2 so the old CONFIGURE
+failure cannot falsely pass. Full run: **111,685,817 instructions**, counts vary.
+**NeXTSTEP boot is not verified.** Build/diff check passed, **114 external-enabled
+tests passed** in 172.326 seconds, and **50 CLI checks passed**.
+
+No M68K instructions changed this cycle; direct sibling status remained clean at
+`369b45f`. This was a reproduced device-command blocker, not a demonstrated generic
+CPU defect; CPU completeness is not established. Next investigate SPECIFY.
+Metal/custom guest modes were unchanged; further floppy commands, DMA/media,
+GUI attachment, writable storage, input and custom guest resolutions remain work.
+No parity folders were supplied, so no parity mirroring was performed.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
