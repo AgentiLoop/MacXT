@@ -412,5 +412,28 @@ instructions at PC `$010038AC`, writing `$02112010`. That is the mirror of the
 optical-disk controller flag register `$02012010` (`ioMemTabNEXT.c` 230–246), and it
 is the next blocker. NeXTSTEP still does not boot.
 
+Cycle 26 (`abddb3f`, `5fad291`) completes the **optical storage processor**
+registers at `$02012000`–`$02012016` (`Optical.swift`). They repeat every `$20` bytes,
+and no drive is connected (Previous `mo.c`, `ioMemTabNEXT.c` 222–246).
+- Modeled: formatter CSR1/CSR2, drive command/status, error status, ECC count,
+  init/format/mark, and flags 0–6. Drive commands are ignored, and Read Status
+  returns 0.
+- The two-buffer **ECC engine** runs as in `MO_ECC_IO_Handler`, filling, correcting,
+  draining and repeating blocks. It moves data through the optical DMA channel, which
+  has a 16-byte burst FIFO and handles INITBUF, COMPLETE and chaining (`dma.c`
+  569–690).
+- ECC uses a cross-interleaved **Reed-Solomon (36,32)** code over GF(2^8)
+  (polynomial `$11D`, roots 1, 2, 4, 8) with the sector layout of Previous `rs.c`.
+  The decoder is an independent Peterson decoder that corrects up to two errors per
+  codeword.
+- ECC steps run about 50 instructions apart, an approximation of Previous's
+  250-cycle delay. ECC-done and data-error raise the optical interrupt (`$2000`)
+  through the mask.
+
+Rev 2.5 v66 on the 68040 passes the optical ECC self-test. It now stops after
+48,144,101 instructions at PC `$0100781A` on RTC command `$30`, a read of the
+MC68HC68T1 status register. That clock and calendar register block (Previous
+`rtcnvram.c` 162–340) is the next blocker. NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
