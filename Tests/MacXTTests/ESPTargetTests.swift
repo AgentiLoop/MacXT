@@ -190,7 +190,7 @@ func espTargetSuppliedMediaPIOReadback() throws {
 func espTargetROMDiagnostic() throws {
     let env = ProcessInfo.processInfo.environment
     let target = try SCSITarget(url: URL(fileURLWithPath: env["MACXT_SCSI_MEDIA"]!)
-        .appendingPathComponent("user.iso"), medium: .cdROM)
+        .appendingPathComponent("user.iso"), medium: env["MACXT_DIAG_DISK"] == "1" ? .disk : .cdROM)
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: env["MACXT_DIAG_ROM"]!)),
                                  model: .m68040, scsiTarget: target)
     var reachedDMA = false
@@ -200,6 +200,10 @@ func espTargetROMDiagnostic() throws {
     do {
         for _ in 0..<100_000_000 {
             let pc = machine.cpu.programCounter
+            if pc == 0x0100_AF7C {
+                let pointer = machine.cpu.registerSnapshot.address[0]
+                print("ROM INQUIRY acceptance: type=\(try machine.bus.readByte(at: pointer)), result=\(machine.cpu.registerSnapshot.data[0])")
+            }
             if pc == 0x0100_6770 || pc == 0x0100_685A {
                 let sp = machine.cpu.registerSnapshot.address[7]
                 let pointer = try machine.bus.readLong(at: sp &+ 4)
