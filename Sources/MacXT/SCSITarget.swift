@@ -82,7 +82,7 @@ struct SCSITarget {
             data.replaceSubrange(16..<32, with: Array("READ ONLY IMAGE ".utf8))
             data.replaceSubrange(32..<36, with: Array("0001".utf8))
             return Reply(status: 0, data: Data(data.prefix(Int(cdb[4]))))
-        case 0x03: // Fixed-format REQUEST SENSE. Zero allocation means no transfer.
+        case 0x03: // Fixed-format REQUEST SENSE; SCSI-1 zero allocation requests four bytes.
             guard cdb[1] & 0x1F == 0, cdb[2] == 0, cdb[3] == 0 else { return fail(5, 0x24) }
             var data = [UInt8](repeating: 0, count: 18)
             data[0] = senseLBA == nil ? 0x70 : 0xF0
@@ -90,8 +90,8 @@ struct SCSITarget {
             data[7] = 10
             data[12] = senseCode
             if let lba = senseLBA { data.replaceSubrange(3..<7, with: Self.bytes(lba)) }
-            if cdb[4] != 0 { reset() }
-            return Reply(status: 0, data: Data(data.prefix(Int(cdb[4]))))
+            reset()
+            return Reply(status: 0, data: Data(data.prefix(cdb[4] == 0 ? 4 : Int(cdb[4]))))
         case 0x25: // READ CAPACITY(10), PMI=0 only.
             guard cdb[1...8].allSatisfy({ $0 == 0 }) else { return fail(5, 0x24) }
             return Reply(status: 0, data: Data(Self.bytes(UInt32(blockCount - 1)) + Self.bytes(UInt32(blockSize))))
