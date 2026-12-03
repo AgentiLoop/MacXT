@@ -53,7 +53,8 @@ private func boardTestROM() -> Data {
 @Test func boardMappingRemainsBounded() throws {
     var bus = try NeXTBus(rom: boardTestROM())
     for address: UInt32 in [0x0200_BFFF, 0x0200_C004, 0x0200_C7FF, 0x0200_C804,
-                           0x0200_D000, 0x020B_FFFF, 0x020C_0040, 0x820B_FFFF,
+                           0x0200_D004, 0x0200_6FFF, 0x0200_7004, 0x0200_77FF,
+                           0x0200_7804, 0x0200_CFFF, 0x020B_FFFF, 0x020C_0040, 0x820B_FFFF,
                            0x820C_0040, 0x8200_C000] {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
@@ -61,6 +62,120 @@ private func boardTestROM() -> Data {
     var cube030 = try NeXTBus(rom: boardTestROM(), model: .m68030)
     #expect(throws: MachineError.self) { try cube030.readLong(at: 0x020C_0008) }
     #expect(throws: MachineError.self) { try cube030.writeLong(0, at: 0x020C_0008) }
+}
+
+@Test func scr2SoftwareInterruptsAndRegisterLanes() throws {
+    var bus = try NeXTBus(rom: boardTestROM())
+    #expect(try bus.readLong(at: 0x0200_D000) == 0)
+    try bus.writeByte(3, at: 0x0200_D000)
+    #expect(try bus.readLong(at: 0x0200_7000) == 3)
+    #expect(bus.interruptLevel == 0) // Pending, but masked.
+    try bus.writeLong(1, at: 0x0200_7800)
+    #expect(bus.interruptLevel == 1)
+    try bus.writeByte(3, at: 0x0200_7803)
+    #expect(bus.interruptLevel == 2)
+    try bus.writeByte(1, at: 0x0200_D000)
+    #expect(bus.interruptLevel == 1)
+    try bus.writeByte(0, at: 0x0200_D000)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(bus.interruptLevel == 0)
+    for address: UInt32 in [0x0200_7000, 0x0200_7800] {
+        try bus.writeLong(0x1234_5678, at: address)
+        #expect(try bus.readWord(at: address) == 0x1234)
+        #expect(try bus.readByte(at: address + 3) == 0x78)
+        try bus.writeWord(0xABCD, at: address + 2)
+        #expect(try bus.readLong(at: address) == 0x1234_ABCD)
+    }
+    try bus.writeLong(0x0012_8601, at: 0x0200_D000) // Idle configuration; no RTC CE.
+    #expect(try bus.readLong(at: 0x0200_D000) == 0x0012_8601)
+    bus.resetDevices()
+    for address: UInt32 in [0x0200_D000, 0x0200_7000, 0x0200_7800] {
+        #expect(try bus.readLong(at: address) == 0)
+    }
+    #expect(bus.interruptLevel == 0)
+}
+
+@Test func interruptPriorityAndTimerRouting() throws {
+    var bus = try NeXTBus(rom: boardTestROM())
+    try bus.writeLong(.max, at: 0x0200_7800)
+    for bit in 0..<32 {
+        try bus.writeLong(UInt32(1) << bit, at: 0x0200_7000)
+        let level = bit < 2 ? bit + 1 : bit < 14 ? 3 : bit == 14 ? 4 : bit < 18 ? 5 : bit < 30 ? 6 : 7
+        #expect(bus.interruptLevel == level)
+    }
+    try bus.writeLong(0x2000_0003, at: 0x0200_7000)
+    #expect(bus.interruptLevel == 6)
+    try bus.writeByte(0x80, at: 0x0200_D002)
+    #expect(bus.interruptLevel == 7)
+    try bus.writeLong(3, at: 0x0200_7800)
+    #expect(bus.interruptLevel == 2)
+}
+
+@Test func scr2UnsupportedDeviceActivationDoesNotLatch() throws {
+    var bus = try NeXTBus(rom: boardTestROM())
+    for (lane, value): (UInt32, UInt8) in [(0, 0x83), (0, 7), (2, 1), (3, 0x80), (3, 0x20)] {
+        #expect(throws: BoardRegisters.UnsupportedControl.self) {
+            try bus.writeByte(value, at: 0x0200_D000 + lane)
+        }
+        #expect(try bus.readLong(at: 0x0200_D000) == 0)
+        #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    }
+}
+
+private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data {
+    var rom = boardTestROM()
+    for level in 1...7 {
+        let vector = (24 + level) * 4
+        rom.replaceSubrange(vector..<vector + 4, with: [0, 0, 2, 0])
+    }
+    rom.replaceSubrange(0x100..<0x108, with: [0x4E, 0x72, mask, 0, 0x4E, 0x72, 0x27, 0])
+    if clearSoftwareInterrupt {
+        // MOVE.B #0,$0200D000; RTE.
+        rom.replaceSubrange(0x200..<0x20A, with: [0x13, 0xFC, 0, 0, 2, 0, 0xD0, 0, 0x4E, 0x73])
+    } else {
+        rom.replaceSubrange(0x200..<0x204, with: [0x4E, 0x71, 0x4E, 0x73])
+    }
+    return rom
+}
+
+@Test(arguments: CPUModel.allCases) func softwareInterruptWakesStopAndReturns(model: CPUModel) throws {
+    let machine = try NeXTMachine(rom: interruptTestROM(mask: 0x21, clearSoftwareInterrupt: true), model: model)
+    try machine.run(instructions: 1)
+    #expect(machine.cpu.isStopped && machine.cpu.programCounter == 0x104)
+    try machine.bus.writeByte(3, at: 0x0200_D000)
+    try machine.bus.writeLong(1, at: 0x0200_7800)
+    try machine.run(instructions: 1) // SR masks level 1, even though board enables it.
+    #expect(machine.cpu.isStopped && machine.instructions == 1)
+    try machine.bus.writeLong(3, at: 0x0200_7800)
+    try machine.run(instructions: 1)
+    #expect(!machine.cpu.isStopped && machine.cpu.programCounter == 0x208)
+    #expect(machine.bus.interruptLevel == 0)
+    let frame: UInt32 = 0x0401_0000 - (model == .m68000 ? 6 : 8)
+    #expect(try machine.bus.readWord(at: frame) == 0x2100)
+    #expect(try machine.bus.readLong(at: frame + 2) == 0x104)
+    try machine.run(instructions: 1) // RTE restores the stopped instruction's successor.
+    #expect(machine.cpu.programCounter == 0x104 && machine.instructions == 3)
+    try machine.run(instructions: 1)
+    #expect(machine.cpu.isStopped && machine.cpu.programCounter == 0x108)
+    try machine.reset()
+    #expect(machine.bus.interruptLevel == 0 && machine.instructions == 0)
+}
+
+@Test(arguments: CPUModel.allCases) func levelSevenRequiresNewTransition(model: CPUModel) throws {
+    let machine = try NeXTMachine(rom: interruptTestROM(mask: 0x27, clearSoftwareInterrupt: false), model: model)
+    try machine.run(instructions: 1)
+    try machine.bus.writeLong(0x8000_0000, at: 0x0200_7000)
+    try machine.bus.writeLong(0x8000_0000, at: 0x0200_7800)
+    try machine.run(instructions: 1)
+    #expect(machine.cpu.programCounter == 0x202)
+    try machine.run(instructions: 1)
+    #expect(machine.cpu.programCounter == 0x104) // No repeated NMI while line remains high.
+    try machine.bus.writeLong(0, at: 0x0200_7000)
+    try machine.run(instructions: 1)
+    #expect(machine.cpu.isStopped)
+    try machine.bus.writeLong(0x8000_0000, at: 0x0200_7000)
+    try machine.run(instructions: 1)
+    #expect(machine.cpu.programCounter == 0x202 && !machine.cpu.isStopped)
 }
 
 @Test func boardResetRetainsRAMAndVRAM() throws {
