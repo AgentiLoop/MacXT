@@ -760,5 +760,34 @@ complete CPU correctness is not established. Next address configuration control.
 Floppy commands/DMA/media, GUI attachment, writable storage, host input and custom
 guest resolutions remain unfinished. Metal rendering was not changed this cycle.
 
+### Cycle 37 — Disconnected floppy configuration control
+
+`709b274` accepts CCR writes at `$02014107` on the disconnected 68040 controller.
+Reads remain DIR, not CCR; writes do not reset the controller, acknowledge IRQs or
+change pending poll deadlines. No rate-dependent transfer or CCR latch is modeled
+without a drive. `a067cc6` tests aliases, read-register isolation, bit-7 reset
+isolation and interrupt/deadline preservation; absent-controller errors remain.
+
+Reference: itomato/Previous `src/floppy.c`, `FLP_DataIn_Read` and
+`FLP_Configuration_Write`, web display lines 1205–1216. The source was retrieved
+and inspected during final verification in this cycle. Earlier cycle-37 citation
+markers were unsupported and are not evidence. This is reference-emulator
+comparison, not hardware validation.
+
+The disk diagnostic (`12fc127`) now passes CCR initialization and reaches
+**write $02014105, PC $04081E44** (floppy FIFO command), after **111,114,802
+instructions** in the full run. Counts vary. **NeXTSTEP boot is not verified.**
+Build and diff check passed; **110 external-enabled tests passed** in 186.948
+seconds and **50 CLI checks passed**. A test insertion tool malformed two
+declarations; the compiler caught this and the declarations were repaired before
+the successful test run.
+
+**No M68K CPU instructions were added or changed this cycle.** The observed
+blocker was a device-register write, not a demonstrated CPU defect; direct sibling
+status was clean at `369b45f`. CPU completeness is not established. Next investigate
+the FIFO command at the measured boundary. Floppy commands/DMA/media, GUI media
+attachment, writable storage, input and custom guest resolutions remain unfinished;
+Metal rendering was unchanged. No parity folders were supplied.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
