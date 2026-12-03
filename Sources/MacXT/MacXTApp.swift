@@ -12,7 +12,13 @@ struct MacXTEntry {
             let model = args.firstIndex(of: "--cpu").flatMap { index in
                 args.indices.contains(index + 1) ? CPUModel(rawValue: args[index + 1]) : nil
             } ?? .m68040
-            let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model)
+            let machine: NeXTMachine
+            do {
+                machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model)
+            } catch {
+                print("ROM load failed: \(error)")
+                Foundation.exit(1)
+            }
             print(String(format: "ROM loaded, CPU %@, reset PC=$%08X", model.rawValue, machine.cpu.programCounter))
             do {
                 try machine.run(instructions: 100_000)
@@ -59,7 +65,7 @@ final class EmulatorSession: ObservableObject {
     func loadROM() {
         running = false
         let panel = NSOpenPanel()
-        panel.title = "Choose a 128 KiB non-turbo NeXT ROM"
+        panel.title = "Choose a 64 or 128 KiB non-turbo NeXT ROM"
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/NeXTROMS")
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
