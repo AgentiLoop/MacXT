@@ -116,7 +116,7 @@ recursive BKPT replacement remains an explicit diagnostic, and bus-cycle timing 
 not modeled. Implementation/tests are committed through `926247e`; API and limitations
 are documented through `88937bc` in M68K. References: Motorola M68000PM page 4-53
 and MC68040UM section 7.5.2, page 7-35, verified from NXP-hosted manuals.
-All 226 M68K tests, 40 MacXT tests (including Metal GPU readback), and 28 synthetic
+All 228 M68K tests, 40 MacXT tests (including Metal GPU readback), and 28 synthetic
 CLI checks passed. ROM probes have the outcomes reported above; this generic
 CPU addition does not establish NeXTSTEP boot or add guest display modes.
 
@@ -149,6 +149,19 @@ boundaries, and full-width SUBQ.W address-register arithmetic on 68020/68030/680
 These pass without CPU implementation changes; no generic CPU defect was demonstrated
 by this investigation. MacXT register snapshots and the extended probe limit are
 covered by four-CPU CLI checks (`9f448fb`).
+
+M68K now delivers missing MC68040 RTE format-error behavior to guest vector 14 rather
+than throwing a host `stackFrameNotImplemented` error (`137996f`). The format-$0
+exception frame preserves the invalid frame and saves the RTE instruction address.
+Regression tests cover every invalid format nibble, ISP/MSP, trace bits, handler
+repair/retry and injected host bus failures (`ead0fd6`; documentation `6f79c87`).
+This is a generic CPU instruction fix, not a new opcode or NeXT-specific implementation.
+NXP's MC68040UM sections 8.2.7, 8.4.1, 8.4.5 and 8.4.6.7 were retrieved and checked:
+pages 8-11, 8-21, 8-23 and 8-28. Format $4 is not recognized by MC68040.
+The initial regression failed with `stackFrameNotImplemented(format: 4)`; all tests
+listed above pass after the fix. Repeated ROM probes still stop at the 68040 overlay
+control and the 68030 10-million cap reported above. This defect was reproduced
+synthetically, not identified as either ROM's current boot blocker.
 
 Next step: investigate completion of the 68030 memory test or ROM-overlay semantics. The BKPT
 gap was reproduced with synthetic CPU tests, not identified as a ROM boot blocker.
