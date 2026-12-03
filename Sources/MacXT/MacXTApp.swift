@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import MetalKit
 import SwiftUI
 
@@ -111,8 +110,7 @@ final class EmulatorSession: ObservableObject {
     @Published var cdURL: URL?
     let renderer: MetalDisplay?
     private var emulator: Emulator?
-    private weak var view: GuestView?
-    private var shownVideo: [UInt8] = []
+    private var shownFrame = -1
     private var color = false
     private var frames = 0
 
@@ -124,6 +122,7 @@ final class EmulatorSession: ObservableObject {
             renderer = nil
             status = "Metal initialization failed: \(error)"
         }
+        renderer?.onRefresh = { [weak self] next in self?.refresh(nextBy: next) }
         let arguments = CommandLine.arguments
         func path(after flag: String) -> URL? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
@@ -137,7 +136,6 @@ final class EmulatorSession: ObservableObject {
     }
 
     func attach(_ view: GuestView) {
-        self.view = view
         view.onInput = { [weak self] input in self?.emulator?.send(input) }
         view.onCaptureChange = { [weak self] captured in self?.captured = captured }
     }
@@ -165,6 +163,7 @@ final class EmulatorSession: ObservableObject {
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
                                           scsiTargets: targets)
             color = machine.bus.color
+            shownFrame = -1
             let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
             emulator.start()
@@ -184,14 +183,14 @@ final class EmulatorSession: ObservableObject {
 
     func reset() { emulator?.reset() }
 
-    /// Called 60 times a second: shows the guest's picture when it changed.
-    func refresh() {
+    /// Called by the renderer at every display refresh: hands it the guest's picture when
+    /// that changed, and brings the status line up to date a few times a second.
+    func refresh(nextBy next: Double) {
         guard let emulator else { return }
-        let snapshot = emulator.latest()
-        if snapshot.video != shownVideo {
-            shownVideo = snapshot.video
+        let snapshot = emulator.latest(nextBy: next)
+        if snapshot.frame != shownFrame {
+            shownFrame = snapshot.frame
             renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color))
-            if let view { view.setNeedsDisplay(view.bounds) }
         }
         frames += 1
         guard frames % 20 == 0 || snapshot.failure != nil else { return }
@@ -204,7 +203,6 @@ final class EmulatorSession: ObservableObject {
 
 struct EmulatorView: View {
     @StateObject private var session = EmulatorSession()
-    private let tick = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 8) {
@@ -242,7 +240,6 @@ struct EmulatorView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(10)
-        .onReceive(tick) { _ in session.refresh() }
         .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
 }

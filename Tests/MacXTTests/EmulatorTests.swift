@@ -1,0 +1,112 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+/// A ROM whose program is an endless loop, optionally changing a byte of video memory.
+private func loopROM(drawing: Bool) -> Data {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    // ADDQ.B #1,$0B000000 then BRA.S back to it, or BRA.S to itself.
+    let program: [UInt8] = drawing ? [0x52, 0x39, 0x0B, 0, 0, 0, 0x60, 0xF8] : [0x60, 0xFE]
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    return rom
+}
+
+/// Waits until the emulator has run `frames` more guest video frames (68 a second of
+/// guest time) and returns the snapshots before and after.
+private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
+    let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68)
+    let deadline = Date().addingTimeInterval(30)
+    // The first picture is published at the end of the first guest frame.
+    while emulator.latest().instructions < perFrame, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    let first = emulator.latest()
+    while emulator.latest().instructions < first.instructions + frames * perFrame, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.005)
+    }
+    let last = emulator.latest()
+    try #require(last.failure == nil && last.instructions >= first.instructions + frames * perFrame)
+    return (first, last)
+}
+
+@Test(arguments: [false, true]) func emulatorPublishesAPictureOnlyWhenItChanged(realSpeed: Bool) throws {
+    let still = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040))
+    still.limitsSpeed = realSpeed
+    still.start()
+    defer { still.stop() }
+    let idle = try run(still, frames: 3)
+    #expect(idle.last.frame == idle.first.frame && idle.last.video == idle.first.video)
+
+    let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
+    drawing.limitsSpeed = realSpeed
+    drawing.start()
+    defer { drawing.stop() }
+    let busy = try run(drawing, frames: 3)
+    #expect(busy.last.frame > busy.first.frame)
+}
+
+/// A ROM that starts the 1 ms hardclock, then waits in a loop that only reads memory.
+/// The level 6 handler counts in RAM at $04000200 and releases the interrupt.
+private func timerROM() -> Data {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    rom.replaceSubrange(0x78..<0x7C, with: [0, 0, 2, 0]) // level 6 autovector
+    let program: [UInt8] = [
+        0x23, 0xFC, 0x20, 0, 0, 0, 2, 0, 0x78, 0,    // MOVE.L #$20000000,$02007800 (mask)
+        0x13, 0xFC, 0, 0x03, 2, 1, 0x60, 0,          // MOVE.B #$03,$02016000 (latch high)
+        0x13, 0xFC, 0, 0xE8, 2, 1, 0x60, 1,          // MOVE.B #$E8,$02016001 (latch low)
+        0x13, 0xFC, 0, 0xC0, 2, 1, 0x60, 4,          // MOVE.B #$C0,$02016004 (load, enable)
+        0x46, 0xFC, 0x20, 0,                         // MOVE.W #$2000,SR
+        0x4A, 0xB9, 4, 0, 1, 0,                      // TST.L $04000100
+        0x60, 0xF8,                                  // BRA.S to the TST
+    ]
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    let handler: [UInt8] = [
+        0x52, 0xB9, 4, 0, 2, 0,                      // ADDQ.L #1,$04000200
+        0x4A, 0x39, 2, 1, 0x60, 4,                   // TST.B $02016004 (releases the interrupt)
+        0x4E, 0x73,                                  // RTE
+    ]
+    rom.replaceSubrange(0x200..<0x200 + handler.count, with: handler)
+    return rom
+}
+
+/// Runs in uneven pieces, so that batches begin and end everywhere.
+private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippingIdle: Bool) throws {
+    var piece = 0
+    while machine.instructions < total {
+        piece = piece % 787 + 113
+        try machine.run(instructions: min(piece, total - machine.instructions), skippingIdle: skippingIdle)
+    }
+}
+
+@Test(arguments: CPUModel.allCases) func batchedRunMatchesOneInstructionAtATime(model: CPUModel) throws {
+    let total = 200_000
+    let reference = try NeXTMachine(rom: timerROM(), model: model)
+    try reference.runStepwise(instructions: total)
+    // One interrupt per 6250 instructions, less the start.
+    #expect(try reference.bus.readLong(at: 0x0400_0200) == 31)
+
+    let batched = try NeXTMachine(rom: timerROM(), model: model)
+    try runInPieces(batched, instructions: total, skippingIdle: false)
+    #expect(batched.instructions == total && batched.idleInstructions == 0)
+    #expect(batched.cpu.programCounter == reference.cpu.programCounter)
+    #expect(batched.cpu.registerSnapshot.status == reference.cpu.registerSnapshot.status)
+    #expect(batched.cpu.registerSnapshot.address == reference.cpu.registerSnapshot.address)
+    #expect(batched.bus.ram == reference.bus.ram)
+    #expect(try batched.bus.readLong(at: 0x0200_7000) == reference.bus.readLong(at: 0x0200_7000))
+}
+
+@Test func idleLoopIsPassedOverWithoutLosingTime() throws {
+    let total = 200_000
+    let machine = try NeXTMachine(rom: timerROM(), model: .m68040)
+    try runInPieces(machine, instructions: total, skippingIdle: true)
+    #expect(machine.instructions == total)
+    // The interrupts still arrive on time, and most of the waiting is not executed.
+    #expect(try machine.bus.readLong(at: 0x0400_0200) == 31)
+    #expect(machine.idleInstructions > total * 3 / 4)
+
+    // A loop that changes memory is not idle.
+    let busy = try NeXTMachine(rom: loopROM(drawing: true), model: .m68040)
+    try runInPieces(busy, instructions: total, skippingIdle: true)
+    #expect(busy.instructions == total && busy.idleInstructions == 0)
+    #expect(busy.bus.video[0] == UInt8(truncatingIfNeeded: total / 2))
+}

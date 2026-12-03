@@ -41,28 +41,55 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
         upload([UInt8](repeating: 255, count: NeXTBus.videoWidth * NeXTBus.videoHeight * 4))
     }
 
+    /// Called at every display refresh before the picture is drawn, to `upload` a new one.
+    /// Its argument is the host time (system uptime) a little before the next refresh.
+    var onRefresh: ((Double) -> Void)?
+    private var lastRefresh = 0.0
+    // How long before a refresh the guest's picture is taken: time enough to hand it over.
+    private static let pictureLead = 0.004
+    private var needsRedraw = true
+    // Held while a frame is on the GPU. The texture is replaced only while it is free.
+    private let gpuIdle = DispatchSemaphore(value: 1)
+
     func upload(_ pixels: [UInt8]) {
         precondition(pixels.count == NeXTBus.videoWidth * NeXTBus.videoHeight * 4)
         pixels.withUnsafeBytes { bytes in
             texture.replace(region: MTLRegionMake2D(0, 0, texture.width, texture.height),
                 mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: texture.width * 4)
         }
+        needsRedraw = true
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { needsRedraw = true }
 
+    /// Runs at the display's refresh rate and presents on its vertical sync, but only a
+    /// picture that changed. It never waits for the GPU: while the last frame is still
+    /// being drawn the refresh is skipped and the picture goes out at the next one.
     func draw(in view: MTKView) {
-        guard let drawable = view.currentDrawable,
+        guard gpuIdle.wait(timeout: .now()) == .success else { return }
+        var committed = false
+        defer { if !committed { gpuIdle.signal() } }
+        let now = ProcessInfo.processInfo.systemUptime
+        let interval = min(max(now - lastRefresh, 1.0 / 240), 1.0 / 30)
+        lastRefresh = now
+        onRefresh?(now + interval - Self.pictureLead)
+        guard needsRedraw, let drawable = view.currentDrawable,
               let pass = view.currentRenderPassDescriptor else { return }
         do {
             let command = try encode(pass: pass, width: drawable.texture.width, height: drawable.texture.height)
             command.present(drawable)
+            command.addCompletedHandler(Self.signalling(gpuIdle))
             command.commit()
-            // Keep the shared upload texture out of use before the next frame replaces it.
-            command.waitUntilCompleted()
+            committed = true
+            needsRedraw = false
         } catch {
             view.isPaused = true
         }
+    }
+
+    /// Metal calls the handler on its own thread, so it must not be bound to the main actor.
+    private nonisolated static func signalling(_ semaphore: DispatchSemaphore) -> MTLCommandBufferHandler {
+        { _ in semaphore.signal() }
     }
 
     private func encode(pass: MTLRenderPassDescriptor, width: Int, height: Int) throws -> any MTLCommandBuffer {
@@ -251,8 +278,11 @@ struct MetalScreen: NSViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.clearColor = MTLClearColorMake(0, 0, 0, 1)
         view.delegate = session.renderer
-        view.isPaused = true
-        view.enableSetNeedsDisplay = true
+        // Driven by the display: the renderer is called at every refresh (60 a second on
+        // a 60 Hz display, up to 120) and presents the guest's newest picture on vsync.
+        view.isPaused = false
+        view.enableSetNeedsDisplay = false
+        view.preferredFramesPerSecond = 120
         session.attach(view)
         return view
     }
