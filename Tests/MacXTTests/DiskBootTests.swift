@@ -16,9 +16,38 @@ func diskBootExecutionDiagnostic() throws {
     var bootingSCSI = false
     var acceptedFIFO = [UInt8]()
     var trace = [UInt32]()
+    var delayIterations = 0
+    var delayReturns = 0
+    var lateDelayReturns = 0
+    var lateElapsed = [UInt32]()
+    var lateCallers = [UInt32]()
     do {
         for _ in 0..<150_000_000 {
             let pc = machine.cpu.programCounter
+            // Asset-specific event-counter delay loop. Count returns, not just PCs:
+            // repeated visits alone cannot distinguish a delay from a stuck timer.
+            if pc == 0x0409_F592 { delayIterations += 1 }
+            if pc == 0x0409_F5DA {
+                delayReturns += 1
+                if machine.instructions > 140_000_000 {
+                    lateDelayReturns += 1
+                    let registers = machine.cpu.registerSnapshot
+                    if lateElapsed.count < 3 {
+                        lateElapsed.append(registers.data[0])
+                        print("Completed late delay: \(registers)")
+                        #expect(registers.address[1...4] == [0x0211_A003, 0x0211_A002, 0x0211_A001, 0x0211_A000])
+                        #expect(registers.data[0] >= registers.address[0])
+                    }
+                    if lateCallers.isEmpty {
+                        var frame = registers.address[6]
+                        for _ in 0..<5 {
+                            guard (0x0400_0000..<0x07FF_FFF8).contains(frame) else { break }
+                            lateCallers.append(try machine.bus.readLong(at: frame + 4))
+                            frame = try machine.bus.readLong(at: frame)
+                        }
+                    }
+                }
+            }
             if trace.count == 16 { trace.removeFirst() }
             trace.append(pc)
             if pc == 0x0438_0000 { enteredLoader = true }
@@ -60,6 +89,9 @@ func diskBootExecutionDiagnostic() throws {
     }
     print("Disk boot boundary: instructions=\(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16)), trace=\(trace.map { String($0, radix: 16) })")
     print("Accepted floppy FIFO bytes: \(acceptedFIFO.map { String($0, radix: 16) })")
+    print("Delay iterations=\(delayIterations), returns=\(delayReturns), late returns=\(lateDelayReturns), elapsed samples=\(lateElapsed), callers=\(lateCallers.map { String($0, radix: 16) })")
+    #expect(delayIterations > delayReturns && lateDelayReturns > 1)
+    #expect(lateElapsed.count == 3 && !lateCallers.isEmpty)
     #expect(enteredLoader && bootingSCSI && enteredLowRAM)
     // The final command must include both PERPENDICULAR MODE and its parameter.
     #expect(acceptedFIFO.count >= 2 && acceptedFIFO.suffix(2).first == 0x12)
