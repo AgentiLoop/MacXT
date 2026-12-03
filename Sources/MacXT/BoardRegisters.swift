@@ -21,6 +21,11 @@ struct BoardRegisters {
     private var kms = KMS()
     private var scc = SCC()
     private var dma = DMAController()
+    // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
+    // decode mask $1E12F (Previous src/floppy.c 880–903, 1213–1355, ioMemTabNEXT.c
+    // 272–282, itomato 3c34677). No floppy drive is connected. Bit $40 of a control
+    // write selects the 82077 instead of SCSI on non-68030 boards; not modeled until the
+    // SCSI controller is.
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -75,12 +80,30 @@ struct BoardRegisters {
             || (0x0201_2000..<0x0201_2006).contains(address)
             || (0x0200_E000..<0x0200_F000).contains(address)
             || SCC.contains(address)
+            || Self.floppyRegister(address) != nil
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
 
+    /// Offset 0–8 within the floppy block for addresses that decode to it.
+    private static func floppyRegister(_ address: UInt32) -> UInt32? {
+        guard (0x0201_4000..<0x0201_6000).contains(address) else { return nil }
+        let decoded = (address - 0x0200_0000) & 0x1_E12F
+        return (0x1_4100...0x1_4108).contains(decoded) ? decoded - 0x1_4100 : nil
+    }
+
+    /// The 68030 board is Previous's NEXT_CUBE030; the others are 68040 cubes.
+    private var isCube030: Bool { model != .m68040 }
+
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
+        if let register = Self.floppyRegister(address) {
+            // floppy_stat_read: no media ID; the drive-ID bit reports "no drive" except
+            // on the 68030 Computer, where the absent 82077 bus-errors instead.
+            if register == 8 { return isCube030 ? 0 : 0x04 }
+            if isCube030 { throw NeXTBusError(address: address, write: false) }
+            throw MachineError.unmapped(address, write: false) // 82077 not modeled
+        }
         switch address {
         case 0x0200_E000..<0x0200_F000:
             return kms.readByte(at: address, interrupts: &interruptStatus)
@@ -118,6 +141,14 @@ struct BoardRegisters {
 
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
+        if let register = Self.floppyRegister(address) {
+            if register == 8 {
+                // Reset and eject (bits $20/$80) have nothing to act on without a drive.
+                return
+            }
+            if isCube030 { throw NeXTBusError(address: address, write: true) }
+            throw MachineError.unmapped(address, write: true)
+        }
         switch address {
         case 0x0200_E000..<0x0200_F000:
             try kms.writeByte(value, at: address, interrupts: &interruptStatus)
