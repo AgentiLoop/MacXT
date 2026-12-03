@@ -1,4 +1,4 @@
-/// Startup register subset for non-turbo monochrome boards.
+/// Startup register subset for non-turbo boards: monochrome, or color when `color` is set.
 /// Hardware layout reference: Previous src/bmap.c, src/sysReg.c and src/ioMemTabNEXT.c.
 /// BMAP storage is modeled here; DMA, Ethernet transport and memory timing are not.
 struct BoardRegisters {
@@ -30,6 +30,14 @@ struct BoardRegisters {
     private var ethernet = Ethernet()
     private var printer = Printer()
     private var videoRetraceDue: UInt64 = 1000
+    // Color boards only (Previous ioMemTabNEXT.c 297–306, sysReg.c 703–727): the RAMDAC
+    // and three bytes at $02018180, $02018190 and $02018198, decode mask $1E1FF. The
+    // first is the color video command (bit 0 clears the retrace interrupt, bit 1 arms
+    // it for one retrace, bit 2 unblanks); the other two are memory timing storage.
+    private let color: Bool
+    private var ramdac = Bt463()
+    private var colorVideo = [UInt8](repeating: 0, count: 3)
+    static let colorVideoInterrupt: UInt32 = 0x0000_2000
     // BMAP data register ($020C0034) bits 31 and 28 both set select the twisted-pair
     // transceiver, both clear thin wire (Previous bmap.c 120–130). No twisted-pair
     // network is attached, so that selection disconnects Ethernet loopback.
@@ -77,16 +85,30 @@ struct BoardRegisters {
         return pending & 1 != 0 ? 1 : 0
     }
 
-    init(model: CPUModel, rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:]) {
+    init(model: CPUModel, color: Bool = false, rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:]) {
         self.model = model
-        rtc = RTCSerial(rom: rom)
+        self.color = color
+        rtc = RTCSerial(rom: rom, color: color)
         esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
     }
 
     private var systemControl1: UInt32 {
         // Slot 0, DMA revision 1, 25 MHz CPU, 100 ns memory/video.
         // Experimental 68000/68020 selections use the 68030 board identity.
-        model == .m68040 ? 0x0001_2052 : 0x0001_0152
+        // System type 2 is the cube, 3 the color station (Previous sysReg.c 140–163).
+        model == .m68040 ? (color ? 0x0001_3052 : 0x0001_2052) : 0x0001_0152
+    }
+
+    /// 0–3 for the RAMDAC and 4–6 for the color video bytes; nil elsewhere or on monochrome.
+    private func colorRegister(_ address: UInt32) -> Int? {
+        guard color, (0x0201_8000..<0x0201_A000).contains(address) else { return nil }
+        switch (address - 0x0200_0000) & 0x1_E1FF {
+        case 0x1_8100...0x1_8103: return Int(address & 3)
+        case 0x1_8180: return 4
+        case 0x1_8190: return 5
+        case 0x1_8198: return 6
+        default: return nil
+        }
     }
 
     func contains(_ address: UInt32) -> Bool {
@@ -102,6 +124,7 @@ struct BoardRegisters {
             || (0x0200_E000..<0x0200_F000).contains(address)
             || Printer.register(address) != nil
             || SCC.contains(address)
+            || colorRegister(address) != nil
             || Self.floppyRegister(address) != nil
             || ESP.register(address) != nil
             || Ethernet.register(address) != nil
@@ -173,6 +196,9 @@ struct BoardRegisters {
             return hardclock.readByte(register, now: microseconds, interrupts: &interruptStatus)
         }
         if let register = OpticalController.register(address) { return optical.readByte(register) }
+        if let register = colorRegister(address) {
+            return register < 4 ? ramdac.readByte(UInt32(register)) : colorVideo[register - 4]
+        }
         switch address {
         case 0x0200_E000..<0x0200_F000:
             return kms.readByte(at: address, interrupts: &interruptStatus)
@@ -311,6 +337,15 @@ struct BoardRegisters {
             try optical.writeByte(value, register: register, interrupts: &interruptStatus)
             return
         }
+        if let register = colorRegister(address) {
+            if register < 4 {
+                ramdac.writeByte(value, register: UInt32(register))
+            } else {
+                colorVideo[register - 4] = value
+                if register == 4 && value & 1 != 0 { interruptStatus &= ~Self.colorVideoInterrupt }
+            }
+            return
+        }
         switch address {
         case 0x0200_E000..<0x0200_F000:
             try kms.writeByte(value, at: address, interrupts: &interruptStatus)
@@ -447,7 +482,13 @@ struct BoardRegisters {
         // Vertical retrace at 68 Hz, first 1 ms after reset (Previous src/video.c).
         if microseconds >= videoRetraceDue {
             videoRetraceDue += 1_000_000 / 68
-            dma.videoRetrace(interrupts: &interruptStatus)
+            if !color {
+                dma.videoRetrace(interrupts: &interruptStatus)
+            } else if colorVideo[0] & 2 != 0 {
+                // color_video_interrupt: one interrupt per arming.
+                interruptStatus |= Self.colorVideoInterrupt
+                colorVideo[0] &= ~2
+            }
         }
         if let deadline = floppyPollDeadline, microseconds >= deadline {
             floppyPollDeadline = nil
@@ -493,6 +534,7 @@ struct BoardRegisters {
         esp.reset(interrupts: &interruptStatus)
         printer.reset(interrupts: &interruptStatus)
         videoRetraceDue = microseconds + 1000
+        colorVideo[0] = 0
         ethernet.reset(interrupts: &interruptStatus)
         twistedPairSelected = false
         interruptMask = 0
