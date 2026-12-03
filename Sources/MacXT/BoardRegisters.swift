@@ -18,6 +18,7 @@ struct BoardRegisters {
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
+    private var kms = KMS()
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -70,13 +71,16 @@ struct BoardRegisters {
             || (0x0200_6010..<0x0200_6015).contains(address)
             || (0x0201_0000..<0x0201_0004).contains(address)
             || (0x0201_2000..<0x0201_2006).contains(address)
+            || (0x0200_E000..<0x0200_F000).contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
 
-    func readByte(at address: UInt32) throws -> UInt8 {
+    mutating func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
         switch address {
+        case 0x0200_E000..<0x0200_F000:
+            return kms.readByte(at: address, interrupts: &interruptStatus)
         case 0x0201_2000..<0x0201_2004:
             let lane = Int(address - 0x0201_2000)
             // Increment is write-only. Count zero encodes 256 sectors; no transfer runs.
@@ -110,6 +114,9 @@ struct BoardRegisters {
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
         switch address {
+        case 0x0200_E000..<0x0200_F000:
+            try kms.writeByte(value, at: address, interrupts: &interruptStatus)
+            return
         case 0x0201_2000..<0x0201_2004:
             opticalAddress[Int(address - 0x0201_2000)] = value
             return
@@ -173,6 +180,11 @@ struct BoardRegisters {
         }
     }
 
+    /// Aligned long write to the KMS data register ($0200E004, aliased every 16 bytes).
+    mutating func writeKMSData(_ value: UInt32) throws {
+        try kms.writeData(value, interrupts: &interruptStatus)
+    }
+
     mutating func reset() {
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
@@ -181,6 +193,7 @@ struct BoardRegisters {
         opticalMask = 0
         systemControl2 = [UInt8](repeating: 0, count: 4)
         rtc.resetInterface() // Battery-backed RAM survives a board reset.
+        kms.reset()
         interruptStatus = 0
         interruptMask = 0
     }

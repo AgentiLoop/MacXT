@@ -118,7 +118,7 @@ struct NeXTBus: M68KBus {
         return result
     }
 
-    func readByte(at address: UInt32) throws -> UInt8 {
+    mutating func readByte(at address: UInt32) throws -> UInt8 {
         if address < 0x0002_0000 { return rom[Int(address)] }
         if (0x0100_0000..<0x0102_0000).contains(address) { return rom[Int(address - 0x0100_0000)] }
         if (Self.ramBase..<0x0800_0000).contains(address) { return ram[Int(address - Self.ramBase)] }
@@ -143,11 +143,11 @@ struct NeXTBus: M68KBus {
         throw MachineError.unmapped(address, write: false)
     }
 
-    func readWord(at address: UInt32) throws -> UInt16 {
+    mutating func readWord(at address: UInt32) throws -> UInt16 {
         try UInt16(readByte(at: address)) << 8 | UInt16(readByte(at: address &+ 1))
     }
 
-    func readLong(at address: UInt32) throws -> UInt32 {
+    mutating func readLong(at address: UInt32) throws -> UInt32 {
         // Only aligned long accesses are supported for this register subset.
         let device = deviceAddress(address)
         if (0x0200_4180..<0x0200_4190).contains(device), device & 3 == 0 {
@@ -196,6 +196,10 @@ struct NeXTBus: M68KBus {
         let device = deviceAddress(address)
         if (0x0200_4180..<0x0200_4190).contains(device), device & 3 == 0 {
             videoDMAPointers[Int((device - 0x0200_4180) / 4)] = value
+            return
+        }
+        if (0x0200_E000..<0x0200_F000).contains(device), device & 0xF == 4 {
+            try board.writeKMSData(value) // One command per long write (Previous ioMem.c IoMem_lput).
             return
         }
         try writeWord(UInt16(truncatingIfNeeded: value >> 16), at: address)

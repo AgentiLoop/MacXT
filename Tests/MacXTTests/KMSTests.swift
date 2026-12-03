@@ -1,0 +1,105 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+// Expected behaviour from Previous src/kms.c (itomato mirror HEAD 3c34677).
+private func kmsROM() -> Data {
+    var rom = Data(repeating: 0, count: 128 * 1024)
+    rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])
+    rom.replaceSubrange(0x100..<0x104, with: [0x4E, 0x72, 0x27, 0])
+    return rom
+}
+
+private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) throws {
+    try bus.writeByte(command, at: 0x0200_E003)
+    try bus.writeLong(data, at: 0x0200_E004)
+}
+
+@Test(arguments: CPUModel.allCases) func kmsStatusAfterReset(model: CPUModel) throws {
+    var bus = try NeXTBus(rom: kmsROM(), model: model)
+    // The register the Rev 2.5 v66 ROM reads at $01008E66.
+    #expect(try bus.readByte(at: 0x0200_E002) == 0)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0)
+    try bus.writeByte(0xFF, at: 0x0200_E002)
+    #expect(try bus.readByte(at: 0x0200_E002) == 0x03) // only KMS enable and loopback latch
+    try bus.writeByte(0xAB, at: 0x0200_E003)
+    #expect(try bus.readByte(at: 0x0200_E003) == 0) // command register is write-only
+    try bus.writeLong(0x1234_5678, at: 0x0200_E00C)
+    #expect(try bus.readLong(at: 0x0200_EFFC) == 0x1234_5678) // 16-byte alias
+}
+
+@Test func kmsCommandsIgnoredUntilEnabled() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try command(&bus, 0xC5, 0xFF00_0000)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+    #expect(bus.interruptLevel == 0)
+}
+
+@Test func kmsKeyboardVersionAndNoResponse() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeLong(0x0000_0008, at: 0x0200_7800) // unmask keyboard/mouse interrupt
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    // Read version of keyboard 0: command $F0 = read (bit 4), device command 7.
+    try command(&bus, 0xC5, 0xF000_0000)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x08 == 0x08)
+    #expect(bus.interruptLevel == 3)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x2000_0101)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x08 == 0)
+    // Mouse version, then an unknown write command → no-response record.
+    try command(&bus, 0xC5, 0xF100_0000)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x2000_0102)
+    try command(&bus, 0xC5, 0x2000_0000)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x7000_0000)
+    // A user poll sends the device record and then a no-response record: overrun.
+    try command(&bus, 0xC5, 0x1000_0000)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0xE0)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x7000_0000)
+    try bus.writeByte(0x20, at: 0x0200_E001) // clear overrun
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+}
+
+@Test func kmsDisableAndResetCommandClearState() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0xC5, 0x0F00_0000)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
+    try command(&bus, 0xFF, 0xFFFF_FFFF)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+    #expect(try bus.readByte(at: 0x0200_E002) == 0) // kms_reset clears transmit too
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0xC5, 0x0F00_0000)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
+    try bus.writeByte(0x00, at: 0x0200_E002) // dropping enable resets
+    #expect(try bus.readLong(at: 0x0200_E000) == 0)
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x08 == 0)
+}
+
+@Test func kmsLoopbackDeliversRecordsAndNMI() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeByte(0x03, at: 0x0200_E002) // enable + loopback
+    try command(&bus, 0xC6, 0x1000_0031)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1000_0031)
+    try command(&bus, 0xC6, 0x1000_8826) // backquote + left command
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x8000_0000 != 0)
+    try command(&bus, 0x0F, 0) // sound-out underrun
+    #expect(try bus.readByte(at: 0x0200_E000) == 0x20)
+    #expect(try bus.readByte(at: 0x0200_E003) == 0x0F)
+    try bus.writeByte(0x20, at: 0x0200_E000)
+    #expect(try bus.readByte(at: 0x0200_E000) == 0)
+}
+
+@Test func kmsSoundTransfersAreUnsupported() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0x07, 0) // sound-out disable is accepted
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0F, 0) }
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC7, 0) }
+}
+
+@Test func kmsMirroredOn68040() throws {
+    var bus = try NeXTBus(rom: kmsROM(), model: .m68040)
+    try bus.writeByte(0x02, at: 0x0210_E002)
+    #expect(try bus.readByte(at: 0x0200_E002) == 0x02)
+}
