@@ -15,15 +15,20 @@ swift run MacXT
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" --cpu 68040
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030 --probe-limit 100000000
+swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" --cpu 68040 --probe-limit 100000000 --scsi-disk "$HOME/Downloads/NeXTSTEP33/user.iso"
 ```
 
 Select the CPU before loading a ROM. Run executes bounded diagnostic instruction batches;
 Pause, Step and Reset are available. Reset retains RAM. Probe mode defaults to 100,000
 instructions; `--probe-limit` accepts 1 through 100,000,000. Exit codes: 0 for CPU STOP
-(not proof of boot), 1 for ROM load/limit errors, 2 for execution errors, and 3 for an
+(not proof of boot), 1 for load/option errors, 2 for execution errors, and 3 for an
 incomplete probe at the instruction cap. Reports include the final PC and up to 16
 last attempted instruction PCs, plus D0–D7, A0–A7 and SR on STOP, cap or execution error.
 The Python CLI checks use temporary synthetic ROMs.
+Probe-only `--scsi-disk PATH` (512-byte sectors) or `--scsi-cdrom PATH`
+(2048-byte sectors) attaches one read-only image at SCSI ID 0. Choose exactly one
+option; duplicates, missing paths and invalid images are rejected. Without either
+option the bus remains empty. GUI media selection is not implemented.
 ROMs and installation media are external user assets and are not bundled or modified.
 
 ## Implemented foundation
@@ -594,6 +599,40 @@ GUI/CLI media attachment, writable storage, host input and custom guest modes
 remain unfinished. M68K was not changed this cycle and remains clean at `369b45f`:
 no generic CPU defect was demonstrated by these tests. CPU correctness beyond
 tested execution paths is not established.
+
+### Cycle 32 — Explicit probe media and ROM disk discovery
+
+The probe now accepts explicit disk or CD-ROM presentation without changing the
+image (`fca85bc`). Synthetic CLI checks exercise guest SCSI selection on all four
+CPU models, both media types, paths containing spaces, absent media, invalid sizes,
+missing/duplicate/conflicting options and preservation of the source image
+(`ed65473`). **All 50 CLI checks passed**, and `swift build` passed.
+
+The actual v66 ROM regression now runs twice with the supplied `user.iso`: once
+as a CD-ROM and once as a disk (`6b0ce35`). It captures the first INQUIRY response
+byte at PC **$0100AF7C** and checks the resulting discovery path:
+- CD-ROM reports type **5**. The ROM prints **"no SCSI disk"** and returns to
+  **"NeXT>"**. In the full-suite run those messages appeared at 81,909,472 and
+  81,944,504 instructions; the 100-million cap ended at **PC $010024F0**.
+- Disk reports type **0**. The ROM prints **"booting SCSI target"**, does not print
+  "no SCSI disk", and begins executing in main RAM. The full-suite run reached
+  the 100-million cap at **PC $043800F6**. Final PCs and counts vary across runs.
+
+This establishes disk discovery and a RAM execution handoff, **not successful
+NeXTSTEP boot**. Explicit disk presentation is a diagnostic choice, not a claim
+that CD-ROM handling is complete or that the image has been installed.
+
+With `MACXT_DIAG_ROM` pointing to `68040/Rev_2.5_v66.BIN` and `MACXT_SCSI_MEDIA`
+pointing to the supplied `NeXTSTEP33` directory, the full `swift test` run passed
+**101 tests**, including both cases of `espTargetROMDiagnostic`, in 167.822 seconds.
+Unexpected execution exceptions now fail that diagnostic instead of merely being
+printed. External assets remain read-only and are not bundled.
+
+Next investigate execution after the RAM handoff. GUI attachment, writable storage,
+host input and custom guest display modes remain unfinished. **No M68K instructions
+were added or changed this cycle**: this work demonstrated a ROM media-type
+distinction, not a new generic CPU defect. Metal rendering and host resizing are
+unchanged; host size presets still do not provide custom guest resolutions.
 
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
