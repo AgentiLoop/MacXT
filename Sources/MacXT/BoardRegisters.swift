@@ -19,6 +19,7 @@ struct BoardRegisters {
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
     private var kms = KMS()
+    private var scc = SCC()
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -72,6 +73,7 @@ struct BoardRegisters {
             || (0x0201_0000..<0x0201_0004).contains(address)
             || (0x0201_2000..<0x0201_2006).contains(address)
             || (0x0200_E000..<0x0200_F000).contains(address)
+            || SCC.contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -81,6 +83,8 @@ struct BoardRegisters {
         switch address {
         case 0x0200_E000..<0x0200_F000:
             return kms.readByte(at: address, interrupts: &interruptStatus)
+        case 0x0201_8000..<0x0201_A000:
+            return scc.readByte(at: address, interrupts: &interruptStatus)
         case 0x0201_2000..<0x0201_2004:
             let lane = Int(address - 0x0201_2000)
             // Increment is write-only. Count zero encodes 256 sectors; no transfer runs.
@@ -116,6 +120,9 @@ struct BoardRegisters {
         switch address {
         case 0x0200_E000..<0x0200_F000:
             try kms.writeByte(value, at: address, interrupts: &interruptStatus)
+            return
+        case 0x0201_8000..<0x0201_A000:
+            try scc.writeByte(value, at: address, interrupts: &interruptStatus)
             return
         case 0x0201_2000..<0x0201_2004:
             opticalAddress[Int(address - 0x0201_2000)] = value
@@ -195,6 +202,7 @@ struct BoardRegisters {
         rtc.resetInterface() // Battery-backed RAM survives a board reset.
         kms.reset()
         interruptStatus = 0
+        scc.reset(interrupts: &interruptStatus)
         interruptMask = 0
     }
 }
