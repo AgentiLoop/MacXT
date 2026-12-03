@@ -3,7 +3,8 @@
 /// mirror HEAD 3c34677); this is emulator evidence, not NeXT hardware documentation.
 /// Non-turbo chip revision 0. Keyboard/mouse register commands answer with Previous's
 /// "no response" or version records; no host keyboard or mouse is attached yet.
-/// Sound output, sound input and CODEC DMA are not modeled and throw `Unsupported`.
+/// Sound transfers and CODEC DMA are not modeled and throw `Unsupported`; single analog
+/// samples and volume control are accepted without playing anything.
 struct KMS {
     enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8, UInt32), keyboardReset
@@ -109,7 +110,11 @@ struct KMS {
         case 0xFF: if value == 0xFFFF_FFFF { reset(interrupts: &interrupts) }
         case 0xC6: pollMask = value
         case 0xC5: keyMouseAccess(value, interrupts: &interrupts)
-        case 0xC7, 0xC4: throw Unsupported.command(command, value) // analog out, volume logic
+        case 0xC7, 0xC4:
+            // Analog sound out and the volume control logic (speaker enable, low-pass
+            // filter, serially loaded attenuation; Previous src/snd.c 216–316) act on the
+            // host's audio output only. No sound is played, so both are accepted and dropped.
+            break
         default:
             let kind = command & 0xC7
             if kind == 0x07 || kind == 0x03 {
