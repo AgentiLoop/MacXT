@@ -1,8 +1,51 @@
-## Early alpha stage... not bootable yet.
+## Early alpha stage: the installer starts, but cannot be used yet.
 
 # MacXT
 
-Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
+Native macOS NeXT emulator under construction. The NeXTSTEP 3.3 kernel now boots from
+the installation CD image to the installer's language prompt in the headless test
+harness. **NeXTSTEP cannot be installed or used yet**: there is no keyboard input, no
+writable disk, and the window app can neither attach media nor run fast enough.
+
+### Boot to the installer prompt (cycle 48)
+
+With the Rev 2.5 v66 68040 ROM and `user.iso` attached as a disk at SCSI ID 0, the
+machine reaches "Type 1 to use the English language and USA keyboard while installing
+NEXTSTEP." after 200 million instructions (about 18 seconds in a release build). The
+kernel log ends with `root on sd0` and no `errno` line. Reproduce with:
+
+```sh
+MACXT_BOOT_DIAG=1 MACXT_DIAG_ROM="$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
+MACXT_SCSI_MEDIA="$HOME/Downloads/NeXTSTEP33" MACXT_BOOT_SCREEN=/tmp/prompt.png \
+swift test -c release -Xswiftc -enable-testing --filter bootsToInstallerLanguagePrompt
+```
+
+The test (`Tests/MacXTTests/InstallerBootTests.swift`) reads the kernel message buffer
+from guest RAM and recognises the screen text with Vision. It then stops: nothing can
+type the answer.
+
+What changed, each modelled on Previous with the device absent rather than emulated:
+
+- **DSP.** SCR2 bits for DSP start, DMA mode, interrupt level and memory are latched
+  instead of faulting, and the host port at `$02008000–$02009FFF` reads as Previous
+  does with no DSP (`$7F`, `$FF`, `$FF`, `$FF`, then zero data) and ignores writes
+  (`Sources/MacXT/BoardRegisters.swift`; Previous `sysReg.c` 364–395 and 475–505,
+  `dsp/dsp.c` 920–1060, `ioMemTabNEXT.c` 182–190).
+- **Laser printer.** New `Sources/MacXT/Printer.swift`: the four CSR bytes and the data
+  register at `$0200F000`, transmitter loopback, overrun/underrun and the level-3
+  interrupt, with no printer connected (Previous `printer.c`, `ioMemTabNEXT.c` 213–218).
+  A looped-back DMA data request still fails explicitly.
+- **Sound control.** KMS commands `$C4` (volume control logic) and `$C7` (one analog
+  sample) are accepted and dropped; no sound is played (Previous `snd.c` 216–316).
+  Sound DMA transfers still fail explicitly.
+
+These files were fetched from the itomato/Previous GitHub mirror this cycle and read
+directly. They are reference-emulator evidence, not NeXT hardware documentation.
+The shared M68K fixes of cycles 46 and 47 are what remove the earlier
+"Load of /etc/mach_init, errno 14"; M68K is unchanged in this cycle.
+
+Next: keyboard input through the KMS interface, then a writable SCSI disk (DATA OUT),
+then media selection and speed in the window app.
 
 ### Shared CPU update (cycle 47)
 
@@ -245,8 +288,8 @@ bits 0/1. Interrupt status (`$02007000`) and mask (`$02007800`) support big-endi
 access, priority selection and timer-to-level-7 routing. All four CPU adapters
 receive pending interrupts, including STOP wake-up; a sustained level 7 is not
 repeatedly delivered. Reset clears SCR2/status/mask. Timer event generation is
-not implemented. DSP start/memory enable, remote interrupt and
-ROM-overlay activation fail explicitly; configuration readback is not device emulation.
+not implemented. Remote interrupt fails explicitly (the DSP bits and the ROM bit
+latch since cycles 48 and 17); configuration readback is not device emulation.
 
 `RTCSerial.swift` implements the old MC68HC68T1's 32-byte RAM subset via SCR2 byte 2:
 CE bit 0, clock bit 1 and data bit 2. Falling edges transfer MSB-first command/data
