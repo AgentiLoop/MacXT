@@ -733,5 +733,32 @@ register, not a demonstrated generic CPU defect. The sibling remains clean at
 modes were not changed. Next investigate data-rate-select/reset behavior; GUI media
 attachment, writable storage, input and custom guest resolutions remain unfinished.
 
+### Cycle 36 — Disconnected floppy DSR/software reset
+
+`9d64ae9` accepts DSR writes at `$02014104`. Bit `$80` restarts the delayed
+reset-poll interrupt on every write, releases an asserted interrupt and sets MSR
+ready without changing DOR. Non-reset writes leave polling and interrupt state
+unchanged; reads still return MSR. Rate/precompensation and power-down effects are
+not modeled; no floppy media is attached. `c105320` adds regressions for repeated
+reset writes, exact deadlines, acknowledgement, cancellation, aliases and DOR
+preservation, including software reset while DOR reset is asserted.
+
+Reference actually retrieved at final verification: itomato/Previous `src/floppy.c`
+lines 156–172 and 1172–1189 (zero-based web display). Earlier citation markers in
+this cycle were unsupported; only this final retrieval supplies source evidence.
+This is emulator comparison, not hardware validation.
+
+The extended disk regression (`fac0bd7`) now passes DSR initialization and reaches
+**write $02014107, PC $040819C8** (configuration control), after **111,630,011
+instructions** in the full run. Counts vary. **NeXTSTEP boot remains unverified.**
+Build and diff check passed; **109 tests passed** with external ROM/media/boot
+diagnostics in 174.189 seconds; **50 CLI checks passed**.
+
+No M68K instructions were added or changed: this step addressed a reproduced device
+access, not a generic CPU defect. Direct sibling status was clean at `369b45f`;
+complete CPU correctness is not established. Next address configuration control.
+Floppy commands/DMA/media, GUI attachment, writable storage, host input and custom
+guest resolutions remain unfinished. Metal rendering was not changed this cycle.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
