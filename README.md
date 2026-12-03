@@ -1,0 +1,65 @@
+# MacXT
+
+Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
+
+## Build and run
+
+Requires macOS 14+, Swift 6, Metal, and the sibling `../M68K` Swift package.
+The requested `../M64K` directory was absent; the existing `../M68K` package is used instead.
+
+```sh
+swift build
+swift test
+swift run MacXT
+swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" --cpu 68040
+swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030
+```
+
+Select the CPU before loading a ROM. Run executes bounded diagnostic instruction batches;
+Pause, Step and Reset are available. Reset retains RAM. Probe mode stops after 100,000
+instructions or the first unimplemented operation (exit 2); ROM loading errors exit 1.
+ROMs and installation media are external user assets and are not bundled or modified.
+
+## Implemented foundation
+
+- Existing M68K library adapters for MC68000, MC68020, MC68030 and MC68040.
+  The first two are experimental diagnostic selections, not complete NeXT machine profiles.
+- 64/128 KiB ROM loading, reset vectors, ROM alias, 64 MiB RAM and 256 KiB monochrome VRAM.
+  A 64 KiB image is zero-padded to the allocated 128 KiB ROM aperture; hardware behavior
+  of accesses beyond the short image remains to be verified.
+- Big-endian bus access with explicit diagnostics for absent devices and ROM writes.
+- 1120×832 two-bit framebuffer with 288-byte scanline stride, rendered through Metal.
+- Aspect-correct arbitrary host resizing and presets including 1024×768 and 1920×1080.
+  These scale the existing guest framebuffer; **custom guest modes are not implemented**.
+- Synthetic instruction tests across all four CPUs, bus/pixel tests, and real offscreen
+  Metal rendering/readback tests at 1120×832, 1024×768, 1440×1080 and 1920×1080.
+
+Implementation: `Sources/MacXT/NeXTMachine.swift` (bus and CPU adapters),
+`Sources/MacXT/MetalDisplay.swift` (Metal), and `Sources/MacXT/MacXTApp.swift` (host UI/probe).
+All NeXT-specific behavior belongs in MacXT. Generic CPU/MMU/FPU fixes belong in M68K;
+no machine-specific implementation was added to that library.
+
+## Verified boot blockers
+
+Local ROM probes on December 2, 2026:
+
+- 68040 Rev_2.5_v66: reset PC `$0100001E`; first instruction attempts a write to
+  `$020C0008` and stops before completing an instruction.
+- 68030 Rev_1.2: reset PC `$0000001E`; two instructions complete, then a read at
+  `$0200C800` stops execution at PC `$00000028`.
+
+Next step: implement the relevant board-control/system registers with documented semantics
+and regression tests, then advance the real-ROM probes. Do not mask absent hardware with
+blanket zero reads. Still required: machine profiles, interrupts/timers/RTC, DMA, SCSI/CD
+and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
+validation, timing, and NeXTSTEP 3.3 installation/boot. The images in
+`~/Downloads/NeXTSTEP33` have not been attached or altered. A visible UI launch has not
+been manually verified; the Metal pipeline is verified by GPU readback tests.
+
+## Hardware reference
+
+Memory addresses were cross-checked against the memory-map declarations in the Previous
+project's `src/cpu/memory.c` (lines 37–129), available from the `probonopd/previous`
+GitHub mirror. This is a reference to hardware layout, not a replacement CPU dependency.
+The implementation is intentionally incomplete: memory-write-function aliases, device
+space, bus-error exception delivery and model-dependent maps remain future work.
