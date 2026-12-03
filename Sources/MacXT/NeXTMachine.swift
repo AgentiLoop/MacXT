@@ -21,7 +21,7 @@ enum MachineError: Error, CustomStringConvertible {
     }
 }
 
-/// Non-turbo monochrome physical memory. Devices and write-function aliases are not implemented yet.
+/// Non-turbo monochrome physical memory, including memory-write-function aliases.
 struct NeXTBus: M68KBus {
     static let ramBase: UInt32 = 0x0400_0000
     static let videoBase: UInt32 = 0x0B00_0000
@@ -51,11 +51,43 @@ struct NeXTBus: M68KBus {
         videoDMAPointers = [UInt32](repeating: 0, count: 4)
     }
 
+    // Previous src/cpu/memory.c: non-turbo monochrome MWF apertures. Decode only
+    // the mapped VRAM span, not the holes between its four 16-MiB-spaced aliases.
+    private func writeFunction(at address: UInt32) -> (target: UInt32, function: UInt32)? {
+        if (0x1000_0000..<0x2000_0000).contains(address) {
+            return (Self.ramBase | (address & 0x03FF_FFFF), (address >> 26) & 3)
+        }
+        if (0x0C00_0000..<0x1000_0000).contains(address), address & 0x00FF_FFFF < 0x0004_0000 {
+            return (Self.videoBase | (address & 0x0003_FFFF), (address >> 24) & 3)
+        }
+        return nil
+    }
+
+    // Independent arithmetic form of Previous's 4x4 pixel truth tables.
+    // Each two-bit lane is combined separately; no carry crosses pixel boundaries.
+    private func combinedByte(old: UInt8, new: UInt8, function: UInt32) -> UInt8 {
+        var result: UInt8 = 0
+        for shift in stride(from: 0, to: 8, by: 2) {
+            let a = (old >> shift) & 3
+            let b = (new >> shift) & 3
+            let pixel: UInt8
+            switch function {
+            case 0: pixel = (a * b + 1) / 3
+            case 1: pixel = min(3, a + b)
+            case 2: pixel = (a * (3 - b) + 1) / 3
+            default: pixel = 3 - ((3 - a) * (3 - b) + 1) / 3
+            }
+            result |= pixel << shift
+        }
+        return result
+    }
+
     func readByte(at address: UInt32) throws -> UInt8 {
         if address < 0x0002_0000 { return rom[Int(address)] }
         if (0x0100_0000..<0x0102_0000).contains(address) { return rom[Int(address - 0x0100_0000)] }
         if (Self.ramBase..<0x0800_0000).contains(address) { return ram[Int(address - Self.ramBase)] }
         if (Self.videoBase..<0x0B04_0000).contains(address) { return video[Int(address - Self.videoBase)] }
+        if let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
         if board.contains(address) { return try board.readByte(at: address) }
         throw MachineError.unmapped(address, write: false)
     }
@@ -78,6 +110,11 @@ struct NeXTBus: M68KBus {
         }
         if (Self.ramBase..<0x0800_0000).contains(address) { ram[Int(address - Self.ramBase)] = value; return }
         if (Self.videoBase..<0x0B04_0000).contains(address) { video[Int(address - Self.videoBase)] = value; return }
+        if let alias = writeFunction(at: address) {
+            let old = try readByte(at: alias.target)
+            try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
+            return
+        }
         if board.contains(address) { try board.writeByte(value, at: address); return }
         throw MachineError.unmapped(address, write: true)
     }
