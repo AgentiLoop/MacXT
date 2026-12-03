@@ -8,12 +8,13 @@
 /// memory. Memory-to-memory transfers throw.
 struct DMAController {
     enum Unsupported: Error, CustomStringConvertible {
-        case memoryToMemory, unalignedEthernetReceive, unalignedOptical
+        case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
         var description: String {
             switch self {
             case .memoryToMemory: "Unimplemented DMA memory-to-memory transfer"
             case .unalignedEthernetReceive: "Unimplemented unaligned Ethernet receive DMA buffer"
             case .unalignedOptical: "Unimplemented unaligned optical DMA buffer"
+            case .unalignedSCSI: "Unimplemented unaligned SCSI DMA buffer"
             }
         }
     }
@@ -47,6 +48,70 @@ struct DMAController {
     private var opticalFIFO = [UInt8](repeating: 0, count: 16)
     private var opticalFIFOSize = 0, opticalFIFOLimit = 0
     private static let optical = 2
+    // SCSI receive staging: bursts are 16 bytes; explicit flush writes one longword.
+    // Behavioral reference: Previous dma.c dma_esp_write_memory/flush_buffer.
+    private var scsiFIFO: [UInt8] = []
+    private var scsiOffset = 0
+    private var scsiBurstReady = false
+    private var scsiToMemory = false
+
+    private mutating func initializeSCSI(offset: Int = 0) {
+        scsiFIFO.removeAll(keepingCapacity: true)
+        scsiOffset = offset
+        scsiBurstReady = false
+    }
+
+    private func scsiEnabled() throws -> Bool {
+        guard channels[0].csr & Self.enable != 0, scsiToMemory else { return false }
+        guard channels[0].current[0] & 3 == 0, channels[0].current[1] & 15 == 0 else {
+            throw Unsupported.unalignedSCSI
+        }
+        return true
+    }
+
+    private mutating func storeSCSIWord(ram: inout [UInt8], interrupts: inout UInt32) -> Bool {
+        let address = channels[0].current[0]
+        guard address < channels[0].current[1] else { return false }
+        guard let index = Self.ramIndex(address, ram: ram), index + 4 <= ram.count else {
+            channels[0].csr = (channels[0].csr & ~Self.enable) | Self.complete | Self.busException
+            limitInterrupt(0, interrupts: &interrupts)
+            return false
+        }
+        ram.replaceSubrange(index..<index + 4, with: scsiFIFO.prefix(4))
+        scsiFIFO.removeFirst(4)
+        channels[0].current[0] += 4
+        return true
+    }
+
+    /// Services at most one burst per bus tick, including a retained full burst after
+    /// the ESP has finished. Returns true on a new full burst for the ESP status latch.
+    mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8],
+                              interrupts: inout UInt32) throws -> Bool {
+        guard try scsiEnabled() else { return false }
+        var filled = false
+        if !scsiBurstReady {
+            while scsiOffset + scsiFIFO.count < 16, let byte = nextByte() { scsiFIFO.append(byte) }
+            if scsiOffset + scsiFIFO.count == 16 { scsiBurstReady = true; filled = true }
+        }
+        if scsiBurstReady {
+            while scsiFIFO.count >= 4 {
+                if !storeSCSIWord(ram: &ram, interrupts: &interrupts) { break }
+            }
+            if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
+        }
+        limitInterrupt(0, interrupts: &interrupts)
+        return filled
+    }
+
+    /// Flush strobe pads a short word with zeros; even an empty FIFO writes a zero
+    /// word while enabled. Neither padding nor flushing consumes the ESP count.
+    mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard try scsiEnabled(), channels[0].current[0] < channels[0].current[1] else { return }
+        while scsiFIFO.count < 4 { scsiFIFO.append(0) }
+        _ = storeSCSIWord(ram: &ram, interrupts: &interrupts)
+        if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
+        limitInterrupt(0, interrupts: &interrupts)
+    }
 
     /// The channel and register at a device-bank address ($02000000–$0201FFFF), if any.
     static func register(at address: UInt32) -> (channel: Int, register: Register)? {
@@ -77,7 +142,9 @@ struct DMAController {
         switch register {
         case .saved(let index): channels[channel].saved[index] = value
         case .current(let index): channels[channel].current[index] = value
-        case .initial: channels[channel].current[0] = value // No DMA buffers are modeled.
+        case .initial:
+            channels[channel].current[0] = value
+            if channel == 0 { initializeSCSI(offset: Int(value & 15)) }
         case .csr: try writeCSR(value, channel: channel, interrupts: &interrupts)
         }
     }
@@ -248,10 +315,16 @@ struct DMAController {
     /// DMA_Reset: every CSR clears; pointers keep their values.
     mutating func reset() {
         for index in channels.indices { channels[index].csr = 0 }
+        initializeSCSI()
+        scsiToMemory = false
     }
 
     private mutating func writeCSR(_ value: UInt32, channel: Int, interrupts: inout UInt32) throws {
         var csr = channels[channel].csr
+        if channel == 0 {
+            scsiToMemory = value & 0x0004_0000 != 0
+            if value & 0x0020_0000 != 0 { initializeSCSI() }
+        }
         if value & 0x0010_0000 != 0 { csr &= ~0x0B00_0000 }   // reset: complete, single update, enable
         if value & 0x0020_0000 != 0 && channel == Self.optical { // initialize buffers
             opticalFIFOSize = 0
