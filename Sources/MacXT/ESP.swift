@@ -297,6 +297,17 @@ struct ESP {
             // PIO does not use/decrement the DMA transfer counter.
             interruptStatus = 0x10
             raiseInterrupt(&interrupts)
+        case 0x18:                                               // transfer pad (discard DATA IN)
+            guard phase == 1, let reply else { illegal(&interrupts); return }
+            // Previous esp_transfer_pad/esp_transfer_done: consume device bytes
+            // without touching the FIFO or DMA memory, stopping at count or phase.
+            let discarded = min(Int(counter), reply.data.count - dataOffset)
+            dataOffset += discarded
+            counter -= UInt32(discarded)
+            if dataOffset == reply.data.count { phase = Self.phaseStatus }
+            if counter == 0 { status |= Self.statusTC } else { clearCommand() }
+            interruptStatus = 0x10
+            raiseInterrupt(&interrupts)
         case 0x11:                                               // initiator command complete
             guard value & 0x80 == 0 else { throw Unsupported.command(value) }
             guard phase == Self.phaseStatus, fifo.count <= 14, let reply else {
