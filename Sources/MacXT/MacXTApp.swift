@@ -20,14 +20,30 @@ struct MacXTEntry {
                 Foundation.exit(1)
             }
             print(String(format: "ROM loaded, CPU %@, reset PC=$%08X", model.rawValue, machine.cpu.programCounter))
+            var recentPCs: [UInt32] = []
+            func printTrace() {
+                print("Last attempted instruction PCs: " + recentPCs.map {
+                    String(format: "$%08X", $0)
+                }.joined(separator: " "))
+            }
             do {
-                try machine.run(instructions: 100_000)
-                print("Probe finished: \(machine.instructions) instructions, stopped=\(machine.cpu.isStopped)")
+                for _ in 0..<100_000 {
+                    if machine.cpu.isStopped { break }
+                    if recentPCs.count == 16 { recentPCs.removeFirst() }
+                    recentPCs.append(machine.cpu.programCounter)
+                    try machine.run(instructions: 1)
+                }
+                let outcome = machine.cpu.isStopped ? "CPU stopped (not proof of boot)" : "instruction limit reached (incomplete)"
+                print(String(format: "Probe %@: %d instructions, PC=$%08X, stopped=%@",
+                    outcome, machine.instructions, machine.cpu.programCounter, String(machine.cpu.isStopped)))
             } catch {
                 print(String(format: "Probe halted after %d instructions at PC=$%08X: %@",
                     machine.instructions, machine.cpu.programCounter, String(describing: error)))
+                printTrace()
                 Foundation.exit(2)
             }
+            printTrace()
+            if !machine.cpu.isStopped { Foundation.exit(3) }
             return
         }
         NSApplication.shared.setActivationPolicy(.regular)
