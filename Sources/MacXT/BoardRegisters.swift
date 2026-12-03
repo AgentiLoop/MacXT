@@ -285,6 +285,13 @@ struct BoardRegisters {
         return true
     }
 
+    /// One SCSI DMA burst per instruction: bounded scheduling, not cycle accuracy.
+    mutating func scsiIO(ram: inout [UInt8]) throws {
+        if esp.takeDMAFlush() { try dma.scsiFlush(ram: &ram, interrupts: &interruptStatus) }
+        let filled = try dma.scsiReceive(nextByte: { esp.dmaByte() }, ram: &ram, interrupts: &interruptStatus)
+        esp.dmaServiceComplete(filledBurst: filled, interrupts: &interruptStatus)
+    }
+
     /// One microsecond of device time.
     mutating func advanceMicrosecond() {
         microseconds += 1
