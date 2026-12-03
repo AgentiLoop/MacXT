@@ -353,5 +353,27 @@ on a write to `$02114020`. That is the mirror of the SCSI DMA control register
 `$02014020` (`ioMemTabNEXT.c` 268), next to the NCR53C90 SCSI controller, and it is
 the next blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
 
+Cycle 23 (`e1d2214`) adds the **NCR53C90/53C90A SCSI controller** registers at
+`$02014000`–`$0201400F` and the SCSI DMA control/FIFO status bytes at
+`$02014020`/`$02014021` (Previous `src/esp.c`, `scsi.c` 994–1009, `ioMemTabNEXT.c`
+248–269, decode mask `$1E12F`). The SCSI bus is empty, so every selection times out
+with a disconnect interrupt (INT_SCSI `$1000`, level 3).
+- Modeled: the transfer counter, the 16-byte FIFO, and the dual-ranked command
+  register. A chip reset blocks further commands until a NOP.
+- Commands: NOP, flush, chip reset, bus reset (unless configuration bit `$40` is set),
+  select with or without ATN, and enable selection. Initiator and target commands are
+  illegal while disconnected, as in Previous.
+- The DMA control reset bit resets the chip, and the interrupt-enable bit gates the
+  interrupt. Configuration 2 reads `$00` (old chip) on the 68030 Computer and reads
+  back the last write on the 68040.
+- Interrupts are raised at once rather than after Previous's short delay. Reselection,
+  select-with-ATN-and-stop and disable selection halt as unimplemented, matching the
+  commands Previous aborts on.
+
+Rev 2.5 v66 on the 68040 now runs 48,027,941 instructions and stops at PC
+`$01007D42`, writing `$02106006`. That is the mirror of `$02006006`, the Ethernet
+controller reset register (`ioMemTabNEXT.c` 154–169), and it is the next blocker.
+NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
