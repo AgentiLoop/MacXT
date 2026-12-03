@@ -32,7 +32,6 @@ private func floppyROM() -> Data {
         }
     }
     #expect(try bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0201_4105) }
     for offset: UInt32 in 0...7 {
         #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: 0x0201_4100 + offset) }
     }
@@ -40,8 +39,18 @@ private func floppyROM() -> Data {
     for (offset, expected) in registers {
         #expect(try bus.readByte(at: 0x0201_4100 + offset) == expected)
     }
+    for address: UInt32 in [0x0201_4105, 0x0211_4105, 0x0201_41D5] {
+        #expect(try bus.readByte(at: address) == 0)
+        #expect(try bus.readByte(at: 0x0201_4104) == 0x80)
+    }
+    // Both controller and machine reset preserve MSR in the reference.
+    try bus.writeByte(0x20, at: 0x0201_4108)
+    #expect(try bus.readByte(at: 0x0201_4104) == 0x80)
     let machine = try NeXTMachine(rom: floppyROM(), model: .m68040)
+    #expect(try machine.bus.readByte(at: 0x0201_4105) == 0)
+    #expect(try machine.bus.readByte(at: 0x0201_4104) == 0x80)
     try machine.reset()
+    #expect(try machine.bus.readByte(at: 0x0201_4104) == 0x80)
     #expect(try machine.bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
 }
 
