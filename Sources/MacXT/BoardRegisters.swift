@@ -8,18 +8,19 @@ struct BoardRegisters {
     // Zero on reset is a deterministic emulator default, not a verified hardware value.
     private var memoryTiming = [UInt8](repeating: 0, count: 5)
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
+    // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
+    private var rtc = RTCSerial()
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
-        case dspStart, remoteInterrupt, rtc, romOverlay, dspMemory
+        case dspStart, remoteInterrupt, romOverlay, dspMemory
 
         var description: String { "Unimplemented SCR2 control: \(selfName)" }
         private var selfName: String {
             switch self {
             case .dspStart: "DSP start"
             case .remoteInterrupt: "remote interrupt"
-            case .rtc: "RTC chip enable"
             case .romOverlay: "ROM overlay"
             case .dspMemory: "DSP memory enable"
             }
@@ -99,15 +100,24 @@ struct BoardRegisters {
             return
         case 0x0200_D000..<0x0200_D004:
             let lane = Int(address - 0x0200_D000)
-            // Configuration may be latched while devices are idle. Do not pretend to
-            // execute serial RTC transfers, start the DSP, or change the memory map.
+            // Unsupported device activation must not latch configuration.
             if lane == 0 {
                 if value & 0x80 != 0 { throw UnsupportedControl.dspStart }
                 if value & 0x04 != 0 { throw UnsupportedControl.remoteInterrupt }
                 let changed = UInt32((systemControl2[0] ^ value) & 3)
                 interruptStatus = (interruptStatus & ~changed) | (UInt32(value) & changed)
             }
-            if lane == 2 && value & 1 != 0 { throw UnsupportedControl.rtc }
+            if lane == 2 {
+                var readback = value
+                if value & 1 == 0 {
+                    rtc.resetInterface()
+                } else if systemControl2[2] & 2 != 0 && value & 2 == 0 {
+                    let bit = try rtc.exchange(value & 4 != 0)
+                    readback = (value & ~4) | (bit ? 4 : 0)
+                }
+                systemControl2[2] = readback
+                return
+            }
             if lane == 3 {
                 if value & 0x80 != 0 { throw UnsupportedControl.romOverlay }
                 if value & 0x20 != 0 { throw UnsupportedControl.dspMemory }
@@ -126,6 +136,7 @@ struct BoardRegisters {
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
         systemControl2 = [UInt8](repeating: 0, count: 4)
+        rtc.resetInterface() // Battery-backed RAM survives a board reset.
         interruptStatus = 0
         interruptMask = 0
     }
