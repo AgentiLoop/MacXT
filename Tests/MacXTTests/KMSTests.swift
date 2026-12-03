@@ -95,7 +95,23 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     try bus.writeByte(0x02, at: 0x0200_E002)
     try command(&bus, 0x07, 0) // sound-out disable is accepted
     #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0F, 0) }
-    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC7, 0) }
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0B, 0) } // sound-in enable
+    try bus.writeByte(0x03, at: 0x0200_E002)
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC7, 0) } // looped-back CODEC in
+}
+
+// Previous src/snd.c 216–316: analog samples and volume control only affect host audio.
+@Test func kmsAnalogOutAndVolumeControlAreAccepted() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0xC4, 0x0000_00FF) // the NeXTSTEP 3.3 kernel's first volume access
+    for data: UInt32 in [0x1500_0000, 0x1100_0000, 0x1700_0000, 0x1000_0000] {
+        try command(&bus, 0xC4, data)
+    }
+    try command(&bus, 0xC7, 0x1234_5678)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+    #expect(try bus.readLong(at: 0x0200_E004) == 0x1234_5678)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
 }
 
 @Test func kmsMirroredOn68040() throws {

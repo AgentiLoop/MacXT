@@ -115,7 +115,7 @@ private func boardTestROM() -> Data {
 
 @Test func scr2UnsupportedDeviceActivationDoesNotLatch() throws {
     var bus = try NeXTBus(rom: boardTestROM())
-    for (lane, value): (UInt32, UInt8) in [(0, 0x83), (0, 7), (3, 0xA0), (3, 0x20)] {
+    for (lane, value): (UInt32, UInt8) in [(0, 0x87), (0, 7), (0, 4)] {
         #expect(throws: BoardRegisters.UnsupportedControl.self) {
             try bus.writeByte(value, at: 0x0200_D000 + lane)
         }
