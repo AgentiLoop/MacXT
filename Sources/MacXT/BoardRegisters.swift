@@ -4,6 +4,9 @@
 struct BoardRegisters {
     private let model: CPUModel
     private var bmap = [UInt8](repeating: 0, count: 64)
+    // Previous ioMemTabNEXT.c exposes five byte latches; no cycle timing is modeled.
+    // Zero on reset is a deterministic emulator default, not a verified hardware value.
+    private var memoryTiming = [UInt8](repeating: 0, count: 5)
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
@@ -52,6 +55,7 @@ struct BoardRegisters {
             || (0x0200_D000..<0x0200_D004).contains(address)
             || (0x0200_7000..<0x0200_7004).contains(address)
             || (0x0200_7800..<0x0200_7804).contains(address)
+            || (0x0200_6010..<0x0200_6015).contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -59,6 +63,8 @@ struct BoardRegisters {
     func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
         switch address {
+        case 0x0200_6010..<0x0200_6015:
+            return memoryTiming[Int(address - 0x0200_6010)]
         case 0x0200_7000..<0x0200_7004:
             return UInt8(truncatingIfNeeded: interruptStatus >> ((3 - (address - 0x0200_7000)) * 8))
         case 0x0200_7800..<0x0200_7804:
@@ -80,6 +86,9 @@ struct BoardRegisters {
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
         switch address {
+        case 0x0200_6010..<0x0200_6015:
+            memoryTiming[Int(address - 0x0200_6010)] = value
+            return
         case 0x0200_7000..<0x0200_7004:
             let shift = (3 - (address - 0x0200_7000)) * 8
             interruptStatus = (interruptStatus & ~(0xFF << shift)) | UInt32(value) << shift
@@ -115,6 +124,7 @@ struct BoardRegisters {
 
     mutating func reset() {
         bmap = [UInt8](repeating: 0, count: 64)
+        memoryTiming = [UInt8](repeating: 0, count: 5)
         systemControl2 = [UInt8](repeating: 0, count: 4)
         interruptStatus = 0
         interruptMask = 0
