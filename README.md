@@ -10,14 +10,19 @@ The requested `../M64K` directory was absent; the existing `../M68K` package is 
 ```sh
 swift build
 swift test
+python3 Scripts/test-probe.py
 swift run MacXT
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" --cpu 68040
 swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030
+swift run MacXT --probe-rom "$HOME/Downloads/NeXTROMS/68030/Rev_1.2.BIN" --cpu 68030 --probe-limit 10000000
 ```
 
 Select the CPU before loading a ROM. Run executes bounded diagnostic instruction batches;
-Pause, Step and Reset are available. Reset retains RAM. Probe mode stops after 100,000
-instructions or the first unimplemented operation (exit 2); ROM loading errors exit 1.
+Pause, Step and Reset are available. Reset retains RAM. Probe mode defaults to 100,000
+instructions; `--probe-limit` accepts 1 through 10,000,000. Exit codes: 0 for CPU STOP
+(not proof of boot), 1 for ROM load/limit errors, 2 for execution errors, and 3 for an
+incomplete probe at the instruction cap. Reports include the final PC and up to 16
+last attempted instruction PCs. The Python CLI checks use temporary synthetic ROMs.
 ROMs and installation media are external user assets and are not bundled or modified.
 
 ## Implemented foundation
@@ -45,9 +50,11 @@ Local ROM probes on December 2, 2026:
 
 - 68040 Rev_2.5_v66: completes 4,742 instructions, then stops at PC `$0100007A`
   on an explicit unsupported SCR2 ROM-overlay control write.
-- 68030 Rev_1.2: reaches the 100,000-instruction probe limit without an exception,
-  with `stopped=false`, after adding video-DMA pointer storage. This is not evidence
-  of successful boot or forward progress; the execution location/loop needs investigation.
+- 68030 Rev_1.2: the default cap ends at PC `$000025AE`, with the last 16 attempts
+  cycling through `$000025A8–$000025B8`. An extended 10,000,000-instruction probe
+  leaves that loop and stops after 5,177,463 instructions at PC `$00006364` on
+  unsupported SCR2 RTC chip enable (exit 2). The short cap was not a permanent hang.
+  Neither result establishes successful boot or complete CPU correctness.
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
 64-byte register bank with disconnected-Ethernet heartbeat readback. Byte, word and
@@ -78,11 +85,12 @@ ROM-overlay activation fail explicitly; configuration readback is not device emu
 The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
 modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
 option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
-tests and 22 MacXT tests passed. The CPU addition is separate from the device work.
+tests, 22 MacXT tests and 24 synthetic CLI checks passed. The CPU addition is separate
+from the device and probe-diagnostic work.
 
-Next step: locate the 68030 execution loop at the probe limit, or implement verified
-ROM-overlay semantics. No new generic CPU instruction gap was established by these
-probes; M68K was not changed in the video-DMA pointer cycle.
+Next step: implement verified RTC serial behavior or ROM-overlay semantics. No new
+generic CPU instruction gap was established by the extended probe; M68K was not
+changed in the probe-diagnostic cycle.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
