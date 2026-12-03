@@ -213,5 +213,17 @@ Optical startup semantics were checked against Previous `src/ioMemTabNEXT.c`
 lines 222–228, `src/mo.c` lines 243–314 (registers), 1498–1524 (drive reset),
 1638–1642 (disconnected signals), and `src/includes/sysReg.h` line 15 (disk bit).
 This is reference-emulator validation, not physical hardware or timing verification.
+Cycle 14 updates shared M68K CAS/CAS2 failure behavior (implementation `84ce71d`,
+regressions `7e7bacc`). MC68040 failed comparisons now issue the terminating write:
+CAS writes back its operand; CAS2 writes back the second operand read. Earlier
+CPU models retain their existing behavior. This completes existing instructions,
+not new opcodes or NeXT-specific code. Reference: NXP-hosted MC68040UM section
+7.4.5, page 7-26 (PDF page index 167), retrieved during this cycle.
+Three bus-observation tests reproduced 15 issues before the fix and pass afterward,
+covering widths, comparison outcomes, model differences and host-write-fault rollback.
+Both packages build; 234 M68K tests, 40 MacXT tests (including Metal readback),
+and 28 CLI checks pass. ROM probes were not rerun; no boot advancement is claimed.
+This change does not implement physical LOCK/LOCKE timing or multiprocessor arbitration.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
