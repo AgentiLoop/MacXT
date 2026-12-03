@@ -10,6 +10,11 @@ struct BoardRegisters {
     // Previous ioMemTabNEXT.c: four-byte brightness storage, no display side effects.
     // Zero on reset is an emulator default; physical brightness semantics are unverified.
     private var brightness = [UInt8](repeating: 0, count: 4)
+    // Disconnected optical drives: track, sector/increment, encoded count and mask.
+    // Previous mo.c 243–314, 1498–1524, 1638–1642. No formatter events or commands.
+    // Zero initialization/board reset is an emulator default, not a hardware claim.
+    private var opticalAddress = [UInt8](repeating: 0, count: 4)
+    private var opticalMask: UInt8 = 0
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
@@ -17,15 +22,19 @@ struct BoardRegisters {
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
-        case dspStart, remoteInterrupt, romOverlay, dspMemory
+        case dspStart, remoteInterrupt, romOverlay, dspMemory, opticalFloppySelect
 
-        var description: String { "Unimplemented SCR2 control: \(selfName)" }
+        var description: String {
+            if case .opticalFloppySelect = self { return "Unimplemented optical control: floppy select" }
+            return "Unimplemented SCR2 control: \(selfName)"
+        }
         private var selfName: String {
             switch self {
             case .dspStart: "DSP start"
             case .remoteInterrupt: "remote interrupt"
             case .romOverlay: "ROM overlay"
             case .dspMemory: "DSP memory enable"
+            case .opticalFloppySelect: "optical/floppy select"
             }
         }
     }
@@ -61,6 +70,7 @@ struct BoardRegisters {
             || (0x0200_7800..<0x0200_7804).contains(address)
             || (0x0200_6010..<0x0200_6015).contains(address)
             || (0x0201_0000..<0x0201_0004).contains(address)
+            || (0x0201_2000..<0x0201_2006).contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -68,6 +78,14 @@ struct BoardRegisters {
     func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
         switch address {
+        case 0x0201_2000..<0x0201_2004:
+            let lane = Int(address - 0x0201_2000)
+            // Increment is write-only. Count zero encodes 256 sectors; no transfer runs.
+            return opticalAddress[lane] & (lane == 2 ? 0x0F : 0xFF)
+        case 0x0201_2004:
+            return 0 // No connected drive completion/attention and no formatter events.
+        case 0x0201_2005:
+            return opticalMask
         case 0x0201_0000..<0x0201_0004:
             return brightness[Int(address - 0x0201_0000)]
         case 0x0200_6010..<0x0200_6015:
@@ -93,6 +111,19 @@ struct BoardRegisters {
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
         switch address {
+        case 0x0201_2000..<0x0201_2004:
+            opticalAddress[Int(address - 0x0201_2000)] = value
+            return
+        case 0x0201_2004:
+            if value & 2 != 0 { throw UnsupportedControl.opticalFloppySelect }
+            // Bits 2–7 clear pending OSP events (none in this subset); bit 0 resets
+            // connected drives only. Neither operation clears address/mask registers.
+            interruptStatus &= ~0x0000_2000
+            return
+        case 0x0201_2005:
+            opticalMask = value
+            interruptStatus &= ~0x0000_2000 // No pending optical source can assert it.
+            return
         case 0x0201_0000..<0x0201_0004:
             brightness[Int(address - 0x0201_0000)] = value
             return
@@ -145,6 +176,8 @@ struct BoardRegisters {
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
         brightness = [UInt8](repeating: 0, count: 4)
+        opticalAddress = [UInt8](repeating: 0, count: 4)
+        opticalMask = 0
         systemControl2 = [UInt8](repeating: 0, count: 4)
         rtc.resetInterface() // Battery-backed RAM survives a board reset.
         interruptStatus = 0
