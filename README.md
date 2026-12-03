@@ -107,7 +107,7 @@ swift build -c release
 read-only image at the next ID. The ROM, Hard Disk and CD Image buttons choose the same
 files; Start builds the machine. Use a release build: the machine runs on its own
 thread as fast as it can (about 10 million instructions a second here, against 6.25
-million for a real 25 MHz machine), or at real speed with the "Real speed" switch.
+million for a real 25 MHz machine), or at real speed with Machine > Real Speed.
 
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to the guest except Command-Q. Option is the NeXT Alternate key.

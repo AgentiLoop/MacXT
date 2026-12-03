@@ -91,7 +91,7 @@ struct MacXTApp: App {
         WindowGroup("MacXT") { EmulatorView() }
             .defaultSize(width: CGFloat(NeXTBus.videoWidth), height: CGFloat(NeXTBus.videoHeight))
             .windowToolbarStyle(.unifiedCompact(showsTitle: false))
-            .commands { DebugCommands() }
+            .commands { MenuCommands() }
     }
 }
 
@@ -235,11 +235,16 @@ final class EmulatorSession: ObservableObject {
     }
 }
 
-/// The Debug menu of the window in front.
-struct DebugCommands: Commands {
+/// The Machine and Debug menus of the window in front.
+struct MenuCommands: Commands {
     @FocusedObject private var session: EmulatorSession?
 
     var body: some Commands {
+        CommandMenu("Machine") {
+            Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
+                                               set: { session?.limitsSpeed = $0 }))
+                .disabled(session == nil)
+        }
         CommandMenu("Debug") {
             Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
                                                set: { session?.logsStatus = $0 }))
@@ -287,7 +292,6 @@ struct EmulatorView: View {
                     Button("Start") { session.start() }.disabled(session.romURL == nil)
                     Button(session.running ? "Pause" : "Resume") { session.togglePause() }
                     Button("Reset") { session.reset() }
-                    Toggle("Real speed", isOn: $session.limitsSpeed).toggleStyle(.checkbox)
                 }
                 .controlSize(.small)
             }
