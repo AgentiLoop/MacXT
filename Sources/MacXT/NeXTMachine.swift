@@ -33,6 +33,8 @@ struct NeXTBus: M68KBus {
     var video = [UInt8](repeating: 0, count: 256 * 1024)
     private var board: BoardRegisters
 
+    var interruptLevel: Int { board.interruptLevel }
+
     init(rom: Data, model: CPUModel = .m68040) throws {
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
@@ -146,6 +148,15 @@ enum Processor {
         case .m68040(var cpu): defer { self = .m68040(cpu) }; try cpu.step(memory: &memory)
         }
     }
+
+    mutating func interrupt(level: Int, memory: inout NeXTBus) throws {
+        switch self {
+        case .m68000(var cpu): defer { self = .m68000(cpu) }; _ = try cpu.interrupt(level: level, memory: &memory)
+        case .m68020(var cpu): defer { self = .m68020(cpu) }; _ = try cpu.interrupt(level: level, memory: &memory)
+        case .m68030(var cpu): defer { self = .m68030(cpu) }; _ = try cpu.interrupt(level: level, memory: &memory)
+        case .m68040(var cpu): defer { self = .m68040(cpu) }; _ = try cpu.interrupt(level: level, memory: &memory)
+        }
+    }
 }
 
 final class NeXTMachine {
@@ -153,6 +164,7 @@ final class NeXTMachine {
     var bus: NeXTBus
     private(set) var cpu: Processor
     private(set) var instructions = 0
+    private var previousInterruptLevel = 0
 
     init(rom: Data, model: CPUModel) throws {
         self.model = model
@@ -164,12 +176,20 @@ final class NeXTMachine {
     func reset() throws {
         cpu = Processor(model)
         instructions = 0
+        previousInterruptLevel = 0
         bus.resetDevices()
         try cpu.reset(memory: &bus)
     }
 
     func run(instructions limit: Int) throws {
         for _ in 0..<max(0, limit) {
+            let level = bus.interruptLevel
+            // The library accepts a level-7 request regardless of SR's mask. Present
+            // it only on a transition to 7, not repeatedly while the line stays high.
+            if level != 0 && (level != 7 || previousInterruptLevel != 7) {
+                try cpu.interrupt(level: level, memory: &bus)
+            }
+            previousInterruptLevel = level
             if cpu.isStopped { break }
             try cpu.step(memory: &bus)
             instructions += 1
