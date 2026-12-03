@@ -275,5 +275,26 @@ likely next step is delivering guest bus errors for unmapped addresses. Shared
 M68K already raises vector 2 when the bus throws `M68KAccessFault`. The 68030 probe
 is unchanged (10-million cap at `$000038B0`). NeXTSTEP still does not boot.
 
+Cycle 19 (`8bf8a1d`, `c8e8369`) adds guest bus errors and the cube NBIC. A new
+`NeXTBusError` conforms to shared M68K's `M68KAccessFault`, so the CPU library
+takes the bus-error exception (vector 2) instead of the host halting. Modeled from
+Previous (itomato mirror HEAD `3c34677`): the NBIC at `$02020000`, where control
+bytes 0–3 can be read and written, bytes 4–7 write the ID and bus-error on read,
+and the rest of the 64 KiB bus-errors (`src/nbic.c` 29–36, 146–244; mapped on every
+non-Station machine, `src/cpu/memory.c` 1189–1193, and every MacXT profile reports a
+cube in SCR1). The CPU-board slot registers are at `$F0FFFFE8`–`$F0FFFFFF`
+(interrupt status, mask, ID; `nbic.c` 255–280). Empty NextBus slots `$F1`–`$FF`
+and board spaces `$20000000`–`$7FFFFFFF` bus-error (`src/NextBus.cpp` 14–73,
+178–186). No NextBus board (NeXTdimension) is modeled. Other unmapped addresses
+still halt the host for diagnosis. Rev 2.5 v66 on the 68040 now runs 46,040,844
+instructions, including the RAM-clearing loop, in about 44 s. It stops at PC
+`$01008E66` reading `$0200E002`, the keyboard/mouse/sound monitor interface. The
+68030 probe is unchanged. NeXTSTEP still does not boot.
+
+An exhaustive decode sweep this cycle (all 65,536 opcodes on the MC68040 and on the
+MC68030 with an MC68882, plus all FPU command words) found no valid instruction
+that shared M68K rejects. Every rejected opcode was invalid for that CPU, so no CPU
+instructions were missing to add.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
