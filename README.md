@@ -328,5 +328,30 @@ and stops at PC `$0100338C` reading `$02114108`, the mirror of the DMA controlle
 Ethernet-transmit saved-start register (`ioMemTabNEXT.c` 111–120), the next blocker.
 The 68030 probe is unchanged. NeXTSTEP still does not boot.
 
+Cycle 22 (`551b98e`, `4f24ea2`) corrects last cycle's diagnosis. The `$02100000`
+mirror folds `$02114108` onto `$02014108`, which is the floppy control/status
+register, not the DMA controller. Two changes:
+- **DMA controller registers** (from Previous `src/dma.c` and `ioMemTabNEXT.c`
+  37–152). There are twelve channels. Each has a CSR at `$02000000`+base, and
+  next/limit/start/stop pointers (plus saved and init registers where Previous maps
+  them) at `$02004000`+base. Address bit 12 is ignored, and access is 32-bit only.
+  - CSR commands: reset, set enable, single update and clear complete. A CSR write
+    without COMPLETE releases the channel's interrupt bit.
+  - No transfers run. Enabling a memory-to-memory transfer halts the host as
+    unimplemented.
+  - This replaces the old video-pointer-only storage. A board reset now clears only
+    the CSRs and keeps the pointers, as Previous `DMA_Reset` does, so the video DMA
+    test was updated.
+- **Floppy control/status register** at `$02014108` (decode mask `$1E12F`, Previous
+  `src/floppy.c` 880–903 and 1213–1355), with no drive connected. It reads `$04`
+  ("no drive") on the 68040 cube and `$00` on the 68030 Computer. Control writes are
+  accepted. The 82077 registers bus-error on the 68030 Computer and are not modeled
+  on the 68040.
+
+Rev 2.5 v66 on the 68040 now stops at PC `$01003394`, after 47,997,123 instructions,
+on a write to `$02114020`. That is the mirror of the SCSI DMA control register
+`$02014020` (`ioMemTabNEXT.c` 268), next to the NCR53C90 SCSI controller, and it is
+the next blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
