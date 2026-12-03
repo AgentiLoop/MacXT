@@ -52,8 +52,9 @@ Local ROM probes on December 2, 2026:
   on an explicit unsupported SCR2 ROM-overlay control write.
 - 68030 Rev_1.2: the default cap ends at PC `$000025AE`, with the last 16 attempts
   cycling through `$000025A8–$000025B8`. An extended 10,000,000-instruction probe
-  leaves that loop and stops after 5,177,463 instructions at PC `$00006364` on
-  unsupported SCR2 RTC chip enable (exit 2). The short cap was not a permanent hang.
+  now stops after 5,733,697 instructions at PC `$00000970` on an unimplemented write
+  to `$02010000` (exit 2), after adding RTC serial RAM. Previously it stopped after
+  5,177,463 instructions on RTC chip enable. The short cap was not a permanent hang.
   Neither result establishes successful boot or complete CPU correctness.
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
@@ -79,18 +80,27 @@ bits 0/1. Interrupt status (`$02007000`) and mask (`$02007800`) support big-endi
 access, priority selection and timer-to-level-7 routing. All four CPU adapters
 receive pending interrupts, including STOP wake-up; a sustained level 7 is not
 repeatedly delivered. Reset clears SCR2/status/mask. Timer event generation is
-not implemented. RTC chip enable, DSP start/memory enable, remote interrupt and
+not implemented. DSP start/memory enable, remote interrupt and
 ROM-overlay activation fail explicitly; configuration readback is not device emulation.
+
+`RTCSerial.swift` implements the old MC68HC68T1's 32-byte RAM subset via SCR2 byte 2:
+CE bit 0, clock bit 1 and data bit 2. Falling edges transfer MSB-first command/data
+bits; CE low aborts the transaction. Read commands `$00–$1F`, write commands
+`$80–$9F`, and bursts within RAM are supported. Completed writes survive host/guest
+RESET; partial writes are discarded. RAM starts blank and is not persisted to disk.
+This is an explicit emulator default, not factory NVRAM configuration. All diagnostic
+profiles currently use this old-chip subset. Calendar, status/control, alarms,
+newer RTC chips and burst wrap beyond byte 31 remain explicitly unsupported.
 
 The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
 modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
 option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
-tests, 22 MacXT tests and 24 synthetic CLI checks passed. The CPU addition is separate
+tests, 27 MacXT tests and 24 synthetic CLI checks passed. The CPU addition is separate
 from the device and probe-diagnostic work.
 
-Next step: implement verified RTC serial behavior or ROM-overlay semantics. No new
+Next step: investigate the write to `$02010000` or ROM-overlay semantics. No new
 generic CPU instruction gap was established by the extended probe; M68K was not
-changed in the probe-diagnostic cycle.
+changed in the RTC serial-RAM cycle.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
@@ -117,5 +127,9 @@ evidence, not independent hardware documentation. The same table identifies
 Video-DMA pointer readback follows that table and `src/dma.c` lines 260–298.
 Aligned-long-only access is the current supported subset, not a claim that every
 other read width faults on hardware. Hardware reset values remain unverified.
+RTC serial RAM follows Previous `src/rtcnvram.c` lines 168–228 and `src/sysReg.c`
+lines 274–299. Unlike that reference's wrap behavior, MacXT explicitly rejects
+bursts past byte 31. This validates the reference-emulator protocol subset, not
+physical bus timing or factory NVRAM contents.
 The implementation is intentionally incomplete: memory-write-function aliases, device
 space, bus-error exception delivery and model-dependent maps remain future work.
