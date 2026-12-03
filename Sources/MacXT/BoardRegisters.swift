@@ -196,6 +196,19 @@ struct BoardRegisters {
                 return
             }
             if isCube030 { throw NeXTBusError(address: address, write: true) }
+            if register == 4 {
+                // Previous FLP_DataRate_Write: software reset restarts polling
+                // on every write, without changing DOR. Reads still expose MSR.
+                // Rate/precompensation have no effect without media; power-down
+                // behavior is not modeled by this disconnected subset.
+                if value & 0x80 != 0 {
+                    floppyInterrupt = false
+                    interruptStatus &= ~0x80
+                    floppyMainStatus = (floppyMainStatus & ~0x40) | 0x80
+                    floppyPollDeadline = microseconds + 1_000_000
+                }
+                return
+            }
             if register == 2 {
                 // Previous floppy_dor_write/start/stop: only a RESET_N edge
                 // starts or cancels the single delayed poll interrupt.
