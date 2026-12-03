@@ -4,6 +4,34 @@
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
 
+### SCSI selection timing (cycle 45)
+
+Absent targets now raise their disconnect interrupt after the programmed timeout,
+rather than immediately (`Sources/MacXT/ESP.swift:46–52,261–270`). Board device
+microsecond ticks drive the countdown; reset cancels it. Three regressions cover
+deadlines, register changes during selection, reset cancellation, queued commands
+and interrupt gating (`Tests/MacXTTests/ESPSelectionTimingTests.swift:15–67`).
+Implementation/test commits: `74fa944`, `6bc11da`, `31d3cd5`.
+
+Reference retrieved with the web tool in this continuation: itomato/Previous
+`src/esp.c`, `esp_select` (web lines 718–735), `ESP_ClockConv_Write` (309–311),
+and the 20 MHz constant (146). It uses integer `timeout * 8192 * clockconv / 20`
+microseconds and stores the clock-conversion byte directly. This is emulator-model
+evidence, not hardware validation of clock encodings or cycle-accurate timing.
+
+The updated disk diagnostic (`3531033`) observes pending flags both setting and
+clearing for absent targets 1–6/LUN 0 by 150 million instructions. It no longer
+remains at target 1. The final full run ended at PC `$0408651A`; delays returned
+9,061 times. The next execution beyond the scan remains to be investigated.
+The CD-ROM diagnostic needed a longer bounded budget (`b5d1910`): it printed
+"no SCSI disk" at 363,481,934 instructions, retaining the original assertion
+rather than accepting an unfinished scan. Counts vary across runs.
+
+Build and diff check passed; **125 external-enabled tests passed** in 444.173
+seconds, and **50 CLI checks passed**. **NeXTSTEP boot remains unverified.**
+No M68K instructions or Metal rendering changed in this device-timing step;
+custom guest resolutions remain unfinished. ROM/media assets were not modified.
+
 ### Shared CPU update (cycle 44)
 
 M68K commit `feaa61f` completes a missing MC68040 FRESTORE null-frame case:
