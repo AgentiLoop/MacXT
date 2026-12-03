@@ -90,7 +90,7 @@ struct NeXTBus: M68KBus {
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
-        board = BoardRegisters(model: model)
+        board = BoardRegisters(model: model, rom: self.rom)
         mirrorsDeviceSpace = model == .m68040
     }
 
