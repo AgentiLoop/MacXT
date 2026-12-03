@@ -433,6 +433,13 @@ struct BoardRegisters {
         esp.dmaServiceComplete(filledBurst: filled, interrupts: &interruptStatus)
     }
 
+    var soundOutputActive: Bool { kms.soundOutActive }
+
+    /// The sound output loop's share of one microsecond; it reads DMA memory.
+    mutating func soundMicrosecond(ram: [UInt8]) {
+        kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &interruptStatus)
+    }
+
     /// One microsecond of device time.
     mutating func advanceMicrosecond() {
         microseconds += 1

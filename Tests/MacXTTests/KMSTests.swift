@@ -94,7 +94,6 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x02, at: 0x0200_E002)
     try command(&bus, 0x07, 0) // sound-out disable is accepted
-    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0F, 0) }
     #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0B, 0) } // sound-in enable
     try bus.writeByte(0x03, at: 0x0200_E002)
     #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC7, 0) } // looped-back CODEC in
@@ -242,4 +241,66 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
             }
         }
     }
+}
+
+// Previous snd.c SND_Out_Handler, kms.c kms_sndout_request and dma.c dma_sndout_*: the
+// output loop without host audio. $1F is the command NeXTSTEP 3.3 starts a sound with.
+@Test func kmsSoundOutputDrainsItsDMAChannel() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
+        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds) { try bus.tick() }
+    }
+    try bus.writeLong(.max, at: 0x0200_7800)
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try bus.writeLong(0x0400_1000, at: 0x0200_4040) // next
+    try bus.writeLong(0x0400_2000, at: 0x0200_4044) // limit: two requests of 2048 bytes
+    try bus.writeLong(0x0001_0000, at: 0x0200_0040) // enable
+    try command(&bus, 0x1F, 0) // sound out enable, samples doubled by repetition
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+    try advance(&bus, microseconds: 2)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x4000_0207) // request pending, command 7
+    #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_1800)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    // 512 frames doubled, 23 µs each: the next request comes 23,552 µs later.
+    try advance(&bus, microseconds: 23_540)
+    #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_1800)
+    try advance(&bus, microseconds: 20)
+    #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_2000)
+    #expect(try bus.readLong(at: 0x0200_0040) == 0x0100_0000) // still enabled, not complete
+    // The third request finds the channel at its limit: DMA interrupt, then underrun.
+    try advance(&bus, microseconds: 23_560)
+    #expect(try bus.readLong(at: 0x0200_0040) == 0x0800_0000)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x0080_0100)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x6000_020F)
+    #expect(bus.interruptLevel == 6)
+    try bus.writeByte(0x20, at: 0x0200_E000) // the underrun cannot be cleared while active
+    #expect(try bus.readByte(at: 0x0200_E000) == 0x60)
+    // A chained buffer restarts the transfer on the next underrun retry (100 µs).
+    try bus.writeLong(0x0400_3000, at: 0x0200_4040)
+    try bus.writeLong(0x0400_3100, at: 0x0200_4044)
+    try bus.writeLong(0x0009_0000, at: 0x0200_0040) // enable, clear complete
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x0000_0100)
+    try advance(&bus, microseconds: 110)
+    #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_3100)
+    try command(&bus, 0x07, 0) // sound out disable
+    #expect(try bus.readByte(at: 0x0200_E000) == 0)
+    try bus.writeByte(0x20, at: 0x0200_E000)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    try advance(&bus, microseconds: 30_000) // stopped: no further requests or interrupts
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0207)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+
+    // Normal 44.1 kHz samples last half as long, and a KMS reset stops the loop.
+    try bus.writeLong(0x0400_1000, at: 0x0200_4040)
+    try bus.writeLong(0x0400_2000, at: 0x0200_4044)
+    try bus.writeLong(0x0019_0000, at: 0x0200_0040)
+    try command(&bus, 0x0F, 0)
+    try advance(&bus, microseconds: 2)
+    #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_1800)
+    try advance(&bus, microseconds: 11_790)
+    #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_2000)
+    try command(&bus, 0xFF, 0xFFFF_FFFF)
+    try advance(&bus, microseconds: 30_000)
+    #expect(try bus.readLong(at: 0x0200_0040) == 0x0100_0000)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
 }

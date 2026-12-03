@@ -4,8 +4,9 @@
 /// Non-turbo chip revision 0. Keyboard/mouse register commands answer with Previous's
 /// "no response" or version records. Host key presses arrive through `key` and mouse
 /// movement and buttons through `mouse`.
-/// Sound transfers and CODEC DMA are not modeled and throw `Unsupported`; single analog
-/// samples and volume control are accepted without playing anything.
+/// Sound output runs its DMA channel at the playback rate and discards the samples: no
+/// sound is played. Sound input and CODEC DMA are not modeled and throw `Unsupported`;
+/// single analog samples and volume control are accepted without effect.
 struct KMS {
     enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8, UInt32), keyboardReset
@@ -33,6 +34,9 @@ struct KMS {
     private var deviceAddress: UInt32 = 0
     private var pollMask: UInt32 = 0
     private var deviceData = [UInt32](repeating: 0, count: 16)
+    private(set) var soundOutActive = false
+    private var soundOutDoubles = false
+    private var soundOutWait = 0
 
     /// Reads one byte; `interrupts` is the board's interrupt status register.
     mutating func readByte(at offset: UInt32, interrupts: inout UInt32) -> UInt8 {
@@ -57,8 +61,9 @@ struct KMS {
         switch offset & 0xF {
         case 0:
             sound = sound & ~0x88 | value & 0x88
-            // No sound transfer is ever active, so the underrun/overrun clears apply.
-            if value & 0x20 != 0 { sound &= ~0x60; interrupts &= ~Self.soundOverrunInterrupt }
+            // KMS_Ctrl_Snd_Write: the underrun clears only while sound output is stopped.
+            // Sound input is never active, so its overrun clear always applies.
+            if value & 0x20 != 0 && !soundOutActive { sound &= ~0x60; interrupts &= ~Self.soundOverrunInterrupt }
             if value & 0x02 != 0 { sound &= ~0x06; interrupts &= ~Self.soundOverrunInterrupt }
         case 1:
             if value & 0x20 != 0 { keyMouse &= ~0xE0; interrupts &= ~Self.keyMouseInterrupt }
@@ -98,6 +103,7 @@ struct KMS {
 
     private mutating func reset(interrupts: inout UInt32) {
         sound = 0; keyMouse = 0; transmit = 0; commandStatus = 0
+        soundOutActive = false
         command = 0; data = 0; keyMouseData = 0
         deviceAddress = 0; pollMask = 0
         deviceData = [UInt32](repeating: 0, count: 16)
@@ -118,10 +124,21 @@ struct KMS {
             break
         default:
             let kind = command & 0xC7
-            if kind == 0x07 || kind == 0x03 {
+            if kind == 0x07 {
+                if command & 0x08 != 0 {
+                    // snd_start_output: the output loop starts (or restarts) 1 µs later.
+                    // Bits $10/$20 select 22.05 kHz samples doubled by repetition or zeros.
+                    soundOutActive = true
+                    soundOutDoubles = command & 0x10 != 0
+                    soundOutWait = 1
+                } else {
+                    sound &= ~0x60
+                    soundOutActive = false
+                }
+            } else if kind == 0x03 {
                 guard command & 0x08 == 0 else { throw Unsupported.command(command, value) }
-                // Disabling a transfer that never started only clears its status bits.
-                sound &= kind == 0x07 ? ~0x60 : ~0x06
+                // Disabling sound input, which never started, only clears its status bits.
+                sound &= ~0x06
             }
             // Unknown commands are logged and ignored by Previous; 0xC2 is one on rev 0.
         }
@@ -153,6 +170,28 @@ struct KMS {
         if keyMouse & 0x40 != 0 { keyMouse |= 0x20 }
         keyMouse |= 0xC0
         interrupts |= Self.keyMouseInterrupt
+    }
+
+    /// One microsecond of the sound output loop (Previous snd.c SND_Out_Handler without
+    /// host audio): request the next DMA buffer, let it "play" for 23 µs a sample frame,
+    /// and report an underrun every 100 µs while the channel has nothing to send.
+    mutating func soundOutMicrosecond(dma: inout DMAController, ram: [UInt8], interrupts: inout UInt32) {
+        guard soundOutActive else { return }
+        soundOutWait -= 1
+        guard soundOutWait <= 0 else { return }
+        soundOutWait = 100
+        // kms_command_out: nothing reaches the CPU while the interface is in reset.
+        guard transmit & 2 != 0 else { return }
+        commandStatus = 0x07 // sound out request
+        sound |= 0x40
+        let bytes = dma.soundOut(ram: ram, interrupts: &interrupts)
+        if bytes > 0 {
+            soundOutWait = bytes / 4 * (soundOutDoubles ? 2 : 1) * 23
+        } else {
+            commandStatus = 0x0F // sound out underrun
+            sound |= 0x20
+            interrupts |= Self.soundOverrunInterrupt
+        }
     }
 
     /// A host key press or release (kms_keydown/kms_keyup): `keycode` is the 7-bit NeXT

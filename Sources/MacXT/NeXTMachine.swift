@@ -79,6 +79,7 @@ struct NeXTBus: M68KBus {
         while clocks >= microsecondDue {
             microsecondDue += Self.clocksPerMicrosecond
             board.advanceMicrosecond()
+            if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
         }
         if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
             opticalDue = clocks + OpticalController.eccStepClocks
