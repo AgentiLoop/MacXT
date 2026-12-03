@@ -52,9 +52,10 @@ Local ROM probes on December 2, 2026:
   on an explicit unsupported SCR2 ROM-overlay control write.
 - 68030 Rev_1.2: the default cap ends at PC `$000025AE`, with the last 16 attempts
   cycling through `$000025A8–$000025B8`. An extended 10,000,000-instruction probe
-  now stops after 5,733,697 instructions at PC `$00000970` on an unimplemented write
-  to `$02010000` (exit 2), after adding RTC serial RAM. Previously it stopped after
-  5,177,463 instructions on RTC chip enable. The short cap was not a permanent hang.
+  now stops after 6,042,749 instructions at PC `$0000A672` on an unimplemented write
+  to `$02012004` (exit 2), after adding bounded brightness-register storage. Previously
+  it stopped after 5,733,697 instructions on a write to `$02010000`.
+  The short cap was not a permanent hang.
   Neither result establishes successful boot or complete CPU correctness.
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
@@ -92,15 +93,21 @@ This is an explicit emulator default, not factory NVRAM configuration. All diagn
 profiles currently use this old-chip subset. Calendar, status/control, alarms,
 newer RTC chips and burst wrap beyond byte 31 remain explicitly unsupported.
 
+Brightness-register storage at `$02010000–$02010003` retains four independent bytes
+with big-endian byte/word/long readback. Adjacent addresses remain unmapped. Host and
+guest RESET clear the bytes without clearing RAM/VRAM. Zero on reset is an emulator
+assumption; physical register semantics are unverified. This storage does not change
+rendered brightness or add guest display modes. Tests exercise all four CPU adapters.
+
 The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
 modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
 option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
-tests, 27 MacXT tests and 24 synthetic CLI checks passed. The CPU addition is separate
+tests, 30 MacXT tests and 24 synthetic CLI checks passed. The CPU addition is separate
 from the device and probe-diagnostic work.
 
-Next step: investigate the write to `$02010000` or ROM-overlay semantics. No new
+Next step: investigate the write to `$02012004` or ROM-overlay semantics. No new
 generic CPU instruction gap was established by the extended probe; M68K was not
-changed in the RTC serial-RAM cycle.
+changed in the brightness-register cycle.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
