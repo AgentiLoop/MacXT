@@ -399,6 +399,7 @@ struct BoardRegisters {
             floppyInterrupt = true
             interruptStatus |= 0x80
         }
+        esp.advanceMicrosecond(interrupts: &interruptStatus)
         hardclock.advance(now: microseconds, interrupts: &interruptStatus)
     }
 
