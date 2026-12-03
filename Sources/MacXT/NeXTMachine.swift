@@ -172,6 +172,15 @@ enum Processor {
         }
     }
 
+    var registerSnapshot: (data: [UInt32], address: [UInt32], status: UInt16) {
+        switch self {
+        case .m68000(let cpu): ((0..<8).map { cpu[data: $0] }, (0..<8).map { cpu[address: $0] }, cpu.statusRegister)
+        case .m68020(let cpu): ((0..<8).map { cpu[data: $0] }, (0..<8).map { cpu[address: $0] }, cpu.statusRegister)
+        case .m68030(let cpu): ((0..<8).map { cpu[data: $0] }, (0..<8).map { cpu[address: $0] }, cpu.statusRegister)
+        case .m68040(let cpu): ((0..<8).map { cpu[data: $0] }, (0..<8).map { cpu[address: $0] }, cpu.statusRegister)
+        }
+    }
+
     var isStopped: Bool {
         switch self {
         case .m68000(let cpu): cpu.isStopped
