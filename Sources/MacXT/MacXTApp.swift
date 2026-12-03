@@ -122,7 +122,7 @@ final class EmulatorSession: ObservableObject {
             renderer = nil
             status = "Metal initialization failed: \(error)"
         }
-        renderer?.onRefresh = { [weak self] next in self?.refresh(nextBy: next) }
+        renderer?.onRefresh = { [weak self] in self?.refresh() }
         let arguments = CommandLine.arguments
         func path(after flag: String) -> URL? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
@@ -185,9 +185,9 @@ final class EmulatorSession: ObservableObject {
 
     /// Called by the renderer at every display refresh: hands it the guest's picture when
     /// that changed, and brings the status line up to date a few times a second.
-    func refresh(nextBy next: Double) {
+    func refresh() {
         guard let emulator else { return }
-        let snapshot = emulator.latest(nextBy: next)
+        let snapshot = emulator.latest()
         if snapshot.frame != shownFrame {
             shownFrame = snapshot.frame
             renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color))

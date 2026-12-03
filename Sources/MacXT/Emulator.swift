@@ -10,6 +10,7 @@ final class Emulator: @unchecked Sendable {
     }
 
     struct Snapshot: Sendable {
+        /// Video memory as it was when the guest last finished drawing; see `run`.
         var video: [UInt8]
         /// Counts the pictures published: it changes only when `video` does.
         var frame = 0
@@ -26,16 +27,27 @@ final class Emulator: @unchecked Sendable {
     private var stopped = false
     private var realTime = false
     private var resetRequested = false
-    private var pictureDue = 0.0
+    /// The longest the guest may draw without a pause before a picture is taken anyway,
+    /// in seconds. Set before `start`.
+    var longestDrawing = 0.1
 
     // 4 clocks per instruction at 25 MHz: 6.25 million instructions a second.
     private static let rate = Double(NeXTBus.clocksPerMicrosecond) * 1e6 / Double(NeXTBus.clocksPerInstruction)
     // One millisecond of guest time: the unit the thread runs or sleeps in.
     private static let slice = NeXTBus.instructions(forMicroseconds: 1000)
+    // While the guest draws, the slice runs in pieces of this many instructions, and the
+    // guest has finished drawing when it has not written video memory for `settled` of
+    // them. Measured with NeXTSTEP 3.3 moving a window, on both machines: the pauses
+    // within one redraw of the window lasted up to 8,250 instructions, the pause before
+    // the next redraw 17,500 to 21,500, less when the pointer was drawn during it.
+    private static let drawingPiece = 1000
+    private static let settled = 10_000
 
     init(machine: NeXTMachine) {
         self.machine = machine
         snapshot = Snapshot(video: machine.bus.video, programCounter: machine.cpu.programCounter)
+        published = machine.bus.video
+        publishedWrites = machine.bus.videoWrites
     }
 
     func start() {
@@ -47,15 +59,7 @@ final class Emulator: @unchecked Sendable {
     }
 
     func send(_ input: Input) { lock.withLock { inputs.append(input) } }
-    /// The newest snapshot. The next one is taken at host time `due` (system uptime), by
-    /// default as soon as possible: the window asks for it shortly before each display
-    /// refresh, so every refresh shows the guest's screen as it was a few milliseconds ago.
-    func latest(nextBy due: Double = 0) -> Snapshot {
-        lock.withLock {
-            pictureDue = due
-            return snapshot
-        }
-    }
+    func latest() -> Snapshot { lock.withLock { snapshot } }
     func stop() { lock.withLock { stopped = true } }
     func reset() { lock.withLock { resetRequested = true } }
     var isPaused: Bool {
@@ -72,13 +76,25 @@ final class Emulator: @unchecked Sendable {
     /// Runs the machine in slices. At real speed a slice runs only once the host clock has
     /// reached it and the thread sleeps until then, so it does not spin. The guest's idle
     /// loop is passed over, not executed (`NeXTMachine.run`), so a waiting guest costs
-    /// little either way. A snapshot is published when `latest` asked for one.
+    /// little either way.
+    ///
+    /// The picture is not video memory at some moment of the display's choosing: the guest
+    /// takes many milliseconds to redraw a window it moves, and a picture taken meanwhile
+    /// shows part of the window in its new place and part in its old one. So a picture is
+    /// taken each time the guest has finished drawing, and the window shows the newest.
     private func run() {
         var failure: String?
         var hostOrigin = ProcessInfo.processInfo.systemUptime
         var guestOrigin = machine.instructions
         var wasUnpaced = false
         var idleUntil = 0.0
+        // Video memory was written since the last picture: when the first write was seen,
+        // and the instruction count after the latest.
+        var drawing = false
+        var drawingSince = 0.0
+        var lastWrite = 0
+        var seenWrites = machine.bus.videoWrites
+        var statusAt = 0.0
         while true {
             lock.lock()
             if stopped { lock.unlock(); return }
@@ -88,14 +104,16 @@ final class Emulator: @unchecked Sendable {
             resetRequested = false
             let idle = paused
             let limited = realTime
-            let due = pictureDue
             lock.unlock()
 
             if reset {
                 do { try machine.reset(); failure = nil } catch { failure = String(describing: error) }
+                lastWrite = 0
             }
             if idle || failure != nil {
-                publish(failure, due: due)
+                // Stopped where it is: what video memory holds now is all there is to show.
+                publish(failure, picture: true)
+                drawing = false
                 Thread.sleep(forTimeInterval: 0.02)
                 hostOrigin = ProcessInfo.processInfo.systemUptime
                 guestOrigin = machine.instructions
@@ -109,7 +127,13 @@ final class Emulator: @unchecked Sendable {
                 }
             }
             let now = ProcessInfo.processInfo.systemUptime
-            if now >= due { publish(nil, due: due) }
+            if drawing && now - drawingSince >= longestDrawing {
+                publish(nil, picture: true)
+                drawing = false
+            } else if now - statusAt >= 1.0 / 60 {
+                publish(nil, picture: false)
+                statusAt = now
+            }
             let position = machine.instructions
             if reset || !limited || wasUnpaced {
                 // Unpaced, or the count went back to zero: the pacing clock starts here.
@@ -132,8 +156,21 @@ final class Emulator: @unchecked Sendable {
                 continue
             }
             let idleBefore = machine.idleInstructions
-            do { try machine.run(instructions: count, skippingIdle: true) } catch { failure = String(describing: error) }
-            if failure == nil && machine.instructions == position { failure = "CPU stopped" }
+            while failure == nil && machine.instructions < position + count {
+                let before = machine.instructions
+                let piece = drawing ? min(Self.drawingPiece, position + count - before) : position + count - before
+                do { try machine.run(instructions: piece, skippingIdle: true) } catch { failure = String(describing: error) }
+                if failure == nil && machine.instructions == before { failure = "CPU stopped" }
+                let writes = machine.bus.videoWrites
+                if writes != seenWrites {
+                    seenWrites = writes
+                    lastWrite = machine.instructions
+                    if !drawing { drawing = true; drawingSince = now }
+                } else if drawing && machine.instructions - lastWrite >= Self.settled {
+                    publish(nil, picture: true)
+                    drawing = false
+                }
+            }
             if !limited {
                 // Unpaced, the time the guest spent waiting still passes at its real rate.
                 // A sleep that ran late is made up for, by a few milliseconds at most.
@@ -145,28 +182,32 @@ final class Emulator: @unchecked Sendable {
     }
 
     /// The video memory last published; touched only by the emulation thread.
-    private var published: [UInt8] = []
+    private var published: [UInt8]
+    private var publishedWrites: Int
 
-    private var publishedWrites = -1
-
-    /// `due` is the request this answers; one that arrived since stays pending.
-    private func publish(_ failure: String?, due: Double) {
-        let video = machine.bus.video
-        // Video memory nobody wrote to since the last picture has not changed; written
-        // memory is compared, as much of what is drawn is the same pixels again.
+    /// Publishes the machine's state and, with `picture`, video memory as it is now. That
+    /// counts as a new picture only when it differs from the last: much of what a guest
+    /// draws is the same pixels again.
+    private func publish(_ failure: String?, picture: Bool) {
+        var changed: [UInt8]?
         let writes = machine.bus.videoWrites
-        let changed = writes != publishedWrites && video.withUnsafeBytes { new in
-            published.withUnsafeBytes { old in
-                old.count != new.count || memcmp(old.baseAddress, new.baseAddress, new.count) != 0
+        if picture && writes != publishedWrites {
+            publishedWrites = writes
+            let video = machine.bus.video
+            let differs = video.withUnsafeBytes { new in
+                published.withUnsafeBytes { old in
+                    old.count != new.count || memcmp(old.baseAddress, new.baseAddress, new.count) != 0
+                }
+            }
+            if differs {
+                published = video
+                changed = video
             }
         }
-        publishedWrites = writes
-        if changed { published = video }
         let instructions = machine.instructions, programCounter = machine.cpu.programCounter
         lock.withLock {
-            if pictureDue == due { pictureDue = .infinity }
-            if changed {
-                snapshot.video = video
+            if let changed {
+                snapshot.video = changed
                 snapshot.frame += 1
             }
             snapshot.instructions = instructions

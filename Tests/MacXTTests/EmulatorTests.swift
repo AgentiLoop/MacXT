@@ -17,7 +17,6 @@ private func loopROM(drawing: Bool) -> Data {
 private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
     let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68)
     let deadline = Date().addingTimeInterval(30)
-    // The first picture is published at the end of the first guest frame.
     while emulator.latest().instructions < perFrame, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let first = emulator.latest()
     while emulator.latest().instructions < first.instructions + frames * perFrame, Date() < deadline {
@@ -40,8 +39,49 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     drawing.limitsSpeed = realSpeed
     drawing.start()
     defer { drawing.stop() }
-    let busy = try run(drawing, frames: 3)
-    #expect(busy.last.frame > busy.first.frame)
+    // It never pauses, so its pictures are those taken after `longestDrawing`.
+    let first = drawing.latest().frame
+    let deadline = Date().addingTimeInterval(10)
+    while drawing.latest().frame < first + 2, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    #expect(drawing.latest().frame >= first + 2)
+}
+
+/// A ROM that fills the first 16 KiB of video memory with one value, a byte at a time,
+/// waits for 20,000 instructions and starts again with the next value.
+private func fillROM() -> Data {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    let program: [UInt8] = [
+        0x41, 0xF9, 0x0B, 0, 0, 0,      // LEA $0B000000,A0
+        0x52, 0x00,                     // ADDQ.B #1,D0
+        0x32, 0x3C, 0x3F, 0xFF,         // MOVE.W #$3FFF,D1
+        0x10, 0xC0,                     // MOVE.B D0,(A0)+
+        0x51, 0xC9, 0xFF, 0xFC,         // DBF D1 to the MOVE.B
+        0x32, 0x3C, 0x4E, 0x1F,         // MOVE.W #19999,D1
+        0x51, 0xC9, 0xFF, 0xFE,         // DBF D1 to itself
+        0x60, 0xE4,                     // BRA.S to the start
+    ]
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    return rom
+}
+
+@Test(arguments: [false, true]) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool) throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040))
+    emulator.limitsSpeed = realSpeed
+    emulator.longestDrawing = 60 // a slow host must not cut a fill short
+    emulator.start()
+    defer { emulator.stop() }
+    var frames = Set<Int>(), unfinished = 0
+    let deadline = Date().addingTimeInterval(20)
+    while frames.count < 12, Date() < deadline {
+        let snapshot = emulator.latest()
+        if snapshot.frame > 0 && frames.insert(snapshot.frame).inserted {
+            // A picture taken during a fill holds two values.
+            if !snapshot.video[..<0x4000].allSatisfy({ $0 == snapshot.video[0] }) { unfinished += 1 }
+        }
+        Thread.sleep(forTimeInterval: 0.001)
+    }
+    #expect(frames.count == 12 && unfinished == 0)
 }
 
 /// A ROM that starts the 1 ms hardclock, then waits in a loop that only reads memory.

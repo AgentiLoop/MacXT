@@ -42,11 +42,7 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
     }
 
     /// Called at every display refresh before the picture is drawn, to `upload` a new one.
-    /// Its argument is the host time (system uptime) a little before the next refresh.
-    var onRefresh: ((Double) -> Void)?
-    private var lastRefresh = 0.0
-    // How long before a refresh the guest's picture is taken: time enough to hand it over.
-    private static let pictureLead = 0.004
+    var onRefresh: (() -> Void)?
     private var needsRedraw = true
     // Held while a frame is on the GPU. The texture is replaced only while it is free.
     private let gpuIdle = DispatchSemaphore(value: 1)
@@ -69,10 +65,7 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
         guard gpuIdle.wait(timeout: .now()) == .success else { return }
         var committed = false
         defer { if !committed { gpuIdle.signal() } }
-        let now = ProcessInfo.processInfo.systemUptime
-        let interval = min(max(now - lastRefresh, 1.0 / 240), 1.0 / 30)
-        lastRefresh = now
-        onRefresh?(now + interval - Self.pictureLead)
+        onRefresh?()
         guard needsRedraw, let drawable = view.currentDrawable,
               let pass = view.currentRenderPassDescriptor else { return }
         do {
