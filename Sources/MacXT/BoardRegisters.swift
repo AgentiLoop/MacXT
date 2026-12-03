@@ -37,6 +37,7 @@ struct BoardRegisters {
     // 272–282, itomato 3c34677). No floppy drive is connected. Bit $40 of a control
     // write selects the 82077 instead of SCSI for DMA on non-68030 boards; no DMA
     // transfer runs, so the selection is not stored.
+    private var floppyMainStatus: UInt8 = 0
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -121,12 +122,17 @@ struct BoardRegisters {
             if isCube030 { throw NeXTBusError(address: address, write: false) }
             // Cold, disconnected non-turbo controller probe. Reference: Previous
             // src/floppy.c floppy_sra_read and FLP_*_Read (retrieved this cycle).
-            // Command/FIFO activity and writable control state remain unsupported.
+            // Command execution and writable control state remain unsupported.
             switch register {
             case 0: return 0x02 // inactive status A, write-protect input deasserted
             case 1: return 0xC0 // status B fixed high bits
-            case 2, 4, 7: return 0 // cold DOR, main status and digital input
+            case 2, 7: return 0 // cold DOR and digital input
             case 3: return 0x03 // non-turbo reserved-register identity
+            case 4: return floppyMainStatus
+            case 5:
+                // Empty FIFO reads return zero and leave the controller ready.
+                floppyMainStatus = 0x80
+                return 0
             case 6: return 0x41
             default: throw MachineError.unmapped(address, write: false)
             }
