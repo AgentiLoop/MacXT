@@ -8,7 +8,8 @@ func exploreColor() throws {
     let env = ProcessInfo.processInfo.environment
     let out = try #require(env["MACXT_COLOR_EXPLORE"])
     try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-    let hd = try SCSITarget(writableDisk: URL(fileURLWithPath: try #require(env["MACXT_COLOR_HD"])))
+    var hd = try SCSITarget(writableDisk: URL(fileURLWithPath: try #require(env["MACXT_COLOR_HD"])))
+    if env["MACXT_COLOR_CLOCK"] != nil { hd.clockTime = Int(Date().timeIntervalSince1970) }
     let rom = env["MACXT_COLOR_ROM"] ?? NSHomeDirectory() + "/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN"
     let type: MachineType = env["MACXT_COLOR_MONO"] != nil ? .cube : .colorStation
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,

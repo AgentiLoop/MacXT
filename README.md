@@ -10,6 +10,30 @@ everything after that panel (login, Workspace) is unverified, a blank hard disk 
 boot command typed at the ROM monitor, sound is silent, and there is no network or
 custom guest resolution.
 
+### The guest's clock shows the host's time (cycle 56)
+
+The clock chip already started at the host's time, but NeXTSTEP 3.3 did not use it: at
+startup the kernel compares the chip with the time its root file system was last written
+(`fs_time` in the superblock) and, when they are more than 90 days apart, prints
+"WARNING: preposterous time in Real Time Clock", takes the file system's time and sets
+the chip to it (kernel mk-171.9, `inittodr` at `$040651FC`, read from a memory dump). A
+disk installed from the 1994 CD therefore kept the guest in November 1994.
+
+The window app now gives its disks the host's time (`SCSITarget.clockTime`): a read of
+the root superblock returns a minute before it in `fs_time` while the stored value is
+more than 60 days away. The image file is not changed by this; the guest writes the
+field itself the next time it updates the superblock. Measured in the test harness on
+copies of the installed hard disk, on the NeXTcube and the NeXTstation Turbo Color: no
+warning, the kernel no longer rewrites the chip, the Workspace clock shows the host's
+date and local time (the guest's time zone setting applies), and the guest stores a
+2026 `fs_time`.
+
+The guest keeps time with its own timer interrupts, which count emulated time. With
+"Real speed" off the emulation runs faster than a 25 MHz machine whenever the guest is
+busy, so the clock gains: about a minute and a half over a startup (160 emulated
+seconds in about 85 host seconds), and more with use. With "Real speed" on it keeps
+the host's rate.
+
 ### NeXTstation Color, and a start on the turbo boards (cycle 53)
 
 The machine is now a choice: the monochrome **NeXTcube** as before, or the non-turbo
