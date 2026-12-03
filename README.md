@@ -676,5 +676,34 @@ M68K implementation was changed: the reproduced failure was an ESP device comman
 Next investigate the floppy register read at `$02014100`; GUI attachment, writable
 storage, host input and custom guest resolutions remain unfinished. Metal is unchanged.
 
+### Cycle 34 — Disconnected floppy register probe
+
+Implemented cold 82077 reads on the non-turbo 68040 board (`f12b51d`, `cbfe63d`):
+status A/B, DOR, main status, digital input and reserved identity bytes. Empty FIFO
+reads return zero and set ready status. That status survives controller and machine
+reset; 68000/020/030 diagnostic boards still bus-error on the absent controller.
+All controller writes remain explicitly unsupported; this is not a floppy command,
+interrupt, DMA or media implementation. No floppy image is attached.
+
+Reference verification performed during final verification: Previous itomato
+`src/floppy.c`, `floppy_fifo_read`, `floppy_sra_read`, `floppy_reset`, `Floppy_Reset`
+and `FLP_*_Read`. The earlier citation markers in this cycle were invalid and are
+not evidence. These behaviors are checked against an emulator, not physical hardware.
+
+Tests (`4774865`, `53f8094`) cover registers, aliases, multi-byte reads, repeated
+empty FIFO reads, reset preservation and unsupported writes. The extended boot
+regression (`668fe9f`) now passes the former reads at `$02014100` and `$02014105`,
+and requires the next measured boundary: **write $02014102 (DOR), PC $04019A02**.
+The full run reached it at **111,499,862 instructions**; counts vary. This diagnostic
+still rejects unexpected errors, early STOP and exhaustion of its 150-million cap.
+**NeXTSTEP boot is not verified.** Next implement bounded DOR/reset behavior.
+
+Build passed; **105 tests passed** with external ROM/media/boot diagnostics enabled
+in 193.091 seconds, and **50 CLI checks passed**. No supplied assets were written.
+**No M68K instructions were added or changed this cycle**: the observed blocker is
+floppy-device access. The sibling package remains clean at `369b45f`; this does not
+establish complete CPU semantics. Metal and custom guest resolutions are unchanged.
+GUI attachment, writable storage, host input and custom guest modes remain unfinished.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
