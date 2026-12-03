@@ -1,19 +1,52 @@
-## Early alpha stage: the installer copies NeXTSTEP onto a hard disk image; the installed system does not start yet.
+## Early alpha stage: NeXTSTEP installs onto a hard disk image and starts from it into the graphical installer.
 
 # MacXT
 
-Native macOS NeXT emulator under construction. In the headless test harness the
-NeXTSTEP 3.3 kernel boots from the installation CD image, the installer answers key
-presses and copies the essential system onto a writable hard disk image. **NeXTSTEP is
-not usable yet**: the installed disk does not start up on its own (see below), and the
-window app can neither attach media, pass keys through, nor run fast enough.
+Native macOS NeXT emulator under construction. The window app now boots NeXTSTEP 3.3
+with a hard disk image and the installation image attached, at full speed, with the
+Mac's keyboard and mouse. **Still open:** finishing the graphical installation and
+reaching the Workspace are unverified, a blank hard disk needs a boot command typed at
+the ROM monitor, and there is no sound, network or custom guest resolution.
+
+### Window app with disks, keyboard and mouse (cycle 51)
+
+```sh
+swift build -c release
+.build/release/MacXT --rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
+    --hd "$HOME/Documents/MacXT/nextstep33-hd.img" --cd "$HOME/Downloads/NeXTSTEP33/user.iso"
+```
+
+`--hd` is a writable hard disk image at SCSI ID 0 (it is written in place); `--cd` is a
+read-only image at the next ID. The ROM, Hard Disk and CD Image buttons choose the same
+files; Start builds the machine. Use a release build: the machine runs on its own
+thread as fast as it can (about 10 million instructions a second here, against 6.25
+million for a real 25 MHz machine), or at real speed with the "Real speed" switch.
+
+Click the screen to give it the keyboard and capture the mouse; **Escape releases the
+mouse**. Command keys go to the guest except Command-Q. Option is the NeXT Alternate key.
+
+- **Mouse** (`KMS.mouse`, after Previous's `kms_mouse_move`/`kms_mouse_button`):
+  movement and both buttons. NeXTSTEP multiplies each mouse record by a factor that
+  grows with its size (measured: 1, 2, 4, 6, 8, then 10 from size 7). `NeXTMachine`
+  sends one record per 16 ms of guest time, sized so the guest's pointer moves by the
+  pixels the Mac's pointer moved. This assumes NeXTSTEP's default mouse speed.
+- **Vertical retrace interrupt**: 68 Hz, armed by the video DMA limit `$EA` (Previous
+  `video.c`, `dma_video_interrupt`). NeXTSTEP draws its pointer from it.
+- **Real-time clock**: counts guest seconds, so the ROM's clock test passes at any
+  emulation speed ("System test passed" instead of error code 91).
+
+How the hard disk image used above was made (measured in exploratory runs with the
+hard disk at ID 0 and the installation image at ID 1; not yet an automated test):
+at the ROM monitor's `NeXT>` prompt type `bsd(1,0,0)sdmach rootdev=sd1`, answer the
+text installer (1, 1, 1), and press Return when it asks to restart. The machine then
+boots from the hard disk (`root on sd0`, file systems clean) into the graphical
+"Install NEXTSTEP" package window shown by the app.
 
 ### Writable SCSI hard disk (cycle 50)
 
 The SCSI bus now takes a device at each of IDs 0–6 (`scsiTargets:` on `NeXTMachine`),
 and `SCSITarget(writableDisk:)` attaches a hard disk whose 512-byte blocks are read and
-written in place in an image file. Only the tests attach one so far; the command-line
-probe and the window app still take a single read-only image.
+written in place in an image file. (At that cycle only the tests attached one.)
 
 - **Target** (`Sources/MacXT/SCSITarget.swift`): WRITE(6)/WRITE(10), MODE SENSE(6) with
   Previous's pages 1, 3, 4 and 0 and its guessed geometry (4 heads, 32 sectors),
@@ -47,11 +80,8 @@ swift test -c release -Xswiftc -enable-testing --filter installsEssentialsOntoHa
 it. `installerWalkthrough` now stops at the installer's last confirmation, with a
 temporary hard disk.
 
-**Not done:** restarting from that hard disk. Booted with only the hard disk attached,
-the ROM loads its kernel (`root on sd0`), but startup then fails to check and mount
-`/dev/sd1a`: the disk was installed as the second disk and is now the first. The next
-step is to install with the hard disk as the first disk (ID 0) and have the ROM boot
-the installation image from a later ID.
+Booted alone, a disk installed this way (as the second disk) cannot mount
+`/dev/sd1a`; install with the hard disk at ID 0 instead, as described above.
 
 ### Keyboard input (cycle 49)
 
