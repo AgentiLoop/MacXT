@@ -80,7 +80,9 @@ private func word(_ data: Data, _ offset: Int) -> UInt32 {
         #expect(sense(&target)[12] == 0x24)
     }
     #expect(target.execute([0xFF]).status == 2)
-    #expect(sense(&target, length: 0).isEmpty)
+    #expect(sense(&target, length: 0) == Data([0x70, 0, 5, 0]))
+    #expect(sense(&target)[2] == 0)
+    #expect(target.execute([0xFF]).status == 2)
     #expect(target.execute([0x12, 0, 0, 0, 36, 0]).status == 0) // inquiry preserves pending sense
     let pending = sense(&target)
     #expect(pending[0] == 0x70 && pending[2] == 5 && pending[12] == 0x20)
