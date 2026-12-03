@@ -26,18 +26,20 @@ struct RTCSerial {
     /// Previous rtcnvram.c nvram_init/mon/nvram.h: non-turbo monochrome, four
     /// 16 MiB page-mode banks, old RTC, CPU-board console, SCSI boot.
     /// Keep verbose power-on tests enabled rather than bypassing device diagnostics.
-    /// A color board has four 8 MiB banks instead (SIMM code 1, rtcnvram.c 917–918).
-    init(rom: [UInt8]? = nil, color: Bool = false) {
+    /// A color board has four 8 MiB banks instead (SIMM code 1, rtcnvram.c 917–918) and a
+    /// turbo board four 32 MiB banks without parity (code 1 again, 921–923, 1000–1010)
+    /// and the new clock chip bit. That chip itself, the MCCS1850, is not modeled yet.
+    init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false) {
         guard let rom else { return }
         precondition(rom.count >= 14)
         ram[0] = 0x94 // reset signature 9, allow eject
         ram[1] = 0x0F
         ram[2] = 0x40 // brightness 61, volume zero
         ram.replaceSubrange(4..<10, with: rom[8..<14])
-        ram[10] = color ? 0xF2 : 0xFB
-        ram[11] = color ? 0x49 : 0x6D // parity flags + four 3-bit SIMM codes of 1 or 5
+        ram[10] = turbo ? 0x02 : color ? 0xF2 : 0xFB
+        ram[11] = turbo || color ? 0x49 : 0x6D // parity flags + four 3-bit SIMM codes of 1 or 5
         ram[14] = 0x0B // power-on, extended SCSI and verbose tests; no loop
-        ram[17] = 0x20 // preferred console slot zero, old clock chip
+        ram[17] = turbo ? 0xA0 : 0x20 // preferred console slot zero; clock chip
         ram[18] = 0x73 // "sd", followed by ten NUL bytes
         ram[19] = 0x64
         var sum: UInt32 = 0

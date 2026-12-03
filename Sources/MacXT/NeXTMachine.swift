@@ -6,8 +6,9 @@ enum CPUModel: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// The board a 68040 runs on. Both are non-turbo; the other CPUs always use the cube's
-/// monochrome board. Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor.
+/// The board a 68040 runs on; the other CPUs always use the cube's monochrome board.
+/// Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor. Each has a turbo
+/// counterpart, chosen separately.
 enum MachineType: String, CaseIterable, Identifiable {
     case cube = "NeXTcube", colorStation = "NeXTstation Color"
     var id: String { rawValue }
@@ -23,14 +24,14 @@ struct NeXTBusError: M68KAccessFault, Equatable {
 
 enum MachineError: Error, CustomStringConvertible {
     case invalidROM(Int)
-    case needs68040(MachineType)
+    case needs68040
     case unmapped(UInt32, write: Bool)
     case readOnly(UInt32)
 
     var description: String {
         switch self {
-        case .invalidROM(let size): return "Expected a 64 or 128 KiB non-turbo ROM; received \(size) bytes."
-        case .needs68040(let machine): return "The \(machine.rawValue) needs the 68040."
+        case .invalidROM(let size): return "Expected a 64 or 128 KiB ROM; received \(size) bytes."
+        case .needs68040: return "Color and turbo machines need the 68040."
         case .unmapped(let address, let write):
             return String(format: "Unimplemented %@ at $%08X", write ? "write" : "read", address)
         case .readOnly(let address): return String(format: "ROM write at $%08X", address)
@@ -38,24 +39,30 @@ enum MachineError: Error, CustomStringConvertible {
     }
 }
 
-/// Non-turbo physical memory. The monochrome boards have four 16 MiB RAM banks, 256 KiB
+/// Physical memory. The non-turbo monochrome boards have four 16 MiB RAM banks, 256 KiB
 /// of two-bit video memory at $0B000000 and the memory-write-function aliases. The color
 /// station has four 8 MiB banks and 2 MiB of 16-bit video memory at $2C000000, repeating
 /// through $2CFFFFFF, with no aliases, NBIC or NextBus: every other address outside its
-/// device bank is a bus error (Previous src/cpu/memory.c 104–145, 977–988, 1017–1203).
+/// device bank is a bus error. Turbo boards have four 32 MiB banks and their video memory
+/// repeating from $0C000000 through $0CFFFFFF, no aliases and no NBIC
+/// (Previous src/cpu/memory.c 104–148, 977–988, 1017–1203).
 struct NeXTBus: M68KBus {
     static let ramBase: UInt32 = 0x0400_0000
     static let videoBase: UInt32 = 0x0B00_0000
     static let videoWidth = 1120
     static let videoHeight = 832
     static let videoStride = 288
-    /// Pixels in one row of color video memory; the first 1120 are shown.
+    /// Pixels in one row of non-turbo color video memory; the first 1120 are shown.
     static let colorVideoStride = 1152
     let rom: [UInt8]
     let color: Bool
+    let turbo: Bool
     var ram: [UInt8]
     var video: [UInt8]
     private let ramEnd: UInt32
+    private let videoRange: Range<UInt32>
+    private let videoMask: UInt32
+    private let hasWriteFunctions: Bool
     private var board: BoardRegisters
     // Previous src/cpu/memory.c 1161–1172: every machine except the 68030 NeXT
     // Computer maps the 128 KiB device bank again at $02100000 (BMAP boards).
@@ -105,18 +112,24 @@ struct NeXTBus: M68KBus {
         ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * Self.clocksPerMicrosecond
     }
 
-    /// `scsiTargets` maps SCSI IDs 0–6 to attached devices.
-    init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube,
+    /// `scsiTargets` maps SCSI IDs 0–6 to attached devices. `turbo` makes the machine its
+    /// turbo counterpart: a NeXTcube Turbo or a NeXTstation Turbo Color.
+    init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo: Bool = false,
          scsiTargets: [Int: SCSITarget] = [:]) throws {
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
-        guard machine == .cube || model == .m68040 else { throw MachineError.needs68040(machine) }
+        guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
         color = machine == .colorStation
-        ram = [UInt8](repeating: 0, count: (color ? 32 : 64) * 1024 * 1024)
+        self.turbo = turbo
+        ram = [UInt8](repeating: 0, count: (turbo ? 128 : color ? 32 : 64) * 1024 * 1024)
         video = [UInt8](repeating: 0, count: color ? 2 * 1024 * 1024 : 256 * 1024)
         ramEnd = Self.ramBase + UInt32(ram.count)
-        board = BoardRegisters(model: model, color: color, rom: self.rom, scsiTargets: scsiTargets)
+        videoMask = UInt32(video.count - 1)
+        videoRange = turbo ? 0x0C00_0000..<0x0D00_0000
+            : color ? 0x2C00_0000..<0x2D00_0000 : Self.videoBase..<Self.videoBase + 0x0004_0000
+        hasWriteFunctions = !color && !turbo
+        board = BoardRegisters(model: model, color: color, turbo: turbo, rom: self.rom, scsiTargets: scsiTargets)
         mirrorsDeviceSpace = model == .m68040
     }
 
@@ -184,19 +197,23 @@ struct NeXTBus: M68KBus {
         return result
     }
 
+    /// True where this machine maps nothing, which is a bus error: a station has only its
+    /// device bank outside memory, a turbo cube that and NextBus (Previous
+    /// src/cpu/memory.c 977–988, 1189–1203).
+    private func absent(_ device: UInt32) -> Bool {
+        guard color || turbo, !(0x0200_0000..<0x0202_0000).contains(device) else { return false }
+        return color || nextBusRegister(at: device) == nil
+    }
+
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         if address < 0x0002_0000 { return rom[Int(address)] }
         if (0x0100_0000..<0x0102_0000).contains(address) { return rom[Int(address - 0x0100_0000)] }
         if (Self.ramBase..<ramEnd).contains(address) { return ram[Int(address - Self.ramBase)] }
-        if color {
-            if address >> 24 == 0x2C { return video[Int(address & 0x001F_FFFF)] }
-        } else {
-            if (Self.videoBase..<0x0B04_0000).contains(address) { return video[Int(address - Self.videoBase)] }
-            if let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
-        }
+        if videoRange.contains(address) { return video[Int(address & videoMask)] }
+        if hasWriteFunctions, let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
         let device = deviceAddress(address)
         if board.contains(device) { return try board.readByte(at: device) }
-        if color && !(0x0200_0000..<0x0202_0000).contains(device) { throw NeXTBusError(address: address, write: false) }
+        if absent(device) { throw NeXTBusError(address: address, write: false) }
         if (0x0202_0000..<0x0202_0004).contains(address) {
             return UInt8(truncatingIfNeeded: nbicControl >> ((3 - (address & 3)) * 8))
         }
@@ -229,19 +246,15 @@ struct NeXTBus: M68KBus {
             throw MachineError.readOnly(address)
         }
         if (Self.ramBase..<ramEnd).contains(address) { ram[Int(address - Self.ramBase)] = value; return }
-        if color {
-            if address >> 24 == 0x2C { video[Int(address & 0x001F_FFFF)] = value; return }
-        } else {
-            if (Self.videoBase..<0x0B04_0000).contains(address) { video[Int(address - Self.videoBase)] = value; return }
-            if let alias = writeFunction(at: address) {
-                let old = try readByte(at: alias.target)
-                try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
-                return
-            }
+        if videoRange.contains(address) { video[Int(address & videoMask)] = value; return }
+        if hasWriteFunctions, let alias = writeFunction(at: address) {
+            let old = try readByte(at: alias.target)
+            try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
+            return
         }
         let device = deviceAddress(address)
         if board.contains(device) { try board.writeByte(value, at: device); return }
-        if color && !(0x0200_0000..<0x0202_0000).contains(device) { throw NeXTBusError(address: address, write: true) }
+        if absent(device) { throw NeXTBusError(address: address, write: true) }
         if (0x0202_0000..<0x0202_0008).contains(address) {
             let shift = (3 - (address & 3)) * 8
             let merged = { (old: UInt32) in old & ~(0xFF << shift) | UInt32(value) << shift }
@@ -268,6 +281,7 @@ struct NeXTBus: M68KBus {
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
         let device = deviceAddress(address)
         if try board.writeDMALong(value, at: device) { return }
+        if try board.writeADBLong(value, at: device) { return }
         if (0x0200_E000..<0x0200_F000).contains(device), device & 0xF == 4 {
             try board.writeKMSData(value) // One command per long write (Previous ioMem.c IoMem_lput).
             return
@@ -281,19 +295,21 @@ struct NeXTBus: M68KBus {
     }
 
     /// The RGBA picture of this machine's video memory.
-    func rgbaFrame() -> [UInt8] { Self.rgba(video: video, color: color) }
+    func rgbaFrame() -> [UInt8] { Self.rgba(video: video, color: color, turbo: turbo) }
 
     /// The RGBA picture of a copy of video memory. Monochrome: four pixels per byte, most
     /// significant pixel first; zero is white. Color: one big-endian 16-bit word per
-    /// pixel, four bits each of red, green and blue from the top and four unused bits
-    /// (Previous src/screen.c 68–73, 100–115).
-    static func rgba(video: [UInt8], color: Bool = false) -> [UInt8] {
+    /// pixel, four bits each of red, green and blue from the top and four unused bits.
+    /// A row holds 1152 pixels, or just the 1120 shown on a turbo board
+    /// (Previous src/screen.c 68–73, 78–115).
+    static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false) -> [UInt8] {
+        let rowPixels = turbo ? videoWidth : colorVideoStride
         var pixels = [UInt8](repeating: 255, count: videoWidth * videoHeight * 4)
         pixels.withUnsafeMutableBufferPointer { output in
             video.withUnsafeBufferPointer { source in
                 for y in 0..<videoHeight where color {
                     var offset = y * videoWidth * 4
-                    var word = y * colorVideoStride * 2
+                    var word = y * rowPixels * 2
                     for _ in 0..<videoWidth {
                         output[offset] = (source[word] >> 4) * 17
                         output[offset + 1] = (source[word] & 0x0F) * 17
@@ -305,7 +321,7 @@ struct NeXTBus: M68KBus {
                 for y in 0..<videoHeight where !color {
                     var offset = y * videoWidth * 4
                     for column in 0..<videoWidth / 4 {
-                        let packed = source[y * videoStride + column]
+                        let packed = source[y * rowPixels / 4 + column]
                         for pixel in 0..<4 {
                             let shade = 255 - ((packed >> UInt8(6 - pixel * 2)) & 3) * 85
                             output[offset] = shade
@@ -471,9 +487,10 @@ final class NeXTMachine {
         }
     }
 
-    init(rom: Data, model: CPUModel, machine: MachineType = .cube, scsiTargets: [Int: SCSITarget] = [:]) throws {
+    init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
+         scsiTargets: [Int: SCSITarget] = [:]) throws {
         self.model = model
-        bus = try NeXTBus(rom: rom, model: model, machine: machine, scsiTargets: scsiTargets)
+        bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, scsiTargets: scsiTargets)
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
     }

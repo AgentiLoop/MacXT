@@ -38,6 +38,8 @@ struct DMAController {
     ]
     private static let soundOut = 1, video = 9, r2m = 10, m2r = 11
     private var soundOutSent = false
+    /// Set on turbo boards, whose CSR commands and SCSI flush differ.
+    var turbo = false
 
     private struct Channel {
         var csr: UInt32 = 0
@@ -133,7 +135,23 @@ struct DMAController {
 
     /// Flush strobe pads a short word with zeros; even an empty FIFO writes a zero
     /// word while enabled. Neither padding nor flushing consumes the ESP count.
+    /// A turbo board instead writes up to one 16-byte burst a byte at a time, zeros once
+    /// the FIFO is empty, with no alignment rule (tdma_esp_flush_buffer, dma.c 1186–1222).
     mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
+        if turbo {
+            guard channels[0].csr & Self.enable != 0, scsiToMemory else { return }
+            for _ in 0..<16 where channels[0].current[0] < channels[0].current[1] {
+                guard let index = Self.ramIndex(channels[0].current[0], ram: ram) else {
+                    channels[0].csr = (channels[0].csr & ~Self.enable) | Self.complete | Self.busException
+                    break
+                }
+                ram[index] = scsiFIFO.isEmpty ? 0 : scsiFIFO.removeFirst()
+                channels[0].current[0] += 1
+            }
+            if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
+            limitInterrupt(0, interrupts: &interrupts)
+            return
+        }
         guard try scsiEnabled(), channels[0].current[0] < channels[0].current[1] else { return }
         while scsiFIFO.count < 4 { scsiFIFO.append(0) }
         _ = storeSCSIWord(ram: &ram, interrupts: &interrupts)
@@ -384,27 +402,32 @@ struct DMAController {
 
     private mutating func writeCSR(_ value: UInt32, channel: Int, interrupts: inout UInt32) throws {
         var csr = channels[channel].csr
+        // Turbo boards (TDMA_CSR_Write, dma.c 1095–1178) reset the buffers with bit
+        // $00800000 instead of $00200000, clear COMPLETE whether or not the channel is
+        // enabled, and have no memory-to-memory transfer.
+        let initializesBuffers = value & (turbo ? 0x0080_0000 : 0x0020_0000) != 0
         if channel == 0 {
             scsiToMemory = value & 0x0004_0000 != 0
-            if value & 0x0020_0000 != 0 { initializeSCSI() }
+            if initializesBuffers { initializeSCSI() }
         }
         if value & 0x0010_0000 != 0 { csr &= ~0x0B00_0000 }   // reset: complete, single update, enable
-        if value & 0x0020_0000 != 0 && channel == Self.optical { // initialize buffers
+        if initializesBuffers && channel == Self.optical {
             opticalFIFOSize = 0
             opticalFIFOLimit = 0
         }
         if value & 0x0002_0000 != 0 { csr |= 0x0200_0000 }    // set single update
+        let memoryToMemory = !turbo && (channel == Self.r2m || channel == Self.m2r)
         if value & 0x0001_0000 != 0 {                         // set enable
             csr |= 0x0100_0000
-            if channel == Self.r2m || channel == Self.m2r {
+            if memoryToMemory {
                 let pointers = channels[channel].current
                 if pointers[0] == pointers[1] { csr &= ~0x0100_0000 }
             }
         }
-        if value & 0x0008_0000 != 0 && csr & 0x0100_0000 != 0 { csr &= ~0x0800_0000 } // clear complete
+        if value & 0x0008_0000 != 0 && (turbo || csr & 0x0100_0000 != 0) { csr &= ~0x0800_0000 } // clear complete
         channels[channel].csr = csr
         if csr & 0x0800_0000 == 0 { interrupts &= ~Self.layout[channel].interrupt }
-        if value & 0x0001_0000 != 0 && (channel == Self.r2m || channel == Self.m2r)
+        if value & 0x0001_0000 != 0 && memoryToMemory
             && channels[Self.r2m].csr & channels[Self.m2r].csr & 0x0100_0000 != 0 {
             throw Unsupported.memoryToMemory
         }

@@ -35,6 +35,9 @@ struct BoardRegisters {
     // first is the color video command (bit 0 clears the retrace interrupt, bit 1 arms
     // it for one retrace, bit 2 unblanks); the other two are memory timing storage.
     private let color: Bool
+    private let turbo: Bool
+    private var tmc: TMC
+    private var adb = ADB()
     private var ramdac = Bt463()
     private var colorVideo = [UInt8](repeating: 0, count: 3)
     static let colorVideoInterrupt: UInt32 = 0x0000_2000
@@ -85,23 +88,45 @@ struct BoardRegisters {
         return pending & 1 != 0 ? 1 : 0
     }
 
-    init(model: CPUModel, color: Bool = false, rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:]) {
+    /// `turbo` selects a turbo board: a cube, or a station when `color` is set.
+    init(model: CPUModel, color: Bool = false, turbo: Bool = false, rom: [UInt8]? = nil,
+         scsiTargets: [Int: SCSITarget] = [:]) {
         self.model = model
         self.color = color
-        rtc = RTCSerial(rom: rom, color: color)
+        self.turbo = turbo
+        dma.turbo = turbo
+        tmc = TMC(station: color, color: color)
+        rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
         esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
+        systemControl2 = systemControl2Reset
     }
 
+    // Turbo boards reset SCR2 with the 25 MHz video mode and local-only bits set
+    // (Previous sysReg.c 209–212).
+    private var systemControl2Reset: [UInt8] { turbo ? [0, 0, 0x10, 0x80] : [0, 0, 0, 0] }
+    // Interrupt mask bits a turbo board always enables and reads back as zero
+    // (sysReg.c 590–608).
+    private static let turboMaskZeroBits: UInt32 = 0xC22E_7600
+
     private var systemControl1: UInt32 {
+        // Turbo boards report system type 4 here, with the slot bits set on a station;
+        // the rest of their identity is in the TMC's register (sysReg.c 209–221).
+        if turbo { return color ? 0xF000_4000 : 0x0000_4000 }
         // Slot 0, DMA revision 1, 25 MHz CPU, 100 ns memory/video.
         // Experimental 68000/68020 selections use the 68030 board identity.
         // System type 2 is the cube, 3 the color station (Previous sysReg.c 140–163).
-        model == .m68040 ? (color ? 0x0001_3052 : 0x0001_2052) : 0x0001_0152
+        return model == .m68040 ? (color ? 0x0001_3052 : 0x0001_2052) : 0x0001_0152
     }
 
+    private func tmcRegister(_ address: UInt32) -> UInt32? { turbo ? TMC.register(address) : nil }
+
     /// 0–3 for the RAMDAC and 4–6 for the color video bytes; nil elsewhere or on monochrome.
+    /// A turbo board has only the RAMDAC, every four bytes from $0201C000 through $0201DFFF
+    /// (Previous ioMemTabTurbo.c 228–231).
     private func colorRegister(_ address: UInt32) -> Int? {
-        guard color, (0x0201_8000..<0x0201_A000).contains(address) else { return nil }
+        guard color else { return nil }
+        if turbo { return (0x0201_C000..<0x0201_E000).contains(address) ? Int(address & 3) : nil }
+        guard (0x0201_8000..<0x0201_A000).contains(address) else { return nil }
         switch (address - 0x0200_0000) & 0x1_E1FF {
         case 0x1_8100...0x1_8103: return Int(address & 3)
         case 0x1_8180: return 4
@@ -125,12 +150,14 @@ struct BoardRegisters {
             || Printer.register(address) != nil
             || SCC.contains(address)
             || colorRegister(address) != nil
+            || tmcRegister(address) != nil
+            || (turbo && ADB.contains(address))
             || Self.floppyRegister(address) != nil
             || ESP.register(address) != nil
             || Ethernet.register(address) != nil
             || Hardclock.register(address) != nil
             || (0x0201_A000..<0x0201_C000).contains(address)
-            || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
+            || (model == .m68040 && !turbo && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
 
@@ -196,6 +223,11 @@ struct BoardRegisters {
             return hardclock.readByte(register, now: microseconds, interrupts: &interruptStatus)
         }
         if let register = OpticalController.register(address) { return optical.readByte(register) }
+        if turbo && ADB.contains(address) {
+            guard let value = adb.readLong(address & 0xFC) else { throw NeXTBusError(address: address, write: false) }
+            return UInt8(truncatingIfNeeded: value >> ((3 - (address & 3)) * 8))
+        }
+        if let offset = tmcRegister(address) { return tmc.readByte(offset) }
         if let register = colorRegister(address) {
             return register < 4 ? ramdac.readByte(UInt32(register)) : colorVideo[register - 4]
         }
@@ -211,14 +243,17 @@ struct BoardRegisters {
         case 0x0200_7000..<0x0200_7004:
             return UInt8(truncatingIfNeeded: interruptStatus >> ((3 - (address - 0x0200_7000)) * 8))
         case 0x0200_7800..<0x0200_7804:
-            return UInt8(truncatingIfNeeded: interruptMask >> ((3 - (address - 0x0200_7800)) * 8))
+            let mask = turbo ? interruptMask & ~Self.turboMaskZeroBits : interruptMask
+            return UInt8(truncatingIfNeeded: mask >> ((3 - (address - 0x0200_7800)) * 8))
         case 0x0200_D000..<0x0200_D004:
             return systemControl2[Int(address - 0x0200_D000)]
         case 0x0200_C000..<0x0200_C004:
             let shift = (3 - (address - 0x0200_C000)) * 8
             return UInt8(truncatingIfNeeded: systemControl1 >> shift)
         case 0x0200_C800..<0x0200_C804:
-            return 0 // motherboard occupies slot zero
+            // Slot zero on non-turbo boards; a second copy of SCR1 on turbo boards
+            // (ioMemTabTurbo.c 113–114).
+            return turbo ? UInt8(truncatingIfNeeded: systemControl1 >> ((3 - (address & 3)) * 8)) : 0
         default:
             let offset = Int((address & 0x7FFF_FFFF) - 0x020C_0000)
             // DATA_RW: heartbeat (bit 29) high and ILBC (bit 28) low with no twisted-pair
@@ -337,6 +372,12 @@ struct BoardRegisters {
             try optical.writeByte(value, register: register, interrupts: &interruptStatus)
             return
         }
+        // ADB registers take long writes only (Previous adb.c adb_bput/adb_wput).
+        if turbo && ADB.contains(address) { throw NeXTBusError(address: address, write: true) }
+        if let offset = tmcRegister(address) {
+            tmc.writeByte(value, offset: offset, interrupts: &interruptStatus)
+            return
+        }
         if let register = colorRegister(address) {
             if register < 4 {
                 ramdac.writeByte(value, register: UInt32(register))
@@ -366,6 +407,7 @@ struct BoardRegisters {
         case 0x0200_7800..<0x0200_7804:
             let shift = (3 - (address - 0x0200_7800)) * 8
             interruptMask = (interruptMask & ~(0xFF << shift)) | UInt32(value) << shift
+            if turbo { interruptMask |= Self.turboMaskZeroBits }
             return
         case 0x0200_D000..<0x0200_D004:
             let lane = Int(address - 0x0200_D000)
@@ -411,6 +453,15 @@ struct BoardRegisters {
             }
             bmap[offset] = value
         }
+    }
+
+    /// Aligned long write to an ADB register; false when `address` is not one.
+    mutating func writeADBLong(_ value: UInt32, at address: UInt32) throws -> Bool {
+        guard turbo, ADB.contains(address), address & 3 == 0 else { return false }
+        guard adb.writeLong(value, register: address & 0xFF, interrupts: &interruptStatus) else {
+            throw NeXTBusError(address: address, write: true)
+        }
+        return true
     }
 
     /// Aligned long write to the KMS data register ($0200E004, aliased every 16 bytes).
@@ -482,7 +533,9 @@ struct BoardRegisters {
         // Vertical retrace at 68 Hz, first 1 ms after reset (Previous src/video.c).
         if microseconds >= videoRetraceDue {
             videoRetraceDue += 1_000_000 / 68
-            if !color {
+            if turbo {
+                tmc.videoRetrace(interrupts: &interruptStatus)
+            } else if !color {
                 dma.videoRetrace(interrupts: &interruptStatus)
             } else if colorVideo[0] & 2 != 0 {
                 // color_video_interrupt: one interrupt per arming.
@@ -525,7 +578,7 @@ struct BoardRegisters {
         brightness = [UInt8](repeating: 0, count: 4)
         optical.reset(interrupts: &interruptStatus)
         hardclock.reset()
-        systemControl2 = [UInt8](repeating: 0, count: 4)
+        systemControl2 = systemControl2Reset
         rtc.reset() // Battery-backed RAM survives a board reset.
         kms.reset()
         dma.reset()
@@ -535,6 +588,8 @@ struct BoardRegisters {
         printer.reset(interrupts: &interruptStatus)
         videoRetraceDue = microseconds + 1000
         colorVideo[0] = 0
+        tmc.reset()
+        adb = ADB()
         ethernet.reset(interrupts: &interruptStatus)
         twistedPairSelected = false
         interruptMask = 0
