@@ -9,6 +9,15 @@ struct MacXTEntry {
     static func main() throws {
         let args = Array(CommandLine.arguments.dropFirst())
         if let flag = args.firstIndex(of: "--probe-rom"), args.indices.contains(flag + 1) {
+            var instructionLimit = 100_000
+            if let index = args.firstIndex(of: "--probe-limit") {
+                guard args.indices.contains(index + 1), let value = Int(args[index + 1]),
+                      (1...10_000_000).contains(value) else {
+                    print("--probe-limit must be an integer from 1 through 10000000")
+                    Foundation.exit(1)
+                }
+                instructionLimit = value
+            }
             let model = args.firstIndex(of: "--cpu").flatMap { index in
                 args.indices.contains(index + 1) ? CPUModel(rawValue: args[index + 1]) : nil
             } ?? .m68040
@@ -27,7 +36,7 @@ struct MacXTEntry {
                 }.joined(separator: " "))
             }
             do {
-                for _ in 0..<100_000 {
+                for _ in 0..<instructionLimit {
                     if machine.cpu.isStopped { break }
                     if recentPCs.count == 16 { recentPCs.removeFirst() }
                     recentPCs.append(machine.cpu.programCounter)
