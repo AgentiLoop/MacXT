@@ -4,6 +4,37 @@
 struct BoardRegisters {
     private let model: CPUModel
     private var bmap = [UInt8](repeating: 0, count: 64)
+    private var systemControl2 = [UInt8](repeating: 0, count: 4)
+    private var interruptStatus: UInt32 = 0
+    private var interruptMask: UInt32 = 0
+
+    enum UnsupportedControl: Error, CustomStringConvertible {
+        case dspStart, remoteInterrupt, rtc, romOverlay, dspMemory
+
+        var description: String { "Unimplemented SCR2 control: \(selfName)" }
+        private var selfName: String {
+            switch self {
+            case .dspStart: "DSP start"
+            case .remoteInterrupt: "remote interrupt"
+            case .rtc: "RTC chip enable"
+            case .romOverlay: "ROM overlay"
+            case .dspMemory: "DSP memory enable"
+            }
+        }
+    }
+
+    // Previous sysReg.c/sysReg.h; NetBSD next68k/include/cpu.h interrupt layout.
+    var interruptLevel: Int {
+        let pending = interruptStatus & interruptMask
+        if pending & 0xC000_0000 != 0 { return 7 }
+        if pending & 0x2000_0000 != 0 && systemControl2[2] & 0x80 != 0 { return 7 }
+        if pending & 0x3FFC_0000 != 0 { return 6 }
+        if pending & 0x0003_8000 != 0 { return 5 }
+        if pending & 0x0000_4000 != 0 { return 4 }
+        if pending & 0x0000_3FFC != 0 { return 3 }
+        if pending & 2 != 0 { return 2 }
+        return pending & 1 != 0 ? 1 : 0
+    }
 
     init(model: CPUModel) {
         self.model = model
@@ -18,6 +49,9 @@ struct BoardRegisters {
     func contains(_ address: UInt32) -> Bool {
         (0x0200_C000..<0x0200_C004).contains(address)
             || (0x0200_C800..<0x0200_C804).contains(address)
+            || (0x0200_D000..<0x0200_D004).contains(address)
+            || (0x0200_7000..<0x0200_7004).contains(address)
+            || (0x0200_7800..<0x0200_7804).contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -25,6 +59,12 @@ struct BoardRegisters {
     func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
         switch address {
+        case 0x0200_7000..<0x0200_7004:
+            return UInt8(truncatingIfNeeded: interruptStatus >> ((3 - (address - 0x0200_7000)) * 8))
+        case 0x0200_7800..<0x0200_7804:
+            return UInt8(truncatingIfNeeded: interruptMask >> ((3 - (address - 0x0200_7800)) * 8))
+        case 0x0200_D000..<0x0200_D004:
+            return systemControl2[Int(address - 0x0200_D000)]
         case 0x0200_C000..<0x0200_C004:
             let shift = (3 - (address - 0x0200_C000)) * 8
             return UInt8(truncatingIfNeeded: systemControl1 >> shift)
@@ -39,6 +79,34 @@ struct BoardRegisters {
 
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
+        switch address {
+        case 0x0200_7000..<0x0200_7004:
+            let shift = (3 - (address - 0x0200_7000)) * 8
+            interruptStatus = (interruptStatus & ~(0xFF << shift)) | UInt32(value) << shift
+            return
+        case 0x0200_7800..<0x0200_7804:
+            let shift = (3 - (address - 0x0200_7800)) * 8
+            interruptMask = (interruptMask & ~(0xFF << shift)) | UInt32(value) << shift
+            return
+        case 0x0200_D000..<0x0200_D004:
+            let lane = Int(address - 0x0200_D000)
+            // Configuration may be latched while devices are idle. Do not pretend to
+            // execute serial RTC transfers, start the DSP, or change the memory map.
+            if lane == 0 {
+                if value & 0x80 != 0 { throw UnsupportedControl.dspStart }
+                if value & 0x04 != 0 { throw UnsupportedControl.remoteInterrupt }
+                let changed = UInt32((systemControl2[0] ^ value) & 3)
+                interruptStatus = (interruptStatus & ~changed) | (UInt32(value) & changed)
+            }
+            if lane == 2 && value & 1 != 0 { throw UnsupportedControl.rtc }
+            if lane == 3 {
+                if value & 0x80 != 0 { throw UnsupportedControl.romOverlay }
+                if value & 0x20 != 0 { throw UnsupportedControl.dspMemory }
+            }
+            systemControl2[lane] = value
+            return
+        default: break
+        }
         // Writes to identification registers do not change their readback values.
         if address >= 0x020C_0000 {
             bmap[Int((address & 0x7FFF_FFFF) - 0x020C_0000)] = value
@@ -47,5 +115,8 @@ struct BoardRegisters {
 
     mutating func reset() {
         bmap = [UInt8](repeating: 0, count: 64)
+        systemControl2 = [UInt8](repeating: 0, count: 4)
+        interruptStatus = 0
+        interruptMask = 0
     }
 }
