@@ -41,6 +41,7 @@ struct BoardRegisters {
     private var floppyDOR: UInt8 = 0
     private var floppyInterrupt = false
     private var floppyPollDeadline: UInt64?
+    private var floppyConfigure: [UInt8]?
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -125,7 +126,7 @@ struct BoardRegisters {
             if isCube030 { throw NeXTBusError(address: address, write: false) }
             // Cold, disconnected non-turbo controller probe. Reference: Previous
             // src/floppy.c floppy_sra_read and FLP_*_Read (retrieved this cycle).
-            // Command execution remains unsupported.
+            // Only the disconnected CONFIGURE command is supported.
             switch register {
             case 0: return floppyInterrupt ? 0x82 : 0x02
             case 1: return 0xC0 // status B fixed high bits
@@ -196,6 +197,28 @@ struct BoardRegisters {
                 return
             }
             if isCube030 { throw NeXTBusError(address: address, write: true) }
+            if register == 5 {
+                // Previous floppy_fifo_write/configure: three parameters, no result.
+                // Implied seek and FIFO thresholds have no transfers to affect here.
+                if var parameters = floppyConfigure {
+                    // Nonzero pretrack is outside this bounded command subset.
+                    if parameters.count == 2 && value != 0 {
+                        throw MachineError.unmapped(address, write: true)
+                    }
+                    parameters.append(value)
+                    if parameters.count == 3 {
+                        if parameters[1] & 0x10 != 0 { floppyPollDeadline = nil }
+                        floppyConfigure = nil
+                    } else {
+                        floppyConfigure = parameters
+                    }
+                } else {
+                    guard value == 0x13 else { throw MachineError.unmapped(address, write: true) }
+                    floppyConfigure = []
+                }
+                floppyMainStatus |= 0x80
+                return
+            }
             if register == 7 {
                 // Previous FLP_Configuration_Write stores CCR independently of DIR.
                 // No rate-dependent transfers exist without a drive, so no latch is
@@ -208,6 +231,7 @@ struct BoardRegisters {
                 // Rate/precompensation have no effect without media; power-down
                 // behavior is not modeled by this disconnected subset.
                 if value & 0x80 != 0 {
+                    floppyConfigure = nil
                     floppyInterrupt = false
                     interruptStatus &= ~0x80
                     floppyMainStatus = (floppyMainStatus & ~0x40) | 0x80
@@ -221,6 +245,7 @@ struct BoardRegisters {
                 let changed = floppyDOR ^ value
                 floppyDOR = value
                 if changed & 4 != 0 {
+                    floppyConfigure = nil
                     floppyInterrupt = false
                     interruptStatus &= ~0x80
                     floppyPollDeadline = value & 4 != 0 ? microseconds + 1_000_000 : nil
@@ -369,6 +394,7 @@ struct BoardRegisters {
     private mutating func resetFloppy() {
         // Previous floppy_reset preserves MSR but clears DOR and cancels polling.
         floppyDOR = 0
+        floppyConfigure = nil
         floppyPollDeadline = nil
         floppyInterrupt = false
         interruptStatus &= ~0x80
