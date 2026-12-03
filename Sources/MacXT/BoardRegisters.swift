@@ -15,6 +15,13 @@ struct BoardRegisters {
     // Zero initialization/board reset is an emulator default, not a hardware claim.
     private var opticalAddress = [UInt8](repeating: 0, count: 4)
     private var opticalMask: UInt8 = 0
+    // Offsets $06–$16 of the optical block: formatter CSR2/CSR1, drive command/status
+    // high and low, error status, ECC count, init, format, mark, $0F and flags 0–6
+    // (Previous mo.c 334–470 and 529–600, ioMemTabNEXT.c 230–246). With no drive
+    // connected, drive commands are ignored, Read Status returns 0 and the formatter's
+    // disk modes never run; error status and ECC count stay 0. ECC buffer transfers
+    // (CSR1 bits $80/$40) would need optical DMA and halt as unimplemented.
+    private var opticalControl = [UInt8](repeating: 0, count: 0x11)
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
@@ -36,10 +43,11 @@ struct BoardRegisters {
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
-        case dspStart, remoteInterrupt, dspMemory, opticalFloppySelect
+        case dspStart, remoteInterrupt, dspMemory, opticalFloppySelect, opticalECCTransfer
 
         var description: String {
             if case .opticalFloppySelect = self { return "Unimplemented optical control: floppy select" }
+            if case .opticalECCTransfer = self { return "Unimplemented optical control: ECC buffer transfer" }
             return "Unimplemented SCR2 control: \(selfName)"
         }
         private var selfName: String {
@@ -48,6 +56,7 @@ struct BoardRegisters {
             case .remoteInterrupt: "remote interrupt"
             case .dspMemory: "DSP memory enable"
             case .opticalFloppySelect: "optical/floppy select"
+            case .opticalECCTransfer: "optical ECC transfer"
             }
         }
     }
@@ -84,7 +93,7 @@ struct BoardRegisters {
             || (0x0200_7800..<0x0200_7804).contains(address)
             || (0x0200_6010..<0x0200_6015).contains(address)
             || (0x0201_0000..<0x0201_0004).contains(address)
-            || (0x0201_2000..<0x0201_2006).contains(address)
+            || Self.opticalRegister(address) != nil
             || (0x0200_E000..<0x0200_F000).contains(address)
             || SCC.contains(address)
             || Self.floppyRegister(address) != nil
@@ -99,6 +108,13 @@ struct BoardRegisters {
         guard (0x0201_4000..<0x0201_6000).contains(address) else { return nil }
         let decoded = (address - 0x0200_0000) & 0x1_E12F
         return (0x1_4100...0x1_4108).contains(decoded) ? decoded - 0x1_4100 : nil
+    }
+
+    /// The canonical $02012000–$02012016 address for the optical block, whose decode
+    /// mask $1E01F repeats it every $20 bytes through $02013FFF.
+    private static func opticalRegister(_ address: UInt32) -> UInt32? {
+        guard (0x0201_2000..<0x0201_4000).contains(address), address & 0x1F <= 0x16 else { return nil }
+        return 0x0201_2000 | (address & 0x1F)
     }
 
     /// The 68030 board is Previous's NEXT_CUBE030; the others are 68040 cubes.
@@ -117,13 +133,17 @@ struct BoardRegisters {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
         }
         if Ethernet.register(address) != nil { return ethernet.readByte(at: address) }
-        switch address {
+        let canonical = Self.opticalRegister(address) ?? address
+        switch canonical {
+        case 0x0201_2006...0x0201_2016:
+            let register = Int(canonical & 0x1F)
+            return register == 0x0A || register == 0x0B ? 0 : opticalControl[register - 6]
         case 0x0200_E000..<0x0200_F000:
             return kms.readByte(at: address, interrupts: &interruptStatus)
         case 0x0201_8000..<0x0201_A000:
             return scc.readByte(at: address, interrupts: &interruptStatus)
         case 0x0201_2000..<0x0201_2004:
-            let lane = Int(address - 0x0201_2000)
+            let lane = Int(canonical - 0x0201_2000)
             // Increment is write-only. Count zero encodes 256 sectors; no transfer runs.
             return opticalAddress[lane] & (lane == 2 ? 0x0F : 0xFF)
         case 0x0201_2004:
@@ -171,7 +191,16 @@ struct BoardRegisters {
             ethernet.writeByte(value, at: address, interrupts: &interruptStatus)
             return
         }
-        switch address {
+        let canonical = Self.opticalRegister(address) ?? address
+        switch canonical {
+        case 0x0201_2006...0x0201_2016:
+            let register = Int(canonical & 0x1F)
+            if register == 7 {
+                if value & 0xC0 != 0 { throw UnsupportedControl.opticalECCTransfer }
+                if value & 0x20 != 0 { opticalControl[2] = 0; opticalControl[3] = 0 } // Read Status
+            }
+            opticalControl[register - 6] = value
+            return
         case 0x0200_E000..<0x0200_F000:
             try kms.writeByte(value, at: address, interrupts: &interruptStatus)
             return
@@ -179,7 +208,7 @@ struct BoardRegisters {
             try scc.writeByte(value, at: address, interrupts: &interruptStatus)
             return
         case 0x0201_2000..<0x0201_2004:
-            opticalAddress[Int(address - 0x0201_2000)] = value
+            opticalAddress[Int(canonical - 0x0201_2000)] = value
             return
         case 0x0201_2004:
             if value & 2 != 0 { throw UnsupportedControl.opticalFloppySelect }
@@ -276,6 +305,7 @@ struct BoardRegisters {
         brightness = [UInt8](repeating: 0, count: 4)
         opticalAddress = [UInt8](repeating: 0, count: 4)
         opticalMask = 0
+        opticalControl = [UInt8](repeating: 0, count: 0x11)
         systemControl2 = [UInt8](repeating: 0, count: 4)
         rtc.resetInterface() // Battery-backed RAM survives a board reset.
         kms.reset()

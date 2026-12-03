@@ -57,7 +57,7 @@ private func opticalROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         }
         #expect(try bus.readLong(at: 0x0200_7000) == 0x2001)
     }
-    for address: UInt32 in [0x0201_1FFF, 0x0201_2006, 0x0201_2007, 0x0201_2008, 0x0201_2016] {
+    for address: UInt32 in [0x0201_1FFF, 0x0201_2017, 0x0201_201F, 0x0201_4000 - 9] {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
     }
@@ -95,4 +95,30 @@ private func opticalROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         #expect(try machine.bus.readByte(at: NeXTBus.ramBase) == 0x55)
         #expect(try machine.bus.readByte(at: NeXTBus.videoBase) == 0xAA)
     }
+}
+
+// Previous mo.c 334–470 and 529–600 with no optical drive connected.
+@Test func opticalFormatterAndFlagRegisters() throws {
+    var bus = try NeXTBus(rom: opticalROM(), model: .m68040)
+    // The write the Rev 2.5 v66 ROM makes at $010038AC, through the $02100000 mirror.
+    try bus.writeByte(0x5A, at: 0x0211_2010)
+    #expect(try bus.readByte(at: 0x0201_2010) == 0x5A)
+    for offset: UInt32 in 0x10...0x16 {
+        try bus.writeByte(UInt8(offset), at: 0x0201_2000 + offset)
+        #expect(try bus.readByte(at: 0x0201_2020 + offset) == UInt8(offset)) // repeats every $20
+    }
+    try bus.writeByte(0x12, at: 0x0201_2008)                 // drive command high
+    try bus.writeByte(0x34, at: 0x0201_2009)                 // drive command low: no drive
+    #expect(try bus.readWord(at: 0x0201_2008) == 0x1234)
+    try bus.writeByte(0x20, at: 0x0201_2007)                 // formatter Read Status
+    #expect(try bus.readWord(at: 0x0201_2008) == 0)
+    try bus.writeByte(0xFF, at: 0x0201_200A)                 // error status/ECC count are read-only
+    #expect(try bus.readWord(at: 0x0201_200A) == 0)
+    try bus.writeByte(0x31, at: 0x0201_200C)
+    #expect(try bus.readByte(at: 0x0201_200C) == 0x31)
+    try bus.writeByte(0x01, at: 0x0201_2006)                 // select drive 1: nothing attached
+    #expect(try bus.readByte(at: 0x0201_2004) == 0)
+    #expect(throws: BoardRegisters.UnsupportedControl.opticalECCTransfer) { try bus.writeByte(0x80, at: 0x0201_2007) }
+    bus.resetDevices()
+    #expect(try bus.readByte(at: 0x0201_2010) == 0)
 }
