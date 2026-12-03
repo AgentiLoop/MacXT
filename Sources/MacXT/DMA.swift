@@ -4,14 +4,17 @@
 /// (itomato mirror HEAD 3c34677); emulator evidence, not NeXT hardware documentation.
 /// The decode mask $1EFFF ignores address bit 12. Registers are 32-bit only ("writes MUST
 /// be 32-bit"); narrower accesses stay unmapped host diagnostics. Only the Ethernet
-/// channels transfer (dma.c 796–900), to and from main memory. Memory-to-memory
-/// transfers throw.
+/// (dma.c 796–900) and optical (dma.c 569–690) channels transfer, to and from main
+/// memory. Memory-to-memory transfers throw.
 struct DMAController {
     enum Unsupported: Error, CustomStringConvertible {
-        case memoryToMemory, unalignedEthernetReceive
+        case memoryToMemory, unalignedEthernetReceive, unalignedOptical
         var description: String {
-            self == .memoryToMemory ? "Unimplemented DMA memory-to-memory transfer"
-                : "Unimplemented unaligned Ethernet receive DMA buffer"
+            switch self {
+            case .memoryToMemory: "Unimplemented DMA memory-to-memory transfer"
+            case .unalignedEthernetReceive: "Unimplemented unaligned Ethernet receive DMA buffer"
+            case .unalignedOptical: "Unimplemented unaligned optical DMA buffer"
+            }
         }
     }
 
@@ -40,6 +43,10 @@ struct DMAController {
         var current = [UInt32](repeating: 0, count: 4)
     }
     private var channels = [Channel](repeating: Channel(), count: 12)
+    // The optical channel's 16-byte burst FIFO (modma_buf), dma.c 64–72 and 152–168.
+    private var opticalFIFO = [UInt8](repeating: 0, count: 16)
+    private var opticalFIFOSize = 0, opticalFIFOLimit = 0
+    private static let optical = 2
 
     /// The channel and register at a device-bank address ($02000000–$0201FFFF), if any.
     static func register(at address: UInt32) -> (channel: Int, register: Register)? {
@@ -147,6 +154,97 @@ struct DMAController {
         ethernetInterrupt(channel, interrupts: &interrupts)
     }
 
+    /// dma_interrupt: at the limit set COMPLETE and chain or disable; interrupt on COMPLETE.
+    private mutating func limitInterrupt(_ channel: Int, interrupts: inout UInt32) {
+        if channels[channel].current[0] == channels[channel].current[1] {
+            channels[channel].csr |= Self.complete
+            if channels[channel].csr & Self.singleUpdate != 0 {
+                channels[channel].current[0] = channels[channel].current[2]
+                channels[channel].current[1] = channels[channel].current[3]
+                channels[channel].csr &= ~Self.singleUpdate
+            } else {
+                channels[channel].csr &= ~Self.enable
+            }
+        }
+        if channels[channel].csr & Self.complete != 0 { interrupts |= Self.layout[channel].interrupt }
+    }
+
+    private func readRAMLong(_ address: UInt32, ram: [UInt8]) -> UInt32? {
+        guard let index = Self.ramIndex(address, ram: ram), index + 4 <= ram.count else { return nil }
+        return ram[index..<index + 4].reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    private mutating func opticalPrologue() throws -> Bool {
+        let channel = channels[Self.optical]
+        guard channel.csr & Self.enable != 0 else { return false }
+        if channel.current[1] % 16 != 0 || channel.current[0] % 4 != 0 { throw Unsupported.unalignedOptical }
+        return true
+    }
+
+    private mutating func opticalBusException() {
+        channels[Self.optical].csr = (channels[Self.optical].csr & ~Self.enable) | Self.complete | Self.busException
+    }
+
+    /// dma_mo_read_memory: memory to the ECC buffer in 16-byte bursts.
+    mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {
+        guard try opticalPrologue() else { return }
+        let c = Self.optical
+        transfer: while channels[c].current[0] < channels[c].current[1] {
+            if opticalFIFOLimit < 16 {
+                while channels[c].current[0] < channels[c].current[1] && opticalFIFOLimit < 16 {
+                    guard let value = readRAMLong(channels[c].current[0], ram: ram) else {
+                        opticalBusException()
+                        break transfer
+                    }
+                    for byte in 0..<4 { opticalFIFO[opticalFIFOLimit + byte] = UInt8(truncatingIfNeeded: value >> (24 - 8 * byte)) }
+                    channels[c].current[0] += 4
+                    opticalFIFOLimit += 4
+                    opticalFIFOSize += 4
+                }
+            }
+            if opticalFIFOLimit < 16 { break }
+            while opticalFIFOSize > 0 && buffer.size < buffer.limit {
+                buffer.data[buffer.size] = opticalFIFO[opticalFIFOLimit - opticalFIFOSize]
+                buffer.size += 1
+                opticalFIFOSize -= 1
+            }
+            if opticalFIFOSize > 0 { break }
+            opticalFIFOLimit = opticalFIFOSize
+        }
+        limitInterrupt(c, interrupts: &interrupts)
+    }
+
+    /// dma_mo_write_memory: the ECC buffer to memory in 16-byte bursts.
+    mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8],
+                               interrupts: inout UInt32) throws {
+        guard try opticalPrologue() else { return }
+        let c = Self.optical
+        transfer: while channels[c].current[0] <= channels[c].current[1] {
+            if opticalFIFOLimit < 16 {
+                while opticalFIFOLimit < 16 && buffer.size > 0 {
+                    opticalFIFO[opticalFIFOLimit] = buffer.data[buffer.limit - buffer.size]
+                    buffer.size -= 1
+                    opticalFIFOLimit += 1
+                    opticalFIFOSize += 1
+                }
+            }
+            if opticalFIFOLimit < 16 { break }
+            while channels[c].current[0] < channels[c].current[1] && opticalFIFOSize > 0 {
+                guard let index = Self.ramIndex(channels[c].current[0], ram: ram), index + 4 <= ram.count else {
+                    opticalBusException()
+                    break transfer
+                }
+                let start = 16 - opticalFIFOSize
+                ram.replaceSubrange(index..<index + 4, with: opticalFIFO[start..<start + 4])
+                channels[c].current[0] += 4
+                opticalFIFOSize -= 4
+            }
+            if opticalFIFOSize > 0 { break }
+            opticalFIFOLimit = opticalFIFOSize
+        }
+        limitInterrupt(c, interrupts: &interrupts)
+    }
+
     /// DMA_Reset: every CSR clears; pointers keep their values.
     mutating func reset() {
         for index in channels.indices { channels[index].csr = 0 }
@@ -155,6 +253,10 @@ struct DMAController {
     private mutating func writeCSR(_ value: UInt32, channel: Int, interrupts: inout UInt32) throws {
         var csr = channels[channel].csr
         if value & 0x0010_0000 != 0 { csr &= ~0x0B00_0000 }   // reset: complete, single update, enable
+        if value & 0x0020_0000 != 0 && channel == Self.optical { // initialize buffers
+            opticalFIFOSize = 0
+            opticalFIFOLimit = 0
+        }
         if value & 0x0002_0000 != 0 { csr |= 0x0200_0000 }    // set single update
         if value & 0x0001_0000 != 0 {                         // set enable
             csr |= 0x0100_0000

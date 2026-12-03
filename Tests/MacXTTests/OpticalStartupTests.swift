@@ -118,7 +118,51 @@ private func opticalROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     #expect(try bus.readByte(at: 0x0201_200C) == 0x31)
     try bus.writeByte(0x01, at: 0x0201_2006)                 // select drive 1: nothing attached
     #expect(try bus.readByte(at: 0x0201_2004) == 0)
-    #expect(throws: BoardRegisters.UnsupportedControl.opticalECCTransfer) { try bus.writeByte(0x80, at: 0x0201_2007) }
     bus.resetDevices()
     #expect(try bus.readByte(at: 0x0201_2010) == 0)
+}
+
+// Previous rs.c: t_rem[1] is the generator's remainder coefficients.
+@Test func reedSolomonEncodesAndCorrects() {
+    var codeword = [UInt8](repeating: 0, count: 36)
+    codeword[31] = 1
+    ReedSolomon.encode(&codeword, offset: 0, step: 1)
+    #expect(Array(codeword[32..<36]) == [0x0F, 0x36, 0x78, 0x40])
+    var sector = (0..<1296).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 3) }
+    let data = Array(sector[0..<1024])
+    ReedSolomon.encodeSector(&sector)
+    var damaged = sector
+    damaged[5] ^= 0x55; damaged[40] ^= 0x01; damaged[700] ^= 0xFF; damaged[701] ^= 0x10
+    #expect(ReedSolomon.decodeSector(&damaged) == 4)
+    #expect(Array(damaged[0..<1024]) == data)
+    var clean = sector
+    #expect(ReedSolomon.decodeSector(&clean) == 0)
+}
+
+// The Rev 2.5 v66 ROM's ECC self-test sequence ($010038AC–$01003990), with ECC disabled.
+@Test func opticalECCRoundTripThroughDMA() throws {
+    var bus = try NeXTBus(rom: opticalROM(), model: .m68040)
+    let source: UInt32 = 0x0400_1000, target: UInt32 = 0x0400_2000
+    for index in 0..<1024 { try bus.writeByte(UInt8(truncatingIfNeeded: index * 5), at: source + UInt32(index)) }
+    try bus.writeByte(0xFC, at: 0x0201_2004)
+    try bus.writeByte(0x40, at: 0x0201_2006)                 // ECC disabled
+    try bus.writeLong(0x0030_0000, at: 0x0200_0050)          // DMA reset + initialize buffers
+    try bus.writeLong(source, at: 0x0200_4050)
+    try bus.writeLong(source + 0x400, at: 0x0200_4054)
+    try bus.writeByte(0x40, at: 0x0201_2007)                 // ECC write: memory to buffer
+    try bus.writeLong(0x0001_0000, at: 0x0200_0050)
+    for _ in 0..<10_000 { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0201_2004) & 0x08 != 0)  // ECC done
+    try bus.writeLong(0x0034_0000, at: 0x0200_0050)          // reset, init buffers, device to memory
+    try bus.writeLong(target, at: 0x0200_4050)
+    try bus.writeLong(target + 0x510, at: 0x0200_4054)
+    try bus.writeLong(0x0005_0000, at: 0x0200_0050)
+    try bus.writeByte(0xFC, at: 0x0201_2004)
+    try bus.writeByte(0x80, at: 0x0201_2007)                 // ECC read: encode and drain
+    for _ in 0..<10_000 { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0201_2004) & 0x08 != 0)
+    var expected = (0..<1024).map { UInt8(truncatingIfNeeded: $0 * 5) } + [UInt8](repeating: 0, count: 272)
+    ReedSolomon.encodeSector(&expected)
+    for index in 0..<1296 { #expect(try bus.readByte(at: target + UInt32(index)) == expected[index]) }
+    #expect(try bus.readLong(at: 0x0200_0050) & 0x0800_0000 != 0) // DMA complete
 }

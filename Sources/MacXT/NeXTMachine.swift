@@ -58,9 +58,15 @@ struct NeXTBus: M68KBus {
     // microsecond, a rough 25 MHz 68030/68040 average, not a measured rate.
     static let instructionsPerMicrosecond = 5
     private var ethernetCountdown = 0
+    private var opticalCountdown = 0
 
     /// Advances device time by one instruction and runs device events that fall due.
     mutating func tick() throws {
+        if opticalCountdown > 0 {
+            opticalCountdown -= 1
+        } else if try board.opticalECCStep(ram: &ram) {
+            opticalCountdown = OpticalController.eccStepInstructions
+        }
         ethernetCountdown -= 1
         guard ethernetCountdown <= 0 else { return }
         ethernetCountdown = (try board.ethernetIO(ram: &ram) ?? 500) * Self.instructionsPerMicrosecond
