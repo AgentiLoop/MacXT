@@ -42,6 +42,7 @@ struct BoardRegisters {
     private var floppyInterrupt = false
     private var floppyPollDeadline: UInt64?
     private var floppyConfigure: [UInt8]?
+    private var floppySpecifyRemaining = 0
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -126,7 +127,7 @@ struct BoardRegisters {
             if isCube030 { throw NeXTBusError(address: address, write: false) }
             // Cold, disconnected non-turbo controller probe. Reference: Previous
             // src/floppy.c floppy_sra_read and FLP_*_Read (retrieved this cycle).
-            // Only the disconnected CONFIGURE command is supported.
+            // Only disconnected CONFIGURE and SPECIFY commands are supported.
             switch register {
             case 0: return floppyInterrupt ? 0x82 : 0x02
             case 1: return 0xC0 // status B fixed high bits
@@ -200,7 +201,11 @@ struct BoardRegisters {
             if register == 5 {
                 // Previous floppy_fifo_write/configure: three parameters, no result.
                 // Implied seek and FIFO thresholds have no transfers to affect here.
-                if var parameters = floppyConfigure {
+                if floppySpecifyRemaining > 0 {
+                    // SPECIFY consumes two parameters with no result or IRQ.
+                    // Timing and DMA-mode effects need a connected drive/transfer.
+                    floppySpecifyRemaining -= 1
+                } else if var parameters = floppyConfigure {
                     // Nonzero pretrack is outside this bounded command subset.
                     if parameters.count == 2 && value != 0 {
                         throw MachineError.unmapped(address, write: true)
@@ -213,8 +218,11 @@ struct BoardRegisters {
                         floppyConfigure = parameters
                     }
                 } else {
-                    guard value == 0x13 else { throw MachineError.unmapped(address, write: true) }
-                    floppyConfigure = []
+                    switch value {
+                    case 0x03: floppySpecifyRemaining = 2
+                    case 0x13: floppyConfigure = []
+                    default: throw MachineError.unmapped(address, write: true)
+                    }
                 }
                 floppyMainStatus |= 0x80
                 return
@@ -232,6 +240,7 @@ struct BoardRegisters {
                 // behavior is not modeled by this disconnected subset.
                 if value & 0x80 != 0 {
                     floppyConfigure = nil
+                    floppySpecifyRemaining = 0
                     floppyInterrupt = false
                     interruptStatus &= ~0x80
                     floppyMainStatus = (floppyMainStatus & ~0x40) | 0x80
@@ -246,6 +255,7 @@ struct BoardRegisters {
                 floppyDOR = value
                 if changed & 4 != 0 {
                     floppyConfigure = nil
+                    floppySpecifyRemaining = 0
                     floppyInterrupt = false
                     interruptStatus &= ~0x80
                     floppyPollDeadline = value & 4 != 0 ? microseconds + 1_000_000 : nil
@@ -395,6 +405,7 @@ struct BoardRegisters {
         // Previous floppy_reset preserves MSR but clears DOR and cancels polling.
         floppyDOR = 0
         floppyConfigure = nil
+        floppySpecifyRemaining = 0
         floppyPollDeadline = nil
         floppyInterrupt = false
         interruptStatus &= ~0x80
