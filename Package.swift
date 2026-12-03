@@ -7,6 +7,7 @@ let package = Package(
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
     dependencies: [.package(path: "../M68K")],
     targets: [
-        .executableTarget(name: "MacXT", dependencies: [.product(name: "M68K", package: "M68K")])
+        .executableTarget(name: "MacXT", dependencies: [.product(name: "M68K", package: "M68K")]),
+        .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
 )
