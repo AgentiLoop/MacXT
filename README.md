@@ -315,5 +315,18 @@ stops at PC `$01003214` reading `$02118001`. That is the 68040 mirror of the Z85
 SCC channel A control register at `$02018001` (`ioMemTabNEXT.c` 290–295), the next
 blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
 
+Cycle 21 (`f533ee9`) adds a Z8530 SCC register subset at `$02018000` (channel B/A
+control, B/A data, clock select; repeating every `$200` bytes through `$02019FFF`,
+and through the `$02118000` mirror on the 68040), modeled from Previous `src/scc.c`
+and `ioMemTabNEXT.c` 290–295 (itomato `3c34677`): register-pointer access, reset
+values, channel and hardware resets, RR3 pending bits with the level-5 SCC interrupt
+(status bit `$00020000`), the interrupt vector with status, and local loopback.
+Transmitted bytes otherwise go nowhere; sends complete immediately (Previous delays
+them 50 CPU cycles). DMA request mode halts the host as unimplemented; the RAMDAC at
+`$02018100` is not modeled. Rev 2.5 v66 on the 68040 now runs 47,997,122 instructions
+and stops at PC `$0100338C` reading `$02114108`, the mirror of the DMA controller's
+Ethernet-transmit saved-start register (`ioMemTabNEXT.c` 111–120), the next blocker.
+The 68030 probe is unchanged. NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
