@@ -119,7 +119,17 @@ struct BoardRegisters {
             // on the 68030 Computer, where the absent 82077 bus-errors instead.
             if register == 8 { return isCube030 ? 0 : 0x04 }
             if isCube030 { throw NeXTBusError(address: address, write: false) }
-            throw MachineError.unmapped(address, write: false) // 82077 not modeled
+            // Cold, disconnected non-turbo controller probe. Reference: Previous
+            // src/floppy.c floppy_sra_read and FLP_*_Read (retrieved this cycle).
+            // Command/FIFO activity and writable control state remain unsupported.
+            switch register {
+            case 0: return 0x02 // inactive status A, write-protect input deasserted
+            case 1: return 0xC0 // status B fixed high bits
+            case 2, 4, 7: return 0 // cold DOR, main status and digital input
+            case 3: return 0x03 // non-turbo reserved-register identity
+            case 6: return 0x41
+            default: throw MachineError.unmapped(address, write: false)
+            }
         }
         if ESP.register(address) != nil {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
