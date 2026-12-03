@@ -4,6 +4,46 @@
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
 
+### Shared CPU update (cycle 46)
+
+M68K commit `3edca29` corrects the special status word of the MC68040
+access-error frame (format $7) in `../M68K/Sources/M68K/MC68040.swift:345–369`:
+
+- ATC (bit 10) was never set. It is now set for a translation fault (invalid,
+  supervisor-only or write-protected page) and stays clear for a bus error.
+- TM came from the S bit in SR. It now names the address space whose translation
+  faulted, so a supervisor-mode MOVES through SFC/DFC 1 or 2 into user space
+  reports user data (TM 1) rather than supervisor data (TM 5).
+
+This corrects existing exception behavior. It is not a new opcode and adds no
+machine-specific code. Reference: M68040 User's Manual section 8.4.6.2
+(Figure 8-7 and the ATC and TM field descriptions), Table 3-2 and Table 5-3.
+The text was extracted this cycle with `mutool` from the copy at
+`web-docs.gsi.de/~kraemer/COLLECTION/MOTOROLA/mc68040.pdf`; the NXP URL returned
+an error page to `curl`.
+
+`../M68K/Tests/M68KTests/AccessErrorStatusWordTests.swift` covers 14 fault cases
+through both `step` and `run`, plus a MOVES control case (lines 78–155). Before
+the fix it recorded 25 issues, all on the SSW; afterward all 246 M68K tests pass.
+Both packages build, and 125 external-enabled MacXT tests (444.321 seconds) and
+50 CLI checks pass.
+
+Not changed, and still limits of the shared core: SIZE is always reported as
+byte; a bus error reports TM from SR and the address the bus put in its fault;
+MOVES function codes 0, 3, 4 and 7 are translated instead of bypassing
+translation; the MC68030 format $B status word was not reviewed.
+
+No boot improvement is claimed. A research-tab note in project memory
+(`boot-research-blocker-chain.md`) reports that this defect caused "Load of
+/etc/mach_init, errno 14" in a scratch build with four devices stubbed, and that
+the unmodified tree stops earlier, near 161 million instructions, on the SCR2
+"DSP memory enable" write. Neither result was reproduced in this cycle: the
+repository's disk diagnostic still ends at its 150-million-instruction cap.
+Next, in the order that note gives: SCR2 DSP bits, the DSP host port at
+`$02008000`, the printer registers at `$0200F000` and KMS command `$C4`, each to
+be checked against Previous before it is implemented. **NeXTSTEP boot remains
+unverified.** Metal and custom guest resolutions are unchanged.
+
 ### SCSI selection timing (cycle 45)
 
 Absent targets now raise their disconnect interrupt after the programmed timeout,
