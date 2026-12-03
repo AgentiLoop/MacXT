@@ -526,6 +526,29 @@ struct BoardRegisters {
         kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &interruptStatus)
     }
 
+    /// True while `scsiIO` has nothing to do.
+    var scsiQuiet: Bool { esp.dmaIdle && dma.scsiIdle }
+
+    var opticalECCPending: Bool { optical.eccPending }
+
+    /// Which of the coming `advanceMicrosecond` calls is the first to do more than count
+    /// (1 is the next one): the vertical retrace, a timer or timeout running out, the
+    /// clock's next second, or every one of them while sound plays.
+    var quietMicroseconds: Int {
+        if kms.soundOutActive { return 1 }
+        var next = min(videoRetraceDue, microseconds + (1_000_000 - microseconds % 1_000_000))
+        if let deadline = floppyPollDeadline { next = min(next, deadline) }
+        if let deadline = hardclock.deadline { next = min(next, deadline) }
+        if esp.selectionRemaining > 0 { next = min(next, microseconds + UInt64(esp.selectionRemaining)) }
+        return next > microseconds ? Int(next - microseconds) : 1
+    }
+
+    /// `count` microseconds of device time, fewer than `quietMicroseconds`.
+    mutating func pass(quietMicroseconds count: Int) {
+        microseconds += UInt64(count)
+        esp.pass(quietMicroseconds: count)
+    }
+
     /// One microsecond of device time.
     mutating func advanceMicrosecond() {
         microseconds += 1

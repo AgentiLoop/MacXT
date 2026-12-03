@@ -61,6 +61,17 @@ struct ESP {
         if selectionMicroseconds == 0 { raiseInterrupt(&interrupts) }
     }
 
+    /// Microseconds until the selection timeout fires; 0 when none is running.
+    var selectionRemaining: Int { selectionMicroseconds }
+
+    /// `count` microseconds in which the selection timeout, if running, does not fire.
+    mutating func pass(quietMicroseconds count: Int) {
+        if selectionMicroseconds > 0 { selectionMicroseconds -= count }
+    }
+
+    /// True while no transfer, FIFO drain or flush waits for the per-instruction DMA service.
+    var dmaIdle: Bool { !dmaActive && !dmaDrainPending && !flushPending }
+
     mutating func takeDMAFlush() -> Bool {
         defer { flushPending = false }
         return flushPending

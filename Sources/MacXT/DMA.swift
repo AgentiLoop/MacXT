@@ -133,6 +133,16 @@ struct DMAController {
         return filled
     }
 
+    /// True while `scsiReceive` would change nothing with no byte arriving from the
+    /// controller: the channel is off, or on with its FIFO empty and nothing to report.
+    var scsiIdle: Bool {
+        let channel = channels[0]
+        if channel.csr & Self.enable == 0 { return true }
+        return scsiFIFO.isEmpty && !scsiBurstReady && channel.csr & Self.complete == 0
+            && channel.current[0] != channel.current[1]
+            && channel.current[0] & 3 == 0 && channel.current[1] & 15 == 0
+    }
+
     /// Flush strobe pads a short word with zeros; even an empty FIFO writes a zero
     /// word while enabled. Neither padding nor flushing consumes the ESP count.
     /// A turbo board instead writes up to one 16-byte burst a byte at a time, zeros once

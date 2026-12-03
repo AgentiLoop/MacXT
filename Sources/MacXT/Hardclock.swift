@@ -16,7 +16,8 @@ struct Hardclock {
     private var latch: UInt16 = 0
     private var counter: UInt16 = 0xFFFF
     private var lastTime: UInt64 = 0
-    private var deadline: UInt64?
+    /// The time at which the count runs out, while the timer runs.
+    private(set) var deadline: UInt64?
 
     /// SCR_Reset clears the CSR and sets the counter to $FFFF; the latch keeps its value.
     mutating func reset() {

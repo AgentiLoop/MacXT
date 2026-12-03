@@ -78,6 +78,26 @@ struct NeXTBus: M68KBus {
 
     var interruptLevel: Int { board.interruptLevel }
 
+    /// Set by every access that is not to ROM, RAM or video memory: the only accesses
+    /// that can change which interrupt is pending. See `M68KBus`.
+    var needsAttention = false
+    /// False while the CPU runs a batch of instructions that the devices have not been
+    /// advanced for yet. An access to a device then throws `DeviceTimeStale` before it
+    /// has any effect; the machine brings the devices up to date and runs that
+    /// instruction again on its own, so that it meets them at the exact time.
+    var deviceTimeExact = true
+    struct DeviceTimeStale: Error {}
+    /// Counts the writes to RAM and video memory, and those to video memory alone.
+    private(set) var memoryWrites = 0
+    private(set) var videoWrites = 0
+    // The CPU's RESET arrived during such a batch; `catchUp` applies it.
+    private var resetDeferred = false
+
+    @inline(__always) private mutating func touchDevice() throws {
+        if !deviceTimeExact { throw DeviceTimeStale() }
+        needsAttention = true
+    }
+
     // Device time is counted in CPU clocks. The 25 MHz NeXT CPUs are untimed in M68K, so
     // every instruction counts as 4 clocks. The figure comes from the Rev 2.5 v66 ROM:
     // its delay(n) at $010024CC spins (n − 3) × 6.25 DBF iterations, and its event-counter
@@ -110,6 +130,48 @@ struct NeXTBus: M68KBus {
         }
         guard clocks >= ethernetDue else { return }
         ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * Self.clocksPerMicrosecond
+    }
+
+    /// How many of the coming `tick` calls do nothing but count time: all those before
+    /// the next device event. None while the SCSI controller transfers data, which it
+    /// does a burst per instruction.
+    var quietInstructions: Int {
+        guard board.scsiQuiet else { return 0 }
+        var due = min(ethernetDue, microsecondDue + (board.quietMicroseconds - 1) * Self.clocksPerMicrosecond)
+        if board.opticalECCPending { due = min(due, opticalDue) }
+        // The first tick to reach `due` runs the event.
+        return max(1, (due - clocks + Self.clocksPerInstruction - 1) / Self.clocksPerInstruction) - 1
+    }
+
+    /// Advances device time by `count` instructions, exactly as that many `tick` calls.
+    mutating func advance(instructions count: Int) throws {
+        var left = count
+        while left > 0 {
+            let quiet = min(left, quietInstructions)
+            if quiet > 0 {
+                clocks += quiet * Self.clocksPerInstruction
+                if clocks >= microsecondDue {
+                    let crossed = (clocks - microsecondDue) / Self.clocksPerMicrosecond + 1
+                    microsecondDue += crossed * Self.clocksPerMicrosecond
+                    board.pass(quietMicroseconds: crossed)
+                }
+                left -= quiet
+            }
+            if left > 0 {
+                try tick()
+                left -= 1
+            }
+        }
+    }
+
+    /// Advances device time for a batch of `count` instructions the CPU has run. A RESET
+    /// instruction ends a batch: the devices are reset at its place, before its own tick.
+    mutating func catchUp(instructions count: Int) throws {
+        guard resetDeferred else { return try advance(instructions: count) }
+        resetDeferred = false
+        try advance(instructions: count - 1)
+        resetDevices()
+        try advance(instructions: 1)
     }
 
     /// `scsiTargets` maps SCSI IDs 0–6 to attached devices. `turbo` makes the machine its
@@ -152,6 +214,11 @@ struct NeXTBus: M68KBus {
     var keyboardMouseRecordPending: Bool { board.keyboardMouseRecordPending }
 
     mutating func resetDevices() {
+        if !deviceTimeExact {
+            resetDeferred = true
+            needsAttention = true
+            return
+        }
         board.reset()
         nbicControl = 0
         nbicID = 0
@@ -211,6 +278,7 @@ struct NeXTBus: M68KBus {
         if (Self.ramBase..<ramEnd).contains(address) { return ram[Int(address - Self.ramBase)] }
         if videoRange.contains(address) { return video[Int(address & videoMask)] }
         if hasWriteFunctions, let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
+        try touchDevice()
         let device = deviceAddress(address)
         if board.contains(device) { return try board.readByte(at: device) }
         if absent(device) { throw NeXTBusError(address: address, write: false) }
@@ -231,13 +299,36 @@ struct NeXTBus: M68KBus {
         throw MachineError.unmapped(address, write: false)
     }
 
+    // Words and longs that lie wholly in RAM or video memory, which most do, are read
+    // and written in one step; the others go byte by byte through the full decoding.
     mutating func readWord(at address: UInt32) throws -> UInt16 {
-        try UInt16(readByte(at: address)) << 8 | UInt16(readByte(at: address &+ 1))
+        let offset = Int(address &- Self.ramBase)
+        if offset < ram.count - 1 { return UInt16(ram[offset]) << 8 | UInt16(ram[offset + 1]) }
+        if videoRange.contains(address) {
+            let offset = Int(address & videoMask)
+            if offset < video.count - 1 { return UInt16(video[offset]) << 8 | UInt16(video[offset + 1]) }
+        }
+        return try UInt16(readByte(at: address)) << 8 | UInt16(readByte(at: address &+ 1))
     }
 
     mutating func readLong(at address: UInt32) throws -> UInt32 {
+        let offset = Int(address &- Self.ramBase)
+        if offset < ram.count - 3 {
+            return UInt32(ram[offset]) << 24 | UInt32(ram[offset + 1]) << 16
+                | UInt32(ram[offset + 2]) << 8 | UInt32(ram[offset + 3])
+        }
+        if videoRange.contains(address) {
+            let offset = Int(address & videoMask)
+            if offset < video.count - 3 {
+                return UInt32(video[offset]) << 24 | UInt32(video[offset + 1]) << 16
+                    | UInt32(video[offset + 2]) << 8 | UInt32(video[offset + 3])
+            }
+        }
         // DMA controller registers support only aligned long accesses.
-        if let value = board.readDMALong(at: deviceAddress(address)) { return value }
+        if let value = board.readDMALong(at: deviceAddress(address)) {
+            try touchDevice()
+            return value
+        }
         return try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
     }
 
@@ -245,13 +336,23 @@ struct NeXTBus: M68KBus {
         if address < 0x0002_0000 || (0x0100_0000..<0x0102_0000).contains(address) {
             throw MachineError.readOnly(address)
         }
-        if (Self.ramBase..<ramEnd).contains(address) { ram[Int(address - Self.ramBase)] = value; return }
-        if videoRange.contains(address) { video[Int(address & videoMask)] = value; return }
+        if (Self.ramBase..<ramEnd).contains(address) {
+            ram[Int(address - Self.ramBase)] = value
+            memoryWrites &+= 1
+            return
+        }
+        if videoRange.contains(address) {
+            video[Int(address & videoMask)] = value
+            memoryWrites &+= 1
+            videoWrites &+= 1
+            return
+        }
         if hasWriteFunctions, let alias = writeFunction(at: address) {
             let old = try readByte(at: alias.target)
             try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
             return
         }
+        try touchDevice()
         let device = deviceAddress(address)
         if board.contains(device) { try board.writeByte(value, at: device); return }
         if absent(device) { throw NeXTBusError(address: address, write: true) }
@@ -274,12 +375,52 @@ struct NeXTBus: M68KBus {
     }
 
     mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        let offset = Int(address &- Self.ramBase)
+        if offset < ram.count - 1 {
+            ram[offset] = UInt8(truncatingIfNeeded: value >> 8)
+            ram[offset + 1] = UInt8(truncatingIfNeeded: value)
+            memoryWrites &+= 1
+            return
+        }
+        if videoRange.contains(address) {
+            let offset = Int(address & videoMask)
+            if offset < video.count - 1 {
+                video[offset] = UInt8(truncatingIfNeeded: value >> 8)
+                video[offset + 1] = UInt8(truncatingIfNeeded: value)
+                memoryWrites &+= 1
+                videoWrites &+= 1
+                return
+            }
+        }
         try writeByte(UInt8(truncatingIfNeeded: value >> 8), at: address)
         try writeByte(UInt8(truncatingIfNeeded: value), at: address &+ 1)
     }
 
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
+        let offset = Int(address &- Self.ramBase)
+        if offset < ram.count - 3 {
+            ram[offset] = UInt8(truncatingIfNeeded: value >> 24)
+            ram[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
+            ram[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
+            ram[offset + 3] = UInt8(truncatingIfNeeded: value)
+            memoryWrites &+= 1
+            return
+        }
+        if videoRange.contains(address) {
+            let offset = Int(address & videoMask)
+            if offset < video.count - 3 {
+                video[offset] = UInt8(truncatingIfNeeded: value >> 24)
+                video[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
+                video[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
+                video[offset + 3] = UInt8(truncatingIfNeeded: value)
+                memoryWrites &+= 1
+                videoWrites &+= 1
+                return
+            }
+        }
         let device = deviceAddress(address)
+        // The registers written as one long are all in the device banks.
+        if (0x0200_0000..<0x0230_0000).contains(device) { try touchDevice() }
         if try board.writeDMALong(value, at: device) { return }
         if try board.writeADBLong(value, at: device) { return }
         if (0x0200_E000..<0x0200_F000).contains(device), device & 0xF == 4 {
@@ -395,6 +536,21 @@ enum Processor {
         }
     }
 
+    /// Runs up to `count` instructions in one go, as `MC68040.run` describes; `executed`
+    /// receives how many. The 68000 has no such call and runs one.
+    mutating func run(memory: inout NeXTBus, instructions count: Int, executed: inout Int) throws {
+        switch self {
+        case .m68000(var cpu):
+            defer { self = .m68000(cpu) }
+            executed = 0
+            _ = try cpu.step(memory: &memory)
+            executed = 1
+        case .m68020(var cpu): defer { self = .m68020(cpu) }; try cpu.run(memory: &memory, instructions: count, executed: &executed)
+        case .m68030(var cpu): defer { self = .m68030(cpu) }; try cpu.run(memory: &memory, instructions: count, executed: &executed)
+        case .m68040(var cpu): defer { self = .m68040(cpu) }; try cpu.run(memory: &memory, instructions: count, executed: &executed)
+        }
+    }
+
     mutating func interrupt(level: Int, memory: inout NeXTBus) throws {
         switch self {
         case .m68000(var cpu): defer { self = .m68000(cpu) }; _ = try cpu.interrupt(level: level, memory: &memory)
@@ -506,8 +662,31 @@ final class NeXTMachine {
         try cpu.reset(memory: &bus)
     }
 
-    func run(instructions limit: Int) throws {
-        for _ in 0..<max(0, limit) {
+    /// Instructions counted in `instructions` that were passed over instead of executed,
+    /// while the guest sat in an idle loop.
+    private(set) var idleInstructions = 0
+    // A device access ended the last batch: the next instruction runs on its own.
+    private var singleNext = false
+    // Instructions run since the last memory write, device access or mode change, and how
+    // many of them it takes before the machine looks for an idle loop.
+    private var cleanRun = 0
+    private var cleanNeeded = NeXTMachine.cleanMinimum
+    private static let cleanMinimum = 256, cleanMaximum = 65_536
+    private static let longestIdleLoop = 64
+
+    /// Runs `limit` instructions, or fewer if the CPU stops. The result is the same as
+    /// executing them one at a time with a device tick after each: the CPU runs in
+    /// batches that end at the next device event, and an instruction that touches a device
+    /// runs on its own, when device time is exact.
+    ///
+    /// With `skippingIdle`, a loop that only reads memory and returns to the very same
+    /// processor state, like the kernel's wait for something to do, is not executed over
+    /// and over: nothing but an interrupt can end it, so device time passes to the next
+    /// event at once and the instructions are counted as run.
+    func run(instructions limit: Int, skippingIdle: Bool = false) throws {
+        var remaining = max(0, limit)
+        while remaining > 0 {
+            let writes = bus.memoryWrites
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
             let level = bus.interruptLevel
             // The library accepts a level-7 request regardless of SR's mask. Present
@@ -517,9 +696,106 @@ final class NeXTMachine {
             }
             previousInterruptLevel = level
             if cpu.isStopped { break }
+
+            // Up to and including the tick that runs the next device event.
+            var batch = min(remaining, bus.quietInstructions + 1)
+            // Pointer movement goes out at a set instruction count.
+            if motion.dx != 0 || motion.dy != 0 { batch = min(batch, max(1, motionDue - instructions)) }
+            if skippingIdle && cleanRun < cleanNeeded { batch = min(batch, cleanNeeded - cleanRun) }
+
+            if singleNext || batch == 1 {
+                bus.needsAttention = false
+                try cpu.step(memory: &bus)
+                instructions += 1
+                try bus.tick()
+                remaining -= 1
+                singleNext = bus.needsAttention
+                cleanRun = singleNext || bus.memoryWrites != writes ? 0 : cleanRun + 1
+                continue
+            }
+            if skippingIdle && cleanRun >= cleanNeeded {
+                let limit = min(batch, Self.longestIdleLoop)
+                let (ran, result) = try probeIdleLoop(limit: limit)
+                remaining -= ran
+                switch result {
+                case .periodic:
+                    cleanNeeded = Self.cleanMinimum
+                    let skipped = batch - ran
+                    try bus.advance(instructions: skipped)
+                    instructions += skipped
+                    idleInstructions += skipped
+                    remaining -= skipped
+                case .unfinished where limit < Self.longestIdleLoop:
+                    break // A device event came first; look again after it.
+                default:
+                    cleanRun = 0
+                    cleanNeeded = min(cleanNeeded * 2, Self.cleanMaximum)
+                }
+                continue
+            }
+            let done = try runBatch(batch)
+            remaining -= done
+            let clean = done == batch && !singleNext && !bus.needsAttention && bus.memoryWrites == writes
+            cleanRun = clean ? cleanRun + done : 0
+        }
+    }
+
+    /// The reference for `run`: one instruction, one device tick and one look at the
+    /// interrupt lines at a time. Tests compare the two.
+    func runStepwise(instructions limit: Int) throws {
+        for _ in 0..<max(0, limit) {
+            if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
+            let level = bus.interruptLevel
+            if level != 0 && (level != 7 || previousInterruptLevel != 7) {
+                try cpu.interrupt(level: level, memory: &bus)
+            }
+            previousInterruptLevel = level
+            if cpu.isStopped { break }
             try cpu.step(memory: &bus)
             instructions += 1
             try bus.tick()
         }
+    }
+
+    /// Runs up to `count` instructions as one batch and brings the devices up to date.
+    /// Returns how many ran: fewer when the CPU's mode changed or the last one touched a
+    /// device, and none when the first one did before device time was exact.
+    private func runBatch(_ count: Int) throws -> Int {
+        var done = 0
+        var failure: (any Error)?
+        bus.needsAttention = false
+        bus.deviceTimeExact = false
+        do {
+            try cpu.run(memory: &bus, instructions: count, executed: &done)
+        } catch is NeXTBus.DeviceTimeStale {
+            singleNext = true
+        } catch {
+            failure = error
+        }
+        bus.deviceTimeExact = true
+        instructions += done
+        try bus.catchUp(instructions: done)
+        if let failure { throw failure }
+        return done
+    }
+
+    private enum IdleProbe { case periodic, unfinished, busy }
+
+    /// Runs instructions one at a time, `limit` at most, until the processor is back in
+    /// exactly the state it starts in, having written no memory, touched no device and
+    /// kept its interrupt mask: the loop it is in then repeats until an interrupt.
+    private func probeIdleLoop(limit: Int) throws -> (ran: Int, result: IdleProbe) {
+        guard case .m68040(let start) = cpu else { return (0, .busy) }
+        let writes = bus.memoryWrites
+        var ran = 0
+        while ran < limit {
+            let done = try runBatch(1)
+            ran += done
+            guard done == 1, !bus.needsAttention, bus.memoryWrites == writes,
+                  case .m68040(let now) = cpu, now.statusRegister & 0x2700 == start.statusRegister & 0x2700
+            else { return (ran, .busy) }
+            if now == start { return (ran, .periodic) }
+        }
+        return (ran, .unfinished)
     }
 }
