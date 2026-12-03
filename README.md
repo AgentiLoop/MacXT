@@ -237,5 +237,18 @@ behavior, not new opcodes or machine-specific code. ROM probes were not rerun;
 boot and custom guest modes remain unverified. Other trace instruction classes
 were not changed or comprehensively audited in this cycle.
 
+Cycle 16 completes MC68040 integer synchronization T0 tracing in shared M68K
+(`c7838df`, regressions `5f3cd28`, corrected older NOP expectation `a61d4f0`).
+NOP, STOP, MOVE USP, MOVEC, MOVES, CAS/CAS2, CINV/CPUSH, PFLUSH and PTEST now
+trigger the trace exception after successful execution with T0 set. The change is
+68040-only; privilege violations still suppress tracing. Tests exercise step/run,
+trace frames, instruction effects, STOP wakeup, and unchanged earlier-model behavior.
+Three regressions reproduced 378 issues before the fix; all 239 M68K tests now
+pass, along with both builds, 40 MacXT tests including Metal readback and 28 CLI
+checks. Reference: NXP MC68040UM section 8.2.6, printed pages 8-10–8-11,
+PDF indices 222–223, retrieved in this cycle. This completes existing instruction
+behavior, not new opcodes. FPU trace classes remain outside this step. ROM probes
+were not rerun; this does not establish NeXTSTEP boot or custom guest modes.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
