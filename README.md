@@ -46,16 +46,16 @@ no machine-specific implementation was added to that library.
 
 ## Verified boot blockers
 
-Local ROM probes on December 2, 2026:
+Local ROM probes on December 3, 2026:
 
 - 68040 Rev_2.5_v66: completes 4,742 instructions, then stops at PC `$0100007A`
   on an explicit unsupported SCR2 ROM-overlay control write.
 - 68030 Rev_1.2: the default cap ends at PC `$000025AE`, with the last 16 attempts
   cycling through `$000025A8–$000025B8`. An extended 10,000,000-instruction probe
-  now stops after 6,042,749 instructions at PC `$0000A672` on an unimplemented write
-  to `$02012004` (exit 2), after adding bounded brightness-register storage. Previously
-  it stopped after 5,733,697 instructions on a write to `$02010000`.
-  The short cap was not a permanent hang.
+  now reaches its cap at PC `$000038B0`, stopped=false (exit 3). The final trace
+  repeats `$000038AA–$000038B2`; whether this loop eventually finishes is not yet
+  established. The prior failure after 6,042,749 instructions writing `$02012004`
+  is resolved by the bounded optical startup subset. A cap is not successful boot.
   Neither result establishes successful boot or complete CPU correctness.
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
@@ -111,8 +111,8 @@ recursive BKPT replacement remains an explicit diagnostic, and bus-cycle timing 
 not modeled. Implementation/tests are committed through `926247e`; API and limitations
 are documented through `88937bc` in M68K. References: Motorola M68000PM page 4-53
 and MC68040UM section 7.5.2, page 7-35, verified from NXP-hosted manuals.
-All 223 M68K tests, 35 MacXT tests (including Metal GPU readback), and 24 synthetic
-CLI checks passed. Both ROM probes retain the blockers reported above; this generic
+All 223 M68K tests, 40 MacXT tests (including Metal GPU readback), and 24 synthetic
+CLI checks passed. ROM probes have the outcomes reported above; this generic
 CPU addition does not establish NeXTSTEP boot or add guest display modes.
 
 Monochrome memory-write functions now combine each two-bit pixel independently.
@@ -124,10 +124,21 @@ and zero for the other functions, not the backing memory contents. Byte/word/lon
 writes update backing RAM/VRAM, preserved across host and guest RESET.
 Exhaustive byte-pair tests, bank/boundary tests, four-CPU execution and Metal readback
 cover this functional model. Timing, color/turbo profiles and hardware bus behavior
-at aperture-crossing accesses remain unverified. December 3, 2026 ROM probes retain
-both blockers above. M68K was unchanged in this machine-specific cycle.
+at aperture-crossing accesses remain unverified.
 
-Next step: investigate the write to `$02012004` or ROM-overlay semantics. The BKPT
+The optical startup subset at `$02012000–$02012005` assumes both drives disconnected.
+Track bytes, sector number (low nibble), encoded sector count and interrupt mask
+retain writes. Status has no completion, attention or formatter events; status/mask
+writes release the disk interrupt without disturbing other interrupt sources.
+Drive reset does not clear these registers; host/guest board RESET clears their
+storage as an explicit emulator default. Floppy-select activation is rejected on
+all diagnostic profiles (a deliberately restricted subset). Command/formatter
+registers, DMA, ECC, media and event generation remain unsupported, not zero stubs.
+Five tests cover byte/word/long lanes, all byte values, bounds, interrupt release,
+and all four CPU adapters. Implementation `23b8881`, tests `485aec9`.
+M68K remains unchanged in this device cycle; no generic CPU defect was demonstrated.
+
+Next step: diagnose the 68030 loop at `$000038AA–$000038B2` or ROM-overlay semantics. The BKPT
 gap was reproduced with synthetic CPU tests, not identified as a ROM boot blocker.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 device interrupt sources/timers/RTC, DMA, SCSI/CD
@@ -163,5 +174,9 @@ Memory-write functions follow Previous `src/cpu/memory.c` lines 52–60 and 554�
 address apertures, pixel truth tables and alias read/write behavior. These were
 retrieved and checked against the implementation; this is reference-emulator evidence,
 not independent physical-hardware verification.
+Optical startup semantics were checked against Previous `src/ioMemTabNEXT.c`
+lines 222–228, `src/mo.c` lines 243–314 (registers), 1498–1524 (drive reset),
+1638–1642 (disconnected signals), and `src/includes/sysReg.h` line 15 (disk bit).
+This is reference-emulator validation, not physical hardware or timing verification.
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
