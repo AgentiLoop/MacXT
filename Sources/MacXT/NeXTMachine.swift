@@ -1,0 +1,168 @@
+import Foundation
+import M68K
+
+enum CPUModel: String, CaseIterable, Identifiable {
+    case m68000 = "68000", m68020 = "68020", m68030 = "68030", m68040 = "68040"
+    var id: String { rawValue }
+}
+
+enum MachineError: Error, CustomStringConvertible {
+    case invalidROM(Int)
+    case unmapped(UInt32, write: Bool)
+    case readOnly(UInt32)
+
+    var description: String {
+        switch self {
+        case .invalidROM(let size): return "Expected a 128 KiB non-turbo ROM; received \(size) bytes."
+        case .unmapped(let address, let write):
+            return String(format: "Unimplemented %@ at $%08X", write ? "write" : "read", address)
+        case .readOnly(let address): return String(format: "ROM write at $%08X", address)
+        }
+    }
+}
+
+/// Non-turbo monochrome physical memory. Devices and write-function aliases are not implemented yet.
+struct NeXTBus: M68KBus {
+    static let ramBase: UInt32 = 0x0400_0000
+    static let videoBase: UInt32 = 0x0B00_0000
+    static let videoWidth = 1120
+    static let videoHeight = 832
+    static let videoStride = 288
+    let rom: [UInt8]
+    var ram = [UInt8](repeating: 0, count: 64 * 1024 * 1024)
+    var video = [UInt8](repeating: 0, count: 256 * 1024)
+
+    init(rom: Data) throws {
+        guard rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
+        self.rom = Array(rom)
+    }
+
+    func readByte(at address: UInt32) throws -> UInt8 {
+        if address < 0x0002_0000 { return rom[Int(address)] }
+        if (0x0100_0000..<0x0102_0000).contains(address) { return rom[Int(address - 0x0100_0000)] }
+        if (Self.ramBase..<0x0800_0000).contains(address) { return ram[Int(address - Self.ramBase)] }
+        if (Self.videoBase..<0x0B04_0000).contains(address) { return video[Int(address - Self.videoBase)] }
+        throw MachineError.unmapped(address, write: false)
+    }
+
+    func readWord(at address: UInt32) throws -> UInt16 {
+        try UInt16(readByte(at: address)) << 8 | UInt16(readByte(at: address &+ 1))
+    }
+
+    func readLong(at address: UInt32) throws -> UInt32 {
+        try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
+    }
+
+    mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
+        if address < 0x0002_0000 || (0x0100_0000..<0x0102_0000).contains(address) {
+            throw MachineError.readOnly(address)
+        }
+        if (Self.ramBase..<0x0800_0000).contains(address) { ram[Int(address - Self.ramBase)] = value; return }
+        if (Self.videoBase..<0x0B04_0000).contains(address) { video[Int(address - Self.videoBase)] = value; return }
+        throw MachineError.unmapped(address, write: true)
+    }
+
+    mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        try writeByte(UInt8(truncatingIfNeeded: value >> 8), at: address)
+        try writeByte(UInt8(truncatingIfNeeded: value), at: address &+ 1)
+    }
+
+    mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
+        try writeWord(UInt16(truncatingIfNeeded: value >> 16), at: address)
+        try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
+    }
+
+    /// Four pixels per byte, most significant pixel first; zero is white.
+    func rgbaFrame() -> [UInt8] {
+        var pixels = [UInt8](repeating: 255, count: Self.videoWidth * Self.videoHeight * 4)
+        for y in 0..<Self.videoHeight {
+            for x in 0..<Self.videoWidth {
+                let packed = video[y * Self.videoStride + x / 4]
+                let shade = 255 - ((packed >> (6 - (x % 4) * 2)) & 3) * 85
+                let offset = (y * Self.videoWidth + x) * 4
+                pixels[offset] = shade
+                pixels[offset + 1] = shade
+                pixels[offset + 2] = shade
+            }
+        }
+        return pixels
+    }
+}
+
+/// The CPU library owns instruction semantics; all NeXT-specific state stays here.
+enum Processor {
+    case m68000(MC68000), m68020(MC68020), m68030(MC68030), m68040(MC68040)
+
+    init(_ model: CPUModel) {
+        switch model {
+        case .m68000: self = .m68000(MC68000())
+        case .m68020: self = .m68020(MC68020())
+        case .m68030: self = .m68030(MC68030())
+        case .m68040: self = .m68040(MC68040())
+        }
+    }
+
+    var programCounter: UInt32 {
+        switch self {
+        case .m68000(let cpu): cpu.programCounter
+        case .m68020(let cpu): cpu.programCounter
+        case .m68030(let cpu): cpu.programCounter
+        case .m68040(let cpu): cpu.programCounter
+        }
+    }
+
+    var isStopped: Bool {
+        switch self {
+        case .m68000(let cpu): cpu.isStopped
+        case .m68020(let cpu): cpu.isStopped
+        case .m68030(let cpu): cpu.isStopped
+        case .m68040(let cpu): cpu.isStopped
+        }
+    }
+
+    mutating func reset(memory: inout NeXTBus) throws {
+        switch self {
+        case .m68000(var cpu): defer { self = .m68000(cpu) }; try cpu.reset(memory: &memory)
+        case .m68020(var cpu): defer { self = .m68020(cpu) }; try cpu.reset(memory: &memory)
+        case .m68030(var cpu): defer { self = .m68030(cpu) }; try cpu.reset(memory: &memory)
+        case .m68040(var cpu): defer { self = .m68040(cpu) }; try cpu.reset(memory: &memory)
+        }
+    }
+
+    mutating func step(memory: inout NeXTBus) throws {
+        switch self {
+        case .m68000(var cpu): defer { self = .m68000(cpu) }; _ = try cpu.step(memory: &memory)
+        case .m68020(var cpu): defer { self = .m68020(cpu) }; try cpu.step(memory: &memory)
+        case .m68030(var cpu): defer { self = .m68030(cpu) }; try cpu.step(memory: &memory)
+        case .m68040(var cpu): defer { self = .m68040(cpu) }; try cpu.step(memory: &memory)
+        }
+    }
+}
+
+final class NeXTMachine {
+    let model: CPUModel
+    var bus: NeXTBus
+    private(set) var cpu: Processor
+    private(set) var instructions = 0
+
+    init(rom: Data, model: CPUModel) throws {
+        self.model = model
+        bus = try NeXTBus(rom: rom)
+        cpu = Processor(model)
+        try cpu.reset(memory: &bus)
+    }
+
+    func reset() throws {
+        cpu = Processor(model)
+        instructions = 0
+        try cpu.reset(memory: &bus)
+    }
+
+    func run(instructions limit: Int) throws {
+        for _ in 0..<max(0, limit) {
+            if cpu.isStopped { break }
+            try cpu.step(memory: &bus)
+            instructions += 1
+        }
+    }
+}
