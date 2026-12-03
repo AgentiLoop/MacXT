@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
+    var rom = Data(repeating: 0, count: 128 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    return rom
+}
+
+@Test(arguments: CPUModel.allCases) func videoDMAPointerAccesses(model: CPUModel) throws {
+    var bus = try NeXTBus(rom: videoDMAROM(), model: model)
+    let values: [UInt32] = [0x0123_4567, 0x89AB_CDEF, 0xFFFF_FFFF, 0x7654_3210]
+    for index in 0..<4 {
+        let address = UInt32(0x0200_4180 + index * 4)
+        #expect(try bus.readLong(at: address) == 0)
+        try bus.writeLong(values[index], at: address)
+    }
+    // Unsupported widths/alignment must fail without changing any pointer.
+    for address in UInt32(0x0200_4180)..<0x0200_4190 {
+        #expect(throws: MachineError.self) { try bus.readByte(at: address) }
+        #expect(throws: MachineError.self) { try bus.readWord(at: address) }
+        #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
+        #expect(throws: MachineError.self) { try bus.writeWord(0, at: address) }
+        if address & 3 != 0 {
+            #expect(throws: MachineError.self) { try bus.readLong(at: address) }
+            #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
+        }
+    }
+    // No adjacent channels, high alias, init register or DMA control stubs.
+    for address: UInt32 in [0x0200_417C, 0x0200_4190, 0x8200_4180, 0x0200_4380, 0x0200_0180] {
+        #expect(throws: MachineError.self) { try bus.readLong(at: address) }
+        #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
+    }
+    for index in 0..<4 {
+        #expect(try bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == values[index])
+    }
+    #expect(bus.interruptLevel == 0)
+}
+
+@Test(arguments: CPUModel.allCases) func videoDMAPointerReset(model: CPUModel) throws {
+    let machine = try NeXTMachine(rom: videoDMAROM(), model: model)
+    for guest in [false, true] {
+        for index in 0..<4 {
+            try machine.bus.writeLong(.max, at: UInt32(0x0200_4180 + index * 4))
+        }
+        try machine.bus.writeLong(0x1234_5678, at: NeXTBus.ramBase)
+        try machine.bus.writeByte(0x1B, at: NeXTBus.videoBase)
+        if guest {
+            try machine.run(instructions: 1)
+            #expect(machine.cpu.programCounter == 0x102)
+        } else {
+            try machine.reset()
+        }
+        for index in 0..<4 {
+            #expect(try machine.bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == 0)
+        }
+        #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
+        #expect(machine.bus.video[0] == 0x1B)
+    }
+}
+
+@Test(arguments: CPUModel.allCases) func cpuExecutesVideoDMAPointers(model: CPUModel) throws {
+    var program: [UInt8] = []
+    for index in UInt8(0)..<4 {
+        // MOVE.L #$123456xx,register; MOVE.L register,RAM+offset.
+        let lane = index * 4
+        program += [0x23, 0xFC, 0x12, 0x34, 0x56, index, 2, 0, 0x41, 0x80 + lane]
+        program += [0x23, 0xF9, 2, 0, 0x41, 0x80 + lane, 4, 0, 0, lane]
+    }
+    program += [0x4E, 0x72, 0x27, 0]
+    let machine = try NeXTMachine(rom: videoDMAROM(program), model: model)
+    try machine.run(instructions: 20)
+    #expect(machine.instructions == 9 && machine.cpu.isStopped)
+    for index in UInt32(0)..<4 {
+        #expect(try machine.bus.readLong(at: NeXTBus.ramBase + index * 4) == 0x1234_5600 + index)
+    }
+}
