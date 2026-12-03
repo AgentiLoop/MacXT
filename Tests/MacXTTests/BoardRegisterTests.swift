@@ -312,18 +312,18 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     #expect(try bus.readByte(at: 0x0201_6000) == 0xFF) // counter $FFFF after reset
     try bus.writeByte(0xC0, at: 0x0201_6004)           // load and enable
     #expect(try bus.readByte(at: 0x0201_6004) == 0x80)
-    for _ in 0..<(40 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 40) { try bus.tick() }
     let low = try bus.readByte(at: 0x0201_6009)         // repeats every 8 bytes
     #expect((59...61).contains(low))
     #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
-    for _ in 0..<(61 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 61) { try bus.tick() }
     #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 != 0)
     _ = try bus.readByte(at: 0x0201_6004)
     #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
-    for _ in 0..<(101 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() } // periodic reload
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 101) { try bus.tick() } // periodic reload
     #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 != 0)
     try bus.writeByte(0x00, at: 0x0201_6004)            // disable: stops and releases
-    for _ in 0..<(200 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 200) { try bus.tick() }
     #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
     #expect(throws: (any Error).self) { try bus.readByte(at: 0x0201_6002) }
 }
@@ -334,10 +334,10 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
     var bus = try NeXTBus(rom: rom, model: .m68040)
     try bus.writeByte(0, at: 0x0211_A000) // restart through the mirror
-    for _ in 0..<(300 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 300) { try bus.tick() }
     let count = try bus.readLong(at: 0x0201_A004)
     #expect((299...301).contains(count))
-    for _ in 0..<(10 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 10) { try bus.tick() }
     #expect(try bus.readByte(at: 0x0201_A003) == UInt8(truncatingIfNeeded: count)) // still the latch
     try bus.writeByte(0x5A, at: 0x0201_A002)
     #expect(try bus.readByte(at: 0x0201_A002) == 0x5A)

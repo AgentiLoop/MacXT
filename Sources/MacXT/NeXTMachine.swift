@@ -54,28 +54,36 @@ struct NeXTBus: M68KBus {
 
     var interruptLevel: Int { board.interruptLevel }
 
-    // Device time is counted in instructions. Assumption: about 5 instructions per
-    // microsecond, a rough 25 MHz 68030/68040 average, not a measured rate.
-    static let instructionsPerMicrosecond = 5
-    private var ethernetCountdown = 0
-    private var opticalCountdown = 0
-    private var microsecondCountdown = 0
+    // Device time is counted in CPU clocks. The 25 MHz NeXT CPUs are untimed in M68K, so
+    // every instruction counts as 4 clocks. The figure comes from the Rev 2.5 v66 ROM:
+    // its delay(n) at $010024CC spins (n − 3) × 6.25 DBF iterations, and its event-counter
+    // test ($01003C7E) requires delay(1000) to last 899–1100 µs. That puts a DBF at
+    // 3.6–4.4 clocks. It is an assumption for all instructions, not a measured average.
+    static let clock = M68KClock.mhz25
+    static let clocksPerInstruction = 4
+    static let clocksPerMicrosecond = Int(clock.hertz / 1_000_000)
+    private var clocks = 0
+    private var ethernetDue = 0
+    private var opticalDue = 0
+    private var microsecondDue = 0
+
+    /// The instructions that span `microseconds` of device time, rounded up.
+    static func instructions(forMicroseconds microseconds: Int) -> Int {
+        (microseconds * clocksPerMicrosecond + clocksPerInstruction - 1) / clocksPerInstruction
+    }
 
     /// Advances device time by one instruction and runs device events that fall due.
     mutating func tick() throws {
-        microsecondCountdown -= 1
-        if microsecondCountdown <= 0 {
-            microsecondCountdown = Self.instructionsPerMicrosecond
+        clocks += Self.clocksPerInstruction
+        while clocks >= microsecondDue {
+            microsecondDue += Self.clocksPerMicrosecond
             board.advanceMicrosecond()
         }
-        if opticalCountdown > 0 {
-            opticalCountdown -= 1
-        } else if try board.opticalECCStep(ram: &ram) {
-            opticalCountdown = OpticalController.eccStepInstructions
+        if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
+            opticalDue = clocks + OpticalController.eccStepClocks
         }
-        ethernetCountdown -= 1
-        guard ethernetCountdown <= 0 else { return }
-        ethernetCountdown = (try board.ethernetIO(ram: &ram) ?? 500) * Self.instructionsPerMicrosecond
+        guard clocks >= ethernetDue else { return }
+        ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * Self.clocksPerMicrosecond
     }
 
     init(rom: Data, model: CPUModel = .m68040) throws {

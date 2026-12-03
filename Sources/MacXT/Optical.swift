@@ -14,9 +14,8 @@ struct OpticalController {
 
     // Interrupt status bit, Previous src/sysReg.h.
     static let interrupt: UInt32 = 0x0000_2000
-    // Previous schedules ECC steps 250 CPU cycles apart (ECC_DELAY); at the bus's
-    // assumed 5 instructions per microsecond (25 MHz) that is about 50 instructions.
-    static let eccStepInstructions = 50
+    // Previous schedules ECC steps 250 CPU cycles apart (ECC_DELAY).
+    static let eccStepClocks = 250
 
     static let dataSize = 1024, diskSize = 1296
     private static let eccDone: UInt8 = 0x08, dataError: UInt8 = 0x80
