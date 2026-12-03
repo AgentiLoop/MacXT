@@ -89,7 +89,9 @@ struct MacXTEntry {
 struct MacXTApp: App {
     var body: some Scene {
         WindowGroup("MacXT") { EmulatorView() }
-            .defaultSize(width: 1140, height: 940)
+            .defaultSize(width: CGFloat(NeXTBus.videoWidth), height: CGFloat(NeXTBus.videoHeight))
+            .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+            .commands { DebugCommands() }
     }
 }
 
@@ -102,19 +104,28 @@ struct MacXTApp: App {
 final class EmulatorSession: ObservableObject {
     @Published var model: CPUModel = .m68040
     @Published var machine: MachineType = .cube
-    @Published var status = "Choose a NeXT ROM (Rev 3.x for the Turbo machines) and disk images, then Start."
     @Published var running = false
-    @Published var captured = false
     @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed } }
     @Published var romURL: URL?
     @Published var hardDiskURL: URL?
     @Published var cdURL: URL?
+    /// Debug > Log Status. While on, the status line (state, instruction count and program
+    /// counter, once a second while it changes) and the start and failure messages go to
+    /// ~/Library/Logs/MacXT/MacXT-<process ID>.log, beginning with the latest one.
+    @Published var logsStatus = false { didSet { if logsStatus && !oldValue { record(status) } } }
     let renderer: MetalDisplay?
     private var emulator: Emulator?
     private var shownFrame = -1
     private var color = false
     private var turbo = false
-    private var frames = 0
+    private var status = "Choose a NeXT ROM (Rev 3.x for the Turbo machines) and disk images, then Start."
+    private var reportedAt = 0.0
+    private var log: FileHandle?
+    private let stamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter
+    }()
 
     init() {
         do {
@@ -139,7 +150,6 @@ final class EmulatorSession: ObservableObject {
 
     func attach(_ view: GuestView) {
         view.onInput = { [weak self] input in self?.emulator?.send(input) }
-        view.onCaptureChange = { [weak self] captured in self?.captured = captured }
     }
 
     func choose(_ title: String, in folder: String) -> URL? {
@@ -175,9 +185,9 @@ final class EmulatorSession: ObservableObject {
             emulator.start()
             self.emulator = emulator
             running = true
-            status = "Started \(romURL.lastPathComponent)"
+            report("Started \(romURL.lastPathComponent)")
         } catch {
-            status = "Could not start: \(error)"
+            report("Could not start: \(error)")
         }
     }
 
@@ -190,7 +200,7 @@ final class EmulatorSession: ObservableObject {
     func reset() { emulator?.reset() }
 
     /// Called by the renderer at every display refresh: hands it the guest's picture when
-    /// that changed, and brings the status line up to date a few times a second.
+    /// that changed, and brings the status line up to date once a second.
     func refresh() {
         guard let emulator else { return }
         let snapshot = emulator.latest()
@@ -198,12 +208,43 @@ final class EmulatorSession: ObservableObject {
             shownFrame = snapshot.frame
             renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo))
         }
-        frames += 1
-        guard frames % 20 == 0 || snapshot.failure != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - reportedAt >= 1 else { return }
+        reportedAt = now
         let state = snapshot.failure.map { "Halted: \($0)" } ?? (running ? "Running" : "Paused")
         let next = String(format: "%@ | %d million instructions | PC $%08X", state,
                           snapshot.instructions / 1_000_000, snapshot.programCounter)
-        if next != status { status = next }
+        if next != status { report(next) }
+    }
+
+    private func report(_ line: String) {
+        status = line
+        if logsStatus { record(line) }
+    }
+
+    private func record(_ line: String) {
+        if log == nil {
+            let directory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Logs/MacXT", isDirectory: true)
+            let url = directory.appendingPathComponent("MacXT-\(ProcessInfo.processInfo.processIdentifier).log")
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            log = try? FileHandle(forWritingTo: url)
+        }
+        try? log?.write(contentsOf: Data("\(stamp.string(from: Date()))  \(line)\n".utf8))
+    }
+}
+
+/// The Debug menu of the window in front.
+struct DebugCommands: Commands {
+    @FocusedObject private var session: EmulatorSession?
+
+    var body: some Commands {
+        CommandMenu("Debug") {
+            Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
+                                               set: { session?.logsStatus = $0 }))
+                .disabled(session == nil)
+        }
     }
 }
 
@@ -211,41 +252,48 @@ struct EmulatorView: View {
     @StateObject private var session = EmulatorSession()
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Picker("CPU", selection: $session.model) {
-                    ForEach(CPUModel.allCases) { model in Text(model.rawValue).tag(model) }
-                }.frame(width: 130)
-                Picker("Machine", selection: $session.machine) {
-                    ForEach(MachineType.allCases) { machine in Text(machine.rawValue).tag(machine) }
-                }.labelsHidden().frame(width: 210)
-                Button(session.romURL?.lastPathComponent ?? "ROM…") {
-                    if let url = session.choose("Choose a 64 or 128 KiB NeXT ROM (Rev 3.x for the Turbo machines)", in: "Downloads") { session.romURL = url }
-                }
-                Button(session.hardDiskURL?.lastPathComponent ?? "Hard Disk…") {
-                    if let url = session.choose("Choose a hard disk image (it will be written to)", in: "Documents") { session.hardDiskURL = url }
-                }
-                Button(session.cdURL?.lastPathComponent ?? "CD Image…") {
-                    if let url = session.choose("Choose an installation image (read only)", in: "Downloads") { session.cdURL = url }
-                }
-                Button("Start") { session.start() }.disabled(session.romURL == nil)
-                Button(session.running ? "Pause" : "Resume") { session.togglePause() }
-                Button("Reset") { session.reset() }
-                Toggle("Real speed", isOn: $session.limitsSpeed)
-                Spacer()
-            }
+        Group {
+            // The window keeps the guest screen's shape (`GuestView`), so the picture fills it.
             if session.renderer != nil {
                 MetalScreen(session: session)
-                    .aspectRatio(CGFloat(NeXTBus.videoWidth) / CGFloat(NeXTBus.videoHeight), contentMode: .fit)
-                    .frame(minWidth: 560, minHeight: 416)
             } else {
                 ContentUnavailableView("Metal unavailable", systemImage: "display.trianglebadge.exclamationmark")
             }
-            Text(session.status + (session.captured ? " | Esc releases the mouse" : " | Click the screen to use the mouse and keyboard"))
-                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(10)
+        .frame(minWidth: 560, minHeight: 416)
+        .toolbar {
+            ToolbarItemGroup {
+                Group {
+                    // A picker in a toolbar shows only its arrows; a menu shows the choice.
+                    Menu(session.model.rawValue) {
+                        Picker("CPU", selection: $session.model) {
+                            ForEach(CPUModel.allCases) { model in Text(model.rawValue).tag(model) }
+                        }.pickerStyle(.inline).labelsHidden()
+                    }.help("CPU")
+                    Menu(session.machine.rawValue) {
+                        Picker("Machine", selection: $session.machine) {
+                            ForEach(MachineType.allCases) { machine in Text(machine.rawValue).tag(machine) }
+                        }.pickerStyle(.inline).labelsHidden()
+                    }.help("Machine")
+                    Button(session.romURL?.lastPathComponent ?? "ROM…") {
+                        if let url = session.choose("Choose a 64 or 128 KiB NeXT ROM (Rev 3.x for the Turbo machines)", in: "Downloads") { session.romURL = url }
+                    }
+                    Button(session.hardDiskURL?.lastPathComponent ?? "Hard Disk…") {
+                        if let url = session.choose("Choose a hard disk image (it will be written to)", in: "Documents") { session.hardDiskURL = url }
+                    }
+                    Button(session.cdURL?.lastPathComponent ?? "CD Image…") {
+                        if let url = session.choose("Choose an installation image (read only)", in: "Downloads") { session.cdURL = url }
+                    }
+                    Button("Start") { session.start() }.disabled(session.romURL == nil)
+                    Button(session.running ? "Pause" : "Resume") { session.togglePause() }
+                    Button("Reset") { session.reset() }
+                    Toggle("Real speed", isOn: $session.limitsSpeed).toggleStyle(.checkbox)
+                }
+                .controlSize(.small)
+            }
+        }
+        .focusedSceneObject(session)
         .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
 }
+

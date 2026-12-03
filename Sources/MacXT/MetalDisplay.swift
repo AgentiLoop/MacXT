@@ -157,6 +157,16 @@ final class GuestView: MTKView {
         if let window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
                                                    name: NSWindow.didResignKeyNotification, object: window)
+            // Once the window has its toolbar: its content takes the guest screen's size
+            // and keeps that shape when resized, so the picture fills it. SwiftUI lets the
+            // content reach under the toolbar, where the shape would include the toolbar.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                let size = NSSize(width: NeXTBus.videoWidth, height: NeXTBus.videoHeight)
+                window.styleMask.remove(.fullSizeContentView)
+                window.contentAspectRatio = size
+                window.setContentSize(size)
+            }
         }
     }
 
