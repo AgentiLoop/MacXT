@@ -390,5 +390,27 @@ DMA CSR (`$02000110`) for COMPLETE, and BMAP `$020C0034` bit 29. Each poll has a
 so the transmit never completes; that is the next blocker. NeXTSTEP still does not
 boot.
 
+Cycle 25 (`4e944d8`) makes **Ethernet DMA move data** (Previous `dma.c` 796–900,
+`ethernet.c` 309–586 and 728–746).
+- Out of reset, the controller runs an I/O pass every 500 µs, or every 40 µs while
+  receiving. Device time is counted as about 5 instructions per µs, a rough 25 MHz
+  approximation.
+- The transmit channel reads main memory up to its limit. A limit flagged
+  end-of-packet sends the frame, minus 15 trailing buffer bytes, as Previous does.
+- With loopback on (transmit-mode bit 1 clear, and on the 68040 the thin-wire
+  transceiver selected in BMAP), the frame passes the receive address filter. The
+  receive channel writes it to memory, padded to at least 64 bytes with CRC space,
+  then raises packet-OK and transmitted-packet-received.
+- Without loopback the transmit reports 16 collisions. There is no external network.
+- Channel COMPLETE, chaining and the DMA interrupts (`$10000000`/`$08000000`) work as
+  in `dma_enet_interrupt`. Non-RAM addresses set the bus-exception bit.
+- BMAP `$020C0034` now reads with ILBC (bit 28) clear. Writing bits 31 and 28 together
+  selects twisted pair.
+
+Rev 2.5 v66 on the 68040 now passes the Ethernet test and stops after 48,142,315
+instructions at PC `$010038AC`, writing `$02112010`. That is the mirror of the
+optical-disk controller flag register `$02012010` (`ioMemTabNEXT.c` 230–246), and it
+is the next blocker. NeXTSTEP still does not boot.
+
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
