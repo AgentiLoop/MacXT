@@ -2,6 +2,23 @@
 
 Native macOS NeXT emulator under construction. **NeXTSTEP does not boot yet.**
 
+### Shared CPU update (cycle 43)
+
+M68K commit `6dc2ae0` corrects MC68040 floating-point branch T0 tracing:
+FBcc traces when taken even when its target equals fall-through, and FDBcc
+traces on every successful completion, including a true predicate or expired
+counter. This completes existing instruction behavior; it does not add a new
+opcode or machine-specific implementation. Earlier-model behavior is unchanged.
+Reference: NXP-hosted MC68040UM section 8.2.6, page 8-10, retrieved this cycle.
+Earlier citation markers in the session were invalid; the final retrieval
+confirmed the table's FBcc (taken) and FDBcc (always) entries.
+
+Two regressions reproduced 84 issues before the fix; all 241 M68K tests now
+pass. Both packages build, and all 122 external-enabled MacXT tests pass.
+The boot diagnostic still reports target 1/LUN 0 pending and two returning
+timeout callbacks at 150 million instructions. This CPU fix is not demonstrated
+to be the boot blocker. Metal and custom guest display modes are unchanged.
+
 ### Current boot investigation (cycle 42)
 
 The 150-million-instruction diagnostic now checks the outer wait as well as the
