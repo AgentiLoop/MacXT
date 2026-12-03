@@ -327,3 +327,18 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     #expect(try bus.readLong(at: 0x0200_7000) & 0x2000_0000 == 0)
     #expect(throws: (any Error).self) { try bus.readByte(at: 0x0201_6002) }
 }
+
+// Previous sysReg.c 690–700: a 20-bit microsecond count latched by reading byte 0.
+@Test func eventCounterCountsMicroseconds() throws {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    var bus = try NeXTBus(rom: rom, model: .m68040)
+    try bus.writeByte(0, at: 0x0211_A000) // restart through the mirror
+    for _ in 0..<(300 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    let count = try bus.readLong(at: 0x0201_A004)
+    #expect((299...301).contains(count))
+    for _ in 0..<(10 * NeXTBus.instructionsPerMicrosecond) { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0201_A003) == UInt8(truncatingIfNeeded: count)) // still the latch
+    try bus.writeByte(0x5A, at: 0x0201_A002)
+    #expect(try bus.readByte(at: 0x0201_A002) == 0x5A)
+}

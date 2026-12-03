@@ -14,6 +14,12 @@ struct BoardRegisters {
     private var hardclock = Hardclock()
     // Device time in microseconds, advanced by the bus.
     private var microseconds: UInt64 = 0
+    // Event counter at $0201A000, repeating every 4 bytes through $0201BFFF (Previous
+    // sysReg.c 690–700, ioMemTabNEXT.c 309–312): reading byte 0 latches the 20-bit
+    // microsecond count into all four bytes, writing byte 0 restarts the count, and
+    // bytes 1–3 read back the latch or what was written to them.
+    private var eventCounter = [UInt8](repeating: 0, count: 4)
+    private var eventCounterStart: UInt64 = 0
     private var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
     private var rtc = RTCSerial()
@@ -90,6 +96,7 @@ struct BoardRegisters {
             || ESP.register(address) != nil
             || Ethernet.register(address) != nil
             || Hardclock.register(address) != nil
+            || (0x0201_A000..<0x0201_C000).contains(address)
             || (model == .m68040 && ((0x020C_0000..<0x020C_0040).contains(address)
                 || (0x820C_0000..<0x820C_0040).contains(address)))
     }
@@ -117,6 +124,14 @@ struct BoardRegisters {
             return try esp.readByte(at: address, interrupts: &interruptStatus)
         }
         if Ethernet.register(address) != nil { return ethernet.readByte(at: address) }
+        if (0x0201_A000..<0x0201_C000).contains(address) {
+            let lane = Int(address & 3)
+            if lane == 0 {
+                let count = UInt32(truncatingIfNeeded: microseconds - eventCounterStart) & 0xF_FFFF
+                eventCounter = (0..<4).map { UInt8(truncatingIfNeeded: count >> (24 - 8 * $0)) }
+            }
+            return eventCounter[lane]
+        }
         if let register = Hardclock.register(address) {
             return hardclock.readByte(register, now: microseconds, interrupts: &interruptStatus)
         }
@@ -165,6 +180,11 @@ struct BoardRegisters {
         }
         if Ethernet.register(address) != nil {
             ethernet.writeByte(value, at: address, interrupts: &interruptStatus)
+            return
+        }
+        if (0x0201_A000..<0x0201_C000).contains(address) {
+            eventCounter[Int(address & 3)] = value
+            if address & 3 == 0 { eventCounterStart = microseconds }
             return
         }
         if let register = Hardclock.register(address) {
