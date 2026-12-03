@@ -45,12 +45,14 @@ func diskBootExecutionDiagnostic() throws {
             if machine.cpu.isStopped { break }
         }
     } catch MachineError.unmapped(let address, let write) {
-        // Current measured boundary: floppy FIFO commands remain unsupported
-        // after CCR initialization. This is not a successful OS boot.
+        // Current measured boundary: SPECIFY ($03) follows CONFIGURE ($13).
+        // The shared FIFO-write routine has the same PC; check D2 to distinguish it.
         print("Unmapped disk boot access: $\(String(address, radix: 16)), write=\(write)")
-        print("Boundary instruction: $\(String(try machine.bus.readWord(at: machine.cpu.programCounter), radix: 16))")
+        let instruction = try machine.bus.readWord(at: machine.cpu.programCounter)
+        print("Boundary instruction: $\(String(instruction, radix: 16))")
         print("FIFO boundary CPU: \(machine.cpu.registerSnapshot)")
         reachedBoundary = address == 0x0201_4105 && write && machine.cpu.programCounter == 0x0408_1E44
+            && instruction == 0x1142 && machine.cpu.registerSnapshot.data[2] & 0xFF == 3
         #expect(reachedBoundary)
     } catch {
         Issue.record("Unexpected disk boot failure: \(error)")
