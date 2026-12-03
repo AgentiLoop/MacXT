@@ -38,6 +38,9 @@ struct BoardRegisters {
     // write selects the 82077 instead of SCSI for DMA on non-68030 boards; no DMA
     // transfer runs, so the selection is not stored.
     private var floppyMainStatus: UInt8 = 0
+    private var floppyDOR: UInt8 = 0
+    private var floppyInterrupt = false
+    private var floppyPollDeadline: UInt64?
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
 
@@ -122,16 +125,19 @@ struct BoardRegisters {
             if isCube030 { throw NeXTBusError(address: address, write: false) }
             // Cold, disconnected non-turbo controller probe. Reference: Previous
             // src/floppy.c floppy_sra_read and FLP_*_Read (retrieved this cycle).
-            // Command execution and writable control state remain unsupported.
+            // Command execution remains unsupported.
             switch register {
-            case 0: return 0x02 // inactive status A, write-protect input deasserted
+            case 0: return floppyInterrupt ? 0x82 : 0x02
             case 1: return 0xC0 // status B fixed high bits
-            case 2, 7: return 0 // cold DOR and digital input
+            case 2: return floppyDOR & 0x0F // no connected motors
+            case 7: return 0 // digital input
             case 3: return 0x03 // non-turbo reserved-register identity
             case 4: return floppyMainStatus
             case 5:
                 // Empty FIFO reads return zero and leave the controller ready.
                 floppyMainStatus = 0x80
+                floppyInterrupt = false
+                interruptStatus &= ~0x80
                 return 0
             case 6: return 0x41
             default: throw MachineError.unmapped(address, write: false)
@@ -185,10 +191,24 @@ struct BoardRegisters {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
         if let register = Self.floppyRegister(address) {
             if register == 8 {
-                // Reset and eject (bits $20/$80) have nothing to act on without a drive.
+                if value & 0x20 != 0 { resetFloppy() }
+                // Eject has nothing to act on without a drive.
                 return
             }
             if isCube030 { throw NeXTBusError(address: address, write: true) }
+            if register == 2 {
+                // Previous floppy_dor_write/start/stop: only a RESET_N edge
+                // starts or cancels the single delayed poll interrupt.
+                let changed = floppyDOR ^ value
+                floppyDOR = value
+                if changed & 4 != 0 {
+                    floppyInterrupt = false
+                    interruptStatus &= ~0x80
+                    floppyPollDeadline = value & 4 != 0 ? microseconds + 1_000_000 : nil
+                    if value & 4 != 0 { floppyMainStatus = (floppyMainStatus & ~0x40) | 0x80 }
+                }
+                return
+            }
             throw MachineError.unmapped(address, write: true)
         }
         if ESP.register(address) != nil {
@@ -311,6 +331,12 @@ struct BoardRegisters {
     /// One microsecond of device time.
     mutating func advanceMicrosecond() {
         microseconds += 1
+        if let deadline = floppyPollDeadline, microseconds >= deadline {
+            floppyPollDeadline = nil
+            floppyMainStatus = (floppyMainStatus & ~0x0F) | 0x80
+            floppyInterrupt = true
+            interruptStatus |= 0x80
+        }
         hardclock.advance(now: microseconds, interrupts: &interruptStatus)
     }
 
@@ -321,7 +347,16 @@ struct BoardRegisters {
         return try ethernet.io(loopback: loopback, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
+    private mutating func resetFloppy() {
+        // Previous floppy_reset preserves MSR but clears DOR and cancels polling.
+        floppyDOR = 0
+        floppyPollDeadline = nil
+        floppyInterrupt = false
+        interruptStatus &= ~0x80
+    }
+
     mutating func reset() {
+        resetFloppy()
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
         brightness = [UInt8](repeating: 0, count: 4)
