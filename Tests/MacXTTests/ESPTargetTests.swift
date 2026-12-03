@@ -202,7 +202,8 @@ func espTargetROMDiagnostic(disk: Bool) throws {
     var noDisk = false
     var enteredRAM = false
     do {
-        for _ in 0..<100_000_000 {
+        // Absent IDs now consume their programmed selection timeout.
+        for _ in 0..<(disk ? 100_000_000 : 600_000_000) {
             let pc = machine.cpu.programCounter
             if pc == 0x0100_AF7C {
                 let pointer = machine.cpu.registerSnapshot.address[0]
@@ -240,7 +241,7 @@ func espTargetROMDiagnostic(disk: Bool) throws {
                     print("DMA ESP complete next=$\(String(next, radix: 16)), status=$\(String(status, radix: 16))")
                 }
             }
-            if machine.cpu.isStopped { break }
+            if machine.cpu.isStopped || (!disk && noDisk) { break }
         }
     } catch ESP.Unsupported.command(let command) {
         print("Attached ROM stopped at \(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16)), ESP=$\(String(command, radix: 16))")
