@@ -506,14 +506,51 @@ file reads for both supplied images:
 Both begin with `dlV3`; offset 32,768 begins `FE ED FA CE`, not an ISO9660 PVD.
 The media were read without mounting or modifying them.
 
-**Integration boundary:** ESP still has no attached target, so this does not change
-ROM boot behavior. Next connect the target to ESP selection/data/status/message
-phases, SCSI DMA and explicit image attachment, then probe the ROM. M68K was not
-changed: this step supplies machine I/O, not a demonstrated missing CPU instruction.
-NeXTSTEP boot and custom guest display modes remain unverified.
+**Cycle 29 integration boundary (superseded below):** ESP had no attached target,
+so that cycle did not change ROM boot behavior. M68K was not changed: this supplies
+machine I/O, not a demonstrated missing CPU instruction.
 
+### Cycle 30 — ESP PIO target attachment
 
+An optional `scsiTarget` initializer argument now connects a read-only image at
+SCSI ID 0 through `NeXTMachine`, `NeXTBus` and `BoardRegisters` to ESP. The default
+remains an empty bus; the GUI and CLI do not yet offer media selection. Initiator
+ID 0 cannot select itself. The PIO subset implements selection with/without ATN,
+IDENTIFY LUN handling, one-byte DATA IN transfers, status plus COMMAND COMPLETE,
+message acceptance/disconnection, and interrupt acknowledgement/command queuing.
+Reset discards the active reply without detaching the image; bus and machine
+reset also clear pending target sense. DMA transfer commands explicitly throw.
 
+Behavioral reference: Previous `src/esp.c` selection (718–770), PIO transfer
+(797–821), completion (884–904) and message acceptance (908–912). This is not
+hardware-conformance evidence. MacXT raises interrupts immediately and explicitly
+reports bus service for each PIO byte. Full FIFO transfers and invalid phases
+report illegal-command errors rather than corrupting or silently consuming data;
+unsupported IDENTIFY messages stop with a diagnostic. Bus reset also flushes the
+FIFO here. These are bounded emulator behaviors, not a claim of exact parity.
+
+`ESPTargetTests.swift` covers mapped-register reads on all four CPU adapters,
+68040 register mirroring, interrupts, command queuing, FIFO capacity, status/sense,
+IDENTIFY LUNs, absent/self IDs and reset retention. With `MACXT_SCSI_MEDIA` set,
+blocks 0, 16 and the final block of both supplied images matched direct file reads
+through the ESP PIO path. Images are only opened for reading.
+
+The opt-in `espTargetROMDiagnostic` takes both `MACXT_DIAG_ROM` and
+`MACXT_SCSI_MEDIA`. With the supplied v66 ROM and `user.iso` attached as a CD-ROM,
+it stopped at **63,202,769 instructions**, **PC $0100AC88**, on unsupported ESP
+**$90 (DMA transfer information)**. The test asserts this current boundary, not
+successful boot. A subsequent full-suite run reached the same PC/command at
+63,559,288 instructions; the instruction count is not invariant. Update the test
+when DMA support advances beyond that command. The full suite passed all 94 tests
+with both external-ROM diagnostics and media tests enabled; all 28 CLI checks
+also passed.
+
+Next: implement SCSI DMA and explicit GUI/CLI media attachment, then repeat the
+ROM probe. NeXTSTEP has not booted. Writable storage, host input and custom guest
+display modes remain unfinished. No M68K source was changed in this cycle: the
+measured blocker is MacXT's ESP DMA command, not a demonstrated CPU instruction
+failure. The package dependency is `../M68K`, not `../M64K`. CPU semantic coverage
+beyond the observed execution path is not established by this test.
 
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
