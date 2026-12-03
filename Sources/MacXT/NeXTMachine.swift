@@ -13,7 +13,7 @@ enum MachineError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .invalidROM(let size): return "Expected a 128 KiB non-turbo ROM; received \(size) bytes."
+        case .invalidROM(let size): return "Expected a 64 or 128 KiB non-turbo ROM; received \(size) bytes."
         case .unmapped(let address, let write):
             return String(format: "Unimplemented %@ at $%08X", write ? "write" : "read", address)
         case .readOnly(let address): return String(format: "ROM write at $%08X", address)
@@ -33,8 +33,9 @@ struct NeXTBus: M68KBus {
     var video = [UInt8](repeating: 0, count: 256 * 1024)
 
     init(rom: Data) throws {
-        guard rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
-        self.rom = Array(rom)
+        guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
+        // A 64 KiB image occupies the lower half of the allocated ROM aperture.
+        self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
     }
 
     func readByte(at address: UInt32) throws -> UInt8 {
