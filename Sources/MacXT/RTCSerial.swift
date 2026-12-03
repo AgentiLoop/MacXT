@@ -16,8 +16,35 @@ import Foundation
 /// - The chip's interrupt pin is not connected (Previous). The alarm, periodic interrupt,
 ///   watchdog and power sense are latched without effect.
 struct RTCSerial {
-    // Blank volatile backing is an emulator default, not factory NeXT configuration.
+    // Standalone chip tests start blank; a machine supplies its ROM for cold-start defaults.
+    // RAM remains volatile between sessions, but reset preserves guest writes.
     private var ram = [UInt8](repeating: 0, count: 32)
+
+    /// Previous rtcnvram.c nvram_init/mon/nvram.h: non-turbo monochrome, four
+    /// 16 MiB page-mode banks, old RTC, CPU-board console, SCSI boot.
+    /// Keep verbose power-on tests enabled rather than bypassing device diagnostics.
+    init(rom: [UInt8]? = nil) {
+        guard let rom else { return }
+        precondition(rom.count >= 14)
+        ram[0] = 0x94 // reset signature 9, allow eject
+        ram[1] = 0x0F
+        ram[2] = 0x40 // brightness 61, volume zero
+        ram.replaceSubrange(4..<10, with: rom[8..<14])
+        ram[10] = 0xFB
+        ram[11] = 0x6D // parity flags + four 3-bit SIMM codes of 5
+        ram[14] = 0x0B // power-on, extended SCSI and verbose tests; no loop
+        ram[17] = 0x20 // preferred console slot zero, old clock chip
+        ram[18] = 0x73 // "sd", followed by ten NUL bytes
+        ram[19] = 0x64
+        var sum: UInt32 = 0
+        for index in stride(from: 0, to: 30, by: 2) {
+            sum += UInt32(ram[index]) << 8 | UInt32(ram[index + 1])
+            sum = (sum & 0xFFFF) + (sum >> 16)
+        }
+        let checksum = UInt16(truncatingIfNeeded: ~sum)
+        ram[30] = UInt8(checksum >> 8)
+        ram[31] = UInt8(truncatingIfNeeded: checksum)
+    }
     private var command: UInt8 = 0
     private var bits = 0
     private var value: UInt8 = 0
