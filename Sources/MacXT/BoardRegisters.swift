@@ -196,6 +196,12 @@ struct BoardRegisters {
                 return
             }
             if isCube030 { throw NeXTBusError(address: address, write: true) }
+            if register == 7 {
+                // Previous FLP_Configuration_Write stores CCR independently of DIR.
+                // No rate-dependent transfers exist without a drive, so no latch is
+                // needed yet. Unlike DSR, bit 7 does not trigger software reset.
+                return
+            }
             if register == 4 {
                 // Previous FLP_DataRate_Write: software reset restarts polling
                 // on every write, without changing DOR. Reads still expose MSR.
