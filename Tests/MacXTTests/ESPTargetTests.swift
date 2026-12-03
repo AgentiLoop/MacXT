@@ -14,7 +14,7 @@ private struct PIOHost {
     let base: UInt32
 
     init(target: SCSITarget, model: CPUModel = .m68040) throws {
-        bus = try NeXTBus(rom: targetROM(), model: model, scsiTarget: target)
+        bus = try NeXTBus(rom: targetROM(), model: model, scsiTargets: [0: target])
         base = model == .m68040 ? 0x0211_4000 : 0x0201_4000
         try write(8, 7) // initiator ID 7, image at ID 0
         try write(0x20, 0x20)
@@ -158,7 +158,7 @@ func espTargetPIOReadAndCompletion(model: CPUModel) throws {
     try host.acknowledge(0x40)
     let sense = try host.execute([3, 0, 0, 0, 18, 0], count: 18)
     #expect(sense[2] == 0 && sense[12] == 0)
-    let machine = try NeXTMachine(rom: targetROM(), model: .m68040, scsiTarget: target)
+    let machine = try NeXTMachine(rom: targetROM(), model: .m68040, scsiTargets: [0: target])
     try machine.reset()
     host.bus = machine.bus
     try host.write(8, 7)
@@ -192,7 +192,7 @@ func espTargetROMDiagnostic(disk: Bool) throws {
     let target = try SCSITarget(url: URL(fileURLWithPath: env["MACXT_SCSI_MEDIA"]!)
         .appendingPathComponent("user.iso"), medium: disk ? .disk : .cdROM)
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: env["MACXT_DIAG_ROM"]!)),
-                                 model: .m68040, scsiTarget: target)
+                                 model: .m68040, scsiTargets: [0: target])
     var reachedDMA = false
     var completedDMA = false
     var dmaStart: UInt32 = 0

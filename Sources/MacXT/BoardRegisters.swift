@@ -76,10 +76,10 @@ struct BoardRegisters {
         return pending & 1 != 0 ? 1 : 0
     }
 
-    init(model: CPUModel, rom: [UInt8]? = nil, scsiTarget: SCSITarget? = nil) {
+    init(model: CPUModel, rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:]) {
         self.model = model
         rtc = RTCSerial(rom: rom)
-        esp = ESP(is53C90A: model == .m68040, target: scsiTarget)
+        esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
     }
 
     private var systemControl1: UInt32 {
@@ -414,7 +414,14 @@ struct BoardRegisters {
     /// One SCSI DMA burst per instruction: bounded scheduling, not cycle accuracy.
     mutating func scsiIO(ram: inout [UInt8]) throws {
         if esp.takeDMAFlush() { try dma.scsiFlush(ram: &ram, interrupts: &interruptStatus) }
-        let filled = try dma.scsiReceive(nextByte: { esp.dmaByte() }, ram: &ram, interrupts: &interruptStatus)
+        var filled = false
+        if esp.dmaWrites {
+            if esp.dmaWritePrologue() {
+                filled = try dma.scsiSend(accept: { esp.dmaAccept($0) }, ram: ram, interrupts: &interruptStatus)
+            }
+        } else {
+            filled = try dma.scsiReceive(nextByte: { esp.dmaByte() }, ram: &ram, interrupts: &interruptStatus)
+        }
         esp.dmaServiceComplete(filledBurst: filled, interrupts: &interruptStatus)
     }
 

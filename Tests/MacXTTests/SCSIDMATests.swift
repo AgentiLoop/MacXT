@@ -10,7 +10,7 @@ private struct DMAHost {
     init(target: SCSITarget, model: CPUModel = .m68040) throws {
         var rom = Data(repeating: 0, count: 128 * 1024)
         rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
-        bus = try NeXTBus(rom: rom, model: model, scsiTarget: target)
+        bus = try NeXTBus(rom: rom, model: model, scsiTargets: [0: target])
         base = model == .m68040 ? 0x0211_4000 : 0x0201_4000
         try write(8, 7)
         try bus.writeLong(0x0400_1000, at: 0x0200_7800)

@@ -10,7 +10,7 @@ func diskBootExecutionDiagnostic() throws {
     let rom = try #require(env["MACXT_DIAG_ROM"])
     let media = try #require(env["MACXT_SCSI_MEDIA"])
     let target = try SCSITarget(url: URL(fileURLWithPath: media).appendingPathComponent("user.iso"), medium: .disk)
-    let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040, scsiTarget: target)
+    let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040, scsiTargets: [0: target])
     var enteredLoader = false
     var enteredLowRAM = false
     var bootingSCSI = false

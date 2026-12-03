@@ -33,19 +33,19 @@ func guestKernelLog(_ machine: NeXTMachine) -> String {
     return String(decoding: ram[0x3FF_E10C..<0x3FF_F10C].prefix { $0 != 0 }, as: UTF8.self)
 }
 
-/// Opt-in: boots the supplied v66 ROM from the NeXTSTEP 3.3 user.iso attached as a disk
-/// and works through the installer's questions with key presses, as far as the emulator
-/// currently gets. Run it in a release build
-/// (`swift test -c release -Xswiftc -enable-testing`); a debug build takes many minutes.
-/// MACXT_BOOT_SCREEN names a PNG file to receive the final screen.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BOOT_DIAG"] != nil))
-func installerWalkthrough() throws {
-    let env = ProcessInfo.processInfo.environment
-    let rom = try #require(env["MACXT_DIAG_ROM"])
-    let media = try #require(env["MACXT_SCSI_MEDIA"])
-    let target = try SCSITarget(url: URL(fileURLWithPath: media).appendingPathComponent("user.iso"), medium: .disk)
-    let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040, scsiTarget: target)
-    var failure: String?
+/// Runs a machine for the installer tests: advances it, watches the screen and types.
+private final class GuestDriver {
+    let machine: NeXTMachine
+    private(set) var failure: String?
+
+    /// The v66 ROM with NeXTSTEP 3.3 user.iso as a read-only disk at SCSI ID 0, the way
+    /// the ROM boots it, and a writable hard disk image at ID 1.
+    init(rom: String, media: String, hardDisk: URL) throws {
+        let source = try SCSITarget(url: URL(fileURLWithPath: media).appendingPathComponent("user.iso"), medium: .disk)
+        machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
+                                  scsiTargets: [0: source, 1: SCSITarget(writableDisk: hardDisk)])
+    }
+
     func advance(_ count: Int) {
         let end = machine.instructions + count
         while machine.instructions < end, failure == nil {
@@ -54,6 +54,7 @@ func installerWalkthrough() throws {
             if machine.instructions == before && failure == nil { failure = "CPU stopped" }
         }
     }
+
     /// Looks at the screen every 20 million instructions until `text` is on it.
     func reaches(_ text: String, within limit: Int) throws -> Bool {
         let end = machine.instructions + limit
@@ -63,27 +64,91 @@ func installerWalkthrough() throws {
         }
         return false
     }
-    /// Holds a key for 80 ms of guest time, then leaves it up for as long.
-    func press(_ keycode: UInt8) throws {
-        try machine.bus.key(keycode, down: true)
-        advance(500_000)
-        try machine.bus.key(keycode, down: false)
-        advance(500_000)
+
+    /// Types one line. Each key is held for 80 ms of guest time and left up for as long.
+    func enter(_ keycodes: UInt8...) throws {
+        for keycode in keycodes + [0x2A] {
+            try machine.bus.key(keycode, down: true)
+            advance(500_000)
+            try machine.bus.key(keycode, down: false)
+            advance(500_000)
+        }
     }
-    defer {
-        print("Installer walkthrough: \(machine.instructions) instructions, PC=$\(String(machine.cpu.programCounter, radix: 16)), failure=\(failure ?? "none")")
-        let screen = (try? guestScreenText(machine, savingTo: env["MACXT_BOOT_SCREEN"])) ?? []
+
+    /// Answers the installer's questions up to "Ready to install NEXTSTEP" on the hard
+    /// disk at target 1. Key $4A is "1" and $4B is "2".
+    func chooseHardDisk() throws {
+        // The language prompt appeared after about 200 million instructions when this was written.
+        #expect(try reaches("Type 1 to use the English language", within: 400_000_000))
+        let log = guestKernelLog(machine)
+        #expect(log.contains("root on sd0") && !log.contains("errno"))
+        #expect(log.contains("MacXT   HARD DISK Rev 0001 as sd1 at sc0 target 1 lun 0"))
+        // English. The installer then proposes the startup disk, which is the installation
+        // image itself, so take the advanced options and pick the second disk in its list.
+        try enter(0x4A)
+        #expect(try reaches("Type 1 to install NEXTSTEP on this disk", within: 100_000_000))
+        try enter(0x4B)
+        #expect(try reaches("Type the number for the disk on which you want to install", within: 100_000_000))
+        try enter(0x4B)
+        #expect(try reaches("Ready to install NEXTSTEP", within: 100_000_000))
+    }
+
+    func report(_ label: String, screen path: String?) {
+        print("\(label): \(machine.instructions) instructions, PC=$\(String(machine.cpu.programCounter, radix: 16)), failure=\(failure ?? "none")")
+        let screen = (try? guestScreenText(machine, savingTo: path)) ?? []
         print("---- kernel log ----\n\(guestKernelLog(machine))---- screen ----\n\(screen.joined(separator: "\n"))")
     }
+}
 
-    // The language prompt appeared after about 200 million instructions when this was written.
-    #expect(try reaches("Type 1 to use the English language", within: 400_000_000))
-    #expect(guestKernelLog(machine).contains("root on sd0"))
-    #expect(!guestKernelLog(machine).contains("errno"))
+/// Creates an empty (sparse) hard disk image of `megabytes` at `url`, which must not exist.
+private func createHardDisk(at url: URL, megabytes: Int) throws {
+    try #require(FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil)
+                 && (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) == 0)
+    let handle = try FileHandle(forWritingTo: url)
+    try handle.truncate(atOffset: UInt64(megabytes) * 1024 * 1024)
+    try handle.close()
+}
 
-    // "1" and Return choose English; the installer then names the startup disk.
-    try press(0x4A)
-    try press(0x2A)
-    #expect(try reaches("Type 1 to install NEXTSTEP on this disk", within: 100_000_000))
-    #expect(failure == nil)
+/// Opt-in: boots the supplied v66 ROM from the NeXTSTEP 3.3 user.iso attached as a disk,
+/// with an empty temporary hard disk beside it, and answers the installer's questions by
+/// key presses up to its last confirmation. Run it in a release build
+/// (`swift test -c release -Xswiftc -enable-testing`); a debug build takes many minutes.
+/// MACXT_BOOT_SCREEN names a PNG file to receive the final screen.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BOOT_DIAG"] != nil))
+func installerWalkthrough() throws {
+    let env = ProcessInfo.processInfo.environment
+    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-\(UUID().uuidString).img")
+    try createHardDisk(at: disk, megabytes: 1024)
+    defer { try? FileManager.default.removeItem(at: disk) }
+    let guest = try GuestDriver(rom: #require(env["MACXT_DIAG_ROM"]), media: #require(env["MACXT_SCSI_MEDIA"]), hardDisk: disk)
+    defer { guest.report("Installer walkthrough", screen: env["MACXT_BOOT_SCREEN"]) }
+    try guest.chooseHardDisk()
+    #expect(guest.failure == nil)
+}
+
+/// Opt-in: the same walkthrough, then the installation itself. MACXT_INSTALL_DISK names
+/// the 1 GiB hard disk image to create; the file must not exist yet and is kept. The
+/// installer copies the essential system onto it (about 300 MB written, 1.65 billion
+/// instructions, under three minutes in a release build) and asks for a restart from the
+/// hard disk, which is where this test ends.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_INSTALL_DISK"] != nil))
+func installsEssentialsOntoHardDisk() throws {
+    let env = ProcessInfo.processInfo.environment
+    let disk = URL(fileURLWithPath: try #require(env["MACXT_INSTALL_DISK"]))
+    try #require(!FileManager.default.fileExists(atPath: disk.path), "MACXT_INSTALL_DISK must not exist yet")
+    try createHardDisk(at: disk, megabytes: 1024)
+    let guest = try GuestDriver(rom: #require(env["MACXT_DIAG_ROM"]), media: #require(env["MACXT_SCSI_MEDIA"]), hardDisk: disk)
+    defer { guest.report("Installation", screen: env["MACXT_BOOT_SCREEN"]) }
+    try guest.chooseHardDisk()
+    try guest.enter(0x4A)
+    #expect(try guest.reaches("Press Return to restart", within: 3_000_000_000))
+    #expect(guest.failure == nil)
+    // The installer has labelled the disk and built a file system on it.
+    let image = try FileHandle(forReadingFrom: disk)
+    let label = try #require(try image.read(upToCount: 64))
+    try image.close()
+    #expect(label.prefix(4) == Data("dlV3".utf8))
+    #expect(String(decoding: label[44..<63], as: UTF8.self) == "MacXT HARD DISK-512")
+    let allocated = try #require(try disk.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize)
+    #expect(allocated > 200 * 1024 * 1024)
 }

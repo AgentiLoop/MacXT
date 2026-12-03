@@ -44,7 +44,7 @@ struct MacXTEntry {
             let machine: NeXTMachine
             do {
                 machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model,
-                                         scsiTarget: target)
+                                         scsiTargets: target.map { [0: $0] } ?? [:])
             } catch {
                 print("ROM load failed: \(error)")
                 Foundation.exit(1)
