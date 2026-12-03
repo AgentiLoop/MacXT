@@ -1,11 +1,57 @@
-## Early alpha stage: the installer starts, but cannot be used yet.
+## Early alpha stage: the installer copies NeXTSTEP onto a hard disk image; the installed system does not start yet.
 
 # MacXT
 
-Native macOS NeXT emulator under construction. The NeXTSTEP 3.3 kernel now boots from
-the installation CD image in the headless test harness, and the installer answers key
-presses. **NeXTSTEP cannot be installed or used yet**: there is no writable disk, and
-the window app can neither attach media, pass keys through, nor run fast enough.
+Native macOS NeXT emulator under construction. In the headless test harness the
+NeXTSTEP 3.3 kernel boots from the installation CD image, the installer answers key
+presses and copies the essential system onto a writable hard disk image. **NeXTSTEP is
+not usable yet**: the installed disk does not start up on its own (see below), and the
+window app can neither attach media, pass keys through, nor run fast enough.
+
+### Writable SCSI hard disk (cycle 50)
+
+The SCSI bus now takes a device at each of IDs 0–6 (`scsiTargets:` on `NeXTMachine`),
+and `SCSITarget(writableDisk:)` attaches a hard disk whose 512-byte blocks are read and
+written in place in an image file. Only the tests attach one so far; the command-line
+probe and the window app still take a single read-only image.
+
+- **Target** (`Sources/MacXT/SCSITarget.swift`): WRITE(6)/WRITE(10), MODE SENSE(6) with
+  Previous's pages 1, 3, 4 and 0 and its guessed geometry (4 heads, 32 sectors),
+  START STOP UNIT and FORMAT UNIT without a defect list. Read-only images still answer
+  writes with DATA PROTECT. MODE SELECT, eject and other commands are refused with
+  ILLEGAL REQUEST.
+- **Controller** (`Sources/MacXT/ESP.swift`, `DMA.swift`): the DATA OUT phase for DMA
+  transfer information commands, through the board's DMA channel or, with DMA mode off,
+  the CPU-visible FIFO; transfer pad sends zeros. Transfer information without the DMA
+  bit fails explicitly in DATA OUT, as Previous aborts there.
+
+Reference: Previous `scsi.c`, `esp.c` (`esp_dma_read_memory`, `esp_transfer_done`) and
+`dma.c` (`dma_esp_read_memory`), fetched from the itomato/Previous mirror this cycle.
+This is reference-emulator evidence, not drive or chip documentation.
+
+Measured with the v66 ROM, `user.iso` at ID 0 and an empty 1 GiB image at ID 1:
+
+- The kernel reports `MacXT HARD DISK Rev 0001 as sd1 at sc0 target 1 lun 0`.
+- The installer's advanced options list both disks. With the second one chosen it
+  labels the disk, builds a file system and copies the essential system: about 33,000
+  WRITE commands and 300 MB, finished after 1.65 billion instructions (under three
+  minutes in a release build). It ends with "Press Return to restart the computer".
+
+```sh
+MACXT_INSTALL_DISK=/tmp/nextstep-hd.img MACXT_DIAG_ROM="$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
+MACXT_SCSI_MEDIA="$HOME/Downloads/NeXTSTEP33" \
+swift test -c release -Xswiftc -enable-testing --filter installsEssentialsOntoHardDisk
+```
+
+`MACXT_INSTALL_DISK` must name a file that does not exist; the test creates and keeps
+it. `installerWalkthrough` now stops at the installer's last confirmation, with a
+temporary hard disk.
+
+**Not done:** restarting from that hard disk. Booted with only the hard disk attached,
+the ROM loads its kernel (`root on sd0`), but startup then fails to check and mount
+`/dev/sd1a`: the disk was installed as the second disk and is now the first. The next
+step is to install with the hard disk as the first disk (ID 0) and have the ROM boot
+the installation image from a later ID.
 
 ### Keyboard input (cycle 49)
 
@@ -19,11 +65,9 @@ the power key, the keyboard-initiated reset (it fails explicitly) and the mouse.
 The opt-in test is now `installerWalkthrough`. At the language prompt it presses "1"
 and Return, and the installer moves on to "The startup disk in this computer is: SCSI
 Disk at target 0 ... Type 1 to install NEXTSTEP on this disk." (222 million
-instructions, about 21 seconds in a release build). The only disk it can offer is the
-read-only installation image itself, so the walkthrough stops there. Key codes come
-from Previous's `keymap.c`; this is reference-emulator evidence, as below.
-
-Next: a writable SCSI hard disk as a second target, then the window app.
+instructions, about 21 seconds in a release build). At that cycle the only disk it
+could offer was the read-only installation image itself. Key codes come from
+Previous's `keymap.c`; this is reference-emulator evidence, as below.
 
 ### Boot to the installer prompt (cycle 48)
 
