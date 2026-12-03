@@ -54,6 +54,18 @@ struct NeXTBus: M68KBus {
 
     var interruptLevel: Int { board.interruptLevel }
 
+    // Device time is counted in instructions. Assumption: about 5 instructions per
+    // microsecond, a rough 25 MHz 68030/68040 average, not a measured rate.
+    static let instructionsPerMicrosecond = 5
+    private var ethernetCountdown = 0
+
+    /// Advances device time by one instruction and runs device events that fall due.
+    mutating func tick() throws {
+        ethernetCountdown -= 1
+        guard ethernetCountdown <= 0 else { return }
+        ethernetCountdown = (try board.ethernetIO(ram: &ram) ?? 500) * Self.instructionsPerMicrosecond
+    }
+
     init(rom: Data, model: CPUModel = .m68040) throws {
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
@@ -314,6 +326,7 @@ final class NeXTMachine {
             if cpu.isStopped { break }
             try cpu.step(memory: &bus)
             instructions += 1
+            try bus.tick()
         }
     }
 }

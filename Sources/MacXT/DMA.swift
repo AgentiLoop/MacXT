@@ -3,12 +3,16 @@
 /// $02004000 + base. Reference: Previous src/dma.c 33–360 and src/ioMemTabNEXT.c 37–152
 /// (itomato mirror HEAD 3c34677); emulator evidence, not NeXT hardware documentation.
 /// The decode mask $1EFFF ignores address bit 12. Registers are 32-bit only ("writes MUST
-/// be 32-bit"); narrower accesses stay unmapped host diagnostics. No transfer runs: no
-/// device requests DMA yet, so COMPLETE never sets. Memory-to-memory transfers throw.
+/// be 32-bit"); narrower accesses stay unmapped host diagnostics. Only the Ethernet
+/// channels transfer (dma.c 796–900), to and from main memory. Memory-to-memory
+/// transfers throw.
 struct DMAController {
     enum Unsupported: Error, CustomStringConvertible {
-        case memoryToMemory
-        var description: String { "Unimplemented DMA memory-to-memory transfer" }
+        case memoryToMemory, unalignedEthernetReceive
+        var description: String {
+            self == .memoryToMemory ? "Unimplemented DMA memory-to-memory transfer"
+                : "Unimplemented unaligned Ethernet receive DMA buffer"
+        }
     }
 
     enum Register { case csr, saved(Int), current(Int), initial }
@@ -69,6 +73,78 @@ struct DMAController {
         case .initial: channels[channel].current[0] = value // No DMA buffers are modeled.
         case .csr: try writeCSR(value, channel: channel, interrupts: &interrupts)
         }
+    }
+
+    private static let ethernetTransmit = 7, ethernetReceive = 8
+    private static let enable: UInt32 = 0x0100_0000, singleUpdate: UInt32 = 0x0200_0000
+    private static let complete: UInt32 = 0x0800_0000, busException: UInt32 = 0x1000_0000
+    // Ethernet pointer flags, dma.c 796–798: end and beginning of packet.
+    private static let endOfPacket: UInt32 = 0x8000_0000, beginningOfPacket: UInt32 = 0x4000_0000
+
+    /// The RAM index of a DMA address, or nil where Previous's get_byte/put_byte would
+    /// bus-error. Only main memory is a DMA target here.
+    private static func ramIndex(_ address: UInt32, ram: [UInt8]) -> Int? {
+        let index = Int(address) - Int(NeXTBus.ramBase)
+        return ram.indices.contains(index) ? index : nil
+    }
+
+    /// dma_enet_interrupt: COMPLETE, then chain to start/stop or disable.
+    private mutating func ethernetInterrupt(_ channel: Int, interrupts: inout UInt32) {
+        channels[channel].csr |= Self.complete
+        if channels[channel].csr & Self.singleUpdate != 0 {
+            channels[channel].current[0] = channels[channel].current[2]
+            channels[channel].current[1] = channels[channel].current[3]
+            channels[channel].csr &= ~Self.singleUpdate
+        } else {
+            channels[channel].csr &= ~Self.enable
+        }
+        interrupts |= Self.layout[channel].interrupt
+    }
+
+    /// dma_enet_read_memory: appends next..limit (without its flag bits) to `buffer`,
+    /// up to 64 KiB. Nil when the channel is disabled; true when the limit carried EOP.
+    mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool? {
+        let channel = Self.ethernetTransmit
+        guard channels[channel].csr & Self.enable != 0 else { return nil }
+        if buffer.isEmpty { channels[channel].saved[0] = channels[channel].current[0] }
+        let limit = channels[channel].current[1] & ~(Self.endOfPacket | Self.beginningOfPacket)
+        while channels[channel].current[0] < limit && buffer.count < 0x1_0000 {
+            guard let index = Self.ramIndex(channels[channel].current[0], ram: ram) else {
+                channels[channel].csr = (channels[channel].csr & ~Self.enable) | Self.complete | Self.busException
+                break
+            }
+            buffer.append(ram[index])
+            channels[channel].current[0] += 1
+        }
+        let packetDone = channels[channel].current[1] & Self.endOfPacket != 0
+        ethernetInterrupt(channel, interrupts: &interrupts)
+        return packetDone
+    }
+
+    /// dma_enet_write_memory: stores `packet[position...]` from next up to limit and
+    /// advances `position`. Returns without effect when the channel is disabled.
+    mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool,
+                                  ram: inout [UInt8], interrupts: inout UInt32) throws {
+        let channel = Self.ethernetReceive
+        guard channels[channel].csr & Self.enable != 0 else { return }
+        if channels[channel].current[0] % 16 != 0 || channels[channel].current[1] % 16 != 0 {
+            throw Unsupported.unalignedEthernetReceive // Previous aborts here.
+        }
+        if position == 0 { channels[channel].saved[0] = channels[channel].current[0] }
+        while channels[channel].current[0] < channels[channel].current[1] && position < packet.count {
+            guard let index = Self.ramIndex(channels[channel].current[0], ram: ram) else {
+                channels[channel].csr = (channels[channel].csr & ~Self.enable) | Self.complete | Self.busException
+                break
+            }
+            ram[index] = packet[position]
+            position += 1
+            channels[channel].current[0] += 1
+        }
+        if position == packet.count {
+            channels[channel].saved[1] = channels[channel].current[0]
+            if endOfChain { channels[channel].current[0] |= Self.beginningOfPacket }
+        }
+        ethernetInterrupt(channel, interrupts: &interrupts)
     }
 
     /// DMA_Reset: every CSR clears; pointers keep their values.

@@ -23,6 +23,10 @@ struct BoardRegisters {
     private var dma = DMAController()
     private var esp: ESP
     private var ethernet = Ethernet()
+    // BMAP data register ($020C0034) bits 31 and 28 both set select the twisted-pair
+    // transceiver, both clear thin wire (Previous bmap.c 120–130). No twisted-pair
+    // network is attached, so that selection disconnects Ethernet loopback.
+    private var twistedPairSelected = false
     // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
     // decode mask $1E12F (Previous src/floppy.c 880–903, 1213–1355, ioMemTabNEXT.c
     // 272–282, itomato 3c34677). No floppy drive is connected. Bit $40 of a control
@@ -143,8 +147,9 @@ struct BoardRegisters {
             return 0 // motherboard occupies slot zero
         default:
             let offset = Int((address & 0x7FFF_FFFF) - 0x020C_0000)
-            // DATA_RW bit 29 reads high with no twisted-pair Ethernet connection.
-            return bmap[offset] | (offset == 0x34 ? 0x20 : 0)
+            // DATA_RW: heartbeat (bit 29) high and ILBC (bit 28) low with no twisted-pair
+            // Ethernet connection (bmap.c bmap_get).
+            return offset == 0x34 ? (bmap[offset] & ~0x30) | 0x20 : bmap[offset]
         }
     }
 
@@ -232,7 +237,12 @@ struct BoardRegisters {
         }
         // Writes to identification registers do not change their readback values.
         if address >= 0x020C_0000 {
-            bmap[Int((address & 0x7FFF_FFFF) - 0x020C_0000)] = value
+            let offset = Int((address & 0x7FFF_FFFF) - 0x020C_0000)
+            if offset == 0x34 && (value ^ bmap[offset]) & 0x90 != 0 {
+                if value & 0x90 == 0x90 { twistedPairSelected = true }
+                if value & 0x90 == 0 { twistedPairSelected = false }
+            }
+            bmap[offset] = value
         }
     }
 
@@ -252,6 +262,14 @@ struct BoardRegisters {
         return true
     }
 
+    /// One Ethernet I/O pass; microseconds until the next, or nil while held in reset.
+    mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
+        // enet_state: loopback unless TXMODE_DIS_LOOP is set or, on BMAP boards, the
+        // twisted-pair transceiver is selected; no external network exists.
+        let loopback = !(model == .m68040 && twistedPairSelected)
+        return try ethernet.io(loopback: loopback, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+    }
+
     mutating func reset() {
         bmap = [UInt8](repeating: 0, count: 64)
         memoryTiming = [UInt8](repeating: 0, count: 5)
@@ -266,6 +284,7 @@ struct BoardRegisters {
         scc.reset(interrupts: &interruptStatus)
         esp.reset(interrupts: &interruptStatus)
         ethernet.reset(interrupts: &interruptStatus)
+        twistedPairSelected = false
         interruptMask = 0
     }
 }

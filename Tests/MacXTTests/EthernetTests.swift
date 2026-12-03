@@ -38,3 +38,39 @@ private func ethernetROM() -> Data {
     try bus.writeByte(0x00, at: 0x0200_6001)
     #expect(try bus.readLong(at: 0x0200_7000) & 0x400 == 0)
 }
+
+// Previous enet_io / dma_enet_read_memory / dma_enet_write_memory with loopback.
+@Test func ethernetLoopbackMovesAFrameByDMA() throws {
+    var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
+    let frame: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + (0..<54).map { UInt8($0) }
+    for (index, byte) in frame.enumerated() { try bus.writeByte(byte, at: 0x0400_1000 + UInt32(index)) }
+    try bus.writeByte(0x02, at: 0x0200_6005)                 // receive broadcast/multicast
+    try bus.writeLong(0x0400_2000, at: 0x0200_4150)          // RX next
+    try bus.writeLong(0x0400_2100, at: 0x0200_4154)          // RX limit
+    try bus.writeLong(0x0001_0000, at: 0x0200_0150)          // RX enable
+    try bus.writeLong(0x0400_1000, at: 0x0200_4110)          // TX next
+    // Previous sends the DMA buffer minus 15 bytes (enet_io), so the buffer runs 15 past the frame.
+    try bus.writeLong(0x8400_1000 + UInt32(frame.count + 15), at: 0x0200_4114) // TX limit + EOP
+    try bus.writeLong(0x0001_0000, at: 0x0200_0110)          // TX enable
+    try bus.writeByte(0x00, at: 0x0200_6006)                 // leave reset
+    for _ in 0..<20_000 { try bus.tick() }
+    #expect(try bus.readLong(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
+    #expect(try bus.readLong(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
+    #expect(try bus.readLong(at: 0x0200_4140) == 0x0400_2000)               // RX saved next
+    #expect(try bus.readLong(at: 0x0200_4144) == 0x0400_2040)               // RX saved limit: 64 bytes
+    #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)                  // packet OK
+    #expect(try bus.readByte(at: 0x0200_6000) & 0x20 != 0)                  // TX received
+    for (index, byte) in frame.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x1800_0000 == 0x1800_0000) // both DMA interrupts
+}
+
+@Test func ethernetTransmitWithoutLoopbackCollides() throws {
+    var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
+    try bus.writeByte(0x02, at: 0x0200_6004)                 // disable loopback
+    try bus.writeLong(0x0400_1000, at: 0x0200_4110)
+    try bus.writeLong(0x8400_1040, at: 0x0200_4114)
+    try bus.writeLong(0x0001_0000, at: 0x0200_0110)
+    try bus.writeByte(0x00, at: 0x0200_6006)
+    for _ in 0..<5_000 { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0200_6000) & 0x02 != 0)  // 16 collisions
+}

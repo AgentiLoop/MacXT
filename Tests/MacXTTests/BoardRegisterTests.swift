@@ -31,16 +31,18 @@ private func boardTestROM() -> Data {
     for register in UInt32(0)..<16 {
         let address = 0x020C_0000 + register * 4
         let status: UInt32 = register == 13 ? 0x2000_0000 : 0
+        // DATA_RW reads heartbeat set and ILBC (bit 28) clear (Previous bmap.c bmap_get).
+        let visible = { (value: UInt32) in register == 13 ? value & ~0x3000_0000 | status : value }
         #expect(try bus.readLong(at: address) == status)
         try bus.writeLong(0x1234_5678, at: address)
-        #expect(try bus.readLong(at: address) == 0x1234_5678 | status)
+        #expect(try bus.readLong(at: address) == visible(0x1234_5678))
         #expect(try bus.readWord(at: address + 2) == 0x5678)
         try bus.writeByte(0xAB, at: address + 1)
-        #expect(try bus.readLong(at: address) == 0x12AB_5678 | status)
+        #expect(try bus.readLong(at: address) == visible(0x12AB_5678))
         try bus.writeWord(0xCDEF, at: address + 2)
-        #expect(try bus.readLong(at: address) == 0x12AB_CDEF | status)
+        #expect(try bus.readLong(at: address) == visible(0x12AB_CDEF))
         try bus.writeWord(0xFEDC, at: address)
-        #expect(try bus.readLong(at: address) == 0xFEDC_CDEF | status)
+        #expect(try bus.readLong(at: address) == visible(0xFEDC_CDEF))
     }
     // Ethernet is disconnected: heartbeat input cannot be cleared by a register write.
     try bus.writeLong(0, at: 0x020C_0034)
