@@ -6,9 +6,11 @@ import tempfile
 
 
 binary = Path(__file__).resolve().parents[1] / ".build/debug/MacXT"
+checks = 0
 
 
 def check(rom, model, extra, code, expected, trace_count=None):
+    global checks
     result = subprocess.run(
         [str(binary), "--probe-rom", str(rom), "--cpu", model, *extra],
         capture_output=True, text=True, timeout=30,
@@ -27,6 +29,7 @@ def check(rom, model, extra, code, expected, trace_count=None):
         assert len(re.findall(r"\bSR=\$[0-9A-F]{4}\b", result.stdout)) == 1, result.stdout
     else:
         assert not traces, result.stdout
+    checks += 1
 
 
 with tempfile.TemporaryDirectory(prefix="macxt-probe-") as directory:
@@ -60,4 +63,37 @@ with tempfile.TemporaryDirectory(prefix="macxt-probe-") as directory:
     check(root / "missing", "68030", [], 1, ["ROM load failed"])
     check(root / "loop", "68030", [], 3, ["100000 instructions"], 16)
 
-print("Passed 28 CLI checks: four CPUs, STOP/cap/fault, register snapshots, trace bounds, limits and load failure.")
+    # Guest TUR selection must reach the attached target, not just parse its path.
+    program = bytearray()
+    for register, value in [(8, 7), (4, 0), (2, 0x80), *[(2, 0)] * 6, (3, 0x42)]:
+        program += bytes.fromhex("13fc") + value.to_bytes(2, "big")
+        program += (0x02014000 + register).to_bytes(4, "big")
+    program += bytes.fromhex("7000 1039 02014006 4e72 2700")
+    rom = bytearray(64 * 1024)
+    rom[:8] = bytes.fromhex("04010000 00000100")
+    rom[0x100:0x100 + len(program)] = program
+    (root / "select").write_bytes(rom)
+    image = root / "image with spaces.iso"
+    image.write_bytes(bytes(range(256)) * 8)
+    original = image.read_bytes()
+    for model in ["68000", "68020", "68030", "68040"]:
+        for option, description in [("--scsi-disk", "disk, 4 blocks of 512 bytes"),
+                                    ("--scsi-cdrom", "CD-ROM, 1 blocks of 2048 bytes")]:
+            check(root / "select", model, [option, str(image)], 0,
+                  ["Read-only SCSI ID 0: " + description, "D0=$00000004"], 13)
+    check(root / "select", "68040", [], 0, ["D0=$00000000"], 13)
+    for option in ["--scsi-disk", "--scsi-cdrom"]:
+        check(root / "stop", "68040", [option], 1, ["requires an image path"])
+        check(root / "stop", "68040", [option, "--probe-limit", "1"], 1, ["requires an image path"])
+        check(root / "stop", "68040", [option, str(root / "absent")], 1, ["SCSI image load failed"])
+        check(root / "stop", "68040", [option, str(image), option, str(image)], 1, ["Specify only one"])
+    check(root / "stop", "68040", ["--scsi-disk", str(image), "--scsi-cdrom", str(image)],
+          1, ["Specify only one"])
+    for size in [0, 513]:
+        invalid = root / "invalid-image"
+        invalid.write_bytes(bytes(size))
+        for option in ["--scsi-disk", "--scsi-cdrom"]:
+            check(root / "stop", "68040", [option, str(invalid)], 1, ["SCSI image load failed"])
+    assert image.read_bytes() == original, "Probe modified the attached image"
+
+print(f"Passed {checks} CLI checks: CPUs, execution limits, traces, read-only media attachment and invalid options.")
