@@ -32,7 +32,7 @@ private func floppyROM() -> Data {
         }
     }
     #expect(try bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
-    for offset: UInt32 in [0, 1, 3, 5, 6, 7] {
+    for offset: UInt32 in [0, 1, 3, 5, 6] {
         #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: 0x0201_4100 + offset) }
     }
     try bus.writeByte(0xE0, at: 0x0201_4108)
@@ -147,6 +147,37 @@ func floppyAbsentOnCube030(model: CPUModel) throws {
     #expect(try bus.readByte(at: 0x0201_41D4) == 0x80)
     #expect(try bus.readByte(at: 0x0201_4102) == 0)
 }
+
+@Test func floppyCCRPreservesReadRegistersAndResetState() throws {
+    var bus = try NeXTBus(rom: floppyROM(), model: .m68040)
+    for address: UInt32 in [0x0201_4107, 0x0211_4107, 0x0201_41D7] {
+        for value: UInt8 in [0, 1, 2, 3, 0x80, 0xFF] {
+            try bus.writeByte(value, at: address)
+            #expect(try bus.readByte(at: address) == 0) // DIR, not CCR
+            #expect(try bus.readByte(at: 0x0201_4102) == 0)
+            #expect(try bus.readByte(at: 0x0201_4104) == 0)
+        }
+    }
+    var board = BoardRegisters(model: .m68040)
+    try board.writeByte(0x80, at: 0x0200_7803)
+    try board.writeByte(0xFF, at: 0x0201_4107)
+    for _ in 0..<1_000_000 { board.advanceMicrosecond() }
+    #expect(board.interruptLevel == 0) // CCR bit 7 is not DSR reset
+    try board.writeByte(0x0D, at: 0x0201_4102)
+    for _ in 0..<999_999 { board.advanceMicrosecond() }
+    try board.writeByte(0xFF, at: 0x0201_41D7)
+    board.advanceMicrosecond()
+    #expect(board.interruptLevel == 3) // pending deadline unchanged
+    try board.writeByte(0, at: 0x0201_4107)
+    #expect(board.interruptLevel == 3) // not acknowledged
+    #expect(try board.readByte(at: 0x0201_4102) == 0x0D)
+    #expect(try board.readByte(at: 0x0201_4104) == 0x80)
+    #expect(try board.readByte(at: 0x0201_4107) == 0)
+    #expect(try board.readByte(at: 0x0201_4105) == 0)
+    for _ in 0..<1_000_000 { board.advanceMicrosecond() }
+    #expect(board.interruptLevel == 0) // CCR did not schedule another poll
+}
+
 
 @Test func floppyDORExternalAndMachineReset() throws {
     var board = BoardRegisters(model: .m68040)
