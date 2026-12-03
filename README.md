@@ -3,9 +3,27 @@
 # MacXT
 
 Native macOS NeXT emulator under construction. The NeXTSTEP 3.3 kernel now boots from
-the installation CD image to the installer's language prompt in the headless test
-harness. **NeXTSTEP cannot be installed or used yet**: there is no keyboard input, no
-writable disk, and the window app can neither attach media nor run fast enough.
+the installation CD image in the headless test harness, and the installer answers key
+presses. **NeXTSTEP cannot be installed or used yet**: there is no writable disk, and
+the window app can neither attach media, pass keys through, nor run fast enough.
+
+### Keyboard input (cycle 49)
+
+`NeXTBus.key(_:modifiers:down:)` delivers a NeXT key code to the guest through the
+keyboard/mouse interface, the way Previous's `kms_keydown`/`kms_keyup` and
+`km_internal_poll` do (`Sources/MacXT/KMS.swift`): a record is received, with its
+level-3 interrupt, only while the interface is enabled and the guest polls the
+keyboard's address. The backquote-and-command combination raises the NMI. Not modelled:
+the power key, the keyboard-initiated reset (it fails explicitly) and the mouse.
+
+The opt-in test is now `installerWalkthrough`. At the language prompt it presses "1"
+and Return, and the installer moves on to "The startup disk in this computer is: SCSI
+Disk at target 0 ... Type 1 to install NEXTSTEP on this disk." (222 million
+instructions, about 21 seconds in a release build). The only disk it can offer is the
+read-only installation image itself, so the walkthrough stops there. Key codes come
+from Previous's `keymap.c`; this is reference-emulator evidence, as below.
+
+Next: a writable SCSI hard disk as a second target, then the window app.
 
 ### Boot to the installer prompt (cycle 48)
 
@@ -17,12 +35,12 @@ kernel log ends with `root on sd0` and no `errno` line. Reproduce with:
 ```sh
 MACXT_BOOT_DIAG=1 MACXT_DIAG_ROM="$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
 MACXT_SCSI_MEDIA="$HOME/Downloads/NeXTSTEP33" MACXT_BOOT_SCREEN=/tmp/prompt.png \
-swift test -c release -Xswiftc -enable-testing --filter bootsToInstallerLanguagePrompt
+swift test -c release -Xswiftc -enable-testing --filter installerWalkthrough
 ```
 
 The test (`Tests/MacXTTests/InstallerBootTests.swift`) reads the kernel message buffer
-from guest RAM and recognises the screen text with Vision. It then stops: nothing can
-type the answer.
+from guest RAM and recognises the screen text with Vision. (In cycle 48 it stopped at
+the prompt and was named `bootsToInstallerLanguagePrompt`.)
 
 What changed, each modelled on Previous with the device absent rather than emulated:
 
@@ -43,9 +61,6 @@ These files were fetched from the itomato/Previous GitHub mirror this cycle and 
 directly. They are reference-emulator evidence, not NeXT hardware documentation.
 The shared M68K fixes of cycles 46 and 47 are what remove the earlier
 "Load of /etc/mach_init, errno 14"; M68K is unchanged in this cycle.
-
-Next: keyboard input through the KMS interface, then a writable SCSI disk (DATA OUT),
-then media selection and speed in the window app.
 
 ### Shared CPU update (cycle 47)
 
@@ -510,9 +525,10 @@ boards:
   "no response" records.
 - Keyboard/mouse, sound-overrun and NMI interrupt bits.
 
-No host keyboard or mouse is connected yet. Enabling sound output or input, analog
-sound out, volume logic, CODEC input and the keyboard-reset key combination halt the
-host as unimplemented. Rev 2.5 v66 on the 68040 now runs 47,993,894 instructions and
+At that cycle no host keyboard or mouse was connected (a keyboard arrived in cycle 49),
+and analog sound out and volume logic halted the host (accepted since cycle 48).
+Enabling sound output or input, CODEC input and the keyboard-reset key combination
+still halt the host as unimplemented. Rev 2.5 v66 on the 68040 now runs 47,993,894 instructions and
 stops at PC `$01003214` reading `$02118001`. That is the 68040 mirror of the Z8530
 SCC channel A control register at `$02018001` (`ioMemTabNEXT.c` 290–295), the next
 blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
