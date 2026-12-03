@@ -2,8 +2,8 @@
 /// bytes at $02014020/$02014021, with an optional read-only target at SCSI ID 0.
 /// Reference: Previous src/esp.c, src/scsi.c 994–1009, includes/esp.h, includes/scsi.h
 /// and ioMemTabNEXT.c 248–269 (itomato mirror, decode mask $1E12F); emulator evidence,
-/// not NeXT hardware documentation. Previous delays interrupts by a few microseconds;
-/// here they are raised at once. PIO selection, one-byte transfer information and
+/// not NeXT hardware documentation. Absent-target selection uses the programmed
+/// timeout; other interrupts are immediate. PIO selection, one-byte transfer information and
 /// status/message completion follow esp.c's initiator path. DATA IN DMA is serviced
 /// by the board once per bus tick; DATA OUT and DMA selection remain unsupported.
 struct ESP {
@@ -43,6 +43,13 @@ struct ESP {
     private var dmaActive = false
     private var dmaDrainPending = false
     private var flushPending = false
+    private var selectionMicroseconds = 0
+
+    mutating func advanceMicrosecond(interrupts: inout UInt32) {
+        guard selectionMicroseconds > 0 else { return }
+        selectionMicroseconds -= 1
+        if selectionMicroseconds == 0 { raiseInterrupt(&interrupts) }
+    }
 
     mutating func takeDMAFlush() -> Bool {
         defer { flushPending = false }
@@ -103,8 +110,8 @@ struct ESP {
     private var interruptStatus: UInt8 = 0
     private var sequenceStep: UInt8 = 0
     private var configuration: UInt8 = 0
-    // Write-only registers (timeout, sync period/offset, clock conversion, test) only
-    // shape timing; their stored values have no modeled effect.
+    // Timeout and clock conversion schedule absent-target selection. Sync period,
+    // sync offset and test remain stored without transfer-timing effects.
     private var timing = [UInt8](repeating: 0, count: 5)
     // Previous returns the last byte written for clock conversion, test and, on the
     // 53C90A, configuration 2 (IoMem storage, not reset).
@@ -257,7 +264,9 @@ struct ESP {
                 phase = Self.phaseStatus
                 interruptStatus = Self.intDisconnect
                 clearCommand()
-                raiseInterrupt(&interrupts)
+                // Previous esp_select: fixed 20 MHz controller, truncated to microseconds.
+                selectionMicroseconds = Int(timing[0]) * 8192 * Int(timing[3]) / 20
+                if selectionMicroseconds == 0 { raiseInterrupt(&interrupts) }
                 return
             }
             guard value & 0x80 == 0 else { throw Unsupported.command(value) }
@@ -367,6 +376,7 @@ struct ESP {
     }
 
     private mutating func softReset() {
+        selectionMicroseconds = 0
         dmaActive = false
         dmaDrainPending = false
         flushPending = false
