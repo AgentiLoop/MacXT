@@ -119,3 +119,60 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     try bus.writeByte(0x02, at: 0x0210_E002)
     #expect(try bus.readByte(at: 0x0200_E002) == 0x02)
 }
+
+// Previous src/kms.c kms_keydown/kms_keyup/km_internal_poll.
+@Test func kmsHostKeyRecordsAndInterrupt() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeLong(.max, at: 0x0200_7800)
+    try bus.key(0x4A, down: true) // interface still in reset: nothing is received
+    #expect(try bus.readLong(at: 0x0200_E000) == 0)
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try bus.key(0x4A, down: true)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x00C0_0200)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x08)
+    #expect(bus.interruptLevel == 3)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1000_804A) // master, valid, key down
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    try bus.key(0x4A, down: false)
+    try bus.key(0x2A, modifiers: 0xFF, down: true) // unread record is overrun
+    #expect(try bus.readByte(at: 0x0200_E001) == 0xE0)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1000_FF2A)
+    try bus.writeByte(0x20, at: 0x0200_E001)
+    try bus.key(0x4A, modifiers: 0x02, down: false)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1000_82CA) // left shift, key up
+    try bus.key(0x58, down: true) // power key: not modeled
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+}
+
+@Test func kmsHostKeyFollowsPollMaskAndAddress() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0xC6, 0x2222_2220) // only device 2 is polled
+    try bus.key(0x39, down: true)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+    try command(&bus, 0xC5, 0x1000_0000) // user poll still returns the keyboard's record
+    #expect(try bus.readLong(at: 0x0200_E008) & 0x7000_0000 == 0x7000_0000)
+    try command(&bus, 0xC5, 0xEF02_0000) // move the keyboard to address 2
+    _ = try bus.readLong(at: 0x0200_E008)
+    try bus.writeByte(0x20, at: 0x0200_E001) // the poll responses overran each other
+    try bus.key(0x39, down: true)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1200_8039)
+    try command(&bus, 0xC6, 0x1234_5670) // device 2 in a later slot; the low nibble is not a slot
+    try bus.key(0x39, down: false)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1200_80B9)
+    try command(&bus, 0xC6, 0x1111_1112)
+    try bus.key(0x39, down: true)
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+}
+
+@Test func kmsHostMagicKeys() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeLong(.max, at: 0x0200_7800)
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    try bus.key(0x26, modifiers: 0x08, down: true) // backquote + left command
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x8000_0000)
+    #expect(bus.interruptLevel == 7)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0) // not delivered as a key record
+    #expect(throws: KMS.Unsupported.self) { try bus.key(0x25, modifiers: 0x28, down: true) }
+}
