@@ -43,14 +43,22 @@ no machine-specific implementation was added to that library.
 
 Local ROM probes on December 2, 2026:
 
-- 68040 Rev_2.5_v66: reset PC `$0100001E`; first instruction attempts a write to
-  `$020C0008` and stops before completing an instruction.
-- 68030 Rev_1.2: reset PC `$0000001E`; two instructions complete, then a read at
-  `$0200C800` stops execution at PC `$00000028`.
+- 68040 Rev_2.5_v66: now completes 1,026 instructions before an unimplemented write
+  at `$820C0020`, PC `$010007A0` (previously stopped on the first `$020C0008` write).
+- 68030 Rev_1.2: now completes seven instructions before an unimplemented SCR2 read
+  at `$0200D000`, PC `$0000003C` (previously stopped on Slot ID after two instructions).
 
-Next step: implement the relevant board-control/system registers with documented semantics
-and regression tests, then advance the real-ROM probes. Do not mask absent hardware with
-blanket zero reads. Still required: machine profiles, interrupts/timers/RTC, DMA, SCSI/CD
+`BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
+64-byte register bank with disconnected-Ethernet heartbeat readback. Byte, word and
+long accesses preserve big-endian lanes. Machine reset and guest RESET clear BMAP
+without clearing RAM/VRAM. The identity assumption is a non-turbo NeXTcube for 68040
+and NeXT Computer for 68030; experimental 68000/68020 reuse the latter identity.
+This is register storage, not DMA, networking, or memory-timing emulation.
+
+Next step: diagnose the 68040 high-address write (do not assume an alias without
+checking the instruction/CPU state), and implement SCR2 with its actual side effects.
+Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
+interrupts/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
 validation, timing, and NeXTSTEP 3.3 installation/boot. The images in
 `~/Downloads/NeXTSTEP33` have not been attached or altered. A visible UI launch has not
@@ -61,5 +69,8 @@ been manually verified; the Metal pipeline is verified by GPU readback tests.
 Memory addresses were cross-checked against the memory-map declarations in the Previous
 project's `src/cpu/memory.c` (lines 37–129), available from the `probonopd/previous`
 GitHub mirror. This is a reference to hardware layout, not a replacement CPU dependency.
+Startup-register behavior was checked against the same mirror's `src/sysReg.c`
+(lines 35–164: Slot ID and SCR1), `src/ioMemTabNEXT.c` (lines 186–202: register
+addresses), and `src/bmap.c` (lines 18–157: lanes, heartbeat and reset).
 The implementation is intentionally incomplete: memory-write-function aliases, device
 space, bus-error exception delivery and model-dependent maps remain future work.
