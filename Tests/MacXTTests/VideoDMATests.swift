@@ -78,3 +78,21 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         #expect(try machine.bus.readLong(at: NeXTBus.ramBase + index * 4) == 0x1234_5600 + index)
     }
 }
+// Previous dma.c dma_video_interrupt and video.c: 68 Hz, armed by limit $EA.
+@Test func videoRetraceInterruptNeedsTheArmedLimit() throws {
+    var bus = try NeXTBus(rom: videoDMAROM())
+    try bus.writeLong(.max, at: 0x0200_7800)
+    for _ in 0..<200_000 { try bus.tick() } // 32 ms: two retraces
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    try bus.writeLong(0xEA, at: 0x0200_4184)
+    for _ in 0..<100_000 { try bus.tick() }
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x20)
+    #expect(try bus.readLong(at: 0x0200_0180) == 0x0800_0000)
+    #expect(bus.interruptLevel == 3)
+    try bus.writeLong(0x0010_0000, at: 0x0200_0180) // reset clears COMPLETE and the interrupt
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    for _ in 0..<50_000 { try bus.tick() } // 8 ms: before the next retrace
+    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    for _ in 0..<50_000 { try bus.tick() }
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x20)
+}

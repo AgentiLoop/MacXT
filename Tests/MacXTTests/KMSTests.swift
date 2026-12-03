@@ -176,3 +176,70 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readByte(at: 0x0200_E001) == 0) // not delivered as a key record
     #expect(throws: KMS.Unsupported.self) { try bus.key(0x25, modifiers: 0x28, down: true) }
 }
+
+// Previous src/kms.c kms_mouse_move/kms_mouse_button.
+@Test func kmsMouseRecordsFollowThePollMask() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    try bus.writeLong(.max, at: 0x0200_7800)
+    try bus.writeByte(0x02, at: 0x0200_E002)
+    bus.mouse(dx: 3, dy: -2, left: false, right: false) // address 1 is not polled yet
+    #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
+    try command(&bus, 0xC6, 0x01FF_FFF1) // NeXTSTEP's mask: keyboard 0 and mouse 1
+    bus.mouse(dx: 3, dy: -2, left: false, right: false)
+    #expect(bus.keyboardMouseRecordPending)
+    #expect(try bus.readLong(at: 0x0200_7000) == 0x08)
+    // Movement is reported negated in seven bits; a set button bit means "up".
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x0100_0000 | 2 << 9 | 0x100 | 0x7D << 1 | 1)
+    #expect(!bus.keyboardMouseRecordPending)
+    bus.mouse(dx: -100, dy: 100, left: true, right: false) // limited to 63 a record
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x0100_0000 | 0x41 << 9 | 0x100 | 63 << 1)
+    bus.mouse(dx: 0, dy: 0, left: false, right: true)
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x0100_0001)
+    try bus.key(0x4A, down: true) // the keyboard still answers at address 0
+    #expect(try bus.readLong(at: 0x0200_E008) == 0x1000_804A)
+}
+
+@Test func machineQueuesInputUntilTheGuestReadsIt() throws {
+    var rom = kmsROM()
+    rom.replaceSubrange(0x100..<0x104, with: [0x60, 0xFE, 0x4E, 0x71]) // BRA.S to itself
+    let machine = try NeXTMachine(rom: rom, model: .m68040)
+    try machine.bus.writeByte(0x02, at: 0x0200_E002)
+    try machine.bus.writeByte(0xC6, at: 0x0200_E003)
+    try machine.bus.writeLong(0x01FF_FFF1, at: 0x0200_E004)
+    machine.key(0x4A, down: true)
+    machine.key(0x4A, down: false)
+    machine.mouseButton(left: true, down: true)
+    machine.mouseMove(dx: 100, dy: -50)
+    try machine.run(instructions: 10)
+    #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x1000_804A) // one record at a time
+    try machine.run(instructions: 10)
+    #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x1000_80CA)
+    try machine.run(instructions: 10)
+    #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x0100_0100) // left button down
+    // Movement follows key and button changes: 10 by -5 is multiplied by 10 in the guest.
+    try machine.run(instructions: 10)
+    #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x0100_0000 | 5 << 9 | 0x100 | 0x76 << 1)
+    try machine.run(instructions: 200_000)
+    #expect(!machine.bus.keyboardMouseRecordPending) // nothing is left to send
+}
+
+@Test func mouseStepsNeverOvershoot() {
+    func factor(_ dx: Int, _ dy: Int) -> Int {
+        let size = max(abs(dx), abs(dy)) + min(abs(dx), abs(dy)) / 2
+        return size <= 2 ? 1 : size >= 7 ? 10 : (size - 2) * 2
+    }
+    for x in -140...140 {
+        for y in stride(from: -90, through: 90, by: 3) {
+            var remaining = (x: x, y: y), records = 0
+            while remaining.x != 0 || remaining.y != 0 {
+                let step = NeXTMachine.mouseStep(toward: remaining.x, remaining.y)
+                #expect(step.factor == factor(step.dx, step.dy))
+                #expect(abs(step.dx * step.factor) <= abs(remaining.x) && abs(step.dy * step.factor) <= abs(remaining.y))
+                remaining.x -= step.dx * step.factor
+                remaining.y -= step.dy * step.factor
+                records += 1
+                if records > 12 { Issue.record("\(x),\(y) needs more than 12 records"); break }
+            }
+        }
+    }
+}

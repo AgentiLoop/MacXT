@@ -29,6 +29,7 @@ struct BoardRegisters {
     private var esp: ESP
     private var ethernet = Ethernet()
     private var printer = Printer()
+    private var videoRetraceDue: UInt64 = 1000
     // BMAP data register ($020C0034) bits 31 and 28 both set select the twisted-pair
     // transceiver, both clear thin wire (Previous bmap.c 120–130). No twisted-pair
     // network is attached, so that selection disconnects Ethernet loopback.
@@ -387,6 +388,13 @@ struct BoardRegisters {
         try kms.key(keycode, modifiers: modifiers, down: down, interrupts: &interruptStatus)
     }
 
+    /// Host mouse movement and button state; see `KMS.mouse`.
+    mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
+        kms.mouse(dx: dx, dy: dy, left: left, right: right, interrupts: &interruptStatus)
+    }
+
+    var keyboardMouseRecordPending: Bool { kms.recordPending }
+
     /// Aligned long write to the printer data register ($0200F004, aliased every 16 bytes).
     mutating func writePrinterData(_ value: UInt32) throws {
         try printer.writeData(value, interrupts: &interruptStatus)
@@ -429,6 +437,11 @@ struct BoardRegisters {
     mutating func advanceMicrosecond() {
         microseconds += 1
         if microseconds % 1_000_000 == 0 { rtc.seconds += 1 }
+        // Vertical retrace at 68 Hz, first 1 ms after reset (Previous src/video.c).
+        if microseconds >= videoRetraceDue {
+            videoRetraceDue += 1_000_000 / 68
+            dma.videoRetrace(interrupts: &interruptStatus)
+        }
         if let deadline = floppyPollDeadline, microseconds >= deadline {
             floppyPollDeadline = nil
             floppyMainStatus = (floppyMainStatus & ~0x0F) | 0x80
@@ -472,6 +485,7 @@ struct BoardRegisters {
         scc.reset(interrupts: &interruptStatus)
         esp.reset(interrupts: &interruptStatus)
         printer.reset(interrupts: &interruptStatus)
+        videoRetraceDue = microseconds + 1000
         ethernet.reset(interrupts: &interruptStatus)
         twistedPairSelected = false
         interruptMask = 0

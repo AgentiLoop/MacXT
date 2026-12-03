@@ -106,6 +106,14 @@ struct NeXTBus: M68KBus {
         try board.key(keycode, modifiers: modifiers, down: down)
     }
 
+    /// Host mouse movement and button state; see `KMS.mouse`.
+    mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
+        board.mouse(dx: dx, dy: dy, left: left, right: right)
+    }
+
+    /// True while the guest has not yet read the last keyboard or mouse record.
+    var keyboardMouseRecordPending: Bool { board.keyboardMouseRecordPending }
+
     mutating func resetDevices() {
         board.reset()
         nbicControl = 0
@@ -239,16 +247,26 @@ struct NeXTBus: M68KBus {
     }
 
     /// Four pixels per byte, most significant pixel first; zero is white.
-    func rgbaFrame() -> [UInt8] {
-        var pixels = [UInt8](repeating: 255, count: Self.videoWidth * Self.videoHeight * 4)
-        for y in 0..<Self.videoHeight {
-            for x in 0..<Self.videoWidth {
-                let packed = video[y * Self.videoStride + x / 4]
-                let shade = 255 - ((packed >> (6 - (x % 4) * 2)) & 3) * 85
-                let offset = (y * Self.videoWidth + x) * 4
-                pixels[offset] = shade
-                pixels[offset + 1] = shade
-                pixels[offset + 2] = shade
+    func rgbaFrame() -> [UInt8] { Self.rgba(video: video) }
+
+    /// The RGBA picture of a copy of video memory.
+    static func rgba(video: [UInt8]) -> [UInt8] {
+        var pixels = [UInt8](repeating: 255, count: videoWidth * videoHeight * 4)
+        pixels.withUnsafeMutableBufferPointer { output in
+            video.withUnsafeBufferPointer { source in
+                for y in 0..<videoHeight {
+                    var offset = y * videoWidth * 4
+                    for column in 0..<videoWidth / 4 {
+                        let packed = source[y * videoStride + column]
+                        for pixel in 0..<4 {
+                            let shade = 255 - ((packed >> UInt8(6 - pixel * 2)) & 3) * 85
+                            output[offset] = shade
+                            output[offset + 1] = shade
+                            output[offset + 2] = shade
+                            offset += 4
+                        }
+                    }
+                }
             }
         }
         return pixels
@@ -330,6 +348,81 @@ final class NeXTMachine {
     private(set) var instructions = 0
     private var previousInterruptLevel = 0
 
+    // Host input waiting for the guest. The keyboard/mouse interface holds one record at
+    // a time, so key and button changes queue up and pointer movement accumulates; `run`
+    // hands over the next one as soon as the guest has read the last.
+    private enum Input {
+        case key(UInt8, modifiers: UInt8, down: Bool)
+        case buttons(left: Bool, right: Bool)
+    }
+    private var inputQueue: [Input] = []
+    private var motion = (dx: 0, dy: 0)
+    // Movement goes out as one record per 16 ms of guest time, like a polled mouse.
+    private static let motionInterval = 100_000
+    private var motionDue = 0
+    private var buttons = (left: false, right: false)
+    private var deliveredButtons = (left: false, right: false)
+
+    /// Queues a key press or release; `keycode` and `modifiers` are as for `NeXTBus.key`.
+    func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) {
+        inputQueue.append(.key(keycode, modifiers: modifiers, down: down))
+    }
+
+    /// Adds pointer movement in guest pixels, right and down positive.
+    func mouseMove(dx: Int, dy: Int) {
+        motion.dx += dx
+        motion.dy += dy
+    }
+
+    /// Queues a press or release of the left or right mouse button.
+    func mouseButton(left: Bool, down: Bool) {
+        if left { buttons.left = down } else { buttons.right = down }
+        inputQueue.append(.buttons(left: buttons.left, right: buttons.right))
+    }
+
+    /// NeXTSTEP 3.3 multiplies each mouse record by a factor chosen from its size (the
+    /// larger axis plus half the smaller): measured here with its default settings as
+    /// 1 up to size 2, then 2, 4, 6, 8 for sizes 3 to 6 and 10 from 7 up. To move the
+    /// guest's pointer by the pixels the host asked for, this picks the largest record
+    /// whose multiplied movement does not overshoot, and what factor the guest applies.
+    static func mouseStep(toward x: Int, _ y: Int) -> (dx: Int, dy: Int, factor: Int) {
+        func size(_ dx: Int, _ dy: Int) -> Int { max(dx, dy) + min(dx, dy) / 2 }
+        var best = (dx: 0, dy: 0, factor: 1)
+        // Sizes of 7 and more are multiplied by 10.
+        let far = (dx: min(63, abs(x) / 10), dy: min(63, abs(y) / 10))
+        if size(far.dx, far.dy) >= 7 { best = (far.dx, far.dy, 10) }
+        // Below that each size has its own factor; take the record that covers the most.
+        for (limit, factor) in [(6, 8), (5, 6), (4, 4), (3, 2), (2, 1), (1, 1)] {
+            for dx in 0...min(limit, abs(x) / factor) {
+                for dy in 0...min(limit, abs(y) / factor) where size(dx, dy) == limit
+                    && (dx + dy) * factor > (best.dx + best.dy) * best.factor {
+                    best = (dx, dy, factor)
+                }
+            }
+        }
+        return (best.dx * x.signum(), best.dy * y.signum(), best.factor)
+    }
+
+    private func deliverInput() throws {
+        guard !bus.keyboardMouseRecordPending else { return }
+        if !inputQueue.isEmpty {
+            switch inputQueue.removeFirst() {
+            case .key(let keycode, let modifiers, let down):
+                try bus.key(keycode, modifiers: modifiers, down: down)
+            case .buttons(let left, let right):
+                deliveredButtons = (left, right)
+                bus.mouse(dx: 0, dy: 0, left: left, right: right)
+            }
+        } else {
+            guard instructions >= motionDue else { return }
+            motionDue = instructions + Self.motionInterval
+            let (dx, dy, factor) = Self.mouseStep(toward: motion.dx, motion.dy)
+            motion.dx -= dx * factor
+            motion.dy -= dy * factor
+            bus.mouse(dx: dx, dy: dy, left: deliveredButtons.left, right: deliveredButtons.right)
+        }
+    }
+
     init(rom: Data, model: CPUModel, scsiTargets: [Int: SCSITarget] = [:]) throws {
         self.model = model
         bus = try NeXTBus(rom: rom, model: model, scsiTargets: scsiTargets)
@@ -341,12 +434,16 @@ final class NeXTMachine {
         cpu = Processor(model)
         instructions = 0
         previousInterruptLevel = 0
+        inputQueue.removeAll()
+        motion = (0, 0)
+        motionDue = 0
         bus.resetDevices()
         try cpu.reset(memory: &bus)
     }
 
     func run(instructions limit: Int) throws {
         for _ in 0..<max(0, limit) {
+            if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
             let level = bus.interruptLevel
             // The library accepts a level-7 request regardless of SR's mask. Present
             // it only on a transition to 7, not repeatedly while the line stays high.

@@ -36,7 +36,7 @@ struct DMAController {
         (0x1C0, false, true, 0x0004_0000),  // R2M
         (0x1D0, false, true, 0x0008_0000),  // M2R
     ]
-    private static let r2m = 10, m2r = 11
+    private static let video = 9, r2m = 10, m2r = 11
 
     private struct Channel {
         var csr: UInt32 = 0
@@ -337,6 +337,15 @@ struct DMAController {
             opticalFIFOLimit = opticalFIFOSize
         }
         limitInterrupt(c, interrupts: &interrupts)
+    }
+
+    /// dma_video_interrupt: the vertical retrace interrupt of monochrome boards. The guest
+    /// arms it by writing $EA to the video channel's limit register and releases it by
+    /// clearing COMPLETE through the CSR. Other limit values are not supported by Previous.
+    mutating func videoRetrace(interrupts: inout UInt32) {
+        guard channels[Self.video].current[1] == 0xEA else { return }
+        channels[Self.video].csr |= Self.complete
+        interrupts |= Self.layout[Self.video].interrupt
     }
 
     /// DMA_Reset: every CSR clears; pointers keep their values.

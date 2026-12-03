@@ -2,7 +2,8 @@
 /// $0200EFFF). Reference: Previous src/kms.c and src/ioMemTabNEXT.c 205–211 (itomato
 /// mirror HEAD 3c34677); this is emulator evidence, not NeXT hardware documentation.
 /// Non-turbo chip revision 0. Keyboard/mouse register commands answer with Previous's
-/// "no response" or version records. Host key presses arrive through `key`; no mouse yet.
+/// "no response" or version records. Host key presses arrive through `key` and mouse
+/// movement and buttons through `mouse`.
 /// Sound transfers and CODEC DMA are not modeled and throw `Unsupported`; single analog
 /// samples and volume control are accepted without playing anything.
 struct KMS {
@@ -171,6 +172,24 @@ struct KMS {
         // Address byte: master device, internal poll.
         try receive(deviceData[device] | UInt32(0x10 | device) << 24, interrupts: &interrupts)
     }
+
+    /// Host mouse movement and button state (kms_mouse_move/kms_mouse_button). `dx` and `dy`
+    /// are host pixels, right and down positive, limited to 63 per record; the mouse
+    /// reports them negated as 7-bit two's complement. Like a key record it is delivered
+    /// only while the guest polls the mouse's address, the keyboard's address with bit 0 set.
+    mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool, interrupts: inout UInt32) {
+        let x = UInt32(truncatingIfNeeded: -max(-63, min(63, dx))) & 0x7F
+        let y = UInt32(truncatingIfNeeded: -max(-63, min(63, dy))) & 0x7F
+        let device = Int(deviceAddress & 0x0E) | 1
+        deviceData[device] = y << 9 | (right ? 0 : 0x100) | x << 1 | (left ? 0 : 1)
+        guard transmit & 2 != 0,
+              stride(from: 28, to: 4, by: -4).contains(where: { (pollMask >> $0) & 0x0F == UInt32(device) }) else { return }
+        // The address byte has no master bit, so no magic key combination can match.
+        try? receive(deviceData[device] | UInt32(device) << 24, interrupts: &interrupts)
+    }
+
+    /// True while the guest has not yet read the last keyboard or mouse record.
+    var recordPending: Bool { keyMouse & 0x40 != 0 }
 
     /// Keyboard/mouse register access (km_access); every path ends in a response record.
     private mutating func keyMouseAccess(_ value: UInt32, interrupts: inout UInt32) {
