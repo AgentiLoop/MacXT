@@ -43,8 +43,8 @@ no machine-specific implementation was added to that library.
 
 Local ROM probes on December 2, 2026:
 
-- 68040 Rev_2.5_v66: now completes 1,026 instructions before an unimplemented write
-  at `$820C0020`, PC `$010007A0` (previously stopped on the first `$020C0008` write).
+- 68040 Rev_2.5_v66: completes 4,742 instructions before an unimplemented read
+  at `$0200D000`, PC `$0100007A`, after adding the bounded high BMAP alias.
 - 68030 Rev_1.2: now completes seven instructions before an unimplemented SCR2 read
   at `$0200D000`, PC `$0000003C` (previously stopped on Slot ID after two instructions).
 
@@ -55,8 +55,13 @@ without clearing RAM/VRAM. The identity assumption is a non-turbo NeXTcube for 6
 and NeXT Computer for 68030; experimental 68000/68020 reuse the latter identity.
 This is register storage, not DMA, networking, or memory-timing emulation.
 
-Next step: diagnose the 68040 high-address write (do not assume an alias without
-checking the instruction/CPU state), and implement SCR2 with its actual side effects.
+The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
+modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
+option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
+tests and 11 MacXT tests passed. This CPU addition does not remove the observed
+68030/68040 device blockers.
+
+Next step: implement SCR2 with its actual side effects.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
 interrupts/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
