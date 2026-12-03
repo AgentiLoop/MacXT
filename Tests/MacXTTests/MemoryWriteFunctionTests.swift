@@ -82,10 +82,13 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
     var bus = try NeXTBus(rom: mwfROM())
     for address: UInt32 in [0x0BFF_FFFF, 0x0C04_0000, 0x0CFF_FFFF, 0x0D04_0000,
                             0x0DFF_FFFF, 0x0E04_0000, 0x0EFF_FFFF, 0x0F04_0000,
-                            0x0FFF_FFFF, 0x2000_0000] {
+                            0x0FFF_FFFF] {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: address) }
     }
+    // $20000000 begins NextBus board space for slot 2, which bus-errors (NBICTests).
+    #expect(throws: NeXTBusError.self) { try bus.readByte(at: 0x2000_0000) }
+    #expect(throws: NeXTBusError.self) { try bus.writeByte(0xFF, at: 0x2000_0000) }
     for function in UInt32(0)..<4 {
         let alias = 0x0C00_0000 + function * 0x0100_0000
         try bus.writeByte(0x55, at: NeXTBus.videoBase + 0x3FFFF)

@@ -40,6 +40,33 @@ private func nbicROM(_ program: [UInt8]) -> Data {
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0203_0000) }
 }
 
+// Previous src/NextBus.cpp 14–73 and 178–186: with no NeXTdimension, every slot but the
+// CPU board (slot 0) and board spaces 2–7 bus-error. src/nbic.c 255–280: the CPU slot
+// exposes interrupt status/mask and the ID bytes at $F0FFFFE8–$F0FFFFFF.
+@Test(arguments: CPUModel.allCases) func nextBusSlotSpace(model: CPUModel) throws {
+    var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)
+    try bus.writeLong(0x8765_4321, at: 0x0202_0004)
+    #expect(try bus.readLong(at: 0xF0FF_FFF0) == 0x8700_0000)
+    #expect(try bus.readLong(at: 0xF0FF_FFF4) == 0x6500_0000)
+    #expect(try bus.readLong(at: 0xF0FF_FFF8) == 0x4300_0000)
+    #expect(try bus.readLong(at: 0xF0FF_FFFC) == 0x2100_0000)
+    #expect(try bus.readByte(at: 0xF0FF_FFE8) == 0)
+    try bus.writeByte(0x80, at: 0xF0FF_FFEC)
+    #expect(try bus.readLong(at: 0xF0FF_FFEC) == 0x8000_0000)
+    try bus.writeByte(0x55, at: 0xF0FF_FFED) // ignored
+    #expect(try bus.readByte(at: 0xF0FF_FFED) == 0)
+    for address: UInt32 in [0xF0FF_FFE7, 0xF000_0000] {
+        #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
+    }
+    for address: UInt32 in [0xF0FF_FFE8, 0xF0FF_FFF0, 0xF0FF_FFE7] {
+        #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
+    }
+    for address: UInt32 in [0xF2FF_FFF0, 0xFFFF_FFFC, 0x2000_0000, 0x7FFF_FFFF] {
+        #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
+        #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
+    }
+}
+
 @Test(arguments: [CPUModel.m68030, .m68040]) func nbicBusErrorReachesGuestVector(model: CPUModel) throws {
     // MOVE.L $02020008,D0 → bus error → handler at $200 stops the CPU.
     let machine = try NeXTMachine(rom: nbicROM([0x20, 0x39, 0x02, 0x02, 0x00, 0x08]), model: model)

@@ -52,6 +52,9 @@ struct NeXTBus: M68KBus {
     // Zero after reset is an emulator default; nbic.c defines no reset value.
     private var nbicControl: UInt32 = 0
     private var nbicID: UInt32 = 0
+    // CPU-board slot registers (src/nbic.c 255–280). Interrupt status stays clear:
+    // no NextBus board is modeled (src/NextBus.cpp 178–186).
+    private var nbicInterruptMask: UInt8 = 0
 
     var interruptLevel: Int { board.interruptLevel }
 
@@ -73,6 +76,15 @@ struct NeXTBus: M68KBus {
         videoDMAPointers = [UInt32](repeating: 0, count: 4)
         nbicControl = 0
         nbicID = 0
+        nbicInterruptMask = 0
+    }
+
+    /// NextBus slot ($Fsxxxxxx) and board ($s0000000, s = 2–7) spaces, Previous
+    /// src/cpu/memory.c 184–191 / 1194–1201: nil when `address` is outside them.
+    private func nextBusRegister(at address: UInt32) -> Int?? {
+        guard address >= 0xF000_0000 || (0x2000_0000..<0x8000_0000).contains(address) else { return nil }
+        guard address >> 24 == 0xF0, address & 0x00FF_FFFF >= 0x00FF_FFE8 else { return .some(nil) }
+        return .some(Int(address & 0x1F))
     }
 
     // Previous src/cpu/memory.c: non-turbo monochrome MWF apertures. Decode only
@@ -118,6 +130,16 @@ struct NeXTBus: M68KBus {
             return UInt8(truncatingIfNeeded: nbicControl >> ((3 - (address & 3)) * 8))
         }
         if (0x0202_0004..<0x0203_0000).contains(address) { throw NeXTBusError(address: address, write: false) }
+        if let slot = nextBusRegister(at: address) {
+            switch slot {
+            case 8?: return 0 // interrupt status
+            case 12?: return nbicInterruptMask
+            case let index? where index >= 16 && index & 3 == 0:
+                return UInt8(truncatingIfNeeded: nbicID >> ((3 - UInt32(index - 16) / 4) * 8))
+            case _?: return 0
+            case nil: throw NeXTBusError(address: address, write: false)
+            }
+        }
         throw MachineError.unmapped(address, write: false)
     }
 
@@ -154,6 +176,14 @@ struct NeXTBus: M68KBus {
             return
         }
         if (0x0202_0008..<0x0203_0000).contains(address) { throw NeXTBusError(address: address, write: true) }
+        if let slot = nextBusRegister(at: address) {
+            switch slot {
+            case 12?: nbicInterruptMask = value
+            case 13?, 14?, 15?: break
+            default: throw NeXTBusError(address: address, write: true)
+            }
+            return
+        }
         throw MachineError.unmapped(address, write: true)
     }
 
