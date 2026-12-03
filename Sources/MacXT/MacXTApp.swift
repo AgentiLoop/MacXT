@@ -21,6 +21,7 @@ struct MacXTEntry {
             let model = args.firstIndex(of: "--cpu").flatMap { index in
                 args.indices.contains(index + 1) ? CPUModel(rawValue: args[index + 1]) : nil
             } ?? .m68040
+            let machineType: MachineType = args.contains("--color") ? .colorStation : .cube
             let mediaFlags = args.indices.filter { args[$0] == "--scsi-disk" || args[$0] == "--scsi-cdrom" }
             guard mediaFlags.count <= 1 else {
                 print("Specify only one of --scsi-disk or --scsi-cdrom (one target at ID 0)")
@@ -44,7 +45,7 @@ struct MacXTEntry {
             let machine: NeXTMachine
             do {
                 machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: args[flag + 1])), model: model,
-                                         scsiTargets: target.map { [0: $0] } ?? [:])
+                                         machine: machineType, scsiTargets: target.map { [0: $0] } ?? [:])
             } catch {
                 print("ROM load failed: \(error)")
                 Foundation.exit(1)
@@ -94,10 +95,12 @@ struct MacXTApp: App {
 
 /// The window's machine: its ROM and disk images, the emulation thread and the picture.
 /// `--rom PATH`, `--hd PATH` (writable hard disk image, SCSI ID 0) and `--cd PATH`
-/// (read-only image, the next ID) on the command line choose the files and start at once.
+/// (read-only image, the next ID) on the command line choose the files and start at once;
+/// `--color` makes the machine a NeXTstation Color.
 @MainActor
 final class EmulatorSession: ObservableObject {
     @Published var model: CPUModel = .m68040
+    @Published var machine: MachineType = .cube
     @Published var status = "Choose a non-turbo NeXT ROM and disk images, then Start."
     @Published var running = false
     @Published var captured = false
@@ -109,6 +112,7 @@ final class EmulatorSession: ObservableObject {
     private var emulator: Emulator?
     private weak var view: GuestView?
     private var shownVideo: [UInt8] = []
+    private var color = false
     private var frames = 0
 
     init() {
@@ -127,6 +131,7 @@ final class EmulatorSession: ObservableObject {
         romURL = path(after: "--rom")
         hardDiskURL = path(after: "--hd")
         cdURL = path(after: "--cd")
+        if arguments.contains("--color") { machine = .colorStation }
         if romURL != nil { start() }
     }
 
@@ -156,7 +161,9 @@ final class EmulatorSession: ObservableObject {
             var targets: [Int: SCSITarget] = [:]
             if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
             if let cdURL { targets[targets.count] = try SCSITarget(url: cdURL, medium: .disk) }
-            let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, scsiTargets: targets)
+            let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
+                                          scsiTargets: targets)
+            color = machine.bus.color
             let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
             emulator.start()
@@ -182,7 +189,7 @@ final class EmulatorSession: ObservableObject {
         let snapshot = emulator.latest()
         if snapshot.video != shownVideo {
             shownVideo = snapshot.video
-            renderer?.upload(NeXTBus.rgba(video: snapshot.video))
+            renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color))
             if let view { view.setNeedsDisplay(view.bounds) }
         }
         frames += 1
@@ -204,6 +211,9 @@ struct EmulatorView: View {
                 Picker("CPU", selection: $session.model) {
                     ForEach(CPUModel.allCases) { model in Text(model.rawValue).tag(model) }
                 }.frame(width: 130)
+                Picker("Machine", selection: $session.machine) {
+                    ForEach(MachineType.allCases) { machine in Text(machine.rawValue).tag(machine) }
+                }.labelsHidden().frame(width: 170)
                 Button(session.romURL?.lastPathComponent ?? "ROM…") {
                     if let url = session.choose("Choose a 64 or 128 KiB non-turbo NeXT ROM", in: "Downloads") { session.romURL = url }
                 }
