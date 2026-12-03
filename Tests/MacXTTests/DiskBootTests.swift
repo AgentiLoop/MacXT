@@ -22,35 +22,24 @@ func diskBootExecutionDiagnostic() throws {
     var lateElapsed = [UInt32]()
     var lateCallers = [UInt32]()
     var waitSamples = [[UInt8]]()
-    var timeoutCalls = 0
-    var timeoutReturns = 0
     do {
         for _ in 0..<150_000_000 {
             let pc = machine.cpu.programCounter
             // Asset-specific outer wait: bit 0 at A3+$67 controls its retry loop.
             // A4 identifies the request whose target/LUN live at offsets $1C/$1D.
-            if machine.instructions > 140_000_000 {
-                if pc == 0x0401_46A2 && waitSamples.count < 3 {
+            if enteredLowRAM {
+                if pc == 0x0401_46BA {
                     let registers = machine.cpu.registerSnapshot
                     let sample = try [
                         machine.bus.readByte(at: registers.address[3] + 0x67),
                         machine.bus.readByte(at: registers.address[4] + 0x1C),
                         machine.bus.readByte(at: registers.address[4] + 0x1D)
                     ]
-                    waitSamples.append(sample)
-                    #expect(sample == [1, 1, 0])
-                }
-                if pc == 0x0408_AD1C {
-                    timeoutCalls += 1
-                    if timeoutCalls == 1 {
-                        #expect(machine.cpu.registerSnapshot.address[0] == 0x0408_A654)
-                        // Read only non-destructive status; reading ESP interrupt
-                        // status here would acknowledge an interrupt for the guest.
-                        #expect(machine.bus.interruptLevel == 0)
-                        #expect(try machine.bus.readByte(at: 0x0201_4004) == 3)
+                    if waitSamples.last != sample {
+                        waitSamples.append(sample)
+                        print("Selection wait at \(machine.instructions): \(sample)")
                     }
                 }
-                if pc == 0x0408_AD1E { timeoutReturns += 1 }
             }
             // Asset-specific event-counter delay loop. Count returns, not just PCs:
             // repeated visits alone cannot distinguish a delay from a stuck timer.
@@ -118,8 +107,9 @@ func diskBootExecutionDiagnostic() throws {
     print("Disk boot boundary: instructions=\(machine.instructions), PC=$\(String(machine.cpu.programCounter, radix: 16)), trace=\(trace.map { String($0, radix: 16) })")
     print("Accepted floppy FIFO bytes: \(acceptedFIFO.map { String($0, radix: 16) })")
     print("Delay iterations=\(delayIterations), returns=\(delayReturns), late returns=\(lateDelayReturns), elapsed samples=\(lateElapsed), callers=\(lateCallers.map { String($0, radix: 16) })")
-    print("Outer wait [pending, target, LUN]=\(waitSamples), timeout calls=\(timeoutCalls), returns=\(timeoutReturns)")
-    #expect(!waitSamples.isEmpty && timeoutCalls > 0 && timeoutCalls == timeoutReturns)
+    print("Outer wait transitions [pending, target, LUN]=\(waitSamples)")
+    // The guest must progress beyond its previously persistent target-1 wait.
+    #expect(waitSamples.contains([1, 1, 0]) && waitSamples.contains([1, 2, 0]) && waitSamples.contains([1, 3, 0]))
     #expect(delayIterations > delayReturns && lateDelayReturns > 1)
     #expect(lateElapsed.count == 3 && !lateCallers.isEmpty)
     #expect(enteredLoader && bootingSCSI && enteredLowRAM)
