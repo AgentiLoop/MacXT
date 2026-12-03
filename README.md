@@ -43,10 +43,10 @@ no machine-specific implementation was added to that library.
 
 Local ROM probes on December 2, 2026:
 
-- 68040 Rev_2.5_v66: completes 4,742 instructions before an unimplemented read
-  at `$0200D000`, PC `$0100007A`, after adding the bounded high BMAP alias.
-- 68030 Rev_1.2: now completes seven instructions before an unimplemented SCR2 read
-  at `$0200D000`, PC `$0000003C` (previously stopped on Slot ID after two instructions).
+- 68040 Rev_2.5_v66: completes 4,742 instructions, then stops at PC `$0100007A`
+  on an explicit unsupported SCR2 ROM-overlay control write.
+- 68030 Rev_1.2: completes 21 instructions before an unimplemented write
+  at `$02006010`, PC `$0000007C` (previously stopped on SCR2 after seven instructions).
 
 `BoardRegisters.swift` implements SCR1 identity, Slot ID zero, and the 68040 BMAP
 64-byte register bank with disconnected-Ethernet heartbeat readback. Byte, word and
@@ -55,15 +55,24 @@ without clearing RAM/VRAM. The identity assumption is a non-turbo NeXTcube for 6
 and NeXT Computer for 68030; experimental 68000/68020 reuse the latter identity.
 This is register storage, not DMA, networking, or memory-timing emulation.
 
+SCR2 at `$0200D000` now latches idle configuration and drives software interrupt
+bits 0/1. Interrupt status (`$02007000`) and mask (`$02007800`) support big-endian
+access, priority selection and timer-to-level-7 routing. All four CPU adapters
+receive pending interrupts, including STOP wake-up; a sustained level 7 is not
+repeatedly delivered. Reset clears SCR2/status/mask. Timer event generation is
+not implemented. RTC chip enable, DSP start/memory enable, remote interrupt and
+ROM-overlay activation fail explicitly; configuration readback is not device emulation.
+
 The shared M68K package now includes MC68020 CALLM/RTM for type-$00, option-000
 modules (implementation commit `7c8be4a`, documentation `ec60deb`). Type-$01 and
 option-100 configurations remain explicit unsupported diagnostics. All 216 M68K
-tests and 11 MacXT tests passed. This CPU addition does not remove the observed
+tests and 16 MacXT tests passed. This CPU addition does not remove the observed
 68030/68040 device blockers.
 
-Next step: implement SCR2 with its actual side effects.
+Next step: implement verified ROM-overlay semantics and investigate the 68030
+memory-timing register write at `$02006010`.
 Do not mask absent hardware with blanket zero reads. Still required: machine profiles,
-interrupts/timers/RTC, DMA, SCSI/CD
+device interrupt sources/timers/RTC, DMA, SCSI/CD
 and disk media, keyboard/mouse, serial, remaining board devices, boot-path CPU/MMU/FPU
 validation, timing, and NeXTSTEP 3.3 installation/boot. The images in
 `~/Downloads/NeXTSTEP33` have not been attached or altered. A visible UI launch has not
@@ -77,5 +86,9 @@ GitHub mirror. This is a reference to hardware layout, not a replacement CPU dep
 Startup-register behavior was checked against the same mirror's `src/sysReg.c`
 (lines 35–164: Slot ID and SCR1), `src/ioMemTabNEXT.c` (lines 186–202: register
 addresses), and `src/bmap.c` (lines 18–157: lanes, heartbeat and reset).
+SCR2/software-interrupt behavior follows Previous `src/sysReg.c` (lines 167–398);
+register addresses and interrupt bit levels were cross-checked with NetBSD
+`sys/arch/next68k/include/cpu.h` (lines 126–223). Status-register writability follows
+Previous's functional model; bus-cycle/access-width fidelity remains unverified.
 The implementation is intentionally incomplete: memory-write-function aliases, device
 space, bus-error exception delivery and model-dependent maps remain future work.
