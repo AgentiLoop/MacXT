@@ -45,10 +45,10 @@ func diskBootExecutionDiagnostic() throws {
             if machine.cpu.isStopped { break }
         }
     } catch MachineError.unmapped(let address, let write) {
-        // Current measured boundary: DOR writes remain unsupported after the
-        // cold-register scan. This is not a successful OS boot.
+        // Current measured boundary: data-rate-select writes remain unsupported
+        // after DOR initialization. This is not a successful OS boot.
         print("Unmapped disk boot access: $\(String(address, radix: 16)), write=\(write)")
-        reachedBoundary = address == 0x0201_4102 && write && machine.cpu.programCounter == 0x0401_9A02
+        reachedBoundary = address == 0x0201_4104 && write && machine.cpu.programCounter == 0x0408_19C4
         #expect(reachedBoundary)
     } catch {
         Issue.record("Unexpected disk boot failure: \(error)")
