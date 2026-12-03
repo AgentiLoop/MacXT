@@ -32,7 +32,7 @@ private func floppyROM() -> Data {
         }
     }
     #expect(try bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
-    for offset: UInt32 in 0...7 {
+    for offset: UInt32 in [0, 1, 3, 4, 5, 6, 7] {
         #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: 0x0201_4100 + offset) }
     }
     try bus.writeByte(0xE0, at: 0x0201_4108)
@@ -59,8 +59,64 @@ func floppyAbsentOnCube030(model: CPUModel) throws {
     var bus = try NeXTBus(rom: floppyROM(), model: model)
     #expect(try bus.readByte(at: 0x0201_4108) == 0)
     try bus.writeByte(0xE0, at: 0x0201_4108)
-    for address: UInt32 in [0x0201_4100, 0x0201_4104, 0x0201_4107] {
+    for address: UInt32 in [0x0201_4100, 0x0201_4102, 0x0201_4104, 0x0201_4107] {
         #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
         #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
     }
+}
+
+@Test func floppyDORPollEdgesAndAcknowledgement() throws {
+    var board = BoardRegisters(model: .m68040)
+    try board.writeByte(0x80, at: 0x0200_7803)
+    try board.writeByte(0xFF, at: 0x0201_41D2)
+    #expect(try board.readByte(at: 0x0201_4102) == 0x0F)
+    #expect(try board.readByte(at: 0x0201_4104) == 0x80)
+    for _ in 0..<999_999 { board.advanceMicrosecond() }
+    #expect(board.interruptLevel == 0)
+    // No reset edge: changing select/motor/DMA bits must not restart the timer.
+    try board.writeByte(4, at: 0x0201_4102)
+    board.advanceMicrosecond()
+    #expect(board.interruptLevel == 3)
+    #expect(try board.readByte(at: 0x0201_4100) == 0x82)
+    #expect(try board.readByte(at: 0x0200_7003) & 0x80 != 0)
+    try board.writeByte(0, at: 0x0200_7803)
+    #expect(board.interruptLevel == 0)
+    try board.writeByte(0x80, at: 0x0200_7803)
+    #expect(board.interruptLevel == 3)
+    #expect(try board.readByte(at: 0x0201_41D5) == 0)
+    #expect(try board.readByte(at: 0x0201_4100) == 2)
+    #expect(board.interruptLevel == 0)
+    for _ in 0..<1_000_000 { board.advanceMicrosecond() }
+    #expect(board.interruptLevel == 0) // one shot
+    try board.writeByte(0, at: 0x0201_4102)
+    try board.writeByte(4, at: 0x0201_4102)
+    for _ in 0..<500_000 { board.advanceMicrosecond() }
+    try board.writeByte(0, at: 0x0201_4102)
+    for _ in 0..<1_000_000 { board.advanceMicrosecond() }
+    #expect(board.interruptLevel == 0) // assertion cancels pending poll
+}
+
+@Test func floppyDORExternalAndMachineReset() throws {
+    var board = BoardRegisters(model: .m68040)
+    for machineReset in [false, true] {
+        try board.writeByte(0x80, at: 0x0200_7803)
+        try board.writeByte(0xFD, at: 0x0201_4102)
+        for _ in 0..<1_000_000 { board.advanceMicrosecond() }
+        #expect(board.interruptLevel == 3)
+        if machineReset { board.reset() }
+        else { try board.writeByte(0x20, at: 0x0201_4108) }
+        #expect(try board.readByte(at: 0x0201_4102) == 0)
+        #expect(try board.readByte(at: 0x0201_4100) == 2)
+        #expect(try board.readByte(at: 0x0201_4104) == 0x80)
+        #expect(board.interruptLevel == 0)
+        try board.writeByte(4, at: 0x0201_4102)
+        if machineReset { board.reset() }
+        else { try board.writeByte(0x20, at: 0x0201_4108) }
+        try board.writeByte(0x80, at: 0x0200_7803)
+        for _ in 0..<1_000_000 { board.advanceMicrosecond() }
+        #expect(board.interruptLevel == 0)
+    }
+    var bus = try NeXTBus(rom: floppyROM(), model: .m68040)
+    try bus.writeByte(0xFB, at: 0x0211_4102)
+    #expect(try bus.readByte(at: 0x0201_41D2) == 0x0B)
 }
