@@ -100,8 +100,16 @@ struct MacXTApp: App {
 /// (read-only image, the next ID) on the command line choose the files and start at once;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
+/// `--dimension PATH` installs a NeXTdimension board with that EEPROM image in a NeXTcube.
 @MainActor
 final class EmulatorSession: ObservableObject {
+    /// Which of the machine's screens the window shows. Automatic follows the one that
+    /// was drawn on last: the boot console on the MegaPixel Display, then the board's.
+    enum Screen: String, CaseIterable, Identifiable {
+        case automatic = "Automatic", main = "MegaPixel Display", dimension = "NeXTdimension"
+        var id: String { rawValue }
+    }
+
     @Published var model: CPUModel = .m68040
     @Published var machine: MachineType = .cube
     @Published var running = false
@@ -109,6 +117,9 @@ final class EmulatorSession: ObservableObject {
     @Published var romURL: URL?
     @Published var hardDiskURL: URL?
     @Published var cdURL: URL?
+    /// The EEPROM image of a NeXTdimension board; with it the board is in slot 2.
+    @Published var dimensionURL: URL?
+    @Published var screen: Screen = .automatic
     /// Debug > Log Status. While on, the status line (state, instruction count and program
     /// counter, once a second while it changes) and the start and failure messages go to
     /// ~/Library/Logs/MacXT/MacXT-<process ID>.log, beginning with the latest one.
@@ -116,6 +127,7 @@ final class EmulatorSession: ObservableObject {
     let renderer: MetalDisplay?
     private var emulator: Emulator?
     private var shownFrame = -1
+    private var shownDimension = false
     private var color = false
     private var turbo = false
     private var status = "Choose a NeXT ROM (Rev 3.x for the Turbo machines) and disk images, then Start."
@@ -144,6 +156,7 @@ final class EmulatorSession: ObservableObject {
         romURL = path(after: "--rom")
         hardDiskURL = path(after: "--hd")
         cdURL = path(after: "--cd")
+        dimensionURL = path(after: "--dimension")
         machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         if romURL != nil { start() }
     }
@@ -176,7 +189,8 @@ final class EmulatorSession: ObservableObject {
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
-                                          scsiTargets: targets)
+                                          scsiTargets: targets,
+                                          dimensionROM: dimensionURL.map { try Data(contentsOf: $0) })
             color = machine.bus.color
             turbo = machine.bus.turbo
             shownFrame = -1
@@ -204,9 +218,16 @@ final class EmulatorSession: ObservableObject {
     func refresh() {
         guard let emulator else { return }
         let snapshot = emulator.latest()
-        if snapshot.frame != shownFrame {
+        let board = snapshot.dimension != nil
+            && (screen == .dimension || (screen == .automatic && snapshot.dimensionIsLatest))
+        if snapshot.frame != shownFrame || board != shownDimension {
             shownFrame = snapshot.frame
-            renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo))
+            shownDimension = board
+            if board, let vram = snapshot.dimension {
+                renderer?.upload(DimensionBoard.rgba(vram: vram, enabled: snapshot.dimensionEnabled))
+            } else {
+                renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo))
+            }
         }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - reportedAt >= 1 else { return }
@@ -244,6 +265,11 @@ struct MenuCommands: Commands {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
+            Picker("Screen", selection: Binding(get: { session?.screen ?? .automatic },
+                                                set: { session?.screen = $0 })) {
+                ForEach(EmulatorSession.Screen.allCases) { screen in Text(screen.rawValue).tag(screen) }
+            }
+            .disabled(session?.dimensionURL == nil)
         }
         CommandMenu("Debug") {
             Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
@@ -289,6 +315,12 @@ struct EmulatorView: View {
                     Button(session.cdURL?.lastPathComponent ?? "CD Image…") {
                         if let url = session.choose("Choose an installation image (read only)", in: "Downloads") { session.cdURL = url }
                     }
+                    Menu(session.dimensionURL == nil ? "NeXTdimension…" : "NeXTdimension") {
+                        Button("Choose EEPROM Image…") {
+                            if let url = session.choose("Choose the NeXTdimension board's 128 KiB EEPROM image", in: "Downloads") { session.dimensionURL = url }
+                        }
+                        Button("Remove Board") { session.dimensionURL = nil }.disabled(session.dimensionURL == nil)
+                    }.help("NeXTdimension board in a NeXTcube: 32-bit color on its own screen (Machine > Screen)")
                     Button("Start") { session.start() }.disabled(session.romURL == nil)
                     Button(session.running ? "Pause" : "Resume") { session.togglePause() }
                     Button("Reset") { session.reset() }

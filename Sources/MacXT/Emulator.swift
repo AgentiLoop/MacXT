@@ -12,7 +12,13 @@ final class Emulator: @unchecked Sendable {
     struct Snapshot: Sendable {
         /// Video memory as it was when the guest last finished drawing; see `run`.
         var video: [UInt8]
-        /// Counts the pictures published: it changes only when `video` does.
+        /// The shown part of a NeXTdimension board's video memory, if one is installed,
+        /// and whether the board has its display on.
+        var dimension: [UInt8]?
+        var dimensionEnabled = false
+        /// True when the board's picture was the last of the two to change.
+        var dimensionIsLatest = false
+        /// Counts the pictures published: it changes only when `video` or `dimension` does.
         var frame = 0
         var instructions = 0
         var programCounter: UInt32 = 0
@@ -48,7 +54,16 @@ final class Emulator: @unchecked Sendable {
         snapshot = Snapshot(video: machine.bus.video, programCounter: machine.cpu.programCounter)
         published = machine.bus.video
         publishedWrites = machine.bus.videoWrites
+        if machine.bus.dimension != nil {
+            publishedDimension = [UInt8](repeating: 0, count: Self.dimensionBytes)
+            snapshot.dimension = publishedDimension
+        }
     }
+
+    // The part of the board's video memory that is shown: 832 rows of 1152 pixels.
+    private static let dimensionBytes = DimensionBoard.videoRowPixels * NeXTBus.videoHeight * 4
+    /// Writes to either screen's video memory.
+    private var pictureWrites: Int { machine.bus.videoWrites &+ (machine.bus.dimension?.board.vramWrites ?? 0) }
 
     func start() {
         let thread = Thread { [self] in run() }
@@ -93,7 +108,7 @@ final class Emulator: @unchecked Sendable {
         var drawing = false
         var drawingSince = 0.0
         var lastWrite = 0
-        var seenWrites = machine.bus.videoWrites
+        var seenWrites = pictureWrites
         var statusAt = 0.0
         while true {
             lock.lock()
@@ -161,7 +176,7 @@ final class Emulator: @unchecked Sendable {
                 let piece = drawing ? min(Self.drawingPiece, position + count - before) : position + count - before
                 do { try machine.run(instructions: piece, skippingIdle: true) } catch { failure = String(describing: error) }
                 if failure == nil && machine.instructions == before { failure = "CPU stopped" }
-                let writes = machine.bus.videoWrites
+                let writes = pictureWrites
                 if writes != seenWrites {
                     seenWrites = writes
                     lastWrite = machine.instructions
@@ -184,6 +199,9 @@ final class Emulator: @unchecked Sendable {
     /// The video memory last published; touched only by the emulation thread.
     private var published: [UInt8]
     private var publishedWrites: Int
+    private var publishedDimension: [UInt8] = []
+    private var publishedDimensionWrites = 0
+    private var publishedDimensionEnabled = false
 
     /// Publishes the machine's state and, with `picture`, video memory as it is now. That
     /// counts as a new picture only when it differs from the last: much of what a guest
@@ -204,10 +222,38 @@ final class Emulator: @unchecked Sendable {
                 changed = video
             }
         }
+        // The board's picture, the same way.
+        var changedDimension: [UInt8]?
+        var enabled = publishedDimensionEnabled
+        if picture, machine.bus.dimension != nil {
+            enabled = machine.bus.dimension!.board.displayEnabled
+            let boardWrites = machine.bus.dimension!.board.vramWrites
+            if boardWrites != publishedDimensionWrites {
+                publishedDimensionWrites = boardWrites
+                let differs = machine.bus.dimension!.board.vram.withUnsafeBytes { new in
+                    publishedDimension.withUnsafeBytes { old in memcmp(old.baseAddress, new.baseAddress, old.count) != 0 }
+                }
+                if differs {
+                    publishedDimension = Array(machine.bus.dimension!.board.vram.prefix(Self.dimensionBytes))
+                    changedDimension = publishedDimension
+                }
+            }
+        }
+        let enabledChanged = enabled != publishedDimensionEnabled
+        publishedDimensionEnabled = enabled
         let instructions = machine.instructions, programCounter = machine.cpu.programCounter
         lock.withLock {
             if let changed {
                 snapshot.video = changed
+                snapshot.frame += 1
+                snapshot.dimensionIsLatest = false
+            }
+            if let changedDimension {
+                snapshot.dimension = changedDimension
+                snapshot.dimensionIsLatest = true
+            }
+            if changedDimension != nil || enabledChanged {
+                snapshot.dimensionEnabled = enabled
                 snapshot.frame += 1
             }
             snapshot.instructions = instructions

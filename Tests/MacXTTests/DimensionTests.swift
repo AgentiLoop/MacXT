@@ -353,3 +353,28 @@ func dimensionBootsToTheWorkspace() throws {
     #expect(screen.contains { $0.contains("File Viewer") })
     #expect(colors.count > 256) // more than a 12-bit display's desktop shows
 }
+
+@Test func emulatorPublishesTheBoardsPicture() throws {
+    // The host's program writes one pixel of the board's video memory through board
+    // space, turns the display on in the memory controller, and waits.
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    let program: [UInt8] = [
+        0x23, 0xFC, 0x11, 0x22, 0x33, 0x44, 0x2E, 0x00, 0x00, 0x00, // MOVE.L #$11223344,$2E000000
+        0x23, 0xFC, 0x00, 0x00, 0x00, 0x01, 0x2F, 0x80, 0x20, 0x00, // MOVE.L #1,$2F802000
+        0x60, 0xFE,                                                 // BRA.S to itself
+    ]
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    let emulator = Emulator(machine: try NeXTMachine(rom: rom, model: .m68040, dimensionROM: boardROM([branch(-1), nop])))
+    #expect(emulator.latest().dimension?.count == 1152 * 832 * 4 && !emulator.latest().dimensionIsLatest)
+    emulator.start()
+    defer { emulator.stop() }
+    let deadline = Date().addingTimeInterval(20)
+    while !(emulator.latest().dimensionEnabled && emulator.latest().dimensionIsLatest), Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    let snapshot = emulator.latest()
+    #expect(snapshot.failure == nil && snapshot.dimensionEnabled && snapshot.dimensionIsLatest && snapshot.frame >= 1)
+    let picture = DimensionBoard.rgba(vram: try #require(snapshot.dimension), enabled: snapshot.dimensionEnabled)
+    #expect(Array(picture[0..<8]) == [0x11, 0x22, 0x33, 0xFF, 0, 0, 0, 0xFF])
+    // A machine without the board has no such picture.
+    #expect(Emulator(machine: try NeXTMachine(rom: rom, model: .m68040)).latest().dimension == nil)
+}
