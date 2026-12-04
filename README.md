@@ -137,6 +137,16 @@ Workspace with the desktop filling 1920 x 1080. The non-turbo machines stay at
 1120 x 832 on their own display, because their kernel has that size built in and never
 asks.
 
+The monochrome NeXTcube Turbo held out longer: on the big screen it died in the ROM
+before it drew anything. Until it has sized main memory, that ROM keeps its stack and its
+globals in the top 2 KiB of the board's 256 KiB of video memory. That is behind NeXT's
+picture, but in the middle of ours, so the first thing the ROM did was clear the screen
+and its own stack with it. MacXT moves that corner to the top of the bigger video
+memory, in five instructions of its copy of the ROM. NeXTSTEP then came up with the
+pointer in sixteen pieces across the screen, because on a monochrome board the kernel
+draws the pointer itself, with 70 longs to a row built into the two functions that do
+it. They get 120.
+
 The NeXTdimension board was the next stop, and it went better than we feared. NeXT's
 color board draws everything with its own i860 processor, running a small kernel that
 the host loads onto it, and we expected 1120 x 832 to be buried all through that. It

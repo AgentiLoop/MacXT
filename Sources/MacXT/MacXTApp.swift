@@ -242,6 +242,8 @@ final class EmulatorSession: ObservableObject {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
             return URL(fileURLWithPath: arguments[index + 1])
         }
+        // The machine first: choosing another kind of board brings that board's ROM along.
+        machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         romURL = path(after: "--rom")
         hardDiskURL = path(after: "--hd")
         cdURL = path(after: "--cd")
@@ -251,7 +253,6 @@ final class EmulatorSession: ObservableObject {
         soundOn = !arguments.contains("--no-sound")
         networkOn = !arguments.contains("--no-network")
         dimensionURL = path(after: "--dimension")
-        machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
             screenSizeChoice = ScreenSize.all.first { $0.option == arguments[index + 1] } ?? .standard
         }

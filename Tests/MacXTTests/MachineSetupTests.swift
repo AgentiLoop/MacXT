@@ -194,6 +194,14 @@ private let noOptions = ["MacXT"]
         scripted.select(scripted.machines[0])
         scripted.limitsSpeed = true
         #expect(store.last == remembered && store.roms == [.turbo: turbo])
+
+        // The ROM named on the command line is the machine's, whatever kind of board it has
+        // and whatever ROM is remembered for that. (This file is no ROM: nothing starts.)
+        let named = EmulatorSession(store: store, arguments: ["MacXT", "--rom", disk.path, "--turbo", "--color"])
+        #expect(named.machine == .colorStationTurbo && named.romURL?.path == disk.path && !named.hasMachine)
+        let plain = EmulatorSession(store: store, arguments: ["MacXT", "--rom", disk.path])
+        #expect(plain.machine == .cube && plain.romURL?.path == disk.path)
+        #expect(store.roms == [.turbo: turbo])
     }
 }
 

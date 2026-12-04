@@ -5,6 +5,50 @@ development log that used to be in [README.md](README.md), unchanged: the newest
 first, and each section describes the state at its cycle, so an older section can say
 that something is missing which a newer one adds.
 
+### The monochrome NeXTcube Turbo at 1920 by 1080 (cycle 64)
+
+A NeXTcube Turbo without a NeXTdimension board, given the 1920 by 1080 screen, halted
+in the ROM after 12 million instructions (a write at `$03FFFFF0` with the program
+counter at `$AAAAAAAA`). It starts NeXTSTEP 3.3 to the Workspace now. Two things were
+wrong, both only on the monochrome turbo board, and both are in
+`Sources/MacXT/ScreenSize.swift`.
+
+- **The ROM's first stack.** Until it has sized main memory, the Rev 3.3 v74 ROM of a
+  monochrome turbo board works out of video memory: `ADDA.L #$3F800,SP` at `$010004D0`
+  puts the stack's end and its globals 2 KiB below the top of 256 KiB, with the
+  exception vectors `$400` after them and a buffer for its first messages at `$3FE00`
+  (`ADDI.L #$3FE00,D4` at `$01001020` and `$01001170`; `ADDI.L #$40000,D0` with `MOVE.L
+  D0,232(A3)` at `$01001052` and `$010011A6`). NeXT's picture ends at `$38E00`, so that
+  was behind it. A 1920 by 1080 picture is `$7E900` bytes: the ROM cleared the screen
+  with its `$AAAAAAAA` grey and its stack with it. The color boards start in main memory
+  (`$04000800`) and were never affected. `NeXTBus.movingEarlyGlobals` changes those five
+  instructions in the machine's copy of the ROM to the top of the bigger video memory
+  (1 MiB, so `$FF800`, `$FFE00` and `$100000`), and `videoMemoryBytes` counts the 2 KiB.
+  A ROM without the instructions is left as it is.
+- **The pointer.** With the ROM past that, NeXTSTEP came up, but the pointer was drawn in
+  sixteen pieces 160 pixels apart. The kernel draws it on a monochrome board itself, and
+  its two functions (mk-171.9, `$0409784A` to show it and `$04097A2A` to take it off)
+  have the longs in a row built in: `MOVEQ #70,D5` on a turbo board, 72 otherwise.
+  `NeXTBus.extendKernelVideoMemory` now gives both this screen's, 120, found by `#313`
+  followed by `MOVEQ #70,D5; MOVE.L D5,-n(A6)`. `MOVEQ` holds 127 at most, so this
+  reaches a width of 2032 pixels; a wider screen would leave the pointer as it was.
+
+- **`--rom` with `--turbo`.** Since cycle 62 a window opened with `--turbo` or `--color
+  --turbo` lost the ROM named with `--rom`: choosing another kind of board brings that
+  board's remembered ROM along, and the options were read in the order that let it. The
+  machine is read first now.
+
+Measured in the test harness on copies of the installed hard disk, NeXTcube Turbo with
+the Rev 3.3 v74 ROM at 1920 by 1080: the ROM monitor and the kernel's console draw on the
+wide screen; the Workspace fills it in four greys with the dock at the right edge; the
+pointer went to the bottom right corner, back by (200, 100) and to the top left, each
+time drawn in one piece where it should be; the File Viewer, dragged by its title bar,
+was drawn with its contents at its new place. Run again after the change: the
+NeXTstation Turbo Color at 1920 by 1080 (602 colors, pointer to the corner and back) and
+the NeXTcube Turbo at 1120 by 832, both as before. The window application, started with
+`--turbo --screen 1920x1080`, showed the grey Workspace in a window 1920 wide (from a
+capture of the window).
+
 ### A 1920 by 1080 screen on the NeXTdimension board (cycle 63)
 
 Machine > Screen Size > 1920 × 1080 with a NeXTdimension board installed, or `--screen
@@ -54,10 +98,9 @@ the window; mouse and keyboard were not tried in it by hand.
 
 Not done: other versions of NeXTSTEP (the driver and the kernel are found by their
 instructions, so another version's would have to have the same ones); no application was
-run on the big screen. Found on the way and not changed: a monochrome NeXTcube Turbo with
-1920 by 1080 on its own display halts in the ROM after 12 million instructions (a write
-at `$03FFFFF0`, program counter `$AAAAAAAA`), also in the code before this cycle. The
-NeXTstation Turbo Color at that size starts as before.
+run on the big screen. Found on the way: a monochrome NeXTcube Turbo with 1920 by 1080
+on its own display halted in the ROM after 12 million instructions; cycle 64, above,
+is about that.
 
 ### Machines to pick, and a remembered setup (cycle 62)
 

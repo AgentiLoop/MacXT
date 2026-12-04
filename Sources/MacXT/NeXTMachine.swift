@@ -264,7 +264,7 @@ struct NeXTBus: M68KBus {
             self.rom = image
             video = [UInt8](repeating: 0, count: color ? 2 * 1024 * 1024 : 256 * 1024)
         } else {
-            self.rom = try Self.describingScreen(screen, rom: image, turbo: turbo)
+            self.rom = try Self.describingScreen(screen, rom: image, turbo: turbo, color: color)
             video = [UInt8](repeating: 0, count: Self.videoMemoryBytes(screen, color: color, turbo: turbo))
         }
         ramEnd = Self.ramBase + UInt32(ram.count)
