@@ -5,10 +5,11 @@
 Native macOS NeXT emulator under construction. The window app now boots NeXTSTEP 3.3
 with a hard disk image and the installation image attached, at full speed, with the
 Mac's keyboard and mouse. The graphical installation completes, and the installed disk
-starts up to NeXTSTEP's first-run "Welcome" language and keyboard panel. **Still open:**
-everything after that panel (login, Workspace) is unverified, a blank hard disk needs a
-boot command typed at the ROM monitor, sound is silent, and there is no network or
-custom guest resolution.
+starts up to NeXTSTEP's first-run "Welcome" language and keyboard panel. The machine
+plays its sound and has a CD-ROM drive and a floppy disk drive whose disks can be changed
+while it runs. **Still open:** a blank hard disk needs a boot command typed at the ROM
+monitor, there is no DSP (sounds that NeXTSTEP has the DSP decompress stay silent), no
+sound input and no network.
 
 Website: [macxt.xcf.ai](https://macxt.xcf.ai). Sister projects:
 [Sid64](https://sid64.xcf.ai) (Commodore 64 and 128), [MacMiga](https://macmiga.xcf.ai)
@@ -48,6 +49,50 @@ The CPU cores are two separate Swift packages, fetched by Swift Package Manager:
   68040 (MIT).
 - [I860](https://github.com/AgentiLoop/I860): the Intel i860 XR of the NeXTdimension
   board (GPL version 2 or later).
+
+### Sound, a CD-ROM drive and a floppy disk drive (cycle 60)
+
+**Sound.** What the guest sends to its sound output is played on the Mac
+(`SoundOutput.swift`): the samples the output loop takes from the sound-out DMA channel
+go, with the volume control applied (attenuation in 2 dB steps for each channel, mute,
+de-emphasis), into a `SoundBuffer`, and an `AVAudioEngine` source node plays that. 22.05
+kHz sounds arrive doubled, by repetition or with zeros, as the guest asks. The output
+loop keeps exactly 44.1 kHz of guest time, and while a sound plays the machine runs at
+real speed whatever Machine > Real Speed says, so that the guest supplies samples as
+fast as the Mac plays them. Machine > Sound (`--no-sound`) silences it. Measured: `sndplay
+/NextLibrary/Sounds/Basso.snd` in NeXTSTEP 3.3 delivered the file's samples unchanged.
+Not done: the DSP56001 (NeXTSTEP uses it to decompress some sound files, DarkForest's
+among them), sound input, and listening to the result on a real speaker by ear.
+
+**CD-ROM drive.** `SCSITarget(cdROMDrive:)` is a Sony CDU-541, the drive NeXT sold, at
+the SCSI ID after the hard disk: device type 5, removable, 2048-byte blocks. Without a
+disc it answers NOT READY; START STOP UNIT with the eject bit empties it. What it reads
+is a `Media` (`Media.swift`): an image file, or the raw device of a disc in one of the
+Mac's own drives, which is read in whole device blocks. `HostDisc.inserted()` lists those
+discs through I/O Kit. Measured with NeXTSTEP 3.3: an `.iso` inserted after startup
+appears in the Workspace, Disk > Eject there empties the drive, and another disc can
+follow; the Rev 3.3 v74 ROM starts the installer from the drive (`bsd(1,0,0)sdmach
+rootdev=sd1`). The Rev 2.5 v66 ROM does not start up from a device of type 5 ("no SCSI
+disk"); it needs the boot floppy disk. NeXTSTEP waits for an empty drive while it starts
+up (about 100 million instructions), which is why Machine > CD-ROM Drive can leave the
+drive out. A host device was tested with a disk image attached as a raw device, not with
+a disc in a real drive: no such drive was at hand.
+
+**Floppy disk drive.** `Floppy.swift` is the Intel 82077AA with one drive, for the 68040
+machines: images of 720 KiB, 1.44 MiB and 2.88 MiB, read, written and formatted in place
+through the SCSI DMA channel, which the floppy control byte hands to the controller. The
+commands are those NeXTSTEP 3.3 and the ROM use (READ DATA, WRITE DATA, FORMAT TRACK,
+READ ID, RECALIBRATE, SEEK, SENSE INTERRUPT STATUS, SPECIFY, CONFIGURE, PERPENDICULAR
+MODE); the chip's others stop the machine with a message. Seeks and sectors take the
+time they would on a drive. Measured: the Rev 2.5 v66 ROM starts the NeXTSTEP 3.3 boot
+floppy disk with `bfd`, the installer's first part completes from the CD-ROM and the
+restarted machine shows the graphical installer's package list; a DOS disk inserted
+after startup appears in the Workspace, which writes to it; a blank image is initialized
+by the Workspace with a NeXT file system and then mounted. A machine made without
+`floppyDrive` keeps the earlier model of a controller with no drive.
+
+The Disk menu and the toolbar's CD-ROM and Floppy menus insert and eject while the
+machine runs; see [COMMAND_LINE.md](COMMAND_LINE.md).
 
 ### NeXTdimension: 32-bit color on a NeXTcube (cycle 57)
 
@@ -227,8 +272,9 @@ swift build -c release
     --hd "$HOME/Documents/MacXT/nextstep33-hd.img" --cd "$HOME/Downloads/NeXTSTEP33/user.iso"
 ```
 
-`--hd` is a writable hard disk image at SCSI ID 0 (it is written in place); `--cd` is a
-read-only image at the next ID. The ROM, Hard Disk and CD Image buttons choose the same
+`--hd` is a writable hard disk image at SCSI ID 0 (it is written in place); `--cd` is the
+disc in the CD-ROM drive at the next ID (until cycle 60 it was a read-only disk with
+512-byte blocks). The ROM, Hard Disk and CD-ROM items of the toolbar choose the same
 files; Start builds the machine. Use a release build: the machine runs on its own
 thread as fast as it can (about 10 million instructions a second here, against 6.25
 million for a real 25 MHz machine), or at real speed with Machine > Real Speed.

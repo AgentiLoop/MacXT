@@ -30,7 +30,11 @@ a ROM and press Start; the other options still fill in the toolbar.
 | --- | --- |
 | `--rom PATH` | NeXT ROM image, 64 or 128 KiB. Rev 2.5 v66 for the non-turbo machines, a Rev 3.x ROM (v74 was tested) for the turbo machines. |
 | `--hd PATH` | Hard disk image at SCSI ID 0, 512-byte blocks. **It is written in place**, so use a working copy. |
-| `--cd PATH` | Read-only image at the next SCSI ID, for example the NeXTSTEP 3.3 installation CD image. |
+| `--cd PATH` | The disc in the CD-ROM drive, which is at the next SCSI ID: an image such as the NeXTSTEP 3.3 installation CD's `.iso` file, or the device of a disc in one of the Mac's drives (`/dev/rdisk7`). Read only. |
+| `--no-cd-drive` | Leave the CD-ROM drive out when no disc is given. NeXTSTEP waits about 15 seconds for an empty drive while it starts up. |
+| `--floppy PATH` | The disk in the floppy drive: an image of 737,280, 1,474,560 or 2,949,120 bytes. **It is written in place** unless the file is read-only or `--floppy-locked` is given. |
+| `--floppy-locked` | Write-protect the floppy disk. |
+| `--no-sound` | Do not play the guest's sound. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
 | `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832. Turbo machines only. |
@@ -43,8 +47,24 @@ the NeXT Alternate key.
 Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 (otherwise it runs as fast as it can while it has work to do); **Machine > 1920 × 1080
 Screen** and **Machine > Screen** are the menu forms of `--screen` and of choosing
-between the MegaPixel Display and the NeXTdimension; **Debug > Log Status** writes the
-machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`.
+between the MegaPixel Display and the NeXTdimension; **Machine > CD-ROM Drive** and
+**Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`; **Debug >
+Log Status** writes the machine's state, and the reason if it halts, to
+`~/Library/Logs/MacXT/`.
+
+The **Disk** menu, and the CD-ROM and Floppy menus in the toolbar, change what is in the
+two drives while the machine runs:
+
+- **Insert CD-ROM Image…** puts an image file in the CD-ROM drive, **Use CD-ROM Drive**
+  the disc that is in one of the Mac's own CD, DVD or Blu-ray drives, and **Eject
+  CD-ROM** takes it out. NeXTSTEP shows an inserted disc on its own after a few seconds.
+- **Insert Floppy Disk Image…** puts an image in the floppy drive that the guest can
+  write to, **Insert Floppy Disk Image Write-Protected…** one it cannot. **New Blank
+  Floppy Disk** makes an empty image of 720 KB, 1.44 MB or 2.88 MB, which NeXTSTEP then
+  offers to initialize. **Eject Floppy Disk** takes the disk out.
+
+Ejecting a disk in NeXTSTEP (Disk > Eject in the Workspace) empties the drive here too.
+A machine started without the CD-ROM drive gets a disc chosen later at its next Start.
 
 The right end of the toolbar says why a machine is not running: **Safe to quit MacXT**
 once the guest has shut down and powered itself off, otherwise why it halted or could
@@ -67,17 +87,23 @@ $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin
 
 ### Installing NeXTSTEP 3.3 on a new hard disk
 
-This is the sequence that was used to make the disk MacXT is developed with. It was
-done by hand, on the NeXTcube with the Rev 2.5 v66 ROM, and is not covered by an
-automated test.
+The Rev 2.5 ROM of the non-turbo machines does not start up from a CD-ROM drive, so
+they are started from the boot floppy disk that came with the CD (a 1.44 MB image; it is
+only read here). With these drives the sequence was run, on the NeXTcube, up to the
+graphical installer's package list; copying the packages was last done by hand before
+the drives existed, with the CD image attached as a plain disk. None of it is covered
+by an automated test.
 
 ```sh
 mkfile -n 1g hd.img        # a new, empty 1 GiB hard disk image
-$MacXT --rom Rev_2.5_v66.BIN --hd hd.img --cd NeXTSTEP_3.3_user.iso
+$MacXT --rom Rev_2.5_v66.BIN --hd hd.img --cd NeXTSTEP_3.3_user.iso \
+       --floppy 3.3_Boot_Disk.img --floppy-locked
 ```
 
 1. The ROM finds no system on the empty disk and stops at its `NeXT>` prompt. Type
-   `bsd(1,0,0)sdmach rootdev=sd1` and Return to start from the installation image.
+   `bfd` and Return to start from the floppy disk; the system it loads continues from
+   the CD-ROM. (A turbo machine with a Rev 3.3 ROM needs no floppy disk: typing
+   `bsd(1,0,0)sdmach rootdev=sd1` started the installer from the CD-ROM itself.)
 2. Answer the installer's questions in the console (1 for English, 1 to install on the
    hard disk, 1 to begin) and press Return when it asks to restart.
 3. The machine starts from the hard disk into the graphical installer. Choose the
