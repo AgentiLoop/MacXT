@@ -6,10 +6,10 @@ Native macOS NeXT emulator under construction. The window app now boots NeXTSTEP
 with a hard disk image and the installation image attached, at full speed, with the
 Mac's keyboard and mouse. The graphical installation completes, and the installed disk
 starts up to NeXTSTEP's first-run "Welcome" language and keyboard panel. The machine
-plays its sound and has a CD-ROM drive and a floppy disk drive whose disks can be changed
-while it runs. **Still open:** a blank hard disk needs a boot command typed at the ROM
-monitor, there is no DSP (sounds that NeXTSTEP has the DSP decompress stay silent), no
-sound input and no network.
+plays its sound, has a CD-ROM drive and a floppy disk drive whose disks can be changed
+while it runs, and is on a network through the Mac. **Still open:** a blank hard disk
+needs a boot command typed at the ROM monitor, there is no DSP (sounds that NeXTSTEP has
+the DSP decompress stay silent) and no sound input.
 
 Website: [macxt.xcf.ai](https://macxt.xcf.ai). Sister projects:
 [Sid64](https://sid64.xcf.ai) (Commodore 64 and 128), [MacMiga](https://macmiga.xcf.ai)
@@ -49,6 +49,49 @@ The CPU cores are two separate Swift packages, fetched by Swift Package Manager:
   68040 (MIT).
 - [I860](https://github.com/AgentiLoop/I860): the Intel i860 XR of the NeXTdimension
   board (GPL version 2 or later).
+
+### A network through the Mac (cycle 61)
+
+The Ethernet controllers now have something to be plugged into (`NetworkAttachment`):
+twisted pair on the 68040 boards, which the board reports as a good link, and thin wire
+on the 68030 board. The window app plugs in a `UserNetwork` (`UserNetwork.swift`), a
+private network 10.0.2.0/24 on which the Mac is the gateway. It needs no privileges and
+no setting up: the machine's TCP connections and UDP datagrams are carried by ordinary
+sockets of the MacXT process (Network framework), so to the outside they are the Mac's
+own. A connection to the gateway address 10.0.2.2 reaches the Mac's loopback address;
+10.0.2.3 is a name server that passes queries to the Mac's.
+
+NeXTSTEP 3.3 with its factory settings configures itself on it. Measured, with the Rev
+2.5 v66 ROM on the NeXTcube and the Rev 3.3 v74 ROM on the NeXTstation Turbo Color, each
+step the system takes while it starts:
+
+1. BOOTP with NeXT's vendor area gives the address 10.0.2.15 ("en0: address automatically
+   set"); an ICMP address mask request gives the netmask.
+2. "Who am I?" (the boot parameter program's WHOAMI, by broadcast through the port
+   mapper's indirect call) gives the host name `next`.
+3. `routed` asks for routes and is told the default route by RIP, which the gateway
+   also announces every 30 seconds.
+4. NeXTSTEP looks for a parent NetInfo domain by broadcast, and without one waits at
+   startup ("Still searching for parent network administration (NetInfo) server").
+   The gateway therefore serves one (`NetInfoServer`, `NetInfo.swift`): a read-only
+   domain "network" with the machine, the gateway and, in /locations/resolver, the name
+   server, which is how NeXTSTEP comes to resolve names with no file edited. NeXTSTEP
+   binds to it and reads it over TCP.
+5. The gateway answers NTP with the Mac's time.
+
+From the Terminal in NeXTSTEP 3.3 the following worked: `telnet mac 8081` to a server
+on the Mac, with text passing both ways; `telnet example.com 80` and an HTTP request
+answered from the Internet (the name resolved through 10.0.2.3); `/etc/ping 1.1.1.1`.
+The TCP side keeps to the machine's window, sends again what is not acknowledged and
+closes each direction separately. Connections to gateway ports can also be given to
+services inside MacXT (`UserNetwork.addService`), which is how NetInfo is served.
+
+Not done: connections from outside to the machine, IP fragments from the machine (NFS
+over UDP with large blocks would need them), other IP protocols, and a way to see the
+machine from other computers. DHCP is answered too, but no guest that uses it was tried.
+With the network attached NeXTSTEP is called `next` instead of `localhost`, and gets its
+time of day from the Mac while it runs. Machine > Network (`--no-network`) leaves the
+connector empty, as before.
 
 ### Sound, a CD-ROM drive and a floppy disk drive (cycle 60)
 

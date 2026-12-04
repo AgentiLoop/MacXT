@@ -35,6 +35,7 @@ a ROM and press Start; the other options still fill in the toolbar.
 | `--floppy PATH` | The disk in the floppy drive: an image of 737,280, 1,474,560 or 2,949,120 bytes. **It is written in place** unless the file is read-only or `--floppy-locked` is given. |
 | `--floppy-locked` | Write-protect the floppy disk. |
 | `--no-sound` | Do not play the guest's sound. |
+| `--no-network` | Leave the Ethernet connector empty. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
 | `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832. Turbo machines only. |
@@ -48,7 +49,8 @@ Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 (otherwise it runs as fast as it can while it has work to do); **Machine > 1920 × 1080
 Screen** and **Machine > Screen** are the menu forms of `--screen` and of choosing
 between the MegaPixel Display and the NeXTdimension; **Machine > CD-ROM Drive** and
-**Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`; **Debug >
+**Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, and **Machine
+> Network** that of `--no-network`, for the next machine started; **Debug >
 Log Status** writes the machine's state, and the reason if it halts, to
 `~/Library/Logs/MacXT/`.
 
@@ -69,6 +71,21 @@ A machine started without the CD-ROM drive gets a disc chosen later at its next 
 The right end of the toolbar says why a machine is not running: **Safe to quit MacXT**
 once the guest has shut down and powered itself off, otherwise why it halted or could
 not start. Pause and Reset are available once a machine has been started.
+
+### The network
+
+The machine's Ethernet is on a private network whose gateway is the Mac, and through it
+the machine reaches whatever the Mac reaches. It needs no setting up on either side and
+no privileges: NeXTSTEP 3.3 with its factory settings configures itself when it starts.
+
+| Address | What it is |
+| --- | --- |
+| `10.0.2.15` | The machine, named `next`. |
+| `10.0.2.2` | The gateway, named `mac`. A connection to it reaches the Mac itself (its loopback address), so `telnet mac 8080` talks to a server running on the Mac. |
+| `10.0.2.3` | The name server, which passes queries on to the Mac's. |
+
+TCP connections, UDP and `ping` work from the machine outward. Nothing outside can
+connect to the machine, and other machines on the Mac's own network do not see it.
 
 ### Examples
 
