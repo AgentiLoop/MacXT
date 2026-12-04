@@ -1339,4 +1339,4 @@ space, bus-error exception delivery and model-dependent maps remain future work.
 
 ---
 
-Inspired by [Previous](http://previous.alternative-system.com).
+Inspired by [Previous](http://previous.alternative-system.com). Created using [AgentiLoop.ai](https://agentiloop.ai).
