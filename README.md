@@ -10,6 +10,34 @@ everything after that panel (login, Workspace) is unverified, a blank hard disk 
 boot command typed at the ROM monitor, sound is silent, and there is no network or
 custom guest resolution.
 
+### A 1920 by 1080 screen on the turbo machines (cycle 58)
+
+Machine > 1920 × 1080 Screen, or `--screen 1920x1080` on the command line, starts a
+NeXTcube Turbo or NeXTstation Turbo Color with a 1920 by 1080 guest screen instead of
+1120 by 832; the window takes that size and keeps its 16:9 shape. No NeXT had such a
+display. It works because NeXTSTEP 3.3 reads a turbo board's screen size from hardware:
+the display counts in the low 12 bits of the turbo memory controller's two timing
+registers (`$02200088`, width in units of four pixels, and `$0220008C`, height; kernel
+mk-171.9 at `$04097EF6` for color and `$040975F0` for monochrome, read from a memory
+dump). `TMC.screen` reports the chosen size there. Three more things follow from it:
+
+- **The ROM** describes the display itself (`km_coninfo`, 804 bytes into its globals)
+  with built-in sizes. `NeXTBus.describingScreen` changes that in the machine's copy
+  of the ROM, never in the file, and brings the ROM's CRC-32 (the long at offset 26,
+  over everything after the 30-byte header) up to date; without that the ROM's first
+  test fails and it only blinks the LED.
+- **Video memory** grows from 2 MiB to 8 MiB (256 KiB to 1 MiB monochrome).
+- **The kernel** has the extent of video memory built in (2 MiB of color, 936 rows of
+  monochrome) and halts on a fault while starting when the picture is bigger.
+  `NeXTBus.extendKernelVideoMemory` finds those two instructions in RAM while the
+  kernel is being loaded and gives them the real extent.
+
+Measured in the test harness with a copy of the installed hard disk on the NeXTstation
+Turbo Color (Rev 3.3 v74 ROM): the ROM monitor and the kernel's console draw on the
+wide screen, NeXTSTEP starts to the Workspace with the desktop filling 1920 by 1080 and
+the dock at the right edge, the pointer follows the mouse and a key is taken. The
+non-turbo machines keep 1120 by 832: their kernel has that size built in.
+
 ### The guest's clock shows the host's time (cycle 56)
 
 The clock chip already started at the host's time, but NeXTSTEP 3.3 did not use it: at
