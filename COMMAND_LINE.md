@@ -46,6 +46,10 @@ Screen** and **Machine > Screen** are the menu forms of `--screen` and of choosi
 between the MegaPixel Display and the NeXTdimension; **Debug > Log Status** writes the
 machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`.
 
+The right end of the toolbar says why a machine is not running: **Safe to quit MacXT**
+once the guest has shut down and powered itself off, otherwise why it halted or could
+not start. Pause and Reset are available once a machine has been started.
+
 ### Examples
 
 ```sh

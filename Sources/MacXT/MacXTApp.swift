@@ -128,6 +128,13 @@ final class EmulatorSession: ObservableObject {
     /// counter, once a second while it changes) and the start and failure messages go to
     /// ~/Library/Logs/MacXT/MacXT-<process ID>.log, beginning with the latest one.
     @Published var logsStatus = false { didSet { if logsStatus && !oldValue { record(status) } } }
+    /// Shown at the right end of the toolbar while the machine is not running: "Safe to quit
+    /// MacXT" once the guest has powered itself down, otherwise what halted it or kept it
+    /// from starting.
+    @Published private(set) var notice: String?
+    /// True once a machine was started: Pause and Reset have one to act on.
+    @Published private(set) var hasMachine = false
+    private static let poweredDown = String(describing: RTCSerial.Unsupported.powerDown)
     let renderer: MetalDisplay?
     private var emulator: Emulator?
     private var shownFrame = -1
@@ -202,6 +209,8 @@ final class EmulatorSession: ObservableObject {
         emulator?.stop()
         emulator = nil
         running = false
+        hasMachine = false
+        notice = nil
         do {
             var targets: [Int: SCSITarget] = [:]
             if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
@@ -223,8 +232,10 @@ final class EmulatorSession: ObservableObject {
             emulator.start()
             self.emulator = emulator
             running = true
+            hasMachine = true
             report("Started \(romURL.lastPathComponent)")
         } catch {
+            notice = "Could not start: \(error)"
             report("Could not start: \(error)")
         }
     }
@@ -254,6 +265,8 @@ final class EmulatorSession: ObservableObject {
                                  screen: screenSize)
             }
         }
+        let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" }
+        if stopped != notice { notice = stopped }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - reportedAt >= 1 else { return }
         reportedAt = now
@@ -359,10 +372,16 @@ struct EmulatorView: View {
                         Button("Remove Board") { session.dimensionURL = nil }.disabled(session.dimensionURL == nil)
                     }.help("NeXTdimension board in a NeXTcube: 32-bit color on its own screen (Machine > Screen)")
                     Button("Start") { session.start() }.disabled(session.romURL == nil)
-                    Button(session.running ? "Pause" : "Resume") { session.togglePause() }
-                    Button("Reset") { session.reset() }
+                    Button(session.running ? "Pause" : "Resume") { session.togglePause() }.disabled(!session.hasMachine)
+                    Button("Reset") { session.reset() }.disabled(!session.hasMachine)
                 }
                 .controlSize(.small)
+            }
+            if let notice = session.notice {
+                ToolbarItem { Spacer() }
+                ToolbarItem {
+                    Text(notice).font(.callout).lineLimit(1).help(notice)
+                }
             }
         }
         .focusedSceneObject(session)

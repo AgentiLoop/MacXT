@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+/// A ROM whose program tells the clock chip to power the machine down, the way NeXTSTEP
+/// does at the end of a shutdown: chip enable, then command $B2 (write register $32) and
+/// the value $40, each bit taken on the falling clock edge of SCR2 ($0200D002).
+private func powerDownROM() -> Data {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    var program: [UInt8] = []
+    // MOVE.B #value,$0200D002
+    func write(_ value: UInt8) { program += [0x13, 0xFC, 0x00, value, 0x02, 0x00, 0xD0, 0x02] }
+    write(0)
+    write(1)
+    for byte in [UInt8(0xB2), 0x40] {
+        for bit in (0..<8).reversed() {
+            let data = (byte >> UInt8(bit) & 1) << 2
+            write(1 | 2 | data)
+            write(1 | data)
+        }
+    }
+    program += [0x60, 0xFE] // BRA.S to itself
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    return rom
+}
+
+private func temporaryFile(_ data: Data) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-\(UUID().uuidString).rom")
+    try data.write(to: url)
+    return url
+}
+
+@MainActor @Test func sessionSaysSafeToQuitOnceTheGuestPowersDown() throws {
+    let url = try temporaryFile(powerDownROM())
+    defer { try? FileManager.default.removeItem(at: url) }
+    let session = EmulatorSession()
+    #expect(session.notice == nil && !session.hasMachine)
+    session.romURL = url
+    session.start()
+    #expect(session.hasMachine && session.notice == nil)
+    let deadline = Date().addingTimeInterval(30)
+    while session.notice == nil, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.01)
+        session.refresh()
+    }
+    #expect(session.notice == "Safe to quit MacXT")
+    // Start builds a new machine, which is running again until it powers down in turn.
+    session.start()
+    #expect(session.hasMachine && session.notice == nil)
+}
+
+@MainActor @Test func sessionSaysWhyAMachineDidNotStart() throws {
+    let url = try temporaryFile(powerDownROM())
+    defer { try? FileManager.default.removeItem(at: url) }
+    let session = EmulatorSession()
+    session.romURL = url
+    session.dimensionURL = url
+    session.machine = .colorStation
+    session.start()
+    #expect(!session.hasMachine)
+    #expect(session.notice == "Could not start: \(MachineError.needsCube)")
+    // Without the board the same machine starts, and the message goes.
+    session.dimensionURL = nil
+    session.start()
+    #expect(session.hasMachine && session.notice == nil)
+}
