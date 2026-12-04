@@ -121,3 +121,30 @@ private let echoProgram: [UInt32] = [
     #expect(dsp.programWord(0x6800) == 0xABCDEF)
     #expect(dsp.readMemory(DSP56001.spaceY, 0xA800) == 0)
 }
+
+@Test(arguments: [UInt32(0x0007), 0x0010, 0x00FF, 0x0100, 0x6E06, 0x6602])
+func dspATCFrameHeaderThrough16BitHostTransfer(_ word: UInt32) {
+    // The guest decoder treats words <= $FF as end-of-stream before masking
+    // the exponent. Clearing TXH must not fabricate a frame-length byte.
+    let program: [UInt32] = [
+        0x0AA980, 0x000000, // jclr #0,x:$ffe9,$0
+        0x56F000, 0x00FFEB, // move x:$ffeb,a
+        0x44F400, 0x0000FF, // move #$ff,x0
+        0x200045,           // cmp x0,a
+        0x0AF0AF, 0x00000B, // jle $b
+        0x0C0009,           // accepted: jmp $9
+        0x000000,
+        0x0C000B,           // end-of-stream: jmp $b
+    ]
+    var dsp = boot(program)
+    dsp.writeHost(0, register: 5)
+    dsp.writeHost(0x42, register: 0) // TREQ, 16-bit DMA
+    #expect(dsp.dmaMode == 2 && dsp.dmaDirection == 2)
+    #expect(dsp.dmaRequest)
+    dsp.writeHost(UInt8(truncatingIfNeeded: word >> 8), register: 6)
+    dsp.writeHost(UInt8(truncatingIfNeeded: word), register: 7)
+    dsp.run(clocks: 200)
+    #expect(dsp.registers[DSP56001.a1] == word)
+    #expect(dsp.registers[DSP56001.a2] == 0)
+    #expect(dsp.pc == (word <= 0xFF ? 0x0B : 0x09))
+}
