@@ -44,7 +44,8 @@ Quadra 700).
 - **Network.** The machine is on a private network whose gateway is the Mac, with
   nothing to set up: NeXTSTEP 3.3 configures itself on it.
 - **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
-  the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive.
+  the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive. Written by
+  Todd Bruss.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file

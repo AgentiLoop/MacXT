@@ -13,3 +13,5 @@ The Source folder has what it is built from, with the Developer tools:
     cc -O -sectcreate __ICON __header WebBrowser.iconheader \
        -sectcreate __ICON app WebBrowser.tiff -segprot __ICON r r \
        -o WebBrowser.app/WebBrowser WebBrowser.m -lNeXT_s -lsys_s
+
+WebBrowser was written by Todd Bruss.

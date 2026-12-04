@@ -65,6 +65,7 @@
 - readSocket;
 - finishDownload;
 - layout;
+- about:sender;
 @end
 
 static void word(unsigned char *p, int value)
@@ -226,6 +227,14 @@ static void socketReady(int fd, void *userData)
 }
 
 /* Actions of the buttons and the address field. */
+- about:sender
+{
+    NXRunAlertPanel("About WebBrowser",
+        "WebBrowser for NeXTSTEP 3.3 under MacXT, by Todd Bruss. Pages are rendered on the Mac by WebKit.",
+        "OK", NULL, NULL);
+    return self;
+}
+
 - back:sender { return [self sendLetter:'B']; }
 - forward:sender { return [self sendLetter:'F']; }
 - reload:sender { return [self sendLetter:loading ? 'X' : 'R']; }
@@ -592,6 +601,7 @@ static void socketReady(int fd, void *userData)
     [edit addItem:"Copy" action:@selector(copy:) keyEquivalent:'c'];
     [edit addItem:"Paste" action:@selector(paste:) keyEquivalent:'v'];
     [edit addItem:"Select All" action:@selector(selectAll:) keyEquivalent:'a'];
+    [[menu addItem:"Info..." action:@selector(about:) keyEquivalent:0] setTarget:self];
     item = [menu addItem:"Edit" action:@selector(submenuAction:) keyEquivalent:0];
     [menu setSubmenu:edit forItem:item];
     [[menu addItem:"Back" action:@selector(back:) keyEquivalent:'['] setTarget:self];
