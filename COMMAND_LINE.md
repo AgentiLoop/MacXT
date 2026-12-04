@@ -41,6 +41,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--floppy-locked` | Write-protect the floppy disk. |
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-network` | Leave the Ethernet connector empty. |
+| `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See [DSP_EMULATION.md](DSP_EMULATION.md). |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
 | `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With `--dimension` it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832. |
@@ -74,7 +75,7 @@ Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 Size** is the menu form of `--screen` (another size than 1120 by 832 needs a 68040, and is off without one), and **Machine > Show Display** chooses which
 screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
 **Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, and **Machine
-> Network** that of `--no-network`, for the next machine started; **Debug >
+> Network** that of `--no-network`, and **Machine > ATC Sound Fix** that of `--no-atc-fix`, for the next machine started; **Debug >
 Log Status** writes the machine's state, and the reason if it halts, to
 `~/Library/Logs/MacXT/`.
 

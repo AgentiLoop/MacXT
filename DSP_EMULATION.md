@@ -35,48 +35,65 @@ DarkForest's three sounds (Done, Forest, RipButton) are method-2 ATC and ship wi
 zero in every frame's length byte. Direct extraction from the installation `user.iso`
 gives the same bytes, so this is how the resources are, not a DMA truncation.
 
-With the unmodified disk the emulator stays up but plays silence: a headless run on a
-copied NeXTSTEP 3.3 disk (NeXTstation Turbo Color) reached 1366 million CPU
-instructions with `failure=none` and 17,780 output samples, all zero. The installed
-ATC core reads a word at P:$013C, compares it against $FF at P:$0140 and leaves normal
-decoding at P:$0141 when it is <= $FF; a frame that starts `00 07` is such a word.
+NeXT's DSP decoder (SoundKit `atd_dsp/atd_spec.asm`, `process_spectrum`, in Apple's
+Darwin 0.1 sources) reads each frame's first word, (byte count, exponent), ends the
+sound when the word is $FF or less, and otherwise keeps only the exponent: it reads the
+rest of the frame by its exponents and presence bits and never uses the count. A zero
+count is its end-of-stream marker. The installed decoder does the same at P:$0140
+(compare with $FF) and P:$0141 (branch). So with these files it plays nothing: an
+unmodified disk gave 17,780 output samples, all zero, at 1366 million CPU instructions
+with `failure=none`.
 
-`Scripts/repair-darkforest-sound.py SOURCE DESTINATION` writes a new copy of a stopped
-guest disk in which each frame of those three resources has its length byte filled in.
-The length comes from the frame itself: 54 bytes of header, exponents and presence
-bits plus one 4-bit mantissa for each presence bit, rounded up to a 16-bit word; a
-frame with exponent 16 is 2 bytes. It changes 905 bytes, all of them zero before, and
-nothing else on the disk. It refuses any resource whose SHA-256 is not the one that
-was examined, refuses to overwrite a file and never writes to the source.
-`Scripts/test-darkforest-repair.py` covers it with synthetic data.
+**Machine > ATC Sound Fix** (on by default; `--no-atc-fix` turns it off) is a
+compatibility filter, not hardware, in `Sources/MacXT/ATCFrameCounts.swift`. On the
+DSP's DMA channel from memory, in 16-bit word mode, it watches for a stream that begins
+after a DSP start or reset with a mono ATC sound header (format 19, method 2). Inside
+that sound's data it follows the frames by their sizes (54 bytes plus one 4-bit
+mantissa per presence bit, rounded up to a word; 2 bytes for exponent 16), and a frame
+whose count is zero reaches the DSP with $FF there. It changes nothing else: not a
+count that is present, not the zeros after the data that end the stream, not memory or
+the disk. At the first frame that does not fit the format, a count that disagrees with
+the frame's size, or an exponent above 16, it stops until the DSP is started again.
+`Tests/MacXTTests/ATCFrameCountsTests.swift` covers it with synthetic streams.
 
-Result on a disk made by the tool (`/tmp/macxt-df-v2/run.log`): launching DarkForest
-gave 34,164 samples, 33,032 nonzero, peak 4586; `sndplay` of Forest and RipButton
-then brought the total to 968,052 samples with peak 9010; no sample reached 32000;
-after it `echo responsive` printed in Terminal and the run ended at 2490 million
-instructions with `failure=none`. The DSP emulation is unchanged: no forced TXH byte
-and no replacement sound.
+Result with the fix on and an untouched copied disk (`/tmp/macxt-df-filter/run.log`):
+launching DarkForest gave 34,164 samples, 33,032 nonzero, peak 4586; `sndplay` of Forest
+and RipButton brought the total to 968,052 samples, peak 9010; the output is
+byte-for-byte the same as with the repaired disk below, although the filter gives the
+DSP $FF where the repair writes the true sizes, which agrees with the decoder ignoring
+the count. `sndplay /NextApps/Grab.app/TimerDone.snd` afterwards added 90,112 samples,
+74,196 nonzero, peak 3095, the same as without the filter. Then `echo responsive`
+printed in Terminal and the run ended at 2732 million instructions with
+`failure=none`. The three sound files' SHA-256 were unchanged afterwards.
+
+`Scripts/repair-darkforest-sound.py SOURCE DESTINATION`, the other way, writes a new
+copy of a stopped guest disk in which each frame of those three resources has its
+length byte filled in with the frame's size. It changes 905 bytes, all of them zero
+before, and nothing else on the disk. It refuses any resource whose SHA-256 is not the
+one that was examined, refuses to overwrite a file and never writes to the source.
+`Scripts/test-darkforest-repair.py` covers it with synthetic data. A disk made by it
+(`/tmp/macxt-df-v2/run.log`) gave the same output as the filter.
 
 Known limits:
 
 - Nobody has listened to the output or compared it with a reference decoder. The
   figures above show plausible, unclipped audio, not correct audio.
 - The last frame of Done and of Forest is shorter in the file than its presence bits
-  call for (66 bytes where 82 and 80 are needed). The tool still writes the full
-  length. With that byte left at zero both sounds ended in a burst that reached full
-  scale (about 110 samples in Done); with it set the burst is gone. The missing
-  mantissas are not in the file. Three copies of Done found in the guest's memory
-  were each followed by zero bytes, but what the decoder receives was not traced.
+  call for (66 bytes where 82 and 80 are needed). The filter and the repair both give
+  it a count. Left at zero, both sounds ended in a burst that reached full scale (about
+  110 samples in Done); with it set the burst is gone. In the DMA stream that was
+  traced, the bytes after Done's data were zeros, so the decoder reads zeros for the
+  missing mantissas.
 - `sndplay` output arrives in the test harness in whole 4096-frame buffers, so the
   very end of a sound played that way was not always captured.
-- The CPU decoder in libsys (used by `sndconvert`) was not tried on a repaired file.
-- Why the resources carry zero length bytes is not known.
+- The CPU decoder in libsys (used by `sndconvert`) is not affected by the filter, and
+  was not tried on a repaired file.
+- Only mono format-19 streams are handled; stereo or format 20 ATC sounds with zero
+  counts, if there are any, still play silence.
+- Why the resources carry zero counts is not known.
 
-Control, unchanged resources: `sndplay /NextApps/Grab.app/TimerDone.snd`, whose first
-frame begins $6E06, produced 90,112 samples, 74,196 nonzero, peak 3095
-(`/tmp/macxt-df-terminal/valid.log`). `dspATCFrameHeaderThrough16BitHostTransfer`
-checks six header words through the host port with TXH cleared and the decoder's
-CMP/JLE sequence.
+`dspATCFrameHeaderThrough16BitHostTransfer` checks six header words through the host
+port with TXH cleared and the decoder's CMP/JLE sequence.
 
 
 Not done: the SSI and the SCI have their registers and nothing behind them, so nothing

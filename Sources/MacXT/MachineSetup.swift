@@ -60,6 +60,9 @@ struct MachineSetup: Codable, Equatable {
     var network = true
     var sound = true
     var display = EmulatorSession.Screen.automatic
+    /// Machine > ATC Sound Fix (`ATCFrameCounts`). Optional so that setups saved before it
+    /// still read back; nil is on.
+    var atcSoundFix: Bool?
 }
 
 /// A setup under the name the user gave it.

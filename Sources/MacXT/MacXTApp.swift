@@ -102,6 +102,7 @@ struct MacXTApp: App {
 /// device) and `--floppy PATH` (the disk in the floppy drive, written in place; read-only
 /// with `--floppy-locked`) on the command line choose the files and start at once;
 /// `--no-network` leaves the Ethernet connector empty;
+/// `--no-atc-fix` turns off Machine > ATC Sound Fix (`ATCFrameCounts`);
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
 /// `--screen 1920x1080` gives the machine that screen, or with `--dimension` the
@@ -160,6 +161,9 @@ final class EmulatorSession: ObservableObject {
     @Published var networkOn = true { didSet { remember() } }
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn; remember() } }
+    /// Machine > ATC Sound Fix. On, the next machine started passes ATC sounds whose frames
+    /// have a zero byte count to the DSP so that it plays them (`ATCFrameCounts`).
+    @Published var atcSoundFix = true { didSet { remember() } }
     /// The EEPROM image of a NeXTdimension board; with it the board is in slot 2.
     @Published var dimensionURL: URL? {
         didSet {
@@ -251,6 +255,7 @@ final class EmulatorSession: ObservableObject {
         floppyURL = path(after: "--floppy")
         floppyLocked = arguments.contains("--floppy-locked")
         soundOn = !arguments.contains("--no-sound")
+        atcSoundFix = !arguments.contains("--no-atc-fix")
         networkOn = !arguments.contains("--no-network")
         dimensionURL = path(after: "--dimension")
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
@@ -267,7 +272,7 @@ final class EmulatorSession: ObservableObject {
             MachineSetup(model: model, machine: machine, rom: romURL?.path, dimension: dimensionURL?.path,
                          screen: screenSizeChoice, hardDisk: hardDiskURL?.path, cd: cdURL?.path,
                          floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
-                         cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen)
+                         cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen, atcSoundFix: atcSoundFix ? nil : false)
         }
         set {
             func url(_ path: String?) -> URL? { path.map { URL(fileURLWithPath: $0) } }
@@ -285,6 +290,7 @@ final class EmulatorSession: ObservableObject {
             cdDrive = newValue.cdDrive
             networkOn = newValue.network
             soundOn = newValue.sound
+            atcSoundFix = newValue.atcSoundFix ?? true
             screen = newValue.display
             restoring = false
             remember()
@@ -459,6 +465,7 @@ final class EmulatorSession: ObservableObject {
                                           dimensionScreen: screenSizeAtStart,
                                           floppyDrive: true)
             if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
+            machine.bus.atcFrameCountsEnabled = atcSoundFix
             if networkOn {
                 let network = UserNetwork()
                 // The WebBrowser application in the machine connects to this.
@@ -588,6 +595,8 @@ struct MenuCommands: Commands {
             Toggle("Network", isOn: Binding(get: { session?.networkOn ?? true }, set: { session?.networkOn = $0 }))
                 .disabled(session == nil)
             Toggle("Sound", isOn: Binding(get: { session?.soundOn ?? true }, set: { session?.soundOn = $0 }))
+                .disabled(session == nil)
+            Toggle("ATC Sound Fix", isOn: Binding(get: { session?.atcSoundFix ?? true }, set: { session?.atcSoundFix = $0 }))
                 .disabled(session == nil)
         }
         CommandMenu("Disk") {

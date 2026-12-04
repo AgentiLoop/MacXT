@@ -39,6 +39,7 @@ private let noOptions = ["MacXT"]
         first.cdDrive = false
         first.networkOn = false
         first.soundOn = false
+        first.atcSoundFix = false
         first.screen = .main
         #expect(first.notice == nil)
 
@@ -47,6 +48,7 @@ private let noOptions = ["MacXT"]
         #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
         #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
+        #expect(!second.atcSoundFix)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
 
@@ -186,6 +188,8 @@ private let noOptions = ["MacXT"]
         let scripted = EmulatorSession(store: store, arguments: ["MacXT", "--hd", disk.path, "--no-network"])
         #expect(!scripted.remembers)
         #expect(scripted.machine == .cube && scripted.romURL == nil && scripted.soundOn && !scripted.networkOn)
+        #expect(scripted.atcSoundFix)
+        #expect(!EmulatorSession(store: store, arguments: ["MacXT", "--no-atc-fix"]).atcSoundFix)
         #expect(scripted.hardDiskURL?.path == disk.path && scripted.savedName == nil)
         // The ROM files and the saved machines are there to pick from all the same.
         #expect(scripted.roms == [.turbo: turbo] && scripted.machines.map(\.name) == ["Mine"])
@@ -236,5 +240,13 @@ private let noOptions = ["MacXT"]
         #expect(store.defaults.dictionary(forKey: "LastMachine") != nil)
         let next = EmulatorSession(store: store, arguments: noOptions)
         #expect(next.machine == .cubeTurbo && next.screenSizeChoice == .standard)
+        // A setup saved before Machine > ATC Sound Fix existed reads back, with it on.
+        var older = try #require(store.defaults.dictionary(forKey: "LastMachine"))
+        var setup = try #require(older["setup"] as? [String: Any])
+        setup["atcSoundFix"] = nil
+        older["setup"] = setup
+        store.defaults.set(older, forKey: "LastMachine")
+        #expect(store.last?.setup.machine == .cubeTurbo)
+        #expect(EmulatorSession(store: store, arguments: noOptions).atcSoundFix)
     }
 }
