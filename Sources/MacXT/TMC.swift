@@ -17,6 +17,12 @@ struct TMC {
     // Front porch, sync, back porch and display count of each axis (tmc.c 196–212).
     private var horizontal: UInt32 = 0x18 << 25 | 0x20 << 19 | 0x48 << 12 | 0x118
     private var vertical: UInt32 = 0x08 << 25 | 0x08 << 19 | 0x30 << 12 | 0x340
+    /// The size of the display. NeXTSTEP 3.3 takes a turbo board's screen size from the
+    /// display counts, the low 12 bits of the two timing registers: the width in units of
+    /// four pixels and the height (kernel mk-171.9, $04097EF6 for color and $040975F0 for
+    /// monochrome, read from a memory dump). Another size than the boards' own is always
+    /// read back there, whatever timing the guest writes.
+    var screen = ScreenSize.standard
 
     init(station: Bool, color: Bool) {
         systemControl1 = 0x0FFF_0F08 | 0xD7 | (station ? 0xF000_0000 | (color ? 0x5000 : 0x4000) : 0x8000)
@@ -44,8 +50,10 @@ struct TMC {
         case 16..<20: return byte(control, offset)
         case 35: return nmi
         case 128: return videoControl
-        case 136..<140: return byte(horizontal, offset)
-        case 140..<144: return byte(vertical, offset)
+        case 136..<140:
+            return byte(screen == .standard ? horizontal : horizontal & ~0xFFF | UInt32(screen.width / 4), offset)
+        case 140..<144:
+            return byte(screen == .standard ? vertical : vertical & ~0xFFF | UInt32(screen.height), offset)
         default: return 0
         }
     }
@@ -76,7 +84,9 @@ struct TMC {
 
     /// TMC_Reset.
     mutating func reset() {
+        let screen = screen
         self = TMC(systemControl1: systemControl1)
+        self.screen = screen
     }
 
     private init(systemControl1: UInt32) { self.systemControl1 = systemControl1 }

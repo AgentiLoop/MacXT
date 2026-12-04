@@ -100,6 +100,7 @@ struct MacXTApp: App {
 /// (read-only image, the next ID) on the command line choose the files and start at once;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
+/// `--screen 1920x1080` gives a turbo machine that screen (Machine > 1920 × 1080 Screen).
 /// `--dimension PATH` installs a NeXTdimension board with that EEPROM image in a NeXTcube.
 @MainActor
 final class EmulatorSession: ObservableObject {
@@ -114,6 +115,9 @@ final class EmulatorSession: ObservableObject {
     @Published var machine: MachineType = .cube
     @Published var running = false
     @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed } }
+    /// Machine > 1920 × 1080 Screen: the next machine started has a screen of that size
+    /// instead of 1120 by 832, if it is a turbo machine (`ScreenSize`).
+    @Published var wideScreen = false
     @Published var romURL: URL?
     @Published var hardDiskURL: URL?
     @Published var cdURL: URL?
@@ -130,6 +134,8 @@ final class EmulatorSession: ObservableObject {
     private var shownDimension = false
     private var color = false
     private var turbo = false
+    private var screenSize = ScreenSize.standard
+    private weak var view: GuestView?
     private var status = "Choose a NeXT ROM (Rev 3.x for the Turbo machines) and disk images, then Start."
     private var reportedAt = 0.0
     private var log: FileHandle?
@@ -158,11 +164,16 @@ final class EmulatorSession: ObservableObject {
         cdURL = path(after: "--cd")
         dimensionURL = path(after: "--dimension")
         machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
+        if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
+            wideScreen = arguments[index + 1] == "1920x1080"
+        }
         if romURL != nil { start() }
     }
 
     func attach(_ view: GuestView) {
         view.onInput = { [weak self] input in self?.emulator?.send(input) }
+        view.screen = screenSize
+        self.view = view
     }
 
     func choose(_ title: String, in folder: String) -> URL? {
@@ -189,10 +200,13 @@ final class EmulatorSession: ObservableObject {
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
+                                          screen: wideScreen && self.machine.isTurbo ? .hd : .standard,
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) })
             color = machine.bus.color
             turbo = machine.bus.turbo
+            screenSize = machine.bus.screen
+            view?.screen = screenSize
             shownFrame = -1
             let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
@@ -226,7 +240,8 @@ final class EmulatorSession: ObservableObject {
             if board, let vram = snapshot.dimension {
                 renderer?.upload(DimensionBoard.rgba(vram: vram, enabled: snapshot.dimensionEnabled))
             } else {
-                renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo))
+                renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo, screen: screenSize),
+                                 screen: screenSize)
             }
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -274,6 +289,9 @@ struct MenuCommands: Commands {
         CommandMenu("Debug") {
             Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
                                                set: { session?.logsStatus = $0 }))
+                .disabled(session == nil)
+            Toggle("1920 × 1080 Screen", isOn: Binding(get: { session?.wideScreen ?? false },
+                                                       set: { session?.wideScreen = $0 }))
                 .disabled(session == nil)
         }
     }

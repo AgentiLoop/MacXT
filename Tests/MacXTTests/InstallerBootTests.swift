@@ -9,8 +9,8 @@ import Vision
 func guestScreenText(_ machine: NeXTMachine, savingTo path: String? = nil) throws -> [String] {
     let provider = try #require(CGDataProvider(data: Data(machine.bus.rgbaFrame()) as CFData))
     let image = try #require(CGImage(
-        width: NeXTBus.videoWidth, height: NeXTBus.videoHeight, bitsPerComponent: 8, bitsPerPixel: 32,
-        bytesPerRow: NeXTBus.videoWidth * 4, space: CGColorSpaceCreateDeviceRGB(),
+        width: machine.bus.screen.width, height: machine.bus.screen.height, bitsPerComponent: 8, bitsPerPixel: 32,
+        bytesPerRow: machine.bus.screen.width * 4, space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
     if let path, let file = CGImageDestinationCreateWithURL(

@@ -6,7 +6,7 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
     let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pipeline: any MTLRenderPipelineState
-    private let texture: any MTLTexture
+    private var texture: any MTLTexture
 
     init(device: any MTLDevice) throws {
         self.device = device
@@ -31,14 +31,18 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
         descriptor.fragmentFunction = library.makeFunction(name: "screenFragment")
         descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-        let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
-            width: NeXTBus.videoWidth, height: NeXTBus.videoHeight, mipmapped: false)
-        image.storageMode = .shared
-        image.usage = .shaderRead
-        guard let texture = device.makeTexture(descriptor: image) else { throw DisplayError.resource("framebuffer texture") }
+        guard let texture = Self.texture(for: .standard, device: device) else { throw DisplayError.resource("framebuffer texture") }
         self.texture = texture
         super.init()
         upload([UInt8](repeating: 255, count: NeXTBus.videoWidth * NeXTBus.videoHeight * 4))
+    }
+
+    private static func texture(for screen: ScreenSize, device: any MTLDevice) -> (any MTLTexture)? {
+        let image = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+            width: screen.width, height: screen.height, mipmapped: false)
+        image.storageMode = .shared
+        image.usage = .shaderRead
+        return device.makeTexture(descriptor: image)
     }
 
     /// Called at every display refresh before the picture is drawn, to `upload` a new one.
@@ -47,8 +51,14 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
     // Held while a frame is on the GPU. The texture is replaced only while it is free.
     private let gpuIdle = DispatchSemaphore(value: 1)
 
-    func upload(_ pixels: [UInt8]) {
-        precondition(pixels.count == NeXTBus.videoWidth * NeXTBus.videoHeight * 4)
+    /// Shows the RGBA picture of a screen of the given size.
+    func upload(_ pixels: [UInt8], screen: ScreenSize = .standard) {
+        precondition(pixels.count == screen.width * screen.height * 4)
+        if texture.width != screen.width || texture.height != screen.height {
+            // The frame on the GPU, if any, keeps the old texture until it is done.
+            guard let texture = Self.texture(for: screen, device: device) else { return }
+            self.texture = texture
+        }
         pixels.withUnsafeBytes { bytes in
             texture.replace(region: MTLRegionMake2D(0, 0, texture.width, texture.height),
                 mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: texture.width * 4)
@@ -133,6 +143,9 @@ enum DisplayError: Error {
 /// the guest's; Escape releases it. Keys go to the guest while the view has the focus.
 final class GuestView: MTKView {
     var onInput: ((Emulator.Input) -> Void)?
+    /// The guest screen's size: the window's content takes it, at one point a pixel, and
+    /// keeps its shape when resized, so the picture fills the window.
+    var screen = ScreenSize.standard { didSet { if screen != oldValue { fitWindow() } } }
     var onCaptureChange: ((Bool) -> Void)?
     private(set) var captured = false
     private var remainder = CGPoint.zero
@@ -157,17 +170,20 @@ final class GuestView: MTKView {
         if let window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
                                                    name: NSWindow.didResignKeyNotification, object: window)
-            // Once the window has its toolbar: its content takes the guest screen's size
-            // and keeps that shape when resized, so the picture fills it. SwiftUI lets the
-            // content reach under the toolbar, where the shape would include the toolbar.
+            // Once the window has its toolbar. SwiftUI lets the content reach under the
+            // toolbar, where the content's shape would include the toolbar.
             DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window else { return }
-                let size = NSSize(width: NeXTBus.videoWidth, height: NeXTBus.videoHeight)
-                window.styleMask.remove(.fullSizeContentView)
-                window.contentAspectRatio = size
-                window.setContentSize(size)
+                self?.window?.styleMask.remove(.fullSizeContentView)
+                self?.fitWindow()
             }
         }
+    }
+
+    private func fitWindow() {
+        guard let window else { return }
+        let size = NSSize(width: screen.width, height: screen.height)
+        window.contentAspectRatio = size
+        window.setContentSize(size)
     }
 
     @objc private func windowResignedKey(_ notification: Notification) { releaseInput() }
@@ -229,7 +245,7 @@ final class GuestView: MTKView {
 
     private func move(_ event: NSEvent) {
         guard captured, bounds.width > 0, bounds.height > 0 else { return }
-        let scale = min(bounds.width / CGFloat(NeXTBus.videoWidth), bounds.height / CGFloat(NeXTBus.videoHeight))
+        let scale = min(bounds.width / CGFloat(screen.width), bounds.height / CGFloat(screen.height))
         remainder.x += event.deltaX / scale
         remainder.y += event.deltaY / scale
         let dx = Int(remainder.x), dy = Int(remainder.y)

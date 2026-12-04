@@ -96,8 +96,8 @@ struct BoardRegisters {
     }
 
     /// `turbo` selects a turbo board: a cube, or a station when `color` is set.
-    init(model: CPUModel, color: Bool = false, turbo: Bool = false, rom: [UInt8]? = nil,
-         scsiTargets: [Int: SCSITarget] = [:]) {
+    init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
+         rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:]) {
         self.model = model
         self.color = color
         self.turbo = turbo
@@ -107,6 +107,7 @@ struct BoardRegisters {
         var ignored: UInt32 = 0
         ethernet.reset(interrupts: &ignored)
         tmc = TMC(station: color, color: color)
+        tmc.screen = screen
         rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
         esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
         systemControl2 = systemControl2Reset

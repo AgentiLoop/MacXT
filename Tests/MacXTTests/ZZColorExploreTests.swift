@@ -13,10 +13,25 @@ func exploreColor() throws {
     let rom = env["MACXT_COLOR_ROM"] ?? NSHomeDirectory() + "/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN"
     let type: MachineType = env["MACXT_COLOR_MONO"] != nil ? .cube : .colorStation
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
-                                  machine: type, turbo: env["MACXT_COLOR_TURBO"] != nil, scsiTargets: [0: hd])
+                                  machine: type, turbo: env["MACXT_COLOR_TURBO"] != nil,
+                                  screen: env["MACXT_COLOR_HDSCREEN"] != nil ? .hd : .standard, scsiTargets: [0: hd])
     let limit = Int(env["MACXT_COLOR_LIMIT"] ?? "400") ?? 400
     let step = Int(env["MACXT_COLOR_STEP"] ?? "50") ?? 50
     var failure: String?
+    if let trap = env["MACXT_COLOR_TRAPPC"].flatMap({ UInt32($0, radix: 16) }) {
+        var recent: [UInt32] = []
+        while machine.cpu.programCounter != trap, machine.instructions < 200_000_000 {
+            let pc = machine.cpu.programCounter
+            if recent.last.map({ abs(Int($0) - Int(pc)) > 64 }) ?? true { recent.append(pc); if recent.count > 40 { recent.removeFirst() } }
+            try machine.run(instructions: 1)
+        }
+        let r = machine.cpu.registerSnapshot
+        let sp = r.address[7]
+        let stack = (0..<8).map { String((try? machine.bus.readLong(at: sp &+ UInt32($0 * 4))) ?? 0xDEAD, radix: 16) }
+        print("TRAP at \(machine.instructions) PC=\(String(machine.cpu.programCounter, radix: 16)) stack \(stack) D=\(r.data.map { String($0, radix: 16) }) A=\(r.address.map { String($0, radix: 16) })")
+        print("TRAP flow " + recent.map { String($0, radix: 16) }.joined(separator: " "))
+        return
+    }
     while machine.instructions < limit * 1_000_000, failure == nil {
         let end = machine.instructions + step * 1_000_000
         while machine.instructions < end, failure == nil {
