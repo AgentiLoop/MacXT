@@ -41,8 +41,9 @@
 @interface Browser : Object
 {
     id window, pageView, addressField, statusField;
-    id backButton, forwardButton, reloadButton, upButton, downButton;
+    id backButton, forwardButton, reloadButton, upButton, downButton, scroller;
     int sock;
+    BOOL drawing;               /* a picture is arriving: the window is not flushed until its end */
     BOOL color;
     int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
     BOOL deep;                  /* eight bits a color component (NeXTdimension) */
@@ -75,6 +76,11 @@ static void word(unsigned char *p, int value)
 {
     p[0] = (value >> 8) & 0xFF;
     p[1] = value & 0xFF;
+}
+
+static long long32(const unsigned char *p)
+{
+    return ((long)p[0] << 24) | ((long)p[1] << 16) | ((long)p[2] << 8) | p[3];
 }
 
 @implementation PageView
@@ -219,14 +225,28 @@ static void socketReady(int fd, void *userData)
     return [self sendBytes:m length:7];
 }
 
-- scrollBy:(int)dy
+/* The page scrolled by lines (kind 0) or pages (1), or to a place (2: 65535ths of the way down). */
+- scrollKind:(int)kind value:(int)value
 {
-    unsigned char m[5];
+    unsigned char m[4];
 
-    m[0] = 'W';
-    word(m + 1, 0);
-    word(m + 3, dy);
-    return [self sendBytes:m length:5];
+    m[0] = 'V';
+    m[1] = kind;
+    word(m + 2, value);
+    return [self sendBytes:m length:4];
+}
+
+/* The scroller's action. */
+- scroll:sender
+{
+    switch ([sender hitPart]) {
+    case NX_DECLINE: return [self scrollKind:0 value:-1];
+    case NX_INCLINE: return [self scrollKind:0 value:1];
+    case NX_DECPAGE: return [self scrollKind:1 value:-1];
+    case NX_INCPAGE: return [self scrollKind:1 value:1];
+    case NX_KNOB: case NX_JUMP: return [self scrollKind:2 value:(int)([sender floatValue] * 65535)];
+    }
+    return self;
 }
 
 /* Actions of the buttons and the address field. */
@@ -257,8 +277,8 @@ static void socketReady(int fd, void *userData)
 - back:sender { return [self sendLetter:'B']; }
 - forward:sender { return [self sendLetter:'F']; }
 - reload:sender { return [self sendLetter:loading ? 'X' : 'R']; }
-- pageUp:sender { return [self scrollBy:-(pageHeight - 2 * TILE)]; }
-- pageDown:sender { return [self scrollBy:pageHeight - 2 * TILE]; }
+- pageUp:sender { return [self scrollKind:1 value:-1]; }
+- pageDown:sender { return [self scrollKind:1 value:1]; }
 
 - go:sender
 {
@@ -308,6 +328,55 @@ static void socketReady(int fd, void *userData)
     return self;
 }
 
+/* A picture begins: nothing of it reaches the screen before all of it has arrived. */
+- beginPicture
+{
+    if (!drawing) {
+        [window disableFlushWindow];
+        drawing = YES;
+    }
+    return self;
+}
+
+- endPicture
+{
+    if (drawing) {
+        [window reenableFlushWindow];
+        drawing = NO;
+    }
+    return self;
+}
+
+/* The page scrolled down by dy (up if negative): what is shown moves up by as much. */
+- shiftBy:(int)dy
+{
+    NXRect r;
+    NXPoint delta;
+    int distance = dy < 0 ? -dy : dy;
+
+    if (dy == 0 || distance >= pageHeight) return self;
+    [self beginPicture];
+    NXSetRect(&r, 0, dy < 0 ? distance : 0, pageWidth, pageHeight - distance);
+    delta.x = 0;
+    delta.y = dy;
+    [pageView lockFocus];
+    [pageView scrollRect:&r by:&delta];
+    [pageView unlockFocus];
+    return self;
+}
+
+/* Where the page is: the scroller's knob, or no knob when all of it is in view. */
+- scrollTop:(long)top height:(long)height view:(long)view
+{
+    if (height > view && view > 0) {
+        [scroller setEnabled:YES];
+        [scroller setFloatValue:(float)top / (height - view) :(float)view / height];
+    } else {
+        [scroller setEnabled:NO];
+    }
+    return self;
+}
+
 /* A rectangle of the page: unpack it if need be and draw it. */
 - drawRectX:(int)x y:(int)y width:(int)width height:(int)height packed:(int)packed
        data:(const unsigned char *)data length:(int)length
@@ -318,6 +387,7 @@ static void socketReady(int fd, void *userData)
     NXRect rect;
 
     if (width <= 0 || height <= 0 || x + width > pageWidth + TILE || y + height > pageHeight + TILE) return self;
+    [self beginPicture];
     if (need > pixelCapacity) {
         pixels = (unsigned char *)(pixels ? realloc(pixels, need) : malloc(need));
         pixelCapacity = need;
@@ -436,8 +506,17 @@ static void socketReady(int fd, void *userData)
         [self drawRectX:(m[1] << 8) | m[2] y:(m[3] << 8) | m[4] width:(m[5] << 8) | m[6] height:(m[7] << 8) | m[8]
                  packed:m[9] data:m + 14 length:length];
         return 14 + length;
+    case 'c':
+        if (n < 3) return 0;
+        [self shiftBy:(short)((m[1] << 8) | m[2])];
+        return 3;
+    case 'v':
+        if (n < 13) return 0;
+        [self scrollTop:long32(m + 1) height:long32(m + 5) view:long32(m + 9)];
+        return 13;
     case 'e':
         /* On the screen; then the Mac may send the next picture. */
+        [self endPicture];
         [window flushWindow];
         NXPing();
         [self sendLetter:'A'];
@@ -503,6 +582,7 @@ static void socketReady(int fd, void *userData)
         DPSRemoveFD(sock);
         close(sock);
         sock = -1;
+        [self endPicture];
         [self status:"The connection to the Mac is closed."];
         return self;
     }
@@ -536,8 +616,10 @@ static void socketReady(int fd, void *userData)
         bcopy(input + used, input, inputLength - used);
         inputLength -= used;
     }
-    [window flushWindow];
-    NXPing();
+    if (!drawing) {
+        [window flushWindow];
+        NXPing();
+    }
     return self;
 }
 
@@ -566,23 +648,27 @@ static void socketReady(int fd, void *userData)
         return self;
     }
     setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof on);
-    DPSAddFD(sock, socketReady, (void *)self, NX_BASETHRESHOLD);
+    /* at the priority of modal loops, so that the page keeps up while the scroller's knob is dragged */
+    DPSAddFD(sock, socketReady, (void *)self, NX_MODALRESPTHRESHOLD);
     [self sendSize:'H'];
     if (smoothing != 100) [self sendSmoothing];
     [self status:"Connected to the Mac."];
     return self;
 }
 
-/* Places the views for the window's content size; the page's width is whole tiles. */
+/* Places the views for the window's content size: NeXT's scroller on the left, then the
+ * page, whose width is whole tiles. */
 - layout
 {
     NXRect content, r;
     float x;
 
     [[window contentView] getBounds:&content];
-    pageWidth = ((int)content.size.width / TILE) * TILE;
+    pageWidth = (((int)content.size.width - (int)NX_SCROLLERWIDTH - 1) / TILE) * TILE;
     pageHeight = content.size.height - TOOLBAR - STATUSBAR;
-    NXSetRect(&r, 0, STATUSBAR, pageWidth, pageHeight);
+    NXSetRect(&r, 0, STATUSBAR, NX_SCROLLERWIDTH, pageHeight);
+    [scroller setFrame:&r];
+    NXSetRect(&r, NX_SCROLLERWIDTH + 1, STATUSBAR, pageWidth, pageHeight);
     [pageView setFrame:&r];
     NXSetRect(&r, 4, 2, content.size.width - 8, STATUSBAR - 4);
     [statusField setFrame:&r];
@@ -644,9 +730,9 @@ static void socketReady(int fd, void *userData)
 
 - appDidInit:sender
 {
-    NXRect content = {{120, 140}, {800, 600 + TOOLBAR + STATUSBAR}};
+    NXRect content = {{120, 140}, {800 + NX_SCROLLERWIDTH + 1, 600 + TOOLBAR + STATUSBAR}};
     NXRect r = {{0, 0}, {100, 20}};
-    NXSize minimum = {320 + 0, 200 + TOOLBAR + STATUSBAR};
+    NXSize minimum = {320 + NX_SCROLLERWIDTH + 1, 200 + TOOLBAR + STATUSBAR};
     const NXScreen *screen = [NXApp colorScreen];
 
     sock = -1;
@@ -682,6 +768,11 @@ static void socketReady(int fd, void *userData)
     [[window contentView] addSubview:statusField];
     pageView = [[PageView alloc] initFrame:&r browser:self];
     [[window contentView] addSubview:pageView];
+    scroller = [[Scroller alloc] initFrame:&r];
+    [scroller setTarget:self];
+    [scroller setAction:@selector(scroll:)];
+    [scroller setEnabled:NO];
+    [[window contentView] addSubview:scroller];
     [self layout];
     [window addToEventMask:NX_MOUSEMOVEDMASK | NX_KEYUPMASK];
     [window makeFirstResponder:pageView];
