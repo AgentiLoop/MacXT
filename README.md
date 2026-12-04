@@ -10,6 +10,70 @@ everything after that panel (login, Workspace) is unverified, a blank hard disk 
 boot command typed at the ROM monitor, sound is silent, and there is no network or
 custom guest resolution.
 
+### NeXTdimension: 32-bit color on a NeXTcube (cycle 57)
+
+A NeXTcube can now have a **NeXTdimension** board in NextBus slot 2: NeXT's 32-bit
+color board with its own Intel i860 processor. NeXTSTEP 3.3 finds it, loads its i860
+kernel onto it and puts the Workspace on the board's screen.
+
+```sh
+.build/release/MacXT --rom "$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
+    --hd "$HOME/Documents/MacXT/nextstep33-hd.img" \
+    --dimension "$HOME/Downloads/NeXTROMS/NeXTDimension/dimension_eeprom.bin"
+```
+
+`--dimension` names the board's 128 KiB EEPROM image (the toolbar's NeXTdimension menu
+chooses the same file). The image is copied into memory; nothing is written to the
+file. The machine then has two screens. The window follows the one that was drawn on
+last, which is the boot console on the MegaPixel Display and then the board's screen;
+**Machine > Screen** fixes it to one of them.
+
+- **The i860** is a separate Swift package, [`../I860`](../I860) (`I860XR`): a port of
+  the i860 core of the Previous emulator, which is Jason Eckhardt's i860 emulator. It
+  carries that code's terms, the GPL version 2 or later with his credit notice; see its
+  NOTICE. MacXT built with it is a combined work under those terms.
+- **The board** (`Sources/MacXT/Dimension.swift`): 32 MiB of main memory in two banks,
+  4 MiB of video memory (32 bits a pixel, rows of 1152 pixels of which 1120 are shown),
+  the EEPROM with its flash commands, the memory controller (CSR0–2, interrupts, the
+  retrace flags), the data path registers, the Bt463 RAMDAC and the board's NBIC
+  registers. The host reaches it in slot space `$F2000000` and board space `$20000000`;
+  the board's interrupt is the host's remote interrupt, level 5. Reference: Previous
+  `src/dimension` (`nd_mem.cpp`, `nd_devs.cpp`, `nd_rom.cpp`, `nd_nbic.cpp`,
+  `dimension.cpp`) and `NextBus.cpp`, fetched from the itomato mirror this cycle;
+  emulator evidence, not NeXT hardware documentation.
+- **Time.** The i860 runs 33 instructions for each microsecond the host's instructions
+  take, on the same thread, after every batch of at most 512 host instructions. Its
+  idle loops (the boot ROM's wait for the host, and its kernel's) are passed over
+  instead of executed, like the host's.
+
+Not modelled: video input and output (the chips on the board's IIC bus only take what
+is written), JPEG, video DMA, and more than one board. The board is offered for any
+cube; only the non-turbo NeXTcube with the Rev 2.5 v66 ROM was tried.
+
+Measured in the test harness with a copy of the installed hard disk
+(`dimensionBootsToTheWorkspace`, 33 seconds in a release build):
+
+- The board's boot ROM passes its self-test and waits; the console then prints
+  "NeXTdimension Board in Slot 2: ROM Version 43, Memory Controller step 1, i860 step
+  C.1, 32 Mbytes of DRAM installed" and "NeXTdimension server running".
+- The i860 leaves the ROM, turns paging on and runs NeXT's kernel; at 400 million host
+  instructions the board's screen shows the Workspace and the File Viewer, with 1013
+  distinct colors (the 12-bit color station's desktop has 602).
+- The pointer follows the mouse on the board's screen.
+
+```sh
+MACXT_DIAG_ROM="$HOME/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN" \
+MACXT_DIMENSION_ROM="$HOME/Downloads/NeXTROMS/NeXTDimension/dimension_eeprom.bin" \
+MACXT_BOOT_DISK="$HOME/Documents/MacXT/nextstep33-hd.img" MACXT_BOOT_SCREEN=/tmp/dimension.png \
+swift test -c release -Xswiftc -enable-testing --filter dimensionBootsToTheWorkspace
+```
+
+The test copies the disk image before it boots from it. The window app was started the
+same way on a copy of the disk and showed the Workspace from the board's screen (checked
+from a capture of the window); mouse and keyboard were not tried in it by hand. Nothing
+beyond the Workspace's first picture and the pointer was exercised: no application was
+run on the board's screen.
+
 ### A 1920 by 1080 screen on the turbo machines (cycle 58)
 
 Machine > 1920 × 1080 Screen, or `--screen 1920x1080` on the command line, starts a
@@ -81,8 +145,8 @@ up at 800 million instructions with a color desktop (602 distinct colors on scre
 Not yet tried in the window by hand. Previous draws a CPU board's video only as 2-bit
 grey or this 12-bit color (`screen.c` `blitBW`, `blitColor`); its only other format is
 the NeXTdimension board's 32-bit picture (`Screen_BlitDimension`), and that board runs
-its own i860 processor (`src/dimension/i860.cpp`), which is not modeled here. There is
-no 256-color mode to emulate.
+its own i860 processor (`src/dimension/i860.cpp`); it was added in cycle 57, above.
+There is no 256-color mode to emulate.
 
 **Turbo machines (cycle 55).** The Machine menu also offers **NeXTcube Turbo** and
 **NeXTstation Turbo Color** (`--turbo`, with `--color` for the station). They need a
@@ -103,7 +167,7 @@ in the window by hand. Still the non-turbo versions: the clock chip (the turbo b
 have an MCCS1850; the old chip's protocol is answered) and device timing, which runs
 at 25 MHz, not 33. The Turbo Color station draws the same 12-bit color as the non-turbo
 one. There is no color NeXTcube: a cube gets color from a NeXTdimension board
-(32-bit, with its own i860 processor), which is not modeled.
+(32-bit, with its own i860 processor; cycle 57).
 
 ### Sound output without sound (cycle 52)
 
