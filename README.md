@@ -21,8 +21,8 @@ Quadra 700).
 
 - **The app.** Download the signed and notarized **MacXT.app** from
   [Releases](https://github.com/AgentiLoop/MacXT/releases/latest), or build it:
-  `Bundle/make-app.sh` makes `.build/MacXT.app` (Universal, with its icon). Open it and
-  choose a ROM and disk images from the toolbar.
+  `Bundle/make-app.sh` makes `.build/MacXT.app` (Universal, with its icon). Open it,
+  choose a machine and disk images from the toolbar, and press Start.
 - **The command line, from the app.** The executable inside the bundle takes the same
   options as a source build:
   `/Applications/MacXT.app/Contents/MacOS/MacXT --rom ROM --hd DISK`.
@@ -46,6 +46,9 @@ Quadra 700).
 - **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
   the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive.
 - **Clock.** The Workspace shows the Mac's date and time.
+- **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
+  made, and the ones you save under a name with their disks and settings. Each ROM file
+  is chosen once. The window opens the way you left it and waits for Start.
 
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to NeXTSTEP except Command-Q, and Option is the NeXT Alternate

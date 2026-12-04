@@ -1,7 +1,8 @@
 # MacXT on the command line
 
 MacXT is one executable. Double-clicked as **MacXT.app** it opens a window in which you
-choose the ROM and disk images from the toolbar. Started from a terminal with options,
+choose the machine and disk images from the toolbar; it opens the way you left it.
+Started from a terminal with options,
 the same executable opens that window with the machine already set up and running, or
 runs a ROM without any window.
 
@@ -23,8 +24,12 @@ right to use.
 
 ## Window options
 
-With `--rom`, the machine starts at once. Without it, the window waits for you to choose
-a ROM and press Start; the other options still fill in the toolbar.
+With `--rom`, the machine starts at once. Without it, the window waits for you to press
+Start, which asks for the ROM; the other options still fill in the toolbar.
+
+A window opened with any of these options has what they say and nothing else: it does
+not take up the setup that MacXT remembers, and what you change in it is not remembered
+either. The ROM files and the saved machines are still in its menu.
 
 | Option | Meaning |
 | --- | --- |
@@ -45,9 +50,28 @@ In the window, click the guest screen to give it the keyboard and capture the mo
 **Escape releases the mouse**. Command keys go to the guest, except Command-Q. Option is
 the NeXT Alternate key.
 
+The toolbar's first menu, which is also the top of the **Machine** menu, chooses the
+machine:
+
+- **NeXTcube**, **NeXTcube with NeXTdimension**, **NeXTstation Color**, **NeXTcube Turbo**
+  and **NeXTstation Turbo Color** are ready made: each sets the processor, the board and
+  the ROM. A machine whose ROM file was never chosen asks for it.
+- **My Machines** lists the machines you saved. **Save Current as…** saves the machine
+  with its ROM, its disks, the screen size and the Machine menu's settings under a name;
+  **Manage Machines…** renames and deletes them.
+- **ROM Files** shows the three files and changes them: the ROM of the NeXTcube and the
+  NeXTstation Color, the ROM of the turbo machines, and the NeXTdimension board's EEPROM.
+- **Custom** sets the processor, the board and the NeXTdimension board one by one.
+
+MacXT remembers the machine, the disks and the Machine menu's settings in its user
+defaults (`com.agentiloop.MacXT`: `LastMachine`, `ROMs` and `Machines`). The next time it
+opens it has them again and waits for Start: the hard disk image is written in place, so
+nothing starts by itself. A file that is no longer there is marked "(missing)" in the
+toolbar, and Start says which one it is.
+
 Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 (otherwise it runs as fast as it can while it has work to do); **Machine > Screen
-Size** is the menu form of `--screen`, and **Machine > Show Display** chooses which
+Size** is the menu form of `--screen` (a size the machine chosen cannot have is off), and **Machine > Show Display** chooses which
 screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
 **Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, and **Machine
 > Network** that of `--no-network`, for the next machine started; **Debug >

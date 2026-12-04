@@ -21,7 +21,7 @@ import Foundation
 /// own description of the display is changed in the machine's copy of the ROM
 /// (`NeXTBus.describingScreen`), video memory grows to hold the picture, and the kernel
 /// is told of that as it is loaded (`NeXTBus.extendKernelVideoMemory`).
-struct ScreenSize: Hashable, Sendable {
+struct ScreenSize: Hashable, Codable, Sendable {
     let width: Int
     let height: Int
     static let standard = ScreenSize(width: 1120, height: 832)
@@ -33,6 +33,12 @@ struct ScreenSize: Hashable, Sendable {
     var name: String { "\(width) × \(height)" }
     /// As `--screen` names it: "1920x1080".
     var option: String { "\(width)x\(height)" }
+}
+
+extension MachineType {
+    /// Whether this machine can be given a screen of that size: the boards' own, or on a
+    /// turbo board any.
+    func takes(_ size: ScreenSize) -> Bool { size == .standard || isTurbo }
 }
 
 extension NeXTBus {

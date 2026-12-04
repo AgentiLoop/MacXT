@@ -106,6 +106,9 @@ struct MacXTApp: App {
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
 /// `--screen 1920x1080` gives a turbo machine that screen (Machine > Screen Size).
 /// `--dimension PATH` installs a NeXTdimension board with that EEPROM image in a NeXTcube.
+///
+/// Opened without options, the window has the setup it had last, from the user defaults
+/// (`MachineStore`), and waits for Start; see MachineSetup.swift.
 @MainActor
 final class EmulatorSession: ObservableObject {
     /// Machine > Show Display: which of the machine's screens the window shows, when it
@@ -116,35 +119,68 @@ final class EmulatorSession: ObservableObject {
         var id: String { rawValue }
     }
 
-    @Published var model: CPUModel = .m68040
-    @Published var machine: MachineType = .cube
+    @Published var model: CPUModel = .m68040 { didSet { remember() } }
+    @Published var machine: MachineType = .cube {
+        didSet {
+            // Each kind of board has its own ROM, which comes with the board.
+            if !restoring, machine.romKind != oldValue.romKind { romURL = roms[machine.romKind] }
+            remember()
+        }
+    }
     @Published var running = false
-    @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed } }
+    @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed; remember() } }
     /// Machine > Screen Size: the next machine started has a screen of that size, if it
     /// is a turbo machine; any other has 1120 by 832 (`ScreenSize`).
-    @Published var screenSizeChoice = ScreenSize.standard
-    @Published var romURL: URL?
-    @Published var hardDiskURL: URL?
+    @Published var screenSizeChoice = ScreenSize.standard { didSet { remember() } }
+    /// The ROM of the machine chosen. One chosen by hand is from then on the ROM of every
+    /// machine with that kind of board (`roms`).
+    @Published var romURL: URL? {
+        didSet {
+            if !restoring, let romURL, roms[machine.romKind] != romURL { roms[machine.romKind] = romURL }
+            remember()
+        }
+    }
+    @Published var hardDiskURL: URL? { didSet { remember() } }
     /// The disc in the CD-ROM drive: an image file, or the device of a disc in one of the
     /// host's drives. Change it with `insert(_:in:)`.
-    @Published private(set) var cdURL: URL?
+    @Published private(set) var cdURL: URL? { didSet { remember() } }
     /// Machine > CD-ROM Drive. NeXTSTEP waits some 15 seconds for an empty drive while it
     /// starts up, so the drive can be left out; a machine started with a disc has it anyway.
-    @Published var cdDrive = true
+    @Published var cdDrive = true { didSet { remember() } }
     /// True while the running machine has a CD-ROM drive to put a disc in.
     @Published private(set) var hasCDDrive = false
     /// The disk in the floppy drive: an image file of 720 KiB, 1.44 MiB or 2.88 MiB, which
     /// the guest writes to unless `floppyLocked` is set.
-    @Published private(set) var floppyURL: URL?
-    @Published private(set) var floppyLocked = false
+    @Published private(set) var floppyURL: URL? { didSet { remember() } }
+    @Published private(set) var floppyLocked = false { didSet { remember() } }
     /// Machine > Network. On, the next machine started has its Ethernet connector on a
     /// private network whose gateway is this Mac (`UserNetwork`).
-    @Published var networkOn = true
+    @Published var networkOn = true { didSet { remember() } }
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
-    @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn } }
+    @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn; remember() } }
     /// The EEPROM image of a NeXTdimension board; with it the board is in slot 2.
-    @Published var dimensionURL: URL?
-    @Published var screen: Screen = .automatic
+    @Published var dimensionURL: URL? {
+        didSet {
+            if !restoring, let dimensionURL, roms[.dimension] != dimensionURL { roms[.dimension] = dimensionURL }
+            remember()
+        }
+    }
+    @Published var screen: Screen = .automatic { didSet { remember() } }
+    /// The ROM for each kind of board, chosen once: picking a machine picks its ROM.
+    @Published var roms: [ROMKind: URL] = [:] { didSet { if remembers { store?.roms = roms } } }
+    /// The machines saved by name with Save Current as….
+    @Published var machines: [SavedMachine] = [] { didSet { store?.machines = machines } }
+    /// The saved machine that was chosen or saved last, if any.
+    @Published var savedName: String? { didSet { remember() } }
+    /// Manage Machines… shows the list of saved machines.
+    @Published var managingMachines = false
+    /// Where the setup is remembered between launches, or nil to remember nothing.
+    let store: MachineStore?
+    /// False for a window opened with options on the command line: it has what they say
+    /// and no more, and leaves what is remembered as it was.
+    let remembers: Bool
+    // True while a whole setup is being put in place: nothing is written until it is.
+    private var restoring = false
     /// Debug > Log Status. While on, the status line (state, instruction count and program
     /// counter, once a second while it changes) and the start and failure messages go to
     /// ~/Library/Logs/MacXT/MacXT-<process ID>.log, beginning with the latest one.
@@ -170,7 +206,7 @@ final class EmulatorSession: ObservableObject {
     private var turbo = false
     private var screenSize = ScreenSize.standard
     private weak var view: GuestView?
-    private var status = "Choose a NeXT ROM (Rev 3.x for the Turbo machines) and disk images, then Start."
+    private var status = "Choose a machine and disk images, then Start."
     private var reportedAt = 0.0
     private var log: FileHandle?
     private let stamp: DateFormatter = {
@@ -179,7 +215,10 @@ final class EmulatorSession: ObservableObject {
         return formatter
     }()
 
-    init() {
+    init(store: MachineStore? = nil, arguments: [String] = CommandLine.arguments) {
+        let scripted = arguments.dropFirst().contains { $0.hasPrefix("--") }
+        self.store = store
+        remembers = store != nil && !scripted
         do {
             guard let device = MTLCreateSystemDefaultDevice() else { throw DisplayError.resource("Metal device") }
             renderer = try MetalDisplay(device: device)
@@ -188,7 +227,14 @@ final class EmulatorSession: ObservableObject {
             status = "Metal initialization failed: \(error)"
         }
         renderer?.onRefresh = { [weak self] in self?.refresh() }
-        let arguments = CommandLine.arguments
+        roms = store?.roms ?? [:]
+        machines = store?.machines ?? []
+        if remembers, let last = store?.last {
+            setup = last.setup
+            savedName = last.name.isEmpty ? nil : last.name
+        }
+        watchHostDiscs()
+        guard scripted else { return }
         func path(after flag: String) -> URL? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
             return URL(fileURLWithPath: arguments[index + 1])
@@ -206,8 +252,53 @@ final class EmulatorSession: ObservableObject {
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
             screenSizeChoice = ScreenSize.all.first { $0.option == arguments[index + 1] } ?? .standard
         }
-        watchHostDiscs()
         if romURL != nil { start() }
+    }
+
+    /// Everything that is chosen before Start, as it is remembered and saved. Set, it is
+    /// what the next Start builds: a machine that is running keeps what it has, also in
+    /// its drives.
+    var setup: MachineSetup {
+        get {
+            MachineSetup(model: model, machine: machine, rom: romURL?.path, dimension: dimensionURL?.path,
+                         screen: screenSizeChoice, hardDisk: hardDiskURL?.path, cd: cdURL?.path,
+                         floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
+                         cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen)
+        }
+        set {
+            func url(_ path: String?) -> URL? { path.map { URL(fileURLWithPath: $0) } }
+            restoring = true
+            model = newValue.model
+            machine = newValue.machine
+            romURL = url(newValue.rom)
+            dimensionURL = url(newValue.dimension)
+            screenSizeChoice = ScreenSize.all.contains(newValue.screen) ? newValue.screen : .standard
+            hardDiskURL = url(newValue.hardDisk)
+            cdURL = url(newValue.cd)
+            floppyURL = url(newValue.floppy)
+            floppyLocked = newValue.floppyLocked && newValue.floppy != nil
+            limitsSpeed = newValue.realSpeed
+            cdDrive = newValue.cdDrive
+            networkOn = newValue.network
+            soundOn = newValue.sound
+            screen = newValue.display
+            restoring = false
+            remember()
+        }
+    }
+
+    /// Writes the setup to the user defaults, where the next launch finds it.
+    private func remember() {
+        guard remembers, !restoring else { return }
+        store?.last = SavedMachine(name: savedName ?? "", setup: setup)
+    }
+
+    /// The size the next machine started has: the one chosen, if its board can have it.
+    var screenSizeAtStart: ScreenSize { machine.takes(screenSizeChoice) ? screenSizeChoice : .standard }
+
+    /// A file's name for the toolbar, which says so when the file is no longer there.
+    func name(of url: URL?) -> String? {
+        url.map { $0.lastPathComponent + (FileManager.default.fileExists(atPath: $0.path) ? "" : " (missing)") }
     }
 
     func attach(_ view: GuestView) {
@@ -335,6 +426,13 @@ final class EmulatorSession: ObservableObject {
         hasCDDrive = false
         notice = nil
         mediaNotice = nil
+        // A remembered file may have been moved or deleted since.
+        if let missing = [romURL, hardDiskURL, cdURL, floppyURL, dimensionURL].compactMap({ $0 })
+            .first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
+            notice = "Could not start: \(missing.path) is missing"
+            report(notice!)
+            return
+        }
         do {
             var targets: [Int: SCSITarget] = [:]
             if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
@@ -345,7 +443,7 @@ final class EmulatorSession: ObservableObject {
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
-                                          screen: self.machine.isTurbo ? screenSizeChoice : .standard,
+                                          screen: screenSizeAtStart,
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
                                           floppyDrive: true)
@@ -448,12 +546,20 @@ struct MenuCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Machine") {
+            if let session {
+                MachineItems(session: session)
+                Divider()
+            }
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
-            Picker("Screen Size", selection: Binding(get: { session?.screenSizeChoice ?? .standard },
-                                                     set: { session?.screenSizeChoice = $0 })) {
-                ForEach(ScreenSize.all, id: \.self) { size in Text(size.name).tag(size) }
+            // A size the machine chosen cannot have is off: only the turbo boards take another.
+            Menu("Screen Size") {
+                ForEach(ScreenSize.all, id: \.self) { size in
+                    Toggle(size.name, isOn: Binding(get: { session?.screenSizeAtStart == size },
+                                                    set: { _ in session?.screenSizeChoice = size }))
+                        .disabled(!(session?.machine.takes(size) ?? false))
+                }
             }
             .disabled(session == nil)
             Picker("Show Display", selection: Binding(get: { session?.screen ?? .automatic },
@@ -539,7 +645,7 @@ struct DriveItems: View {
 }
 
 struct EmulatorView: View {
-    @StateObject private var session = EmulatorSession()
+    @StateObject private var session = EmulatorSession(store: MachineStore.standard)
 
     var body: some View {
         Group {
@@ -554,36 +660,24 @@ struct EmulatorView: View {
         .toolbar {
             ToolbarItemGroup {
                 Group {
-                    // A picker in a toolbar shows only its arrows; a menu shows the choice.
-                    Menu(session.model.rawValue) {
-                        Picker("CPU", selection: $session.model) {
-                            ForEach(CPUModel.allCases) { model in Text(model.rawValue).tag(model) }
-                        }.pickerStyle(.inline).labelsHidden()
-                    }.help("CPU")
-                    Menu(session.machine.rawValue) {
-                        Picker("Machine", selection: $session.machine) {
-                            ForEach(MachineType.allCases) { machine in Text(machine.rawValue).tag(machine) }
-                        }.pickerStyle(.inline).labelsHidden()
-                    }.help("Machine")
-                    Button(session.romURL?.lastPathComponent ?? "ROM…") {
-                        if let url = session.choose("Choose a 64 or 128 KiB NeXT ROM (Rev 3.x for the Turbo machines)", in: "Downloads") { session.romURL = url }
-                    }
-                    Button(session.hardDiskURL?.lastPathComponent ?? "Hard Disk…") {
+                    // The machine: a ready-made one or a saved one, with its ROM (`MachineItems`).
+                    Menu(session.machineName) {
+                        MachineItems(session: session)
+                    }.help("The machine that Start builds: a ready-made one, or one you saved with its disks")
+                    Button(session.name(of: session.hardDiskURL) ?? "Hard Disk…") {
                         if let url = session.choose("Choose a hard disk image (it will be written to)", in: "Documents") { session.hardDiskURL = url }
                     }
-                    Menu(session.cdURL?.lastPathComponent ?? "CD-ROM…") {
+                    Menu(session.name(of: session.cdURL) ?? "CD-ROM…") {
                         DriveItems(session: session, drive: .cdROM)
                     }.help("CD-ROM drive: an image file or a disc in one of this Mac's drives")
-                    Menu(session.floppyURL?.lastPathComponent ?? "Floppy…") {
+                    Menu(session.name(of: session.floppyURL) ?? "Floppy…") {
                         DriveItems(session: session, drive: .floppy)
                     }.help("Floppy disk drive: an image file of 720 KB, 1.44 MB or 2.88 MB")
-                    Menu(session.dimensionURL == nil ? "NeXTdimension…" : "NeXTdimension") {
-                        Button("Choose EEPROM Image…") {
-                            if let url = session.choose("Choose the NeXTdimension board's 128 KiB EEPROM image", in: "Downloads") { session.dimensionURL = url }
-                        }
-                        Button("Remove Board") { session.dimensionURL = nil }.disabled(session.dimensionURL == nil)
-                    }.help("NeXTdimension board in a NeXTcube: 32-bit color on its own screen (Machine > Show Display)")
-                    Button("Start") { session.start() }.disabled(session.romURL == nil)
+                    // A machine whose ROM was never chosen asks for it here.
+                    Button("Start") {
+                        session.askForROMs()
+                        session.start()
+                    }
                     Button(session.running ? "Pause" : "Resume") { session.togglePause() }.disabled(!session.hasMachine)
                     Button("Reset") { session.reset() }.disabled(!session.hasMachine)
                 }
@@ -597,6 +691,7 @@ struct EmulatorView: View {
             }
         }
         .focusedSceneObject(session)
+        .sheet(isPresented: $session.managingMachines) { MachineList(session: session) }
         .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
     }
 }

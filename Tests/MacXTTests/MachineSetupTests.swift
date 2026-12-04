@@ -1,0 +1,231 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+/// User defaults of their own for one test, and a folder for its files; both are removed
+/// when `body` returns.
+@MainActor private func withStore(_ body: (MachineStore, URL) throws -> Void) throws {
+    let domain = "MacXTTests-\(UUID().uuidString)"
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(domain)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer {
+        defaults.removePersistentDomain(forName: domain)
+        try? FileManager.default.removeItem(at: folder)
+    }
+    try body(MachineStore(defaults: defaults), folder)
+}
+
+private func file(_ name: String, in folder: URL, bytes: Int = 16) throws -> URL {
+    let url = folder.appendingPathComponent(name)
+    try Data(count: bytes).write(to: url)
+    return url
+}
+
+// A window opened from the Finder has no options.
+private let noOptions = ["MacXT"]
+
+@MainActor @Test func setupIsRememberedAndTheNextLaunchWaitsForStart() throws {
+    try withStore { store, folder in
+        let first = EmulatorSession(store: store, arguments: noOptions)
+        #expect(first.setup == MachineSetup() && first.remembers)
+        first.machine = .colorStationTurbo
+        first.romURL = try file("turbo.rom", in: folder)
+        first.hardDiskURL = try file("hd.img", in: folder)
+        first.insert(try file("user.iso", in: folder, bytes: 4096), in: .cdROM)
+        first.insert(try file("floppy.img", in: folder, bytes: Floppy.sizes[1]), in: .floppy, locked: true)
+        first.screenSizeChoice = .hd
+        first.limitsSpeed = true
+        first.cdDrive = false
+        first.networkOn = false
+        first.soundOn = false
+        first.screen = .main
+        #expect(first.notice == nil)
+
+        let second = EmulatorSession(store: store, arguments: noOptions)
+        #expect(second.setup == first.setup)
+        #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
+        #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
+        #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
+        // The hard disk is written in place: nothing runs before Start.
+        #expect(!second.hasMachine && !second.running)
+
+        // What is taken out is forgotten too.
+        second.insert(nil, in: .floppy)
+        second.dimensionURL = try file("board.rom", in: folder)
+        let third = EmulatorSession(store: store, arguments: noOptions)
+        #expect(third.url(in: .floppy) == nil && !third.floppyLocked && third.dimensionURL == second.dimensionURL)
+    }
+}
+
+@MainActor @Test func eachKindOfBoardKeepsItsROM() throws {
+    try withStore { store, folder in
+        let standard = try file("v66.rom", in: folder), turbo = try file("v74.rom", in: folder)
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        session.romURL = standard
+        // A turbo board has another ROM, and none was chosen for it yet.
+        session.machine = .cubeTurbo
+        #expect(session.romURL == nil)
+        session.romURL = turbo
+        session.machine = .colorStation
+        #expect(session.romURL == standard)
+        session.machine = .cube
+        #expect(session.romURL == standard)
+        session.machine = .colorStationTurbo
+        #expect(session.romURL == turbo)
+        #expect(store.roms == [.standard: standard, .turbo: turbo])
+
+        // A file chosen for another kind of board leaves this machine's ROM alone.
+        let newer = try file("v66-b.rom", in: folder), board = try file("board.rom", in: folder)
+        session.setROM(newer, for: .standard)
+        session.setROM(board, for: .dimension)
+        #expect(session.romURL == turbo && session.dimensionURL == nil)
+        session.setROM(newer, for: .turbo)
+        #expect(session.romURL == newer)
+        #expect(EmulatorSession(store: store, arguments: noOptions).roms == [.standard: newer, .turbo: newer, .dimension: board])
+    }
+}
+
+@MainActor @Test func readyMadeMachinesSetTheProcessorTheBoardAndTheROM() throws {
+    #expect(MachinePreset.all.map(\.name) == ["NeXTcube", "NeXTcube with NeXTdimension", "NeXTstation Color",
+                                               "NeXTcube Turbo", "NeXTstation Turbo Color"])
+    try withStore { store, folder in
+        let standard = try file("v66.rom", in: folder), turbo = try file("v74.rom", in: folder)
+        let board = try file("board.rom", in: folder), disk = try file("hd.img", in: folder)
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        #expect(session.machineName == "NeXTcube" && session.isSelected(MachinePreset.all[0]))
+        // Without an EEPROM image the board stays out, and the machine is the plain cube.
+        session.select(MachinePreset.all[1])
+        #expect(session.dimensionURL == nil && session.machineName == "NeXTcube")
+
+        session.setROM(standard, for: .standard)
+        session.setROM(turbo, for: .turbo)
+        session.setROM(board, for: .dimension)
+        session.hardDiskURL = disk
+        session.screenSizeChoice = .hd
+        session.model = .m68030
+        #expect(session.machineName == "68030 NeXTcube" && !MachinePreset.all.contains(where: session.isSelected))
+        for preset in MachinePreset.all {
+            session.select(preset)
+            #expect(session.isSelected(preset) && session.machineName == preset.name)
+            #expect(MachinePreset.all.filter(session.isSelected) == [preset])
+            #expect(session.model == .m68040 && session.machine == preset.machine)
+            #expect(session.romURL == (preset.machine.isTurbo ? turbo : standard))
+            #expect(session.dimensionURL == (preset.dimension ? board : nil))
+            // Disks and the screen size are not the machine's to change.
+            #expect(session.hardDiskURL == disk && session.screenSizeChoice == .hd)
+            // Only a turbo board has the bigger screen; the choice is kept for one.
+            #expect(session.screenSizeAtStart == (preset.machine.isTurbo ? .hd : .standard))
+            #expect(preset.machine.takes(.standard) && preset.machine.takes(.hd) == preset.machine.isTurbo)
+        }
+    }
+}
+
+@MainActor @Test func machinesAreSavedByNameWithTheirDisksAndSettings() throws {
+    try withStore { store, folder in
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        session.setROM(try file("v66.rom", in: folder), for: .standard)
+        session.setROM(try file("v74.rom", in: folder), for: .turbo)
+        session.setROM(try file("board.rom", in: folder), for: .dimension)
+        session.select(MachinePreset.all[1])
+        session.hardDiskURL = try file("color.img", in: folder)
+        session.insert(try file("developer.iso", in: folder, bytes: 4096), in: .cdROM)
+        session.networkOn = false
+        session.save(named: "  NeXTSTEP 3.3 color ")
+        session.save(named: "  ")
+        let color = session.setup
+        #expect(session.machines == [SavedMachine(name: "NeXTSTEP 3.3 color", setup: color)])
+        #expect(session.machineName == "NeXTSTEP 3.3 color" && !MachinePreset.all.contains(where: session.isSelected))
+
+        session.select(MachinePreset.all[4])
+        session.hardDiskURL = try file("wide.img", in: folder)
+        session.insert(nil, in: .cdROM)
+        session.networkOn = true
+        session.screenSizeChoice = .hd
+        session.save(named: "Wide")
+        #expect(session.machines.map(\.name) == ["NeXTSTEP 3.3 color", "Wide"] && session.machineName == "Wide")
+        // The disk in a drive may change: the machine is still that one. Its board may not.
+        session.insert(try file("other.iso", in: folder, bytes: 4096), in: .cdROM)
+        #expect(session.machineName == "Wide")
+        session.machine = .cubeTurbo
+        #expect(session.machineName == "NeXTcube Turbo")
+
+        session.select(session.machines[0])
+        #expect(session.setup == color && session.machineName == "NeXTSTEP 3.3 color" && session.savedMachine == session.machines[0])
+        // Saved again under its name, a machine takes the place of the one saved before.
+        session.limitsSpeed = true
+        session.save(named: "NeXTSTEP 3.3 color")
+        #expect(session.machines.count == 2 && session.machines[0].setup.realSpeed)
+
+        // The next launch has the list and the machine that was chosen.
+        let next = EmulatorSession(store: store, arguments: noOptions)
+        #expect(next.machines == session.machines && next.machineName == "NeXTSTEP 3.3 color" && next.setup == session.setup)
+        next.rename(next.machines[0], to: "Wide")
+        next.rename(next.machines[0], to: " ")
+        #expect(next.machines.map(\.name) == ["NeXTSTEP 3.3 color", "Wide"])
+        next.rename(next.machines[0], to: "Color")
+        #expect(next.machines.map(\.name) == ["Color", "Wide"] && next.machineName == "Color")
+        next.delete(next.machines[0])
+        #expect(next.machines.map(\.name) == ["Wide"] && next.machineName == "NeXTcube with NeXTdimension")
+        #expect(store.machines == next.machines && store.last?.name == "")
+    }
+}
+
+@MainActor @Test func optionsOnTheCommandLineLeaveWhatIsRememberedAlone() throws {
+    try withStore { store, folder in
+        let turbo = try file("v74.rom", in: folder), disk = try file("hd.img", in: folder)
+        let window = EmulatorSession(store: store, arguments: noOptions)
+        window.machine = .colorStationTurbo
+        window.romURL = turbo
+        window.soundOn = false
+        window.save(named: "Mine")
+        let remembered = try #require(store.last)
+
+        // No --rom, so that it does not start.
+        let scripted = EmulatorSession(store: store, arguments: ["MacXT", "--hd", disk.path, "--no-network"])
+        #expect(!scripted.remembers)
+        #expect(scripted.machine == .cube && scripted.romURL == nil && scripted.soundOn && !scripted.networkOn)
+        #expect(scripted.hardDiskURL?.path == disk.path && scripted.savedName == nil)
+        // The ROM files and the saved machines are there to pick from all the same.
+        #expect(scripted.roms == [.turbo: turbo] && scripted.machines.map(\.name) == ["Mine"])
+        scripted.machine = .cubeTurbo
+        #expect(scripted.romURL == turbo)
+        scripted.romURL = disk
+        scripted.select(scripted.machines[0])
+        scripted.limitsSpeed = true
+        #expect(store.last == remembered && store.roms == [.turbo: turbo])
+    }
+}
+
+@MainActor @Test func aFileThatIsGoneIsNamedInsteadOfStarted() throws {
+    try withStore { store, folder in
+        let rom = try file("v66.rom", in: folder), disk = try file("hd.img", in: folder)
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        session.romURL = rom
+        session.hardDiskURL = disk
+        #expect(session.name(of: disk) == "hd.img" && session.name(of: nil) == nil)
+        try FileManager.default.removeItem(at: disk)
+        #expect(session.name(of: disk) == "hd.img (missing)")
+        session.start()
+        #expect(!session.hasMachine && session.notice == "Could not start: \(disk.path) is missing")
+    }
+}
+
+@MainActor @Test func whatDoesNotReadBackFromTheDefaultsIsTakenAsNotThere() throws {
+    try withStore { store, _ in
+        #expect(store.last == nil && store.machines.isEmpty && store.roms.isEmpty)
+        store.defaults.set(["name": "x", "setup": ["machine": "NeXTstation Mono"]], forKey: "LastMachine")
+        store.defaults.set("none", forKey: "Machines")
+        store.defaults.set(["standard": "/a", "other": "/b", "turbo": 3], forKey: "ROMs")
+        #expect(store.last == nil && store.machines.isEmpty && store.roms.isEmpty)
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        #expect(session.setup == MachineSetup() && session.machines.isEmpty)
+        // A screen size that is no longer offered becomes the boards' own.
+        var odd = MachineSetup(machine: .cubeTurbo)
+        odd.screen = ScreenSize(width: 1600, height: 1200)
+        store.last = SavedMachine(name: "", setup: odd)
+        #expect(store.defaults.dictionary(forKey: "LastMachine") != nil)
+        let next = EmulatorSession(store: store, arguments: noOptions)
+        #expect(next.machine == .cubeTurbo && next.screenSizeChoice == .standard)
+    }
+}

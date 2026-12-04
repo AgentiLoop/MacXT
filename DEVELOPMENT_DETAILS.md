@@ -5,6 +5,46 @@ development log that used to be in [README.md](README.md), unchanged: the newest
 first, and each section describes the state at its cycle, so an older section can say
 that something is missing which a newer one adds.
 
+### Machines to pick, and a remembered setup (cycle 62)
+
+The toolbar's CPU, machine, ROM and NeXTdimension controls are one menu
+(`MachineItems` in `Sources/MacXT/MachineSetup.swift`), and the window remembers what
+was chosen.
+
+- **`MachineSetup`** is everything chosen before Start: processor, board, ROM, the
+  NeXTdimension EEPROM, screen size, hard disk, the disc and the floppy disk, and the
+  Machine menu's settings. `EmulatorSession.setup` reads and sets it. Set while a
+  machine runs, it is what the next Start builds; the running machine keeps what it
+  has, also in its drives.
+- **`MachineStore`** keeps three keys in the user defaults, as property lists: `ROMs`,
+  `LastMachine` and `Machines`. The domain is `com.agentiloop.MacXT` for the application
+  and for a build run without its bundle alike. Every change of the setup is written at
+  once. What does not read back (another version's, or edited by hand) counts as not
+  there.
+- **A ROM for each kind of board** (`ROMKind`: non-turbo, turbo, NeXTdimension). A ROM
+  chosen for a machine is the ROM of every machine with that kind of board, so a change
+  between a turbo and a non-turbo machine changes the ROM with it.
+- **`MachinePreset`**: the five ready-made machines. They set the processor, the board
+  and whether the NeXTdimension board is in; disks, screen size and settings stay.
+- **`SavedMachine`**: a setup under a name. The menu shows it as chosen while the
+  processor, the board and the NeXTdimension board are still its own; a disk may change.
+- **Command line.** A window opened with any `--` option reads the ROM files and the
+  saved machines but not the last setup, and writes nothing of its own accord
+  (`EmulatorSession.remembers`); saving a machine by name still does.
+- **Start** refuses with the path when a chosen file is missing, and asks for a ROM
+  that was never chosen. The window opens without starting.
+- **Machine > Screen Size** has a size off that the machine chosen cannot have
+  (`MachineType.takes`); the choice is kept for a machine that can.
+
+Tested: seven tests in `MachineSetupTests.swift`, each with user defaults of its own.
+In the window, on a copy of the installed hard disk: NeXTcube with NeXTdimension picked
+from the menu and the hard disk chosen, the application quit and opened again, which
+showed the same machine, disk and settings and did not start; Start then brought
+NeXTSTEP 3.3 to the Workspace on the board's screen. A machine saved as "Color 3.3"
+appeared in the menu and as the toolbar's name, was renamed in Manage Machines… and
+was the machine chosen after the next launch. NeXTcube Turbo, with no turbo ROM chosen,
+opened the panel that asks for it.
+
 ### A web browser for NeXTSTEP, rendered on the Mac (cycle 61)
 
 `Guest/WebBrowser/WebBrowser.m` is an application for NeXTSTEP 3.3 (Objective-C, the
