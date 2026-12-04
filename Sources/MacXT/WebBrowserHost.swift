@@ -463,9 +463,25 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
             guard let arrow = arrows[character], let scalar = Unicode.Scalar(arrow.0) else { return }
             text = String(Character(scalar))
             code = arrow.1
-            // As the Mac's own arrow keys: WebKit moves the cursor in a field that has
-            // one and scrolls the page otherwise.
             modifiers.insert([.function, .numericPad])
+            // In a field the key moves the cursor, as the Mac's own arrow keys. Elsewhere it
+            // scrolls a line at once: WebKit animates the scrolling of its arrow keys, and
+            // the animation does not run in a window that is on no screen.
+            if flags == 0 {
+                guard down else { return }
+                let line: [Int: (Int, Int)] = [0xAC: (-40, 0), 0xAD: (0, -40), 0xAE: (40, 0), 0xAF: (0, 40)]
+                let script = "(() => { const e = document.activeElement; if (e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return true; "
+                    + "\(Self.scroller) scroller.scrollBy({left: \(line[character]!.0), top: \(line[character]!.1), behavior: 'instant'}); return false })()"
+                let event = (text, code, modifiers)
+                view.evaluateJavaScript(script) { [weak self] editing, _ in
+                    MainActor.assumeIsolated {
+                        guard editing as? Bool == true else { return }
+                        self?.send(down: true, event.0, code: event.1, modifiers: event.2)
+                        self?.send(down: false, event.0, code: event.1, modifiers: event.2)
+                    }
+                }
+                return
+            }
         } else {
             switch character {
             case 13, 3: text = "\r"; code = 36
