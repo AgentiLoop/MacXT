@@ -10,6 +10,13 @@ everything after that panel (login, Workspace) is unverified, a blank hard disk 
 boot command typed at the ROM monitor, sound is silent, and there is no network or
 custom guest resolution.
 
+The CPU cores are two separate Swift packages, fetched by Swift Package Manager:
+
+- [M68K](https://github.com/AgentiLoop/M68K): the Motorola 68000, 68020, 68030 and
+  68040 (MIT).
+- [I860](https://github.com/AgentiLoop/I860): the Intel i860 XR of the NeXTdimension
+  board (GPL version 2 or later).
+
 ### NeXTdimension: 32-bit color on a NeXTcube (cycle 57)
 
 A NeXTcube can now have a **NeXTdimension** board in NextBus slot 2: NeXT's 32-bit
@@ -328,7 +335,7 @@ Table 3-2 and its preceding paragraph. Earlier chat citation markers were
 unsupported; the final retrieval verifies the untranslated alternate accesses.
 
 Remaining: alternate-space bus-error TT/TM fields and external signal routing
-are not implemented by this change; SSW SIZE and other previously documented
+are not implemented by this change; SSW SIZE and other already documented
 CPU limitations remain. **NeXTSTEP boot is still unverified**; no boot improvement
 was measured. Metal and custom guest resolutions are unchanged. No external
 ROM/media files were modified. No parity folders were supplied.
@@ -1135,7 +1142,7 @@ aliases, reset preservation and absent-controller errors.
 This is not hardware validation. Command execution, data-rate selection and floppy
 DMA/media remain absent.
 
-The disk diagnostic (`1c914ac`) passes the previous DOR-write boundary and now
+The disk diagnostic (`1c914ac`) passes the earlier DOR-write boundary and now
 requires **write $02014104, PC $040819C4** (data-rate select). The full run reached
 this boundary after **111,595,904 instructions**; counts vary. **NeXTSTEP boot is
 not verified.** Build passed; **107 tests passed** with external ROM/media/boot
