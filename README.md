@@ -178,7 +178,49 @@ boards' two. The Rev 2.5 ROM needed the cube's early stack moved out of the pict
 just like the turbo ROM, in four instructions of its own, and video memory grows the
 same way. The Window Server never needed a change; it believes the kernel. So now
 every 68040 machine comes up at 1920 x 1080: the cube in four greys, the color station
-in its 4096 colors.
+in its 4096 colors. The cube has 1 MiB of video memory for it instead of 256 KiB, and
+the color station 8 MiB instead of 2.
+
+We did look for an easier way first, high and low. There isn't one in the hardware: no
+register on a non-turbo board reports a screen size, so no answer MacXT could give
+would reach NeXTSTEP. The only other route we found described anywhere is to patch
+NeXTSTEP itself on a copy of its disk, the same constants in the same kernel. MacXT
+changes them in memory instead, so the disk image and the ROM file stay exactly as
+they were.
+
+Where it stands, each machine started from a copy of an installed NeXTSTEP 3.3 disk at
+1920 x 1080:
+
+| Machine | ROM | Picture | Checked |
+| --- | --- | --- | --- |
+| NeXTcube | Rev 2.5 v66 | four greys | Workspace, pointer, dragged window |
+| NeXTstation Color | Rev 2.5 v66 | 12-bit color | Workspace, pointer, dragged window |
+| NeXTcube Turbo | Rev 3.3 v74 | four greys | Workspace, pointer, dragged window |
+| NeXTstation Turbo Color | Rev 3.3 v74 | 12-bit color | Workspace, pointer |
+| NeXTcube with NeXTdimension | Rev 2.5 v66 | 32-bit color, on the board's screen | Workspace, pointer, dragged window |
+
+"Workspace" means it fills the screen with the dock at the right edge. "Pointer" means
+it went to the bottom right corner and came back, drawn in one piece. "Dragged window"
+means the File Viewer was moved by its title bar and drawn with its contents where it
+landed. A NeXTcube Turbo with the board reached the Workspace too, and the pointer
+moved. This was measured in the test harness, which reads the emulated screen; in the
+window application each of the five was seen to open 1920 wide with the Workspace, from
+a capture of the window. Nobody has sat down and used the mouse and keyboard in them
+yet, and no application has been run on the big screen.
+
+The limits are worth knowing:
+
+- All of it is matched to NeXTSTEP 3.3 (kernel mk-171.9) and to the Rev 2.5 v66 and
+  Rev 3.3 v74 ROMs. Every change is found by the instruction's own bytes, not by its
+  address, so another version either has the same instructions or is left alone; none
+  was tried. A NeXTdimension kernel without them stops the machine with a message.
+- It needs a 68040. A 68030 cube stays at 1120 x 832, and Machine > Screen Size is off
+  for it.
+- With a NeXTdimension board the big screen is the board's; the MegaPixel Display
+  beside it keeps 1120 x 832.
+- The monochrome pointer's row length is held in an instruction that takes 127 longs
+  at most, which is a screen 2032 pixels wide. 1920 x 1080 is the only other size
+  offered so far.
 
 The code for all of this is in one file, [`Sources/MacXT/ScreenSize.swift`](Sources/MacXT/ScreenSize.swift).
 
