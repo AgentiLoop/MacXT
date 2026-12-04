@@ -35,6 +35,8 @@ private func unpacked(_ data: [UInt8], unit: Int) -> [UInt8] {
 private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws -> [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] {
     var result: [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] = [], index = 0
     func word(_ offset: Int) -> Int { Int(update[offset]) << 8 | Int(update[offset + 1]) }
+    // A move of what is shown comes first.
+    if update.first == UInt8(ascii: "c") { index = 3 }
     let format = WebFrameEncoder(width: 1, height: 1, depth: depth), gray = depth == .gray
     while index < update.count, update[index] == UInt8(ascii: "r") {
         let length = word(index + 10) << 16 | word(index + 12)
@@ -96,25 +98,25 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     func converted(_ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
         picture(width: width, height: height, color).withUnsafeBufferPointer { encoder.converted($0) }
     }
-    // The first picture goes whole: one rectangle for each band of 32 rows.
+    // The first picture goes whole: bands of up to 48 rows.
     let white = converted { _, _ in (255, 255, 255) }
     var update = encoder.update(to: white)
     var rects = try rectangles(update, depth: depth)
-    #expect(rects.map(\.y) == [0, 32, 64] && rects.map(\.height) == [32, 32, 6] && rects.allSatisfy { $0.x == 0 && $0.width == 96 })
+    #expect(rects.map(\.y) == [0, 48] && rects.map(\.height) == [48, 22] && rects.allSatisfy { $0.x == 0 && $0.width == 96 })
     #expect(rects.flatMap(\.pixels) == white)
     // Flat white packs well: a few bytes for each rectangle.
     #expect(update.count < (depth == .trueColor ? 400 : 200))
     // The same again changes nothing.
     #expect(encoder.update(to: white).isEmpty)
-    // One black pixel: only its tile is sent.
+    // One black pixel: only its row, as narrow as it (gray: the byte of four pixels).
     let dotted = converted { x, y in x == 70 && y == 40 ? (0, 0, 0) : (255, 255, 255) }
     update = encoder.update(to: dotted)
     rects = try rectangles(update, depth: depth)
-    #expect(rects.count == 1 && rects[0].x == 64 && rects[0].y == 32 && rects[0].width == 32 && rects[0].height == 32)
-    let row = encoder.bytes(32)
-    #expect(Array(rects[0].pixels[8 * row..<9 * row]) == Array(dotted[(40 * encoder.rowBytes + encoder.bytes(64))...].prefix(row)))
-    // Changes in two tiles side by side are one rectangle; a dithered color packs by
-    // its pattern of four pixels.
+    let left = depth == .gray ? 68 : 70, narrow = depth == .gray ? 4 : 1
+    #expect(rects.count == 1 && rects[0].x == left && rects[0].y == 40 && rects[0].width == narrow && rects[0].height == 1)
+    #expect(rects[0].pixels == Array(dotted[(40 * encoder.rowBytes + encoder.bytes(left))...].prefix(encoder.bytes(narrow))))
+    // Changes in the rows of a band are one rectangle, from the leftmost change to the
+    // rightmost; a dithered color packs by its pattern of four pixels.
     let striped = converted { x, y in y < 32 && x >= 32 ? (100, 150, 200) : x == 70 && y == 40 ? (0, 0, 0) : (255, 255, 255) }
     update = encoder.update(to: striped)
     rects = try rectangles(update, depth: depth)
@@ -124,11 +126,37 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     encoder.invalidate()
     #expect(try rectangles(encoder.update(to: striped), depth: depth).flatMap(\.pixels) == striped)
 }
-
+@Test(arguments: [WebFrameEncoder.Depth.gray, .color, .trueColor]) func webScrolledPagesMoveWhatIsShown(depth: WebFrameEncoder.Depth) throws {
+    let width = 64, height = 70
+    var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
+    // A page with a different row everywhere, seen from `top` down.
+    func page(top: Int) -> [UInt8] {
+        picture(width: width, height: height) { x, y in
+            let row = y + top
+            return (UInt8(truncatingIfNeeded: row * 37), UInt8(truncatingIfNeeded: row * 11 + x), UInt8(truncatingIfNeeded: row * 5))
+        }.withUnsafeBufferPointer { encoder.converted($0, top: top) }
+    }
+    _ = encoder.update(to: page(top: 0))
+    // Scrolled down 10 (also by a number of rows the dithering does not repeat in): the
+    // machine moves what it shows up 10 and is sent only the 10 new rows at the bottom.
+    var update = encoder.update(to: page(top: 10), scrolled: 10)
+    #expect(Array(update.prefix(3)) == [UInt8(ascii: "c"), 0, 10])
+    var rects = try rectangles(update, depth: depth)
+    #expect(rects.count == 1 && rects[0].y == 60 && rects[0].height == 10 && rects[0].x == 0 && rects[0].width == width)
+    #expect(rects[0].pixels == Array(page(top: 10)[(60 * encoder.rowBytes)...]))
+    // Back up 3: moved down, the 3 new rows at the top sent.
+    update = encoder.update(to: page(top: 7), scrolled: -3)
+    #expect(Array(update.prefix(3)) == [UInt8(ascii: "c"), 0xFF, 0xFD])
+    rects = try rectangles(update, depth: depth)
+    #expect(rects.count == 1 && rects[0].y == 0 && rects[0].height == 3)
+    // A guess that is wrong moves nothing: the picture is sent as it differs.
+    update = encoder.update(to: page(top: 7).map { $0 ^ 0x10 }, scrolled: 20)
+    #expect(update.first == UInt8(ascii: "r"))
+}
 @Test func webMessagesAreTakenWhenComplete() {
     func length(_ text: String, _ rest: [UInt8] = []) -> Int? { WebBrowserService.messageLength(Array(text.utf8) + rest) }
     #expect(length("") == nil)
-    #expect(length("H") == 6 && length("S") == 5 && length("W") == 5 && length("M") == 7 && length("K") == 7)
+    #expect(length("H") == 6 && length("S") == 5 && length("W") == 5 && length("V") == 4 && length("M") == 7 && length("K") == 7)
     #expect(length("B") == 1 && length("F") == 1 && length("R") == 1 && length("X") == 1 && length("A") == 1)
     // An address: its length follows the letter.
     #expect(length("U") == nil && length("U", [0]) == nil && length("U", [0, 5]) == 8)

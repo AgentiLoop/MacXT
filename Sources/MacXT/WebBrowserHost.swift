@@ -18,21 +18,24 @@ import WebKit
 ///   A  the picture up to the last "e" is on the screen: the next may come
 ///   M  kind (8: 0 move, 1 down, 2 up, 3 drag), x, y (16), clicks (8)
 ///   W  dx, dy (16, signed): scroll by so many pixels
+///   V  kind (8: 0 by lines, 1 by pages, 2 to a place), value (16: lines or pages,
+///      signed; the place in 65535ths of the way down): the scroller
 ///   K  down (8), character set (8: 0 ASCII, 1 symbols), character (16), flags (16:
 ///      1 shift, 2 control, 4 alternate, 8 command)
 ///   P  name length (16), name, size (32), data: a file for the page (size $FFFFFFFF: none)
 ///   T  text smoothing (8): percent of WebKit's antialiasing kept, 100 all, 0 none
 /// To the machine:
+///   c  dy (16, signed): move what is shown up by dy pixels (the page scrolled down)
 ///   r  x, y, width, height (16), encoding (8: 0 as is, 1 run-length by pixels, or
 ///      for two-bit gray by bytes, 2 run-length by four pixels), length (32), data
 ///   e  the picture is complete for now: answer with A
+///   v  top, height of the page, height of the view (32 each): for the scroller
 ///   t, u, s  length (16), text: the page's title, its address, a status line
 ///   p  percent loaded (8); n  can go back (8), can go forward (8)
 ///   d  name length (16), name, size (32), data: a file the page had to download
 ///   f  the page asks for a file: answer with P
 enum WebBrowserProtocol {
     static let port: UInt16 = 3333
-    static let tile = 32
 }
 
 /// Turns pictures of a page into the messages that change the machine's copy into them.
@@ -67,8 +70,10 @@ struct WebFrameEncoder {
 
     /// The picture in the machine's format: two bits a pixel with 3 as white, 16 bits
     /// with four each of red, green, blue and (opaque) alpha, or 32 bits with eight each.
-    /// `rgba` has `width` by `height` pixels of four bytes, top row first.
-    func converted(_ rgba: UnsafeBufferPointer<UInt8>) -> [UInt8] {
+    /// `rgba` has `width` by `height` pixels of four bytes, top row first. `top` is how far
+    /// the page is scrolled: the dithering goes with the page, so that a row scrolled
+    /// elsewhere is still the same row.
+    func converted(_ rgba: UnsafeBufferPointer<UInt8>, top: Int = 0) -> [UInt8] {
         var output = [UInt8](repeating: 0, count: rowBytes * height)
         if depth == .trueColor {
             // As it is, without dithering: only the unused byte becomes opaque alpha.
@@ -84,7 +89,7 @@ struct WebFrameEncoder {
             var input = y * width * 4
             let row = y * rowBytes
             for x in 0..<width {
-                let threshold = Self.bayer[(y & 3) << 2 | x & 3]
+                let threshold = Self.bayer[((y + top) & 3) << 2 | x & 3]
                 let r = Int(rgba[input]), g = Int(rgba[input + 1]), b = Int(rgba[input + 2])
                 input += 4
                 if depth == .gray {
@@ -172,51 +177,75 @@ struct WebFrameEncoder {
     private static func word(_ value: Int) -> [UInt8] { [UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)] }
 
     /// The messages that turn what the machine shows into `picture` (in the machine's
-    /// format): a rectangle for each run of changed tiles, then "e". Empty when nothing
-    /// changed. The picture then counts as shown.
-    mutating func update(to picture: [UInt8]) -> [UInt8] {
-        let tile = WebBrowserProtocol.tile
-        // Units of one pixel and of four (gray: of a byte, which is four pixels).
+    /// format), then "e"; empty when nothing changed. The picture then counts as shown.
+    /// `scrolled` is how far the page moved down since the picture shown: when moving what
+    /// the machine shows by that much ("c") leaves fewer rows to send, it is moved first.
+    /// Changed rows go as bands of up to 48 rows, over gaps of up to 8 unchanged ones,
+    /// each as narrow as its changes.
+    mutating func update(to picture: [UInt8], scrolled: Int = 0) -> [UInt8] {
+        let rowBytes = rowBytes, width = width, height = height
+        // Pixels are compared in units of one (gray: of a byte, which is four pixels).
+        let unitBytes = depth == .gray ? 1 : bytes(1), unitPixels = depth == .gray ? 4 : 1
+        // Units of one pixel and of four (gray: of a byte) for the run-length coding.
         let units: [(UInt8, Int)] = depth == .gray ? [(UInt8(1), 1)] : [(UInt8(1), bytes(1)), (UInt8(2), bytes(4))]
-        let columns = (width + tile - 1) / tile
         var output: [UInt8] = []
-        var y = 0
-        while y < height {
-            let rows = min(tile, height - y)
-            // Which tiles of this band differ.
-            var changed = [Bool](repeating: shown == nil, count: columns)
-            if let shown {
-                for column in 0..<columns {
-                    let x = column * tile, pixels = min(tile, width - x)
-                    let start = bytes(x), count = bytes(pixels)
-                    for row in y..<y + rows where !changed[column] {
-                        let offset = row * rowBytes + start
-                        if picture[offset..<offset + count] != shown[offset..<offset + count] { changed[column] = true }
+        picture.withUnsafeBufferPointer { new in
+            (shown ?? []).withUnsafeBufferPointer { old in
+                let known = shown != nil
+                /// The row of what is shown that row `y` of the picture is compared with, moved by `shift`.
+                func before(_ y: Int, _ shift: Int) -> UnsafePointer<UInt8>? {
+                    let row = y + shift
+                    return known && row >= 0 && row < height ? old.baseAddress! + row * rowBytes : nil
+                }
+                func changed(_ shift: Int) -> [Bool] {
+                    (0..<height).map { y in before(y, shift).map { memcmp($0, new.baseAddress! + y * rowBytes, rowBytes) != 0 } ?? true }
+                }
+                var shift = 0, rows = changed(0)
+                if known, scrolled != 0, abs(scrolled) < height {
+                    let moved = changed(scrolled)
+                    if moved.filter({ $0 }).count < rows.filter({ $0 }).count { shift = scrolled; rows = moved }
+                }
+                if shift != 0 { output += [UInt8(ascii: "c")] + Self.word(shift & 0xFFFF) }
+                var row = 0
+                while row < height {
+                    guard rows[row] else { row += 1; continue }
+                    var end = row + 1, next = row + 1
+                    while next < height, next - row < 48, next - end < 8 {
+                        if rows[next] { end = next + 1 }
+                        next += 1
                     }
+                    // The units from the first changed to the last, over the band's rows.
+                    let count = rowBytes / unitBytes
+                    var left = count, right = 0
+                    for y in row..<end {
+                        let a = new.baseAddress! + y * rowBytes
+                        guard let b = before(y, shift) else { left = 0; right = count; break }
+                        var x = 0
+                        while x < left, memcmp(a + x * unitBytes, b + x * unitBytes, unitBytes) == 0 { x += 1 }
+                        left = x
+                        x = count
+                        while x > right, memcmp(a + (x - 1) * unitBytes, b + (x - 1) * unitBytes, unitBytes) == 0 { x -= 1 }
+                        right = x
+                    }
+                    if right > left {
+                        let x = left * unitPixels, pixels = min(right * unitPixels, width) - x
+                        let start = left * unitBytes, length = (right - left) * unitBytes
+                        var raw: [UInt8] = []
+                        raw.reserveCapacity(length * (end - row))
+                        for y in row..<end { raw += new[y * rowBytes + start..<y * rowBytes + start + length] }
+                        // Runs of single pixels suit flat color; runs of four pixels suit what
+                        // the dithering made of a color between two the machine has.
+                        var encoding: UInt8 = 0, data = raw
+                        for (number, unit) in units where raw.count % unit == 0 {
+                            let packed = Self.runLength(raw[...], unit: unit)
+                            if packed.count < data.count { data = packed; encoding = number }
+                        }
+                        output += [UInt8(ascii: "r")] + Self.word(x) + Self.word(row) + Self.word(pixels) + Self.word(end - row)
+                        output += [encoding] + Self.word(data.count >> 16) + Self.word(data.count & 0xFFFF) + data
+                    }
+                    row = end
                 }
             }
-            var column = 0
-            while column < columns {
-                guard changed[column] else { column += 1; continue }
-                var end = column
-                while end + 1 < columns, changed[end + 1] { end += 1 }
-                let x = column * tile, pixels = min((end + 1) * tile, width) - x
-                let start = bytes(x), count = bytes(pixels)
-                var raw: [UInt8] = []
-                raw.reserveCapacity(count * rows)
-                for row in y..<y + rows { raw += picture[row * rowBytes + start..<row * rowBytes + start + count] }
-                // Runs of single pixels suit flat color; runs of four pixels suit what
-                // the dithering made of a color between two the machine has.
-                var encoding: UInt8 = 0, data = raw
-                for (number, unit) in units {
-                    let packed = Self.runLength(raw[...], unit: unit)
-                    if packed.count < data.count { data = packed; encoding = number }
-                }
-                output += [UInt8(ascii: "r")] + Self.word(x) + Self.word(y) + Self.word(pixels) + Self.word(rows)
-                output += [encoding] + Self.word(data.count >> 16) + Self.word(data.count & 0xFFFF) + data
-                column = end + 1
-            }
-            y += rows
         }
         shown = picture
         if !output.isEmpty { output.append(UInt8(ascii: "e")) }
@@ -371,6 +400,43 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         }
     }
 
+    /// The part of the page that scrolls: the page itself, or else the scrolling box in
+    /// the middle of the view.
+    private static let scroller = """
+        const scroller = (() => {
+            const root = document.scrollingElement || document.documentElement;
+            if (root.scrollHeight > root.clientHeight + 1) return root;
+            for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== root; e = e.parentElement) {
+                const overflow = getComputedStyle(e).overflowY;
+                if ((overflow === 'auto' || overflow === 'scroll') && e.scrollHeight > e.clientHeight + 1) return e;
+            }
+            return root;
+        })();
+        """
+
+    /// Where the part that scrolls is: its top, its height and the height of its view.
+    func scrollMetrics(_ completion: @escaping ((top: Int, height: Int, view: Int)?) -> Void) {
+        view.evaluateJavaScript("(() => { \(Self.scroller) return [scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight] })()") { result, _ in
+            MainActor.assumeIsolated {
+                guard let values = result as? [NSNumber], values.count == 3 else { return completion(nil) }
+                completion((values[0].intValue, values[1].intValue, values[2].intValue))
+            }
+        }
+    }
+
+    /// The scroller: by `value` lines (kind 0) or pages (1), or to `value` 65535ths of
+    /// the way down (2).
+    func scroll(kind: Int, value: Int) {
+        let script: String
+        switch kind {
+        case 0: script = "scroller.scrollBy({top: \(value) * 40, behavior: 'instant'})"
+        case 1: script = "scroller.scrollBy({top: \(value) * Math.max(40, scroller.clientHeight - 40), behavior: 'instant'})"
+        case 2: script = "scroller.scrollTo({top: (scroller.scrollHeight - scroller.clientHeight) * \(value) / 65535, behavior: 'instant'})"
+        default: return
+        }
+        view.evaluateJavaScript("(() => { \(Self.scroller) \(script); return 0 })()")
+    }
+
     /// Scrolls what is under the pointer by `dx`, `dy` pixels, down and right positive.
     func scroll(dx: Int, dy: Int, x: Int, y: Int) {
         guard let source = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0) else { return }
@@ -397,25 +463,9 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
             guard let arrow = arrows[character], let scalar = Unicode.Scalar(arrow.0) else { return }
             text = String(Character(scalar))
             code = arrow.1
+            // As the Mac's own arrow keys: WebKit moves the cursor in a field that has
+            // one and scrolls the page otherwise.
             modifiers.insert([.function, .numericPad])
-            // An arrow key moves the cursor in a field that has one and scrolls the
-            // page otherwise.
-            if flags == 0 {
-                guard down else { return }
-                let moves: [Int: (Int, Int)] = [0xAC: (-48, 0), 0xAD: (0, -48), 0xAE: (48, 0), 0xAF: (0, 48)]
-                let editing = "(function(){var e=document.activeElement;return !!e&&(e.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))})()"
-                view.evaluateJavaScript(editing) { [weak self] result, _ in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        if result as? Bool == true {
-                            self.press(text, code: code, modifiers: modifiers)
-                        } else if let move = moves[character] {
-                            self.scroll(dx: move.0, dy: move.1, x: self.size.width / 2, y: self.size.height / 2)
-                        }
-                    }
-                }
-                return
-            }
         } else {
             switch character {
             case 13, 3: text = "\r"; code = 36
@@ -435,11 +485,6 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                                            characters: text, charactersIgnoringModifiers: text.lowercased(), isARepeat: false, keyCode: code) else { return }
         if down { view.keyDown(with: event) } else { view.keyUp(with: event) }
-    }
-
-    private func press(_ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags) {
-        send(down: true, text, code: code, modifiers: modifiers)
-        send(down: false, text, code: code, modifiers: modifiers)
     }
 
     // MARK: Files
@@ -525,6 +570,17 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
     @MainActor private var quietFrames = 0
     @MainActor private var pointer = (x: 0, y: 0)
     @MainActor private var smoothing = 100
+    // A picture is being taken.
+    @MainActor private var taking = false
+    // Where the part that scrolls was in the picture shown, and what the scroller was told.
+    @MainActor private var shownTop: Int?
+    @MainActor private var toldMetrics: [Int] = []
+    // A page that animates by itself gets a large picture every 1.5 seconds at most:
+    // more keeps the machine busy drawing. Small changes, and anything in the 2 seconds
+    // after input, go at once.
+    @MainActor private var lastInput = Date.distantPast
+    @MainActor private var lastLarge = Date.distantPast
+    private static let large = 8192
 
     init() {}
 
@@ -556,6 +612,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
         case UInt8(ascii: "S"), UInt8(ascii: "W"): return 5
         case UInt8(ascii: "B"), UInt8(ascii: "F"), UInt8(ascii: "R"), UInt8(ascii: "X"), UInt8(ascii: "A"): return 1
         case UInt8(ascii: "T"): return 2
+        case UInt8(ascii: "V"): return 4
         case UInt8(ascii: "M"): return 7
         case UInt8(ascii: "K"): return 7
         case UInt8(ascii: "U"): return data.count >= 3 ? 3 + word(data, 1) : nil
@@ -597,6 +654,9 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
         self.page = page
         encoder = WebFrameEncoder(width: width, height: height, depth: depth)
         inFlight = false
+        taking = false
+        shownTop = nil
+        toldMetrics = []
         page.onTitle = { [weak self] in self?.transmit("t", text: $0) }
         page.onAddress = { [weak self] in self?.transmit("u", text: $0) }
         page.onStatus = { [weak self] in self?.transmit("s", text: $0) }
@@ -617,21 +677,42 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
     }
 
     @MainActor private func frame() {
-        guard let page, !inFlight else { return }
+        guard let page, !inFlight, !taking else { return }
+        let now = Date()
         // A page that has not changed for a second is looked at ten times a second.
         if quietFrames > 60, quietFrames % 6 != 0 { quietFrames += 1; return }
-        page.snapshot { [weak self] rgba in
-            guard let self, var rgba, var encoder = self.encoder, !self.inFlight,
-                  rgba.count == encoder.width * encoder.height * 4 else { return }
-            if self.smoothing < 100 {
-                rgba = WebFrameEncoder.sharpened(rgba, width: encoder.width, height: encoder.height, smoothing: self.smoothing)
+        // A large picture held back is not looked for again before it may go.
+        if now.timeIntervalSince(lastInput) > 2, now.timeIntervalSince(lastLarge) < 1.5, quietFrames < 0 { return }
+        taking = true
+        page.scrollMetrics { [weak self] metrics in
+            guard let self, let page = self.page else { self?.taking = false; return }
+            page.snapshot { [weak self] rgba in
+                guard let self else { return }
+                self.taking = false
+                guard var rgba, var encoder = self.encoder, !self.inFlight,
+                      rgba.count == encoder.width * encoder.height * 4 else { return }
+                if self.smoothing < 100 {
+                    rgba = WebFrameEncoder.sharpened(rgba, width: encoder.width, height: encoder.height, smoothing: self.smoothing)
+                }
+                let scrolled = metrics.flatMap { metrics in self.shownTop.map { metrics.top - $0 } } ?? 0
+                let update = rgba.withUnsafeBufferPointer { encoder.update(to: encoder.converted($0, top: metrics?.top ?? 0), scrolled: scrolled) }
+                let now = Date()
+                if update.count > Self.large {
+                    // Held back: what the machine shows stays as it is (quietFrames -1 marks it).
+                    if now.timeIntervalSince(self.lastInput) > 2, now.timeIntervalSince(self.lastLarge) < 1.5 { self.quietFrames = -1; return }
+                    self.lastLarge = now
+                }
+                self.encoder = encoder
+                self.shownTop = metrics?.top
+                if let metrics, [metrics.top, metrics.height, metrics.view] != self.toldMetrics {
+                    self.toldMetrics = [metrics.top, metrics.height, metrics.view]
+                    self.transmit("v", self.toldMetrics.flatMap { value in (0..<4).map { UInt8(truncatingIfNeeded: value >> (24 - $0 * 8)) } })
+                }
+                guard !update.isEmpty else { self.quietFrames += 1; return }
+                self.quietFrames = 0
+                self.inFlight = true
+                self.send?(Data(update))
             }
-            let update = rgba.withUnsafeBufferPointer { encoder.update(to: encoder.converted($0)) }
-            self.encoder = encoder
-            guard !update.isEmpty else { self.quietFrames += 1; return }
-            self.quietFrames = 0
-            self.inFlight = true
-            self.send?(Data(update))
         }
     }
 
@@ -641,6 +722,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             return
         }
         quietFrames = 0
+        lastInput = Date()
         switch message[0] {
         case UInt8(ascii: "H"):
             let depth = WebFrameEncoder.Depth(rawValue: message[5]) ?? .gray
@@ -650,6 +732,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             let width = max(64, min(2048, Self.word(message, 1))), height = max(64, min(2048, Self.word(message, 3)))
             page.resize(width: width, height: height)
             encoder = WebFrameEncoder(width: width, height: height, depth: old.depth)
+            shownTop = nil
         case UInt8(ascii: "T"):
             smoothing = min(100, Int(message[1]))
         case UInt8(ascii: "U"): page?.go(to: String(decoding: message[3...], as: UTF8.self))
@@ -661,6 +744,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             pointer = (Self.word(message, 2), Self.word(message, 4))
             page?.mouse(kind: Int(message[1]), x: pointer.x, y: pointer.y, clicks: Int(message[6]))
         case UInt8(ascii: "W"): page?.scroll(dx: Self.signed(message, 1), dy: Self.signed(message, 3), x: pointer.x, y: pointer.y)
+        case UInt8(ascii: "V"): page?.scroll(kind: Int(message[1]), value: message[1] == 2 ? Self.word(message, 2) : Self.signed(message, 2))
         case UInt8(ascii: "K"): page?.key(down: message[1] != 0, set: Int(message[2]), character: Self.word(message, 3), flags: Self.word(message, 5))
         case UInt8(ascii: "P"):
             let name = Self.word(message, 1)
