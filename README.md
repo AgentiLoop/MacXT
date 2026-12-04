@@ -1,4 +1,4 @@
-## Early alpha stage: NeXTSTEP installs onto a hard disk image and starts from it.
+## Early alpha
 
 # MacXT
 
