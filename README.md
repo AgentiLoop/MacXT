@@ -79,6 +79,8 @@ ROM monitor and the kernel console on the wide screen, and NeXTSTEP comes up to 
 Workspace with the desktop filling 1920 x 1080. The non-turbo machines stay at
 1120 x 832, because their kernel has that size built in and never asks.
 
+The code for all of this is in one file, [`Sources/MacXT/ScreenSize.swift`](Sources/MacXT/ScreenSize.swift).
+
 ### Build
 
 Requires macOS 14 or later, Swift 6 and Metal.
