@@ -99,3 +99,25 @@ private let echoProgram: [UInt32] = [
     #expect(dsp.readMemory(DSP56001.spaceX, 0) == 0x123456)
     #expect(dsp.pc == 4)
 }
+
+// ASR keeps the sign of a negative accumulator; 24-bit absolute addresses wrap to 16 bits;
+// x: above $8000 is the upper half of the expansion memory, shared with p:.
+@Test func dspShiftAddressWrapAndMemoryImages() {
+    var dsp = DSP56001(externalWords: 32768)
+    dsp.memoryEnabled = true
+    let program: [UInt32] = [
+        0x56F400, 0x800000, // move #$800000,a
+        0x200022,           // asr a
+        0x44F400, 0xABCDEF, // move #$abcdef,x0
+        0x447000, 0x010010, // move x0,x:$010010   (x:$0010)
+        0x447000, 0x00A800, // move x0,x:$a800     (external, image 2)
+        0x0C0009,           // jmp $9
+    ]
+    for (address, word) in program.enumerated() { dsp.writeMemory(DSP56001.spaceP, UInt32(address), word) }
+    dsp.start(mode: 0)
+    dsp.run(clocks: 100)
+    #expect(dsp.registers[DSP56001.a2] == 0xFF && dsp.registers[DSP56001.a1] == 0xC0_0000)
+    #expect(dsp.readMemory(DSP56001.spaceX, 0x10) == 0xABCDEF)
+    #expect(dsp.programWord(0x6800) == 0xABCDEF)
+    #expect(dsp.readMemory(DSP56001.spaceY, 0xA800) == 0)
+}

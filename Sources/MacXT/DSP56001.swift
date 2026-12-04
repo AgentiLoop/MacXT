@@ -54,8 +54,9 @@ struct DSP56001 {
         (x0, a), (x0, b), (y0, a), (y0, b), (x1, a), (x1, b), (y1, a), (y1, b),
     ]
 
-    /// External RAM in DSP words when the memory is enabled (24 KB).
-    static let externalWords = 8192
+    /// External RAM in DSP words when the memory is enabled: 8K (24 KB), or 32K (96 KB)
+    /// with the memory expansion the 68040 boards have.
+    let externalWords: Int
 
     // MARK: State
 
@@ -110,7 +111,10 @@ struct DSP56001 {
     var hostInterrupt: Bool { hostRequest && dmaMode == 0 }
     var dmaRequest: Bool { hostRequest && dmaMode != 0 }
 
-    init() { reset() }
+    init(externalWords: Int = 8192) {
+        self.externalWords = externalWords
+        reset()
+    }
 
     // MARK: Reset, start, memory
 
@@ -166,7 +170,7 @@ struct DSP56001 {
 
     var memoryEnabled: Bool {
         get { ramExternal != nil }
-        set { ramExternal = newValue ? [UInt32](repeating: 0, count: Self.externalWords) : nil }
+        set { ramExternal = newValue ? [UInt32](repeating: 0, count: externalWords) : nil }
     }
 
     // MARK: Execution
@@ -365,24 +369,26 @@ struct DSP56001 {
 
     // MARK: Memory
 
-    private mutating func readP(_ address: UInt32) -> UInt32 {
+    private mutating func readP(_ fullAddress: UInt32) -> UInt32 {
+        let address = fullAddress & 0xFFFF
         if mode == 1 { return Self.pRom[Int(address & 0x1F)] }
         if address < 0x200 { return ramInternal[2][Int(address)] }
         externalAccess |= 4
         guard let ram = ramExternal else { return 0 }
-        return ram[Int(address) & (Self.externalWords - 1)]
+        return ram[Int(address) & (externalWords - 1)]
     }
 
     private func externalIndex(_ space: Int, _ address: UInt32) -> Int {
         var index = Int(address)
         if address & 0x8000 != 0 {
-            index &= Self.externalWords / 2 - 1
-            if space == Self.spaceX { index |= Self.externalWords / 2 }
+            index &= externalWords / 2 - 1
+            if space == Self.spaceX { index |= externalWords / 2 }
         }
-        return index & (Self.externalWords - 1)
+        return index & (externalWords - 1)
     }
 
-    mutating func readMemory(_ space: Int, _ address: UInt32) -> UInt32 {
+    mutating func readMemory(_ space: Int, _ fullAddress: UInt32) -> UInt32 {
+        let address = fullAddress & 0xFFFF
         if space == Self.spaceP { return readP(address) }
         if address < 0x100 { return ramInternal[space][Int(address)] }
         if address < 0x200 && registers[Self.omr] & 4 != 0 {
@@ -410,7 +416,8 @@ struct DSP56001 {
         return ram[externalIndex(space, address)]
     }
 
-    mutating func writeMemory(_ space: Int, _ address: UInt32, _ word: UInt32) {
+    mutating func writeMemory(_ space: Int, _ fullAddress: UInt32, _ word: UInt32) {
+        let address = fullAddress & 0xFFFF
         let value = word & 0xFF_FFFF
         if address >= 0xFFC0 && space != Self.spaceP {
             let offset = Int(address - 0xFFC0)
@@ -478,7 +485,7 @@ struct DSP56001 {
         externalAccess |= 1 << space
         guard ramExternal != nil else { return }
         if space == Self.spaceP {
-            ramExternal![Int(address) & (Self.externalWords - 1)] = value
+            ramExternal![Int(address) & (externalWords - 1)] = value
         } else {
             ramExternal![externalIndex(space, address)] = value
         }
@@ -717,7 +724,8 @@ struct DSP56001 {
         let carry = d.l & 1
         d.l = (d.l >> 1) | ((d.h & 1) << 23)
         d.h = (d.h >> 1) | ((d.e & 1) << 23)
-        d.e = (d.e >> 1) | ((d.e & 0x40) << 1)
+        d.e >>= 1
+        d.e |= (d.e & 0x40) << 1
         return carry
     }
 
@@ -1445,9 +1453,10 @@ struct DSP56001 {
             pcOnRep = true
             loopRep = true
             switch op {
-            case .repAa: registers[Self.lc] = readMemory(memorySpace, field6) & 0xFFFF
+            // As in the reference, a memory count keeps all 24 bits until the first decrement.
+            case .repAa: registers[Self.lc] = readMemory(memorySpace, field6)
             case .repImm: registers[Self.lc] = ((instruction >> 8) & 0xFF) + ((instruction & 0xF) << 8)
-            case .repEa: registers[Self.lc] = readMemory(memorySpace, effectiveAddress(field6).address) & 0xFFFF
+            case .repEa: registers[Self.lc] = readMemory(memorySpace, effectiveAddress(field6).address)
             default:
                 let n = Int(field6)
                 registers[Self.lc] = (n == Self.a || n == Self.b ? readAccumulator24(n).value : registers[n]) & 0xFFFF
@@ -1455,11 +1464,11 @@ struct DSP56001 {
             instructionCycles += 2
         case .tcc:
             guard condition((instruction >> 12) & 0xF) else { return }
+            // Reserved encodings (no registers) clear B, as in the reference.
             let (source, destination) = Self.tccRegisters[Int((instruction >> 3) & 0xF)]
-            guard destination != Self.null else { return }
             let value = source == Self.a || source == Self.b ? accumulator(source - Self.a) : Value56(
                 e: registers[source] & 0x80_0000 != 0 ? 0xFF : 0, h: registers[source], l: 0)
-            setAccumulator(destination - Self.a, value)
+            setAccumulator(destination == Self.a ? 0 : 1, value)
             if instruction & 0x1_0000 != 0 {
                 aguIndirect = true
                 writeRegister(Self.r0 + Int(instruction & 7), registers[Self.r0 + Int((instruction >> 8) & 7)])
@@ -1515,20 +1524,20 @@ struct DSP56001 {
         stackPush(registers[Self.la], registers[Self.lc])
         registers[Self.la] = readP((pc &+ 1) & 0xFFFF) & 0xFFFF
         instructionLength += 1
-        var count: UInt32
-        switch op {
-        case .doAa: count = readMemory(memorySpace, field6)
-        case .doImm: count = ((instruction >> 8) & 0xFF) + ((instruction & 0xF) << 8)
-        case .doEa: count = readMemory(memorySpace, effectiveAddress(field6).address)
-        default:
+        // As in the reference, the register form takes its count before the second push
+        // and the others after it (an absolute address then adds to the pushed PC).
+        if op == .doReg {
             let n = Int(field6)
-            count = n == Self.a || n == Self.b ? readAccumulator24(n).value : registers[n]
+            registers[Self.lc] = (n == Self.a || n == Self.b ? readAccumulator24(n).value : registers[n]) & 0xFFFF
         }
-        // The reference sets LC before pushing for the register form, after for the others;
-        // the pushed values are the same either way.
         stackPush((pc &+ instructionLength) & 0xFFFF, registers[Self.sr])
         registers[Self.sr] |= Self.srLF
-        registers[Self.lc] = count & 0xFFFF
+        switch op {
+        case .doAa: registers[Self.lc] = readMemory(memorySpace, field6) & 0xFFFF
+        case .doImm: registers[Self.lc] = ((instruction >> 8) & 0xFF) + ((instruction & 0xF) << 8)
+        case .doEa: registers[Self.lc] = readMemory(memorySpace, effectiveAddress(field6).address) & 0xFFFF
+        default: break
+        }
         instructionCycles += 4
     }
 
@@ -1708,7 +1717,7 @@ struct DSP56001 {
 
     /// P memory as the host sees it after loading, for tests and diagnostics.
     func programWord(_ address: Int) -> UInt32 {
-        address < 0x200 ? ramInternal[2][address] : ramExternal?[address & (Self.externalWords - 1)] ?? 0
+        address < 0x200 ? ramInternal[2][address] : ramExternal?[address & (externalWords - 1)] ?? 0
     }
 
     // MARK: Tables

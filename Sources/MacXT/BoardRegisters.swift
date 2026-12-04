@@ -59,10 +59,11 @@ struct BoardRegisters {
     private var floppySpecifyRemaining = 0
     private var floppyPerpendicularPending = false
     private var interruptStatus: UInt32 = 0
-    private var dsp = DSP56001()
+    private var dsp: DSP56001
     // Boards other than the original 68030 one switch the DSP memory with SCR2 bit $20;
     // that one enables it while the DSP is out of reset.
-    private var dspMemoryFollowsSCR2: Bool { turbo || model == .m68040 }
+    private var dspMemoryFollowsSCR2: Bool { model == .m68040 }
+    private var dspMemoryEnabledBySCR2: Bool { (systemControl2[3] & 0x20 != 0) == turbo }
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
@@ -105,6 +106,8 @@ struct BoardRegisters {
     init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
          rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         self.model = model
+        // As Previous configures them: the 68040 boards with the 96 KB DSP memory expansion.
+        dsp = DSP56001(externalWords: model == .m68040 ? 32768 : 8192)
         if floppyDrive && model == .m68040 { floppy = Floppy() }
         self.color = color
         self.turbo = turbo
@@ -118,6 +121,7 @@ struct BoardRegisters {
         rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
         esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
         systemControl2 = systemControl2Reset
+        dsp.memoryEnabled = dspMemoryFollowsSCR2 && dspMemoryEnabledBySCR2
     }
 
     // Turbo boards reset SCR2 with the 25 MHz video mode and local-only bits set.
@@ -485,8 +489,9 @@ struct BoardRegisters {
                 // Bit $80 (the ROM bit) only latches the inverted non-turbo "local only"
                 // state; the ROM mapping never changes. Latched here too.
                 // Bit $40 puts the DSP interrupt at level 4 instead of 3 (non-turbo).
-                // Bit $20 enables the DSP memory on turbo boards and disables it on others.
-                if (systemControl2[3] ^ value) & 0x20 != 0 && (turbo || dspMemoryFollowsSCR2) {
+                // Bit $20 enables the DSP memory on turbo boards and disables it on the
+                // other 68040 boards.
+                if (systemControl2[3] ^ value) & 0x20 != 0 && dspMemoryFollowsSCR2 {
                     dsp.memoryEnabled = (value & 0x20 != 0) == turbo
                 }
                 systemControl2[3] = value
@@ -765,6 +770,6 @@ struct BoardRegisters {
         twistedPairSelected = false
         interruptMask = 0
         dsp.reset()
-        dsp.memoryEnabled = false
+        dsp.memoryEnabled = dspMemoryFollowsSCR2 && dspMemoryEnabledBySCR2
     }
 }

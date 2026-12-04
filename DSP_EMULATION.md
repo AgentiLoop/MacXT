@@ -6,10 +6,11 @@ MacXT emulates the Motorola DSP56001 of the NeXT boards.
 
 - **The processor** is `Sources/MacXT/DSP56001.swift`: the instruction interpreter (data
   ALU, parallel moves, the address generation unit's modes, loops, the stack and the
-  interrupt pipeline), the internal X, Y and P memories, 8192 words of external memory
-  when the board enables it, the peripheral registers and the host interface with its
-  DMA modes. In mode 1 the 512 words that the host sends are loaded directly, which is
-  the bootstrap ROM's work, and the program then starts at P:0.
+  interrupt pipeline), the internal X, Y and P memories, the external memory when the
+  board enables it (32768 words on the 68040 boards, which is Previous's memory
+  expansion setting for them, 8192 on the 68030 board), the peripheral registers and the
+  host interface with its DMA modes. In mode 1 the 512 words that the host sends are
+  loaded directly, which is the bootstrap ROM's work, and the program then starts at P:0.
 - **The board's side** is in `Sources/MacXT/BoardRegisters.swift` and `DMA.swift`: the
   host port's eight byte registers at `$02008000`; reset, start, mode and the memory
   switch through SCR2; the host request and TXD interrupts to the CPU at level 3 or 4;
@@ -17,13 +18,26 @@ MacXT emulates the Motorola DSP56001 of the NeXT boards.
   and raises IRQB at the end of a block when SCR2 asks for it. The DSP runs 25 clocks
   for each microsecond of device time while it is out of reset.
 - **Tests:** `Tests/MacXTTests/DSP56001Tests.swift` (the host loader and an echo, the
-  host request, a multiply-accumulate loop, a host command) and
-  `Tests/MacXTTests/DSPHostPortTests.swift` (reset values, the 68040 mirror, a program
-  run through the bus, DMA to memory, the SCR2 bits).
+  host request, a multiply-accumulate loop, a host command, ASR's sign, address
+  wrapping and the memory images) and `Tests/MacXTTests/DSPHostPortTests.swift` (reset
+  values, the 68040 mirror, a program run through the bus, DMA to memory, the SCR2 bits).
+
+Checked against Previous's C core (compiled outside the project, not part of it): 3000
+random programs of 400 instructions each, with host port reads and writes between
+them, matched it after every instruction (registers, internal memories, host port), and
+the 830,000 instructions DarkForest makes it run matched it in lockstep (registers,
+program counter, every host port read).
+
+DarkForest (NeXTSTEP 3.3, NeXTstation Turbo Color): the app no longer stops at
+"Sizing"; it finishes and the machine keeps running. Its sounds are ATC-compressed and
+still play as silence: the DSP decoder ends at the first frame, whose first word is
+`$0007` and which the decoder requires to be above `$FF`. The kernel clears TXH before
+its 16-bit DMA, so the word reaches the DSP as `$000007`. With a nonzero byte forced
+into TXH (an experiment, not in the code) the decoder produced the sound (peak 4586 of
+32767). Where real hardware gets that byte is not known.
 
 Not done: the SSI and the SCI have their registers and nothing behind them, so nothing
-is recorded through the SSI. Whether the sounds that NeXTSTEP has
-the DSP decompress are heard now is not recorded in this file.
+is recorded through the SSI.
 
 ## Reference and attribution
 
