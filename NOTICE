@@ -35,12 +35,12 @@ emulator, with changes for Previous by Simon Schubiger and Andreas Grabher. The
 package's own NOTICE has his copyright notice and its terms.
 
 
-2. Written with the source of Previous as the reference
+2. Written from the manuals, with the source of Previous where they left gaps
 
 The rest of MacXT is its own code: a comparison of the two programs' sources found no
-lines of Previous in it. But most of what it knows about how NeXT's hardware behaves
-was learned by reading the source of Previous, because there was no hardware
-documentation at hand for most of it. That is so for:
+lines of Previous in it. It is based on reading Motorola's processor manuals and NeXT's
+hardware manuals. Where the NeXT manuals left gaps in how the hardware behaves, the
+source of Previous was the reference. That is so for parts of:
 
   - the memory map, the decoding of device addresses, the memory write functions, the
     system control and interrupt registers, BMAP and the NBIC

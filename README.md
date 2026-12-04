@@ -244,7 +244,10 @@ Bundle/make-app.sh        # .build/MacXT.app
 
 ### Credits
 
-MacXT owes a great deal to [Previous](http://previous.alternative-system.com), the NeXT
+MacXT is created by Todd Bruss. Its code is based on reading Motorola's processor
+manuals and NeXT's hardware manuals.
+
+MacXT was inspired by, and owes a great deal to, [Previous](http://previous.alternative-system.com), the NeXT
 emulator written by Andreas Grabher, Simon Schubiger and Gilles Fétis.
 
 Two parts of MacXT are ports of Previous's code to Swift, under its license:
@@ -256,8 +259,8 @@ Two parts of MacXT are ports of Previous's code to Swift, under its license:
   Eckhardt's i860 emulator with changes by Simon Schubiger and Andreas Grabher.
 
 The rest is MacXT's own code; a comparison of the two sources found no lines of
-Previous in it. But for how NeXT's hardware behaves, the source of Previous was the
-reference we read, because we had no hardware documentation for most of it: the memory
+Previous in it. Where the NeXT manuals left gaps in how the hardware behaves, the
+source of Previous was our reference: the memory
 map and the board's registers, the clock chip, the keyboard, mouse and sound interface,
 the serial and printer ports, SCSI and its DMA, the floppy and optical drives, Ethernet,
 the turbo boards' controllers and the NeXTdimension board's memory and devices. Without
