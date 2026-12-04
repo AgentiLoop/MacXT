@@ -10,6 +10,27 @@ everything after that panel (login, Workspace) is unverified, a blank hard disk 
 boot command typed at the ROM monitor, sound is silent, and there is no network or
 custom guest resolution.
 
+Website: [macxt.xcf.ai](https://macxt.xcf.ai). Sister projects:
+[Sid64](https://sid64.xcf.ai) (Commodore 64 and 128), [MacMiga](https://macmiga.xcf.ai)
+(Amiga 500) and [Macxine](https://macxine.xcf.ai) (Macintosh Classic, Classic II and
+Quadra 700).
+
+### Get MacXT
+
+- **The app.** Download the signed and notarized **MacXT.app** from
+  [Releases](https://github.com/AgentiLoop/MacXT/releases/latest), or build it:
+  `Bundle/make-app.sh` makes `.build/MacXT.app` (Universal, with its icon). Open it and
+  choose a ROM and disk images from the toolbar.
+- **The command line, from the app.** The executable inside the bundle takes the same
+  options as a source build:
+  `/Applications/MacXT.app/Contents/MacOS/MacXT --rom ROM --hd DISK`.
+- **The command line alone.** `swift build -c release` makes `.build/release/MacXT`
+  without a bundle.
+
+[COMMAND_LINE.md](COMMAND_LINE.md) lists the options and the steps to install
+NeXTSTEP 3.3 on a new hard disk image. No ROM, operating system or disk image is
+included.
+
 The CPU cores are two separate Swift packages, fetched by Swift Package Manager:
 
 - [M68K](https://github.com/AgentiLoop/M68K): the Motorola 68000, 68020, 68030 and
