@@ -1336,3 +1336,7 @@ external reference retrieval.
 
 The implementation is intentionally incomplete: device
 space, bus-error exception delivery and model-dependent maps remain future work.
+
+---
+
+Inspired by [Previous](http://previous.alternative-system.com), the NeXT emulator.
