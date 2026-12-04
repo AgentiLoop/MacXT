@@ -139,6 +139,24 @@ enum DisplayError: Error {
     case resource(String)
 }
 
+extension ScreenSize {
+    /// The sizes Window > 50% Size … 200% Size give the picture, in percent of the guest
+    /// screen at one point of the Mac's display for each guest pixel.
+    static let windowScales = [50, 75, 100, 125, 150, 200]
+
+    func windowContentSize(percent: Int) -> CGSize {
+        CGSize(width: width * percent / 100, height: height * percent / 100)
+    }
+
+    /// Which of `windowScales` a picture of that size has, if any.
+    func windowScale(contentSize: CGSize) -> Int? {
+        Self.windowScales.first {
+            let size = windowContentSize(percent: $0)
+            return abs(size.width - contentSize.width) < 1 && abs(size.height - contentSize.height) < 1
+        }
+    }
+}
+
 /// The guest's screen, keyboard and mouse. A click captures the pointer, which then moves
 /// the guest's; Escape releases it. Keys go to the guest while the view has the focus.
 final class GuestView: MTKView {
@@ -170,6 +188,8 @@ final class GuestView: MTKView {
         if let window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
                                                    name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in // TEMP
+                FileHandle.standardError.write(Data(("WINDOW CLOSING event=\(String(describing: NSApp.currentEvent))\n" + Thread.callStackSymbols.prefix(30).joined(separator: "\n") + "\n").utf8)) } // TEMP
             // Once the window has its toolbar. SwiftUI lets the content reach under the
             // toolbar, where the content's shape would include the toolbar.
             DispatchQueue.main.async { [weak self] in
@@ -181,9 +201,47 @@ final class GuestView: MTKView {
 
     private func fitWindow() {
         guard let window else { return }
-        let size = NSSize(width: screen.width, height: screen.height)
-        window.contentAspectRatio = size
-        window.setContentSize(size)
+        window.contentAspectRatio = NSSize(width: screen.width, height: screen.height)
+        FileHandle.standardError.write(Data("FIT before frame=\(window.frame) screen=\(String(describing: window.screen?.visibleFrame)) main=\(String(describing: NSScreen.main?.visibleFrame)) visible=\(window.isVisible) screens=\(NSScreen.screens.map(\.frame))\n".utf8)) // TEMP
+        setScale(100)
+        reportScale()
+        FileHandle.standardError.write(Data("FIT after frame=\(window.frame)\n".utf8)) // TEMP
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { FileHandle.standardError.write(Data("FIT later frame=\(window.frame) screen=\(String(describing: window.screen?.visibleFrame))\n".utf8)) } // TEMP
+    }
+
+    /// Gives the window's content `percent` of the guest screen's size (Window > 50% Size
+    /// and the others). The window's top left corner stays where it is while the rest
+    /// then fits the display, and the window moves otherwise.
+    func setScale(_ percent: Int) {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let content = NSRect(origin: .zero, size: screen.windowContentSize(percent: percent))
+        var frame = window.frameRect(forContentRect: content)
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        // A window that is on no display at all goes to the main one.
+        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            frame.origin.x = max(visible.minX, min(frame.origin.x, visible.maxX - frame.width))
+            frame.origin.y = max(visible.minY, min(frame.origin.y, visible.maxY - frame.height))
+        }
+        window.setFrame(frame, display: true)
+    }
+
+    /// True when the window at `percent` fits the display it is on.
+    func fits(_ percent: Int) -> Bool {
+        guard let window, let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return false }
+        let content = NSRect(origin: .zero, size: screen.windowContentSize(percent: percent))
+        let frame = window.frameRect(forContentRect: content)
+        return frame.width <= visible.width && frame.height <= visible.height
+    }
+
+    /// Called with the scale the picture has after each change of its size: one of
+    /// `ScreenSize.windowScales`, or nil at any other size.
+    var onScaleChange: ((Int?) -> Void)?
+
+    private func reportScale() { onScaleChange?(screen.windowScale(contentSize: frame.size)) }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        reportScale()
     }
 
     @objc private func windowResignedKey(_ notification: Notification) { releaseInput() }

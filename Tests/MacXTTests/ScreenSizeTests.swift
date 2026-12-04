@@ -116,3 +116,20 @@ private func long(_ bytes: [UInt8], _ offset: Int) -> UInt32 { bytes[offset..<of
     try standard.run(instructions: 1_500_000)
     #expect(long(standard.bus.ram, 0x97FC8) == 0x0020_0000)
 }
+
+@Test func windowSizesAreWholeFractionsOfTheGuestScreen() {
+    #expect(ScreenSize.windowScales == [50, 75, 100, 125, 150, 200])
+    #expect(ScreenSize.hd.windowContentSize(percent: 100) == CGSize(width: 1920, height: 1080))
+    #expect(ScreenSize.hd.windowContentSize(percent: 50) == CGSize(width: 960, height: 540))
+    #expect(ScreenSize.hd.windowContentSize(percent: 125) == CGSize(width: 2400, height: 1350))
+    #expect(ScreenSize.standard.windowContentSize(percent: 75) == CGSize(width: 840, height: 624))
+    #expect(ScreenSize.standard.windowContentSize(percent: 200) == CGSize(width: 2240, height: 1664))
+    for screen in [ScreenSize.standard, .hd] {
+        for percent in ScreenSize.windowScales {
+            #expect(screen.windowScale(contentSize: screen.windowContentSize(percent: percent)) == percent)
+        }
+    }
+    // A size dragged to, or another screen's, is none of them.
+    #expect(ScreenSize.hd.windowScale(contentSize: CGSize(width: 1180, height: 664)) == nil)
+    #expect(ScreenSize.hd.windowScale(contentSize: CGSize(width: 1120, height: 832)) == nil)
+}

@@ -172,9 +172,19 @@ final class EmulatorSession: ObservableObject {
 
     func attach(_ view: GuestView) {
         view.onInput = { [weak self] input in self?.emulator?.send(input) }
+        // Told while the window is laid out, so the menu hears of it afterwards.
+        view.onScaleChange = { [weak self] scale in
+            DispatchQueue.main.async { if self?.windowScale != scale { self?.windowScale = scale } }
+        }
         view.screen = screenSize
         self.view = view
     }
+
+    /// The picture's size in percent of the guest screen, while it is one of those in
+    /// the Window menu (`ScreenSize.windowScales`).
+    @Published private(set) var windowScale: Int?
+    func setWindowScale(_ percent: Int) { view?.setScale(percent) }
+    func windowFits(_ percent: Int) -> Bool { view?.fits(percent) ?? false }
 
     func choose(_ title: String, in folder: String) -> URL? {
         let panel = NSOpenPanel()
@@ -271,7 +281,7 @@ final class EmulatorSession: ObservableObject {
     }
 }
 
-/// The Machine and Debug menus of the window in front.
+/// The Machine and Debug menus of the window in front, and its sizes in the Window menu.
 struct MenuCommands: Commands {
     @FocusedObject private var session: EmulatorSession?
 
@@ -279,6 +289,9 @@ struct MenuCommands: Commands {
         CommandMenu("Machine") {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
+                .disabled(session == nil)
+            Toggle("1920 × 1080 Screen", isOn: Binding(get: { session?.wideScreen ?? false },
+                                                       set: { session?.wideScreen = $0 }))
                 .disabled(session == nil)
             Picker("Screen", selection: Binding(get: { session?.screen ?? .automatic },
                                                 set: { session?.screen = $0 })) {
@@ -290,9 +303,15 @@ struct MenuCommands: Commands {
             Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
                                                set: { session?.logsStatus = $0 }))
                 .disabled(session == nil)
-            Toggle("1920 × 1080 Screen", isOn: Binding(get: { session?.wideScreen ?? false },
-                                                       set: { session?.wideScreen = $0 }))
-                .disabled(session == nil)
+        }
+        // 100% is one point of the Mac's display for each guest pixel: a 1920 by 1080
+        // picture for a 1920 by 1080 guest screen. A size the display has no room for is off.
+        CommandGroup(after: .windowSize) {
+            ForEach(ScreenSize.windowScales, id: \.self) { percent in
+                Toggle("\(percent)% Size", isOn: Binding(get: { session?.windowScale == percent },
+                                                         set: { _ in session?.setWindowScale(percent) }))
+                    .disabled(!(session?.windowFits(percent) ?? false))
+            }
         }
     }
 }
