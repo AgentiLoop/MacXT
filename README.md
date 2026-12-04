@@ -463,7 +463,7 @@ rendering, or guest display modes changed in this cycle.
 
 Requires macOS 14+, Swift 6 and Metal. The two CPU cores are not in this repository:
 Swift Package Manager fetches the published packages
-[M68K](https://github.com/AgentiLoop/M68K) (1.3.0 or later, MIT) and
+[M68K](https://github.com/AgentiLoop/M68K) (1.3.1 or later, MIT) and
 [I860](https://github.com/AgentiLoop/I860) (1.0.0 or later, GPL version 2 or later),
 at the versions pinned in `Package.resolved`. Older sections below that cite
 `../M68K/...` paths refer to files of the M68K package.
