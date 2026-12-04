@@ -46,9 +46,9 @@ In the window, click the guest screen to give it the keyboard and capture the mo
 the NeXT Alternate key.
 
 Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
-(otherwise it runs as fast as it can while it has work to do); **Machine > 1920 × 1080
-Screen** and **Machine > Screen** are the menu forms of `--screen` and of choosing
-between the MegaPixel Display and the NeXTdimension; **Machine > CD-ROM Drive** and
+(otherwise it runs as fast as it can while it has work to do); **Machine > Screen
+Size** is the menu form of `--screen`, and **Machine > Show Display** chooses which
+screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
 **Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, and **Machine
 > Network** that of `--no-network`, for the next machine started; **Debug >
 Log Status** writes the machine's state, and the reason if it halts, to

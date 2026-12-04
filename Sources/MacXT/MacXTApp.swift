@@ -104,11 +104,12 @@ struct MacXTApp: App {
 /// `--no-network` leaves the Ethernet connector empty;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
-/// `--screen 1920x1080` gives a turbo machine that screen (Machine > 1920 × 1080 Screen).
+/// `--screen 1920x1080` gives a turbo machine that screen (Machine > Screen Size).
 /// `--dimension PATH` installs a NeXTdimension board with that EEPROM image in a NeXTcube.
 @MainActor
 final class EmulatorSession: ObservableObject {
-    /// Which of the machine's screens the window shows. Automatic follows the one that
+    /// Machine > Show Display: which of the machine's screens the window shows, when it
+    /// has a NeXTdimension board and so two of them. Automatic follows the one that
     /// was drawn on last: the boot console on the MegaPixel Display, then the board's.
     enum Screen: String, CaseIterable, Identifiable {
         case automatic = "Automatic", main = "MegaPixel Display", dimension = "NeXTdimension"
@@ -119,9 +120,9 @@ final class EmulatorSession: ObservableObject {
     @Published var machine: MachineType = .cube
     @Published var running = false
     @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed } }
-    /// Machine > 1920 × 1080 Screen: the next machine started has a screen of that size
-    /// instead of 1120 by 832, if it is a turbo machine (`ScreenSize`).
-    @Published var wideScreen = false
+    /// Machine > Screen Size: the next machine started has a screen of that size, if it
+    /// is a turbo machine; any other has 1120 by 832 (`ScreenSize`).
+    @Published var screenSizeChoice = ScreenSize.standard
     @Published var romURL: URL?
     @Published var hardDiskURL: URL?
     /// The disc in the CD-ROM drive: an image file, or the device of a disc in one of the
@@ -203,7 +204,7 @@ final class EmulatorSession: ObservableObject {
         dimensionURL = path(after: "--dimension")
         machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
-            wideScreen = arguments[index + 1] == "1920x1080"
+            screenSizeChoice = ScreenSize.all.first { $0.option == arguments[index + 1] } ?? .standard
         }
         watchHostDiscs()
         if romURL != nil { start() }
@@ -344,7 +345,7 @@ final class EmulatorSession: ObservableObject {
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
-                                          screen: wideScreen && self.machine.isTurbo ? .hd : .standard,
+                                          screen: self.machine.isTurbo ? screenSizeChoice : .standard,
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
                                           floppyDrive: true)
@@ -450,11 +451,13 @@ struct MenuCommands: Commands {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
-            Toggle("1920 × 1080 Screen", isOn: Binding(get: { session?.wideScreen ?? false },
-                                                       set: { session?.wideScreen = $0 }))
-                .disabled(session == nil)
-            Picker("Screen", selection: Binding(get: { session?.screen ?? .automatic },
-                                                set: { session?.screen = $0 })) {
+            Picker("Screen Size", selection: Binding(get: { session?.screenSizeChoice ?? .standard },
+                                                     set: { session?.screenSizeChoice = $0 })) {
+                ForEach(ScreenSize.all, id: \.self) { size in Text(size.name).tag(size) }
+            }
+            .disabled(session == nil)
+            Picker("Show Display", selection: Binding(get: { session?.screen ?? .automatic },
+                                                      set: { session?.screen = $0 })) {
                 ForEach(EmulatorSession.Screen.allCases) { screen in Text(screen.rawValue).tag(screen) }
             }
             .disabled(session?.dimensionURL == nil)
@@ -579,7 +582,7 @@ struct EmulatorView: View {
                             if let url = session.choose("Choose the NeXTdimension board's 128 KiB EEPROM image", in: "Downloads") { session.dimensionURL = url }
                         }
                         Button("Remove Board") { session.dimensionURL = nil }.disabled(session.dimensionURL == nil)
-                    }.help("NeXTdimension board in a NeXTcube: 32-bit color on its own screen (Machine > Screen)")
+                    }.help("NeXTdimension board in a NeXTcube: 32-bit color on its own screen (Machine > Show Display)")
                     Button("Start") { session.start() }.disabled(session.romURL == nil)
                     Button(session.running ? "Pause" : "Resume") { session.togglePause() }.disabled(!session.hasMachine)
                     Button("Reset") { session.reset() }.disabled(!session.hasMachine)

@@ -151,7 +151,7 @@ kernel onto it and puts the Workspace on the board's screen.
 chooses the same file). The image is copied into memory; nothing is written to the
 file. The machine then has two screens. The window follows the one that was drawn on
 last, which is the boot console on the MegaPixel Display and then the board's screen;
-**Machine > Screen** fixes it to one of them.
+**Machine > Show Display** fixes it to one of them.
 
 - **The i860** is a separate Swift package, [I860](https://github.com/AgentiLoop/I860) (`I860XR`). It
   is distributed under the GPL version 2 or later with a credit notice; see its NOTICE
@@ -198,7 +198,7 @@ run on the board's screen.
 
 ### A 1920 by 1080 screen on the turbo machines (cycle 58)
 
-Machine > 1920 × 1080 Screen, or `--screen 1920x1080` on the command line, starts a
+Machine > Screen Size > 1920 × 1080, or `--screen 1920x1080` on the command line, starts a
 NeXTcube Turbo or NeXTstation Turbo Color with a 1920 by 1080 guest screen instead of
 1120 by 832; the window takes that size and keeps its 16:9 shape. No NeXT had such a
 display. It works because NeXTSTEP 3.3 reads a turbo board's screen size from hardware:

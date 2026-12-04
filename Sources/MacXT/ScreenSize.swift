@@ -21,11 +21,18 @@ import Foundation
 /// own description of the display is changed in the machine's copy of the ROM
 /// (`NeXTBus.describingScreen`), video memory grows to hold the picture, and the kernel
 /// is told of that as it is loaded (`NeXTBus.extendKernelVideoMemory`).
-struct ScreenSize: Equatable, Sendable {
+struct ScreenSize: Hashable, Sendable {
     let width: Int
     let height: Int
     static let standard = ScreenSize(width: 1120, height: 832)
     static let hd = ScreenSize(width: 1920, height: 1080)
+    /// The sizes on offer, in the order of Machine > Screen Size.
+    static let all = [standard, hd]
+
+    /// As the menu names it: "1920 × 1080".
+    var name: String { "\(width) × \(height)" }
+    /// As `--screen` names it: "1920x1080".
+    var option: String { "\(width)x\(height)" }
 }
 
 extension NeXTBus {

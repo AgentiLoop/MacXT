@@ -117,6 +117,12 @@ private func long(_ bytes: [UInt8], _ offset: Int) -> UInt32 { bytes[offset..<of
     #expect(long(standard.bus.ram, 0x97FC8) == 0x0020_0000)
 }
 
+@Test func screenSizesHaveTheirMenuAndOptionNames() {
+    #expect(ScreenSize.all == [.standard, .hd])
+    #expect(ScreenSize.all.map(\.name) == ["1120 × 832", "1920 × 1080"])
+    #expect(ScreenSize.all.map(\.option) == ["1120x832", "1920x1080"])
+}
+
 @Test func windowSizesAreWholeFractionsOfTheGuestScreen() {
     #expect(ScreenSize.windowScales == [50, 75, 100, 125, 150, 200])
     #expect(ScreenSize.hd.windowContentSize(percent: 100) == CGSize(width: 1920, height: 1080))
