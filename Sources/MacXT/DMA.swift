@@ -130,6 +130,52 @@ struct DMAController {
         return filled
     }
 
+    /// The floppy controller's use of the SCSI channel, toward memory: whole 16-byte
+    /// bursts for as long as `nextByte` fills them and the channel has room. A burst the
+    /// channel has no room for stays in the FIFO.
+    mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard channels[0].csr & Self.enable != 0 else { return }
+        guard channels[0].current[0] & 3 == 0, channels[0].current[1] & 15 == 0 else { throw Unsupported.unalignedSCSI }
+        while channels[0].csr & Self.enable != 0 {
+            if !scsiBurstReady {
+                while scsiFIFO.count < 16, let byte = nextByte() { scsiFIFO.append(byte) }
+                guard scsiFIFO.count == 16 else { break }
+                scsiBurstReady = true
+            }
+            while scsiFIFO.count >= 4 {
+                if !storeSCSIWord(ram: &ram, interrupts: &interrupts) { break }
+            }
+            guard scsiFIFO.isEmpty else { break }
+            scsiBurstReady = false
+        }
+        limitInterrupt(0, interrupts: &interrupts)
+    }
+
+    /// The same from memory: bursts of 16 bytes, each handed on while `accept` takes them.
+    /// A burst already taken from memory is handed on even after the channel has finished.
+    mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
+        guard channels[0].csr & Self.enable != 0 || scsiBurstReady else { return }
+        guard channels[0].current[0] & 3 == 0, channels[0].current[1] & 15 == 0 else { throw Unsupported.unalignedSCSI }
+        while (channels[0].csr & Self.enable != 0 && channels[0].current[0] < channels[0].current[1]) || scsiBurstReady {
+            if !scsiBurstReady {
+                while channels[0].current[0] < channels[0].current[1] && scsiFIFO.count < 16 {
+                    guard let index = Self.ramIndex(channels[0].current[0], ram: ram), index + 4 <= ram.count else {
+                        channels[0].csr = (channels[0].csr & ~Self.enable) | Self.complete | Self.busException
+                        break
+                    }
+                    scsiFIFO.append(contentsOf: ram[index..<index + 4])
+                    channels[0].current[0] += 4
+                }
+                guard scsiFIFO.count == 16 else { break }
+                scsiBurstReady = true
+            }
+            while let byte = scsiFIFO.first, accept(byte) { scsiFIFO.removeFirst() }
+            guard scsiFIFO.isEmpty else { break }
+            scsiBurstReady = false
+        }
+        limitInterrupt(0, interrupts: &interrupts)
+    }
+
     /// True while `scsiReceive` would change nothing with no byte arriving from the
     /// controller: the channel is off, or on with its FIFO empty and nothing to report.
     var scsiIdle: Bool {

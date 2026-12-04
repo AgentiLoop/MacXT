@@ -183,6 +183,7 @@ struct NeXTBus: M68KBus {
             microsecondDue += Self.clocksPerMicrosecond
             board.advanceMicrosecond()
             if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
+            if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
         }
         if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
             opticalDue = clocks + OpticalController.eccStepClocks
@@ -236,8 +237,10 @@ struct NeXTBus: M68KBus {
     /// `scsiTargets` maps SCSI IDs 0–6 to attached devices. `turbo` makes the machine its
     /// turbo counterpart: a NeXTcube Turbo or a NeXTstation Turbo Color.
     /// `dimensionROM` installs a NeXTdimension board with that EEPROM image in slot 2.
+    /// `floppyDrive` connects a floppy disk drive (68040 boards only).
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
-         screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil) throws {
+         screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
+         floppyDrive: Bool = false) throws {
         let turbo = requested || machine.isTurbo
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
@@ -267,7 +270,7 @@ struct NeXTBus: M68KBus {
             : color ? 0x2C00_0000..<0x2D00_0000 : Self.videoBase..<Self.videoBase + UInt32(video.count)
         hasWriteFunctions = !color && !turbo
         board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
-                               scsiTargets: scsiTargets)
+                               scsiTargets: scsiTargets, floppyDrive: floppyDrive)
         mirrorsDeviceSpace = model == .m68040
     }
 
@@ -295,6 +298,12 @@ struct NeXTBus: M68KBus {
         get { board[scsiTarget: id] }
         set { board[scsiTarget: id] = newValue }
     }
+
+    /// Whether the floppy drive holds a disk; nil without a drive.
+    var floppyHasMedia: Bool? { board.floppyHasMedia }
+
+    /// Puts a disk in the floppy drive, or with nil takes it out.
+    mutating func insertFloppy(_ media: Media?) throws { try board.insertFloppy(media) }
 
     /// Receives the sound the guest plays; nil discards it.
     var soundSink: SoundBuffer? {
@@ -852,7 +861,7 @@ final class NeXTMachine {
     }
 
     /// A drive whose medium can be changed while the machine runs.
-    enum Drive: Sendable, Hashable, CaseIterable { case cdROM }
+    enum Drive: Sendable, Hashable, CaseIterable { case cdROM, floppy }
 
     // The SCSI ID of the CD-ROM drive, if the machine has one.
     private let cdROMID: Int?
@@ -861,6 +870,7 @@ final class NeXTMachine {
     func hasMedia(in drive: Drive) -> Bool? {
         switch drive {
         case .cdROM: cdROMID.flatMap { bus[scsiTarget: $0]?.hasMedia }
+        case .floppy: bus.floppyHasMedia
         }
     }
 
@@ -871,15 +881,17 @@ final class NeXTMachine {
             guard let cdROMID, var target = bus[scsiTarget: cdROMID] else { return }
             if let media { try target.insert(media) } else { target.eject() }
             bus[scsiTarget: cdROMID] = target
+        case .floppy: try bus.insertFloppy(media)
         }
     }
 
     init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
-         screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil) throws {
+         screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
+         floppyDrive: Bool = false) throws {
         self.model = model
         cdROMID = scsiTargets.keys.sorted().first { scsiTargets[$0]!.isRemovable }
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
-                          scsiTargets: scsiTargets, dimensionROM: dimensionROM)
+                          scsiTargets: scsiTargets, dimensionROM: dimensionROM, floppyDrive: floppyDrive)
         hasDimension = bus.dimension != nil
         cpu = Processor(model)
         try cpu.reset(memory: &bus)

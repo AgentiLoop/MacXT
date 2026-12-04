@@ -98,7 +98,8 @@ struct MacXTApp: App {
 /// The window's machine: its ROM and disk images, the emulation thread, the picture and
 /// the sound. `--rom PATH`, `--hd PATH` (writable hard disk image, SCSI ID 0) and
 /// `--cd PATH` (the disc in the CD-ROM drive at the next ID: an image, or a host drive's
-/// device) on the command line choose the files and start at once;
+/// device) and `--floppy PATH` (the disk in the floppy drive, written in place; read-only
+/// with `--floppy-locked`) on the command line choose the files and start at once;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
 /// `--screen 1920x1080` gives a turbo machine that screen (Machine > 1920 × 1080 Screen).
@@ -124,6 +125,15 @@ final class EmulatorSession: ObservableObject {
     /// The disc in the CD-ROM drive: an image file, or the device of a disc in one of the
     /// host's drives. Change it with `insert(_:in:)`.
     @Published private(set) var cdURL: URL?
+    /// Machine > CD-ROM Drive. NeXTSTEP waits some 15 seconds for an empty drive while it
+    /// starts up, so the drive can be left out; a machine started with a disc has it anyway.
+    @Published var cdDrive = true
+    /// True while the running machine has a CD-ROM drive to put a disc in.
+    @Published private(set) var hasCDDrive = false
+    /// The disk in the floppy drive: an image file of 720 KiB, 1.44 MiB or 2.88 MiB, which
+    /// the guest writes to unless `floppyLocked` is set.
+    @Published private(set) var floppyURL: URL?
+    @Published private(set) var floppyLocked = false
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn } }
     /// The EEPROM image of a NeXTdimension board; with it the board is in slot 2.
@@ -177,6 +187,9 @@ final class EmulatorSession: ObservableObject {
         romURL = path(after: "--rom")
         hardDiskURL = path(after: "--hd")
         cdURL = path(after: "--cd")
+        cdDrive = !arguments.contains("--no-cd-drive")
+        floppyURL = path(after: "--floppy")
+        floppyLocked = arguments.contains("--floppy-locked")
         soundOn = !arguments.contains("--no-sound")
         dimensionURL = path(after: "--dimension")
         machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
@@ -216,32 +229,59 @@ final class EmulatorSession: ObservableObject {
     func url(in drive: NeXTMachine.Drive) -> URL? {
         switch drive {
         case .cdROM: cdURL
+        case .floppy: floppyURL
         }
     }
 
     /// Puts the image or device at `url` in `drive`, or with nil ejects what is there. A
-    /// running machine sees the change at once; otherwise it is what the next one starts with.
-    func insert(_ url: URL?, in drive: NeXTMachine.Drive) {
+    /// running machine sees the change at once; otherwise it is what the next one starts
+    /// with. A floppy disk is write-protected when `locked` is set.
+    func insert(_ url: URL?, in drive: NeXTMachine.Drive, locked: Bool = false) {
         do {
-            let media = try url.map { try Self.media(at: $0, for: drive) }
+            let media = try url.map { try Self.media(at: $0, for: drive, locked: locked) }
             switch drive {
             case .cdROM: cdURL = url
+            case .floppy:
+                floppyURL = url
+                floppyLocked = locked && url != nil
             }
             emulator?.insert(media, in: drive)
-            mediaNotice = nil
+            // A machine started without the drive gets the disc at its next start.
+            mediaNotice = drive == .cdROM && url != nil && emulator != nil && !hasCDDrive
+                ? "The disc will be in the CD-ROM drive after the next Start: this machine was started without the drive" : nil
         } catch {
             mediaNotice = "Could not insert \(url?.lastPathComponent ?? ""): \(error)"
         }
-        if emulator == nil || mediaNotice != nil { notice = mediaNotice }
+        notice = mediaNotice
     }
 
     /// Opens what `drive` is to hold and checks that the drive takes it.
-    private static func media(at url: URL, for drive: NeXTMachine.Drive) throws -> Media {
-        let media = try Media(url: url)
+    private static func media(at url: URL, for drive: NeXTMachine.Drive, locked: Bool = false) throws -> Media {
+        let media = try Media(url: url, writable: drive == .floppy && !locked)
         switch drive {
         case .cdROM: _ = try SCSITarget(cdROMDrive: media)
+        case .floppy:
+            var floppy = Floppy()
+            try floppy.insert(media)
         }
         return media
+    }
+
+    /// Creates an empty floppy disk image of `bytes` at a place the user chooses and puts
+    /// it in the drive. The guest has to initialize it.
+    func insertBlankFloppy(bytes: Int) {
+        let panel = NSSavePanel()
+        panel.title = "Save the new floppy disk image"
+        panel.nameFieldStringValue = "Floppy.img"
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Data(count: bytes).write(to: url)
+            insert(url, in: .floppy)
+        } catch {
+            mediaNotice = "Could not create \(url.lastPathComponent): \(error.localizedDescription)"
+            notice = mediaNotice
+        }
     }
 
     /// The discs in this Mac's CD-ROM drives, looked up every few seconds for the Disk menu.
@@ -265,19 +305,24 @@ final class EmulatorSession: ObservableObject {
         player = nil
         running = false
         hasMachine = false
+        hasCDDrive = false
         notice = nil
         mediaNotice = nil
         do {
             var targets: [Int: SCSITarget] = [:]
             if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
-            targets[targets.count] = try SCSITarget(cdROMDrive: cdURL.map { try Self.media(at: $0, for: .cdROM) })
+            if cdDrive || cdURL != nil {
+                targets[targets.count] = try SCSITarget(cdROMDrive: cdURL.map { try Self.media(at: $0, for: .cdROM) })
+            }
             // The clock chip starts at the host's time; see `SCSITarget.clockTime`.
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
                                           screen: wideScreen && self.machine.isTurbo ? .hd : .standard,
                                           scsiTargets: targets,
-                                          dimensionROM: dimensionURL.map { try Data(contentsOf: $0) })
+                                          dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
+                                          floppyDrive: true)
+            if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
             color = machine.bus.color
             turbo = machine.bus.turbo
             screenSize = machine.bus.screen
@@ -288,6 +333,7 @@ final class EmulatorSession: ObservableObject {
             emulator.sound.isMuted = !soundOn
             emulator.start()
             self.emulator = emulator
+            hasCDDrive = machine.hasMedia(in: .cdROM) != nil
             player = SoundPlayer(buffer: emulator.sound)
             seenEjections = [:]
             running = true
@@ -330,6 +376,7 @@ final class EmulatorSession: ObservableObject {
             seenEjections[drive] = count
             switch drive {
             case .cdROM: cdURL = nil
+            case .floppy: floppyURL = nil; floppyLocked = false
             }
         }
         let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" } ?? mediaNotice
@@ -378,11 +425,17 @@ struct MenuCommands: Commands {
                 ForEach(EmulatorSession.Screen.allCases) { screen in Text(screen.rawValue).tag(screen) }
             }
             .disabled(session?.dimensionURL == nil)
+            Toggle("CD-ROM Drive", isOn: Binding(get: { session?.cdDrive ?? true }, set: { session?.cdDrive = $0 }))
+                .disabled(session == nil)
             Toggle("Sound", isOn: Binding(get: { session?.soundOn ?? true }, set: { session?.soundOn = $0 }))
                 .disabled(session == nil)
         }
         CommandMenu("Disk") {
-            if let session { DriveItems(session: session, drive: .cdROM) }
+            if let session {
+                DriveItems(session: session, drive: .cdROM)
+                Divider()
+                DriveItems(session: session, drive: .floppy)
+            }
         }
         CommandMenu("Debug") {
             Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
@@ -424,7 +477,22 @@ struct DriveItems: View {
                 if discs.isEmpty { Text("No Disc in a Drive of This Mac") }
             }
             Button("Eject CD-ROM") { session.insert(nil, in: .cdROM) }.disabled(session.cdURL == nil)
+        case .floppy:
+            // The guest writes to the image, unless it is put in write-protected.
+            Button("Insert Floppy Disk Image…") { choose(locked: false) }
+            Button("Insert Floppy Disk Image Write-Protected…") { choose(locked: true) }
+            Menu("New Blank Floppy Disk") {
+                Button("720 KB…") { session.insertBlankFloppy(bytes: Floppy.sizes[0]) }
+                Button("1.44 MB…") { session.insertBlankFloppy(bytes: Floppy.sizes[1]) }
+                Button("2.88 MB…") { session.insertBlankFloppy(bytes: Floppy.sizes[2]) }
+            }
+            Button("Eject Floppy Disk") { session.insert(nil, in: .floppy) }.disabled(session.floppyURL == nil)
         }
+    }
+
+    private func choose(locked: Bool) {
+        let title = "Choose a floppy disk image of 720 KB, 1.44 MB or 2.88 MB" + (locked ? " (read only)" : " (it will be written to)")
+        if let url = session.choose(title, in: "Downloads") { session.insert(url, in: .floppy, locked: locked) }
     }
 }
 
@@ -464,6 +532,9 @@ struct EmulatorView: View {
                     Menu(session.cdURL?.lastPathComponent ?? "CD-ROM…") {
                         DriveItems(session: session, drive: .cdROM)
                     }.help("CD-ROM drive: an image file or a disc in one of this Mac's drives")
+                    Menu(session.floppyURL?.lastPathComponent ?? "Floppy…") {
+                        DriveItems(session: session, drive: .floppy)
+                    }.help("Floppy disk drive: an image file of 720 KB, 1.44 MB or 2.88 MB")
                     Menu(session.dimensionURL == nil ? "NeXTdimension…" : "NeXTdimension") {
                         Button("Choose EEPROM Image…") {
                             if let url = session.choose("Choose the NeXTdimension board's 128 KiB EEPROM image", in: "Downloads") { session.dimensionURL = url }

@@ -86,3 +86,42 @@ private func temporaryFile(_ data: Data) throws -> URL {
     session.insert(iso, in: .cdROM)
     #expect(session.cdURL == iso)
 }
+
+@MainActor @Test func sessionLeavesTheCDROMDriveOutWhenAsked() throws {
+    let rom = try temporaryFile(powerDownROM())
+    let iso = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-\(UUID().uuidString).iso")
+    try Data(count: 4096).write(to: iso)
+    defer { try? FileManager.default.removeItem(at: rom); try? FileManager.default.removeItem(at: iso) }
+    let session = EmulatorSession()
+    session.romURL = rom
+    session.start()
+    #expect(session.hasCDDrive)
+    session.cdDrive = false
+    session.start()
+    #expect(session.hasMachine && !session.hasCDDrive)
+    // A disc chosen now waits for the next start, which then has the drive for it.
+    session.insert(iso, in: .cdROM)
+    #expect(session.cdURL == iso && session.notice?.contains("after the next Start") == true)
+    session.start()
+    #expect(session.hasCDDrive && session.notice == nil)
+}
+
+@MainActor @Test func sessionInsertsAndEjectsFloppyDisks() throws {
+    let rom = try temporaryFile(powerDownROM())
+    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-\(UUID().uuidString).img")
+    try Data(count: 1_474_560).write(to: disk)
+    defer { try? FileManager.default.removeItem(at: rom); try? FileManager.default.removeItem(at: disk) }
+    let session = EmulatorSession()
+    // A ROM image is not a floppy disk.
+    session.insert(rom, in: .floppy)
+    #expect(session.floppyURL == nil && session.notice?.contains("1,474,560") == true)
+    session.insert(disk, in: .floppy, locked: true)
+    #expect(session.floppyURL == disk && session.floppyLocked && session.notice == nil)
+    session.romURL = rom
+    session.start()
+    #expect(session.hasMachine && session.notice == nil && session.url(in: .floppy) == disk)
+    session.insert(nil, in: .floppy)
+    #expect(session.floppyURL == nil && !session.floppyLocked)
+    session.insert(disk, in: .floppy)
+    #expect(session.floppyURL == disk && !session.floppyLocked)
+}

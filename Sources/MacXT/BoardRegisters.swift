@@ -46,9 +46,11 @@ struct BoardRegisters {
     // network is attached, so that selection disconnects Ethernet loopback.
     private var twistedPairSelected = false
     // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
-    // decode mask $1E12F. No floppy drive is connected. Bit $40 of a control
-    // write selects the 82077 instead of SCSI for DMA on non-68030 boards; no DMA
-    // transfer runs, so the selection is not stored.
+    // decode mask $1E12F. With a drive connected they are `floppy`'s. Without one the
+    // controller answers the startup probe only, from the fields below: bit $40 of a
+    // control write selects the 82077 instead of SCSI for DMA on non-68030 boards, and
+    // as no DMA transfer runs then, the selection is not stored.
+    private var floppy: Floppy?
     private var floppyMainStatus: UInt8 = 0
     private var floppyDOR: UInt8 = 0
     private var floppyInterrupt = false
@@ -95,9 +97,11 @@ struct BoardRegisters {
     }
 
     /// `turbo` selects a turbo board: a cube, or a station when `color` is set.
+    /// `floppyDrive` connects a floppy disk drive, which the 68040 boards can have.
     init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
-         rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:]) {
+         rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         self.model = model
+        if floppyDrive && model == .m68040 { floppy = Floppy() }
         self.color = color
         self.turbo = turbo
         dma.turbo = turbo
@@ -181,6 +185,14 @@ struct BoardRegisters {
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
+        if let register = Self.floppyRegister(address), floppy != nil {
+            // Reserved-register identity: see the same registers without a drive below.
+            switch register {
+            case 3: return turbo ? (color ? 0x03 : 0) : 0x03
+            case 6: return turbo ? (color ? 0xC0 : 0xF0) : 0x41
+            default: return floppy!.read(register, interrupts: &interruptStatus)
+            }
+        }
         if let register = Self.floppyRegister(address) {
             // Status: no media ID; the drive-ID bit reports "no drive" except
             // on the 68030 Computer, where the absent 82077 bus-errors instead.
@@ -271,6 +283,9 @@ struct BoardRegisters {
 
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         guard contains(address) else { throw MachineError.unmapped(address, write: true) }
+        if let register = Self.floppyRegister(address), floppy != nil {
+            return try floppy!.write(value, to: register, now: microseconds, interrupts: &interruptStatus)
+        }
         if let register = Self.floppyRegister(address) {
             if register == 8 {
                 if value & 0x20 != 0 { resetFloppy() }
@@ -534,6 +549,25 @@ struct BoardRegisters {
         set { esp[target: id] = newValue }
     }
 
+    /// Whether the floppy drive holds a disk; nil without a drive.
+    var floppyHasMedia: Bool? { floppy?.hasMedia }
+
+    /// Puts a disk in the floppy drive, or with nil takes it out.
+    mutating func insertFloppy(_ media: Media?) throws {
+        if let media { try floppy?.insert(media) } else { floppy?.eject() }
+    }
+
+    /// True when the floppy controller's next step is due.
+    var floppyEventDue: Bool {
+        guard let deadline = floppy?.deadline else { return false }
+        return microseconds >= deadline
+    }
+
+    /// That step: a sector to or from memory through the DMA channel, or an interrupt.
+    mutating func floppyEvent(ram: inout [UInt8]) throws {
+        try floppy?.event(now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+    }
+
     var soundOutputActive: Bool { kms.soundOutActive }
 
     /// Receives the sound the guest plays.
@@ -559,6 +593,7 @@ struct BoardRegisters {
         var next = min(videoRetraceDue, microseconds + (1_000_000 - microseconds % 1_000_000))
         if kms.soundOutActive { next = min(next, microseconds + UInt64(kms.soundOutQuietMicroseconds)) }
         if let deadline = floppyPollDeadline { next = min(next, deadline) }
+        if let deadline = floppy?.deadline { next = min(next, deadline) }
         if let deadline = hardclock.deadline { next = min(next, deadline) }
         if esp.selectionRemaining > 0 { next = min(next, microseconds + UInt64(esp.selectionRemaining)) }
         return next > microseconds ? Int(next - microseconds) : 1
@@ -606,6 +641,7 @@ struct BoardRegisters {
     }
 
     private mutating func resetFloppy() {
+        floppy?.reset(interrupts: &interruptStatus)
         // A floppy reset preserves MSR but clears DOR and cancels polling.
         floppyDOR = 0
         floppyConfigure = nil
