@@ -22,19 +22,47 @@ MacXT emulates the Motorola DSP56001 of the NeXT boards.
   wrapping and the memory images) and `Tests/MacXTTests/DSPHostPortTests.swift` (reset
   values, the 68040 mirror, a program run through the bus, DMA to memory, the SCR2 bits).
 
-Checked against Previous's C core (compiled outside the project, not part of it): 3000
-random programs of 400 instructions each, with host port reads and writes between
-them, matched it after every instruction (registers, internal memories, host port), and
-the 830,000 instructions DarkForest makes it run matched it in lockstep (registers,
-program counter, every host port read).
+Checked against Previous's C core (compiled outside the project, not part of it): the
+latest release-suite run passed 300 randomized differential cases (400 instructions
+each, including host traffic). Earlier investigation recorded separate 3000-program
+and 1500-host-traffic runs, plus approximately 830,000 DarkForest DSP instructions
+compared in lockstep for registers, program counter and host reads. That guest trace
+was not a comparison of every memory location.
 
-DarkForest (NeXTSTEP 3.3, NeXTstation Turbo Color): the app no longer stops at
-"Sizing"; it finishes and the machine keeps running. Its sounds are ATC-compressed and
-still play as silence: the DSP decoder ends at the first frame, whose first word is
-`$0007` and which the decoder requires to be above `$FF`. The kernel clears TXH before
-its 16-bit DMA, so the word reaches the DSP as `$000007`. With a nonzero byte forced
-into TXH (an experiment, not in the code) the decoder produced the sound (peak 4586 of
-32767). Where real hardware gets that byte is not known.
+### DarkForest investigation
+
+A fresh headless run on a copied NeXTSTEP 3.3 disk (NeXTstation Turbo Color) reached
+DarkForest's directory window and 1366 million CPU instructions with `failure=none`.
+Its 17,780 collected output samples were all zero. This is not a sound fix.
+
+The installed ATC core calls its input routine at P:$013C, compares the word against
+$FF at P:$0140, and branches to end-of-stream padding at P:$0141 when it is <= $FF.
+The sound resources themselves already contain those small words: at file offset
+$30, Done and RipButton start with $0007 and Forest starts with $0010. Direct
+extraction from the installation `user.iso` gives the same bytes; Done's file starts
+at ISO offset $10A9C000. The bytes are not evidence of a DMA truncation bug.
+
+Control: running `sndplay /NextApps/Grab.app/TimerDone.snd` in the same headless
+configuration, without changing TXH, produced 90,112 samples, 74,196 nonzero, peak
+3095. This is also method-2 ATC; its first frame begins $6E06, not $0007. A subsequent
+`echo responsive` printed its output and the guest reached 1480 million instructions
+with `failure=none`. Nonzero output proves this playback path works, not bit-exact
+hardware fidelity or correct playback of DarkForest's resources.
+
+`dspATCFrameHeaderThrough16BitHostTransfer` tests six boundary/resource-header values
+through the host port with TXH explicitly cleared, then executes the decoder's
+CMP/JLE sequence. All six cases pass. No forced high byte, replacement sound,
+production emulation change or original disk modification is part of this investigation.
+Why DarkForest ships zero frame-length bytes and how it should handle them remains
+unresolved; the earlier forced-TXH experiment is not a justified hardware correction.
+
+Local reproduction evidence (temporary files):
+- `/tmp/macxt-df-current/run.log`: DarkForest launch, silence and CPU status.
+- `/tmp/macxt-df-terminal/valid.log`: control playback and shell responsiveness.
+- `/tmp/df-atc19-scan.log`: method-2 sound headers extracted from the installation ISO.
+- `/tmp/df-header-test.log`: six host-transfer/header comparison cases.
+- `/tmp/df-suite.log`: release suite, 270 tests passed.
+
 
 Not done: the SSI and the SCI have their registers and nothing behind them, so nothing
 is recorded through the SSI.
