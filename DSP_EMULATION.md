@@ -1,66 +1,55 @@
-# DSP emulation: host-interface foundation
+# DSP emulation
 
 ## Status
 
-`Sources/MacXT/DSPHostInterface.swift` implements the DSP56001 host port in Swift.
-It is deliberately **not connected to BoardRegisters yet**. There is no DSP
-instruction interpreter in this addition, no DMA memory transfer, no SSI, and no
-new audio output. DarkForest's compressed-sound hang is **not fixed** by this work.
-Guest sound preferences and disk images are not changed.
+MacXT emulates the Motorola DSP56001 of the NeXT boards.
 
-Implemented:
+- **The processor** is `Sources/MacXT/DSP56001.swift`: the instruction interpreter (data
+  ALU, parallel moves, the address generation unit's modes, loops, the stack and the
+  interrupt pipeline), the internal X, Y and P memories, 8192 words of external memory
+  when the board enables it, the peripheral registers and the host interface with its
+  DMA modes. In mode 1 the 512 words that the host sends are loaded directly, which is
+  the bootstrap ROM's work, and the program then starts at P:0.
+- **The board's side** is in `Sources/MacXT/BoardRegisters.swift` and `DMA.swift`: the
+  host port's eight byte registers at `$02008000`; reset, start, mode and the memory
+  switch through SCR2; the host request and TXD interrupts to the CPU at level 3 or 4;
+  and the DSP DMA channel, which moves the host port's bytes to and from main memory
+  and raises IRQB at the end of a block when SCR2 asks for it. The DSP runs 25 clocks
+  for each microsecond of device time while it is out of reset.
+- **Tests:** `Tests/MacXTTests/DSP56001Tests.swift` (the host loader and an echo, the
+  host request, a multiply-accumulate loop, a host command) and
+  `Tests/MacXTTests/DSPHostPortTests.swift` (reset values, the 68040 mirror, a program
+  run through the bus, DMA to memory, the SCR2 bits).
 
-- ICR/CVR/ISR/IVR masks, reset values, and eight-byte register aliases.
-- Separate transmit/receive latches and two-stage buffering in both directions.
-- Low-byte transfer/acknowledgement, TRDY/TXDE/RXDF, and HREQ calculation.
-- DSP-side HCR/HSR flags and host receive/transmit/command interrupt requests.
-- Host-command acknowledgement and vector selection (command number times two).
-- ICR INIT flushing and DMA word-width/direction decoding (not a DMA engine).
-- Accelerated mode-1 host bootstrap: 512 24-bit P-memory words or early HF0
-  completion. Completion is a state transition, not instruction execution.
-- Reset retains loaded P RAM; separate value copies do not share mutable state.
-
-`Tests/MacXTTests/DSPHostInterfaceTests.swift` covers these behaviors with eight
-Swift Testing functions, including four parameterized DMA-mode cases.
+Not done: the SSI and the SCI have their registers and nothing behind them, so nothing
+is recorded through the SSI. Whether the sounds that NeXTSTEP has
+the DSP decompress are heard now is not recorded in this file.
 
 ## Reference and attribution
 
+`DSP56001.swift` is a port to Swift of the DSP emulation in Previous, and the board's
+side follows the same source.
+
 Reference repository: `https://github.com/itomato/Previous`
 Pinned revision: `3c34677e95daecf4d7bfbbfc016d0e19717988ea`
-Paths below are under `previous-code/src/` in that revision; line numbers refer
-to the raw files, not a browser's normalized rendering.
+Paths are under `src/` in that revision.
 
-- `dsp/dsp_core.c:661–714`: reset, host status, DMA reset.
-- `dsp/dsp_core.c:1037–1278`: TRDY/HREQ, buffered transfers, host register access,
-  INIT, and accelerated bootstrap completion.
-- `dsp/dsp_cpu.c:1207–1220`: command acknowledgement and interrupt vector.
-- `dsp/dsp_cpu.c:1425–1447`: DSP HCR/HTX and interrupt masks.
-- `dsp/dsp.c:139–169`: packed/unpacked DMA byte sequencing.
-- `dsp/dsp.c:268–298`: bootstrap selection and DSP execution scheduling.
+- `dsp/dsp_cpu.c`: the instruction interpreter, memories, registers and interrupts.
+- `dsp/dsp_core.c`: reset, the host interface, its buffered transfers and the fast
+  mode-1 loader.
+- `dsp/dsp.c`: the choice of start mode, the scheduling of the DSP, and the order of
+  the bytes in packed and unpacked DMA.
 
-The port preserves the original DSP code's ARAnyM attribution and
-GPL-2.0-or-later license notice. No ROM images or guest binaries are included.
-This is a functional reference port, not a claim of cycle-accurate hardware.
-INIT recomputes TRDY immediately from the emptied buffers; the reference's ICR
-write path updates HREQ but does not explicitly recompute TRDY at that point.
-Reset initializes all local data latches to zero for deterministic tests.
+Those files are "DSP M56001 emulation, (C) 2003-2008 ARAnyM developer team" (`dsp.c`:
+2001-2008, with "Adaption to Hatari (C) 2008 by Thomas Huth"), under the GNU General
+Public License, version 2 or any later version. The port keeps that attribution in the
+file's header and is distributed under the same terms; see [NOTICE](NOTICE).
 
-## Next integration steps
-
-1. Implement the DSP56001 core (24-bit X/Y/P memory, registers, instruction
-   decode, parallel moves, address-generation unit, arithmetic/condition codes,
-   stack, loops, and interrupt dispatch). Bootstrap completion supplies P:0,
-   R0=bootstrapCount, OMR=2. `acknowledgeCommand` must only run when accepted.
-2. Connect SCR2 reset/start/memory controls and host-port mapping. Route HREQ to
-   the board interrupt in PIO mode or to DMA requests in DMA mode.
-3. Implement DSP DMA and IRQB block completion, including different Turbo and
-   non-Turbo unpacked byte ordering. Decode-only DMA state is insufficient.
-4. Schedule DSP execution with the CPU and add SSI where needed.
-5. Boot a copied disk, launch DarkForest with sound enabled, verify nonzero audio
-   samples and responsive guest applications. Only then claim a sound-path fix.
+This is a functional port, not a claim of cycle-accurate hardware. No ROM images or
+guest binaries are included.
 
 ## Verification commands
 
 - `swift build -c release`
-- `swift test -c release --filter dspInterface`
-- `swift test -c release --skip-build`
+- `swift test --filter DSP56001Tests`
+- `swift test --filter DSPHostPortTests`

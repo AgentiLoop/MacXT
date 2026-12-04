@@ -242,6 +242,27 @@ Bundle/make-app.sh        # .build/MacXT.app
   measured and what is not done, the hardware reference, and the development log cycle
   by cycle.
 
+### Credits
+
+MacXT owes a great deal to [Previous](http://previous.alternative-system.com), the NeXT
+emulator written by Andreas Grabher, Simon Schubiger and Gilles Fétis.
+
+Two parts of MacXT are ports of Previous's code to Swift, under its license:
+
+- **The DSP56001** (`Sources/MacXT/DSP56001.swift`), from its `dsp_cpu.c` and
+  `dsp_core.c`, which are the ARAnyM developer team's DSP emulation.
+- **The Intel i860** of the NeXTdimension board, the
+  [I860](https://github.com/AgentiLoop/I860) package, from its i860 core, which is Jason
+  Eckhardt's i860 emulator with changes by Simon Schubiger and Andreas Grabher.
+
+The rest is MacXT's own code; a comparison of the two sources found no lines of
+Previous in it. But for how NeXT's hardware behaves, the source of Previous was the
+reference we read, because we had no hardware documentation for most of it: the memory
+map and the board's registers, the clock chip, the keyboard, mouse and sound interface,
+the serial and printer ports, SCSI and its DMA, the floppy and optical drives, Ethernet,
+the turbo boards' controllers and the NeXTdimension board's memory and devices. Without
+that work MacXT would not exist in this form. [NOTICE](NOTICE) lists it file by file.
+
 ### License
 
 Copyright (C) 2026 AgentiLoop.ai, a Logos InkPen LLC company.

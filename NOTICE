@@ -1,0 +1,69 @@
+MacXT
+Copyright (C) 2026 AgentiLoop.ai, a Logos InkPen LLC company.
+
+MacXT is distributed under the GNU General Public License, version 2 or, at your
+option, any later version (see LICENSE).
+
+MacXT owes a great deal to Previous, the NeXT emulator written by Andreas Grabher,
+Simon Schubiger and Gilles Fétis (http://previous.alternative-system.com). Previous is
+distributed under the GNU General Public License, version 2 or, at your option, any
+later version. What MacXT has from it is of two kinds.
+
+
+1. Code ported from Previous
+
+Sources/MacXT/DSP56001.swift is a port to Swift of the Motorola DSP56001 emulation in
+Previous (src/dsp/dsp_cpu.c and src/dsp/dsp_core.c). That emulation is:
+
+    DSP M56001 emulation
+    (C) 2003-2008 ARAnyM developer team
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+
+The way the board starts the DSP and moves its host port's bytes by DMA
+(Sources/MacXT/BoardRegisters.swift) follows src/dsp/dsp.c of Previous, which is
+(C) 2001-2008 ARAnyM developer team, adaption to Hatari (C) 2008 by Thomas Huth, under
+the same terms. DSP_EMULATION.md names the revision of Previous that was used.
+
+The Intel i860 XR of the NeXTdimension board is a separate package, I860
+(https://github.com/AgentiLoop/I860), a port to Swift of the i860 core of Previous
+(src/dimension/i860.cpp, i860.hpp and i860dec.cpp). That core is Jason Eckhardt's i860
+emulator, with changes for Previous by Simon Schubiger and Andreas Grabher. The
+package's own NOTICE has his copyright notice and its terms.
+
+
+2. Written with the source of Previous as the reference
+
+The rest of MacXT is its own code: a comparison of the two programs' sources found no
+lines of Previous in it. But most of what it knows about how NeXT's hardware behaves
+was learned by reading the source of Previous, because there was no hardware
+documentation at hand for most of it. That is so for:
+
+  - the memory map, the decoding of device addresses, the memory write functions, the
+    system control and interrupt registers, BMAP and the NBIC
+    (NeXTMachine.swift, BoardRegisters.swift, Hardclock.swift);
+  - the clock chip and its non-volatile memory (RTCSerial.swift);
+  - the keyboard, mouse and sound interface and the key codes (KMS.swift,
+    MetalDisplay.swift);
+  - the serial ports and the printer port (SCC.swift, Printer.swift);
+  - the SCSI controller, its targets and the DMA channels (ESP.swift,
+    SCSITarget.swift, DMA.swift);
+  - the floppy disk controller and the optical disk drive (Floppy.swift,
+    Optical.swift);
+  - the Ethernet controllers (Ethernet.swift);
+  - the color boards' RAMDAC, and the turbo boards' memory controller and ADB
+    controller (Bt463.swift, TMC.swift, ADB.swift);
+  - the NeXTdimension board's memory, devices, ROM and NBIC (Dimension.swift).
+
+Its network code (src/slirp) was looked at while MacXT's own user-mode network and
+NetInfo server were written (UserNetwork.swift, NetInfo.swift).
+
+The source files do not repeat this: their comments describe the behaviour itself, and
+say "Not verified against NeXT hardware documentation" where that is the case.
+
+
+Thanks to the authors of Previous, and to those they thank: without their work MacXT
+would not exist in this form.
