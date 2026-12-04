@@ -281,11 +281,11 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
 /// Text recognised on the board's screen, top line first.
 private func boardScreenText(_ machine: NeXTMachine, savingTo path: String?) throws -> [String] {
     let board = try #require(machine.bus.dimension).board
-    let pixels = DimensionBoard.rgba(vram: board.vram, enabled: board.displayEnabled)
+    let pixels = DimensionBoard.rgba(vram: board.vram, enabled: board.displayEnabled, screen: board.screen)
     let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
     let image = try #require(CGImage(
-        width: NeXTBus.videoWidth, height: NeXTBus.videoHeight, bitsPerComponent: 8, bitsPerPixel: 32,
-        bytesPerRow: NeXTBus.videoWidth * 4, space: CGColorSpaceCreateDeviceRGB(),
+        width: board.screen.width, height: board.screen.height, bitsPerComponent: 8, bitsPerPixel: 32,
+        bytesPerRow: board.screen.width * 4, space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
     if let path, let file = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) {
@@ -303,8 +303,9 @@ private func boardScreenText(_ machine: NeXTMachine, savingTo path: String?) thr
 /// expects the Workspace on the board's screen. MACXT_DIAG_ROM is the Rev 2.5 v66 ROM,
 /// MACXT_DIMENSION_ROM the board's EEPROM image and MACXT_BOOT_DISK the hard disk image,
 /// which is copied first so that the original is not written to. Run it in a release
-/// build (`swift test -c release -Xswiftc -enable-testing`): about 40 seconds.
+/// build (`swift test -c release -Xswiftc -enable-testing`): about a minute.
 /// MACXT_BOOT_SCREEN names a PNG file to receive the board's final picture.
+/// MACXT_DIMENSION_SCREEN=1920x1080 gives the board that screen instead of NeXT's.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_DIMENSION_ROM"] != nil
                && ProcessInfo.processInfo.environment["MACXT_BOOT_DISK"] != nil))
 func dimensionBootsToTheWorkspace() throws {
@@ -316,12 +317,15 @@ func dimensionBootsToTheWorkspace() throws {
     defer { try? FileManager.default.removeItem(at: disk) }
     var target = try SCSITarget(writableDisk: disk)
     target.clockTime = Int(Date().timeIntervalSince1970)
-    let machine = try NeXTMachine(rom: rom, model: .m68040, scsiTargets: [0: target], dimensionROM: boardROM)
+    let size = try env["MACXT_DIMENSION_SCREEN"].map { name in try #require(ScreenSize.all.first { $0.option == name }) } ?? .standard
+    let machine = try NeXTMachine(rom: rom, model: .m68040, scsiTargets: [0: target], dimensionROM: boardROM,
+                                  dimensionScreen: size)
 
     var failure: String?
     var screen = [String]()
-    // The File Viewer appeared after about 400 million instructions when this was written.
-    while machine.instructions < 900_000_000, failure == nil {
+    // The File Viewer appeared after about 400 million instructions when this was written,
+    // and after 800 million on a disk that NeXTSTEP checks and restarts for first.
+    while machine.instructions < 1_200_000_000, failure == nil {
         let end = machine.instructions + 20_000_000
         while machine.instructions < end, failure == nil {
             let before = machine.instructions
@@ -334,15 +338,20 @@ func dimensionBootsToTheWorkspace() throws {
     }
     screen = try boardScreenText(machine, savingTo: env["MACXT_BOOT_SCREEN"])
     let board = try #require(machine.bus.dimension)
-    var colors = Set<UInt32>()
+    // All the colors, and those of the dock: the top of the screen's 64 columns at the right.
+    var colors = Set<UInt32>(), dock = Set<UInt32>()
     board.board.vram.withUnsafeBytes { bytes in
-        for index in stride(from: 0, to: DimensionBoard.videoRowPixels * NeXTBus.videoHeight * 4, by: 4) {
-            colors.insert(bytes.loadUnaligned(fromByteOffset: index, as: UInt32.self) & 0x00FF_FFFF)
+        for y in 0..<size.height {
+            for x in 0..<size.width {
+                let color = bytes.loadUnaligned(fromByteOffset: (y * board.board.rowPixels + x) * 4, as: UInt32.self) & 0x00FF_FFFF
+                colors.insert(color)
+                if x >= size.width - 64 && y < 192 { dock.insert(color) }
+            }
         }
     }
     let log = guestKernelLog(machine)
     print("Dimension boot: \(machine.instructions) instructions, failure=\(failure ?? "none"); i860 executed \(board.cpu.executed), "
-          + "passed over \(board.idleInstructions), pc=$\(String(board.cpu.pc, radix: 16)); \(colors.count) colors")
+          + "passed over \(board.idleInstructions), pc=$\(String(board.cpu.pc, radix: 16)); \(colors.count) colors, \(dock.count) in the dock")
     print("---- kernel log (end) ----\n\(log.suffix(600))\n---- board screen ----\n\(screen.joined(separator: "\n"))")
     #expect(failure == nil)
     // The i860 runs NeXT's kernel: out of the boot ROM's CS8 mode, with paging on.
@@ -351,6 +360,7 @@ func dimensionBootsToTheWorkspace() throws {
     #expect(log.contains("NeXTdimension server running") && !log.contains("NeXTdimension Trap"))
     #expect(screen.contains { $0.contains("File Viewer") })
     #expect(colors.count > 256) // more than a 12-bit display's desktop shows
+    #expect(board.board.screen == size && dock.count > 64) // the dock is at the right edge of a screen of that size
 }
 
 @Test func emulatorPublishesTheBoardsPicture() throws {

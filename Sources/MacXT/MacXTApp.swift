@@ -104,7 +104,8 @@ struct MacXTApp: App {
 /// `--no-network` leaves the Ethernet connector empty;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
-/// `--screen 1920x1080` gives a turbo machine that screen (Machine > Screen Size).
+/// `--screen 1920x1080` gives a turbo machine that screen, or with `--dimension` the
+/// board (Machine > Screen Size).
 /// `--dimension PATH` installs a NeXTdimension board with that EEPROM image in a NeXTcube.
 ///
 /// Opened without options, the window has the setup it had last, from the user defaults
@@ -130,7 +131,8 @@ final class EmulatorSession: ObservableObject {
     @Published var running = false
     @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed; remember() } }
     /// Machine > Screen Size: the next machine started has a screen of that size, if it
-    /// is a turbo machine; any other has 1120 by 832 (`ScreenSize`).
+    /// is a turbo machine, and so has its NeXTdimension board, if it has one; any other
+    /// screen is 1120 by 832 (`ScreenSize`).
     @Published var screenSizeChoice = ScreenSize.standard { didSet { remember() } }
     /// The ROM of the machine chosen. One chosen by hand is from then on the ROM of every
     /// machine with that kind of board (`roms`).
@@ -205,6 +207,7 @@ final class EmulatorSession: ObservableObject {
     private var color = false
     private var turbo = false
     private var screenSize = ScreenSize.standard
+    private var boardScreenSize = ScreenSize.standard
     private weak var view: GuestView?
     private var status = "Choose a machine and disk images, then Start."
     private var reportedAt = 0.0
@@ -294,7 +297,10 @@ final class EmulatorSession: ObservableObject {
     }
 
     /// The size the next machine started has: the one chosen, if its board can have it.
-    var screenSizeAtStart: ScreenSize { machine.takes(screenSizeChoice) ? screenSizeChoice : .standard }
+    var screenSizeAtStart: ScreenSize { takes(screenSizeChoice) ? screenSizeChoice : .standard }
+
+    /// Whether the machine chosen has a screen that can be of that size.
+    func takes(_ size: ScreenSize) -> Bool { machine.takes(size, dimension: dimensionURL != nil) }
 
     /// A file's name for the toolbar, which says so when the file is no longer there.
     func name(of url: URL?) -> String? {
@@ -443,9 +449,12 @@ final class EmulatorSession: ObservableObject {
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
-                                          screen: screenSizeAtStart,
+                                          // With a NeXTdimension board the size is that of the board's
+                                          // screen, and the MegaPixel Display keeps its own.
+                                          screen: self.machine.isTurbo && dimensionURL == nil ? screenSizeAtStart : .standard,
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
+                                          dimensionScreen: screenSizeAtStart,
                                           floppyDrive: true)
             if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
             if networkOn {
@@ -458,7 +467,9 @@ final class EmulatorSession: ObservableObject {
             color = machine.bus.color
             turbo = machine.bus.turbo
             screenSize = machine.bus.screen
+            boardScreenSize = machine.bus.dimension?.board.screen ?? .standard
             view?.screen = screenSize
+            shownDimension = false
             shownFrame = -1
             let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
@@ -496,11 +507,14 @@ final class EmulatorSession: ObservableObject {
             shownFrame = snapshot.frame
             shownDimension = board
             if board, let vram = snapshot.dimension {
-                renderer?.upload(DimensionBoard.rgba(vram: vram, enabled: snapshot.dimensionEnabled))
+                renderer?.upload(DimensionBoard.rgba(vram: vram, enabled: snapshot.dimensionEnabled, screen: boardScreenSize),
+                                 screen: boardScreenSize)
             } else {
                 renderer?.upload(NeXTBus.rgba(video: snapshot.video, color: color, turbo: turbo, screen: screenSize),
                                  screen: screenSize)
             }
+            // The window has the size of the screen it shows.
+            view?.screen = board ? boardScreenSize : screenSize
         }
         player?.service()
         // A medium the guest ejected is no longer in its drive.
@@ -558,7 +572,7 @@ struct MenuCommands: Commands {
                 ForEach(ScreenSize.all, id: \.self) { size in
                     Toggle(size.name, isOn: Binding(get: { session?.screenSizeAtStart == size },
                                                     set: { _ in session?.screenSizeChoice = size }))
-                        .disabled(!(session?.machine.takes(size) ?? false))
+                        .disabled(!(session?.takes(size) ?? false))
                 }
             }
             .disabled(session == nil)

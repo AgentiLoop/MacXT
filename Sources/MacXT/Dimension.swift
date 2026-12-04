@@ -5,14 +5,17 @@ import I860
 /// and its video memory: two blocks, allocated once and addressed directly, as these
 /// are read and written for nearly every instruction the board's processor executes.
 final class DimensionMemory: @unchecked Sendable {
-    static let ramBytes = 64 << 20, vramBytes = 4 << 20
+    static let ramBytes = 64 << 20
+    /// 4 MiB on NeXT's board; more for a bigger screen (`DimensionBoard.videoMemoryBytes`).
+    let vramBytes: Int
     let ram: UnsafeMutableRawPointer
     let vram: UnsafeMutableRawPointer
 
-    init() {
+    init(vramBytes: Int) {
+        self.vramBytes = vramBytes
         // Zero, and no page of it is taken from the Mac before the guest writes to it.
         ram = calloc(Self.ramBytes, 1)
-        vram = calloc(Self.vramBytes, 1)
+        vram = calloc(vramBytes, 1)
     }
 
     deinit {
@@ -42,19 +45,29 @@ final class DimensionMemory: @unchecked Sendable {
 struct DimensionBoard: I860Bus {
     /// Megabytes in each of the four main memory banks: 4 or 16, or 0 for an empty one.
     static let defaultBanks = [16, 16, 0, 0]
-    static let videoRowPixels = 1152
+    /// The board's screen: NeXT's 1120 by 832, or a bigger one, which takes more video
+    /// memory and changes in NeXT's software (ScreenSize.swift).
+    let screen: ScreenSize
+    /// Pixels in a row of video memory, of which the screen's width are shown.
+    let rowPixels: Int
+    /// Bytes of video memory, a power of two.
+    let vramBytes: Int
 
-    private let memory = DimensionMemory()
+    private let memory: DimensionMemory
     // Where its two blocks are, kept here so that an access has no reference to follow.
     private let ramBase: UnsafeMutableRawPointer
     private let vramBase: UnsafeMutableRawPointer
     /// A copy of main memory, with its four banks 16 MiB apart.
     var ram: [UInt8] { Array(UnsafeRawBufferPointer(start: ramBase, count: DimensionMemory.ramBytes)) }
     /// A copy of video memory.
-    var vram: [UInt8] { Array(UnsafeRawBufferPointer(start: vramBase, count: DimensionMemory.vramBytes)) }
+    var vram: [UInt8] { Array(UnsafeRawBufferPointer(start: vramBase, count: vramBytes)) }
     /// Video memory where it is, for as long as `body` runs.
     func withVideoMemory<Result>(_ body: (UnsafeRawBufferPointer) throws -> Result) rethrows -> Result {
-        try body(UnsafeRawBufferPointer(start: vramBase, count: DimensionMemory.vramBytes))
+        try body(UnsafeRawBufferPointer(start: vramBase, count: vramBytes))
+    }
+    /// Main memory where it is, for as long as `body` runs.
+    func withMainMemory<Result>(_ body: (UnsafeMutableRawBufferPointer) throws -> Result) rethrows -> Result {
+        try body(UnsafeMutableRawBufferPointer(start: ramBase, count: DimensionMemory.ramBytes))
     }
     private var rom: [UInt8]
     private var dither = [UInt8](repeating: 0, count: 512)
@@ -111,9 +124,13 @@ struct DimensionBoard: I860Bus {
 
     /// `rom` is the board's 128 KiB EEPROM image; it is copied, and what the guest
     /// writes to the flash memory stays in that copy.
-    init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks) {
+    init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks, screen: ScreenSize = .standard) {
         precondition(banks.count == 4 && banks.allSatisfy { [0, 4, 16].contains($0) })
         self.rom = Array(rom.prefix(128 * 1024)) + [UInt8](repeating: 0, count: max(0, 128 * 1024 - rom.count))
+        self.screen = screen
+        rowPixels = Self.rowPixels(screen)
+        vramBytes = Self.videoMemoryBytes(screen)
+        memory = DimensionMemory(vramBytes: vramBytes)
         ramBase = memory.ram
         vramBase = memory.vram
         let masks = banks.map { $0 == 0 ? UInt32(0) : 0x0300_0000 | (UInt32($0 << 20) - 1) }
@@ -161,7 +178,7 @@ struct DimensionBoard: I860Bus {
         case 0xF8...0xFB:
             let mask = mask(ofBank: Int(address >> 24))
             return mask == 0 ? .empty : .ram(Int(address & mask))
-        case 0xFE: return .vram(Int(address & 0x003F_FFFF))
+        case 0xFE: return .vram(Int(address) & (vramBytes - 1))
         case 0xFF:
             switch address >> 16 & 0xFF {
             case 0xF0...0xFF: return .rom
@@ -190,8 +207,8 @@ struct DimensionBoard: I860Bus {
     /// The same for video memory.
     @inline(__always) private func vramOffset(_ address: UInt32, size: Int) -> Int? {
         guard address & 0x0F00_0000 == 0x0E00_0000 else { return nil } // $xE000000–$xEFFFFFF
-        let offset = Int(address & 0x003F_FFFF)
-        return offset <= DimensionMemory.vramBytes - size ? offset : nil
+        let offset = Int(address) & (vramBytes - 1)
+        return offset <= vramBytes - size ? offset : nil
     }
 
     @inline(__always) mutating func readByte(at address: UInt32) -> UInt8 {
@@ -266,7 +283,7 @@ struct DimensionBoard: I860Bus {
     private mutating func readWordElsewhere(at address: UInt32) -> UInt16 {
         switch region(address) {
         // A word or a long that would run over the end of a block reads as zero.
-        case .vram(let index) where index + 1 < DimensionMemory.vramBytes:
+        case .vram(let index) where index + 1 < vramBytes:
             return UInt16(bigEndian: vramBase.loadUnaligned(fromByteOffset: index, as: UInt16.self))
         case .rom:
             activity &+= 1
@@ -322,7 +339,7 @@ struct DimensionBoard: I860Bus {
         activity &+= 1
         switch region(address) {
         // A word or a long that would run over the end of a block is not stored.
-        case .vram(let index) where index + 1 < DimensionMemory.vramBytes:
+        case .vram(let index) where index + 1 < vramBytes:
             vramBase.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt16.self)
             vramWrites &+= 1
         case .rom: romWrite(UInt8(value >> 8), Int(address >> 2) & 0x1FFFF)
@@ -485,10 +502,10 @@ struct DimensionBoard: I860Bus {
     // MARK: Picture
 
     /// The RGBA picture of a copy of video memory: 32 bits a pixel, red first, in rows
-    /// of 1152 pixels of which the first 1120 are shown. Black while the board blanks
-    /// its display.
-    static func rgba(vram: [UInt8], enabled: Bool) -> [UInt8] {
-        let width = NeXTBus.videoWidth, height = NeXTBus.videoHeight
+    /// of which the screen's width is shown (of 1152 pixels the first 1120, on NeXT's
+    /// own screen). Black while the board blanks its display.
+    static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
+        let width = screen.width, height = screen.height, videoRowPixels = rowPixels(screen)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         pixels.withUnsafeMutableBytes { output in
             vram.withUnsafeBytes { source in
@@ -531,10 +548,18 @@ final class Dimension: @unchecked Sendable {
     private var displayBlank = false
     private var videoBlank = false
 
-    init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks) {
-        board = DimensionBoard(rom: rom, slot: slot, banks: banks)
+    init(rom: Data, slot: Int = 2, banks: [Int]? = nil, screen: ScreenSize = .standard) {
+        board = DimensionBoard(rom: rom, slot: slot, banks: banks ?? DimensionBoard.banks(screen), screen: screen)
+        kernelNeedsScreen = screen != .standard
         cpu.reset()
     }
+
+    // With another screen than NeXT's own, the i860's kernel is told of it when it
+    // starts: the processor has then left the boot ROM's CS8 mode, and the host has
+    // loaded the kernel before it let the processor go.
+    private var kernelNeedsScreen: Bool
+    /// Set when the kernel that was loaded is not one whose screen can be changed.
+    private(set) var kernelRefusesScreen = false
 
     /// Advances the board by `nanoseconds` of machine time: the i860 runs its share of
     /// instructions, and the retrace signals change when they are due. Returns the
@@ -572,6 +597,7 @@ final class Dimension: @unchecked Sendable {
     func reset() {
         board.resetRegisters()
         cpu.reset()
+        kernelNeedsScreen = board.screen != .standard
         idle = false
         quietCalls = 0
     }
@@ -611,12 +637,17 @@ final class Dimension: @unchecked Sendable {
                 count = Self.mostAfterWaking
             }
         }
+        if kernelNeedsScreen, cpu[.dirbase] & 0x80 == 0 {
+            kernelNeedsScreen = false
+            kernelRefusesScreen = !board.describeScreenToKernel()
+        }
         let before = board.activity
         var left = count
         while true {
             if board.resetRequested {
                 board.resetRequested = false
                 cpu.reset()
+                kernelNeedsScreen = board.screen != .standard
             }
             guard left > 0, !cpu.isHalted else { break }
             left -= cpu.run(memory: &board, instructions: left)

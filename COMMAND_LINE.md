@@ -43,7 +43,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--no-network` | Leave the Ethernet connector empty. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
-| `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832. Turbo machines only. |
+| `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832: on a turbo machine, or with `--dimension` on the NeXTdimension board's screen in any NeXTcube. |
 | `--dimension PATH` | NeXTdimension board (32-bit color) with this 128 KiB EEPROM image. NeXTcube only. |
 
 In the window, click the guest screen to give it the keyboard and capture the mouse;
@@ -146,6 +146,9 @@ $MacXT --rom Rev_3.3_v74.BIN --hd hd.img --turbo --color --screen 1920x1080
 
 # NeXTcube with a NeXTdimension board
 $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin
+
+# The same with a 1920 by 1080 screen on the board, in 32-bit color
+$MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin --screen 1920x1080
 ```
 
 ### Installing NeXTSTEP 3.3 on a new hard disk

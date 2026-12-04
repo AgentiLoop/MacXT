@@ -114,8 +114,8 @@ private let noOptions = ["MacXT"]
             #expect(session.dimensionURL == (preset.dimension ? board : nil))
             // Disks and the screen size are not the machine's to change.
             #expect(session.hardDiskURL == disk && session.screenSizeChoice == .hd)
-            // Only a turbo board has the bigger screen; the choice is kept for one.
-            #expect(session.screenSizeAtStart == (preset.machine.isTurbo ? .hd : .standard))
+            // Only a turbo board and a NeXTdimension board have the bigger screen; the choice is kept for one.
+            #expect(session.screenSizeAtStart == (preset.machine.isTurbo || preset.dimension ? .hd : .standard))
             #expect(preset.machine.takes(.standard) && preset.machine.takes(.hd) == preset.machine.isTurbo)
         }
     }

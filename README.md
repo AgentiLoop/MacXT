@@ -37,7 +37,8 @@ Quadra 700).
 - **Color.** 12-bit color on the color stations, and 32-bit color on a NeXTcube with a
   NeXTdimension board: NeXTSTEP 3.3 finds the board, loads its i860 kernel onto it and
   puts the Workspace on the board's screen.
-- **A 1920 by 1080 screen** on the turbo machines; how that came about is told below.
+- **A 1920 by 1080 screen** on the turbo machines and on the NeXTdimension board; how
+  that came about is told below.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
   disk drive. Discs and floppy disks can be changed while the machine runs.
 - **Sound.** What NeXTSTEP plays is heard on the Mac.
@@ -80,7 +81,24 @@ gives them the real extent.
 With all of that in place, a NeXTstation Turbo Color with the Rev 3.3 v74 ROM draws the
 ROM monitor and the kernel console on the wide screen, and NeXTSTEP comes up to the
 Workspace with the desktop filling 1920 x 1080. The non-turbo machines stay at
-1120 x 832, because their kernel has that size built in and never asks.
+1120 x 832 on their own display, because their kernel has that size built in and never
+asks.
+
+The NeXTdimension board was the next stop, and it went better than we feared. NeXT's
+color board draws everything with its own i860 processor, running a small kernel that
+the host loads onto it, and we expected 1120 x 832 to be buried all through that. It
+isn't. The size comes from one place: the Window Server's driver for the board registers
+the screen with two instructions, `PEA 832` and `PEA 1120`, and everything else takes it
+from there, the i860 included. So MacXT hands that driver over with 1080 and 1920 in
+those two instructions when NeXTSTEP reads it from the disk; the disk image itself is
+not touched. The i860's kernel has just three numbers of its own built in: how much video
+memory to map (4 MiB), how many bytes a row of the screen is (4608), and how many pixels
+a row is where it draws the pointer (1152). They sit in five instructions, and MacXT
+changes those in the board's memory at the moment the i860 starts the kernel. The board
+itself gets 8 MiB of video memory instead of 4, in rows of 1920 pixels, and all four of
+its memory banks filled (64 MiB). With that a plain NeXTcube, which can't have the big
+screen on its own display, shows the Workspace in 32-bit color at 1920 x 1080 on the
+board's.
 
 The code for all of this is in one file, [`Sources/MacXT/ScreenSize.swift`](Sources/MacXT/ScreenSize.swift).
 

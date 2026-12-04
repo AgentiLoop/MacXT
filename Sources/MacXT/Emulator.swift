@@ -64,13 +64,15 @@ final class Emulator: @unchecked Sendable {
         published = machine.bus.video
         publishedWrites = machine.bus.videoWrites
         if machine.bus.dimension != nil {
-            publishedDimension = [UInt8](repeating: 0, count: Self.dimensionBytes)
+            dimensionBytes = machine.bus.dimension!.board.rowPixels * machine.bus.dimension!.board.screen.height * 4
+            publishedDimension = [UInt8](repeating: 0, count: dimensionBytes)
             snapshot.dimension = publishedDimension
         }
     }
 
-    // The part of the board's video memory that is shown: 832 rows of 1152 pixels.
-    private static let dimensionBytes = DimensionBoard.videoRowPixels * NeXTBus.videoHeight * 4
+    // The part of the board's video memory that is shown: 832 rows of 1152 pixels on
+    // NeXT's own screen.
+    private var dimensionBytes = 0
     /// Writes to either screen's video memory.
     private var pictureWrites: Int { machine.bus.videoWrites &+ (machine.bus.dimension?.board.vramWrites ?? 0) }
 
@@ -262,7 +264,7 @@ final class Emulator: @unchecked Sendable {
                     publishedDimension.withUnsafeBytes { old in memcmp(old.baseAddress, new.baseAddress, old.count) != 0 }
                 }
                 if differs {
-                    publishedDimension = machine.bus.dimension!.board.withVideoMemory { Array($0.prefix(Self.dimensionBytes)) }
+                    publishedDimension = machine.bus.dimension!.board.withVideoMemory { Array($0.prefix(dimensionBytes)) }
                     changedDimension = publishedDimension
                 }
             }

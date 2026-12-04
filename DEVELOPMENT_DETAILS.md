@@ -5,6 +5,60 @@ development log that used to be in [README.md](README.md), unchanged: the newest
 first, and each section describes the state at its cycle, so an older section can say
 that something is missing which a newer one adds.
 
+### A 1920 by 1080 screen on the NeXTdimension board (cycle 63)
+
+Machine > Screen Size > 1920 × 1080 with a NeXTdimension board installed, or `--screen
+1920x1080` with `--dimension`, gives the board's screen that size, in a non-turbo or a
+turbo NeXTcube. The MegaPixel Display of a machine with the board keeps 1120 by 832, and
+the window takes the size of the screen it shows. The code is at the end of
+`Sources/MacXT/ScreenSize.swift`; NeXT's software was read from the NeXTSTEP 3.3 disk
+(`/usr/lib/NextStep/Displays/NeXTdimension.psdrvr`) and disassembled.
+
+- **Where the size comes from.** `reloc`, the Window Server's driver, calls
+  `NXRegisterScreen` for each board with the size built in (`PEA 832; PEA 1120; CLR.L
+  -(SP); MOVE.L D2,-(SP); MOVE.L A2,-(SP)`, 1124 bytes into its text). The i860's kernel
+  is sent the screen's bounds by the host and keeps them at `$F80C3808`.
+  `DimensionBoard.describingScreen(_:inDriver:)` puts the size into those two
+  instructions in what a disk returns (`SCSITarget.dimensionScreen`, set by `NeXTBus`
+  for every disk of a machine whose board has another screen). The image file is not
+  changed.
+- **The i860's kernel** (the `__I860` segment of `NDserver`, a Mach-O file loaded at
+  `$F8000000`) has three things built in, each in instructions that occur once in it:
+  the extent of video memory it maps (`orh 0x40,r0,r21` at `$F8002D38` and `orh
+  0x40,r0,r19` at `$F8002D60`, 4 MiB), the bytes in a row of the screen's bitmap (`or
+  0x1200,r0,r21` at `$F8002E94`) and the pixels in a row where it draws the pointer (`or
+  0x480,r0,r28` at `$F8008D34`, `or 0x480,r0,r16` at `$F8008F08`).
+  `DimensionBoard.describeScreenToKernel` finds the five in the first megabyte of the
+  board's main memory and changes their immediates. `Dimension.run` calls it when the
+  i860 has left the boot ROM's CS8 mode, which is when it starts the kernel that the
+  host loaded, and again after each reset of the board. A kernel without exactly those
+  instructions halts the machine with "The NeXTdimension board's software is not
+  NeXTSTEP 3.3's".
+- **The board.** Video memory is 8 MiB for 1920 by 1080 (the picture at 32 bits a pixel
+  in a power of two), in rows of the screen's width instead of 1152 pixels, and repeats
+  through the 16 MiB at `$FE000000`. All four banks of main memory are filled (64 MiB
+  instead of 32); how much of that a bigger screen's windows take was not measured.
+  NeXT's own size leaves the board exactly as it was.
+
+Measured in the test harness on copies of the installed hard disk, NeXTcube with the Rev
+2.5 v66 ROM: NeXTSTEP 3.3 reports "64 Mbytes of DRAM installed" and "NeXTdimension server
+running", and the Workspace fills 1920 by 1080 on the board's screen with the dock at the
+right edge. The pointer went to the bottom right corner and was drawn 200 pixels left of
+it and 100 above after moving back by that much. The File Viewer, dragged by its title
+bar, was drawn with its contents at about (1313, 573). The system log has no
+"NeXTdimension Trap". A NeXTcube Turbo with the board (Rev 3.3 v74 ROM), which had not
+been tried before, reached the same Workspace at both sizes. `dimensionBootsToTheWorkspace`
+takes `MACXT_DIMENSION_SCREEN=1920x1080` (54 seconds in a release build, 53 without). In
+the window the application showed the 1920 by 1080 Workspace, checked from a capture of
+the window; mouse and keyboard were not tried in it by hand.
+
+Not done: other versions of NeXTSTEP (the driver and the kernel are found by their
+instructions, so another version's would have to have the same ones); no application was
+run on the big screen. Found on the way and not changed: a monochrome NeXTcube Turbo with
+1920 by 1080 on its own display halts in the ROM after 12 million instructions (a write
+at `$03FFFFF0`, program counter `$AAAAAAAA`), also in the code before this cycle. The
+NeXTstation Turbo Color at that size starts as before.
+
 ### Machines to pick, and a remembered setup (cycle 62)
 
 The toolbar's CPU, machine, ROM and NeXTdimension controls are one menu

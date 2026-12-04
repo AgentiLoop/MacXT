@@ -35,6 +35,7 @@ enum MachineError: Error, CustomStringConvertible {
     case needs68040
     case screenUnsupported
     case needsCube
+    case dimensionScreenUnsupported
     case unmapped(UInt32, write: Bool)
     case readOnly(UInt32)
 
@@ -44,6 +45,8 @@ enum MachineError: Error, CustomStringConvertible {
         case .needs68040: return "Color and turbo machines need the 68040."
         case .screenUnsupported: return "Another screen size needs a Turbo machine and its Rev 3.x ROM."
         case .needsCube: return "A NeXTdimension board needs a NeXTcube with a 68040."
+        case .dimensionScreenUnsupported:
+            return "The NeXTdimension board's software is not NeXTSTEP 3.3's: another screen size cannot be given to it."
         case .unmapped(let address, let write):
             return String(format: "Unimplemented %@ at $%08X", write ? "write" : "read", address)
         case .readOnly(let address): return String(format: "ROM write at $%08X", address)
@@ -238,13 +241,16 @@ struct NeXTBus: M68KBus {
     /// `floppyDrive` connects a floppy disk drive (68040 boards only).
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         floppyDrive: Bool = false) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
         let turbo = requested || machine.isTurbo
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
+        var scsiTargets = scsiTargets
         if let dimensionROM {
             guard !machine.isColor, model == .m68040 else { throw MachineError.needsCube }
-            dimension = Dimension(rom: dimensionROM)
+            dimension = Dimension(rom: dimensionROM, screen: dimensionScreen)
+            // The host's driver for the board is read from a disk.
+            if dimensionScreen != .standard { for id in scsiTargets.keys { scsiTargets[id]!.dimensionScreen = dimensionScreen } }
         }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         let image = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
@@ -809,11 +815,12 @@ final class NeXTMachine {
 
     init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         floppyDrive: Bool = false) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
         self.model = model
         cdROMID = scsiTargets.keys.sorted().first { scsiTargets[$0]!.isRemovable }
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
-                          scsiTargets: scsiTargets, dimensionROM: dimensionROM, floppyDrive: floppyDrive)
+                          scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
+                          floppyDrive: floppyDrive)
         hasDimension = bus.dimension != nil
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
@@ -845,10 +852,11 @@ final class NeXTMachine {
 
     /// Lets the board catch up with the instructions run since the last call, and its
     /// interrupt request reach the host.
-    private func syncDimension() {
+    private func syncDimension() throws {
         let elapsed = instructions - dimensionSynced
         if elapsed > 0 {
             let worked = bus.dimension!.advance(nanoseconds: elapsed * Self.nanosecondsPerInstruction)
+            if bus.dimension!.kernelRefusesScreen { throw MachineError.dimensionScreenUnsupported }
             dimensionSynced = instructions
             // The host waited and the board had nothing to do either: the machine rested.
             if worked == 0 { restInstructions += skippedSinceSync }
@@ -910,7 +918,7 @@ final class NeXTMachine {
             }
             let writes = bus.memoryWrites
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
-            if hasDimension { syncDimension() }
+            if hasDimension { try syncDimension() }
             let level = bus.pendingInterruptLevel()
             // The library accepts a level-7 request regardless of SR's mask. Present
             // it only on a transition to 7, not repeatedly while the line stays high.
@@ -963,7 +971,7 @@ final class NeXTMachine {
             let clean = done == batch && !singleNext && !bus.needsAttention && bus.memoryWrites == writes
             cleanRun = clean ? cleanRun + done : 0
         }
-        if hasDimension { syncDimension() }
+        if hasDimension { try syncDimension() }
     }
 
     /// The reference for `run`: one instruction, one device tick and one look at the
@@ -971,7 +979,7 @@ final class NeXTMachine {
     func runStepwise(instructions limit: Int) throws {
         for _ in 0..<max(0, limit) {
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
-            if hasDimension { syncDimension() }
+            if hasDimension { try syncDimension() }
             let level = bus.interruptLevel
             if level != 0 && (level != 7 || previousInterruptLevel != 7) {
                 try cpu.interrupt(level: level, memory: &bus)
@@ -982,7 +990,7 @@ final class NeXTMachine {
             instructions += 1
             try bus.tick()
         }
-        if hasDimension { syncDimension() }
+        if hasDimension { try syncDimension() }
     }
 
     /// Runs up to `count` instructions as one batch and brings the devices up to date.
