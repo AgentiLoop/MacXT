@@ -1,0 +1,675 @@
+/*
+ * WebBrowser for NeXTSTEP 3.3 under MacXT.
+ *
+ * The page is rendered by WebKit on the Mac (MacXT's WebBrowserHost.swift) and shown
+ * here; the mouse and the keys go back to it. The two talk over a TCP connection to
+ * port 3333 of the host "mac" (10.0.2.2, the gateway of MacXT's network). The messages
+ * are listed in WebBrowserHost.swift.
+ *
+ * Build, with the NEXTSTEP 3.3 Developer tools (the Workspace starts only programs
+ * that have an icon in their __ICON segment):
+ *     cc -O -Wall -sectcreate __ICON __header WebBrowser.iconheader \
+ *        -sectcreate __ICON app WebBrowser.tiff -segprot __ICON r r \
+ *        -o WebBrowser.app/WebBrowser WebBrowser.m -lNeXT_s -lsys_s
+ */
+
+#import <appkit/appkit.h>
+#import <dpsclient/wraps.h>
+#import <sys/types.h>
+#import <sys/socket.h>
+#import <sys/stat.h>
+#import <sys/file.h>
+#import <netinet/in.h>
+#import <netinet/in_systm.h>
+#import <netinet/tcp.h>
+#import <netdb.h>
+#import <libc.h>
+#import <errno.h>
+
+#define PORT 3333
+#define TOOLBAR 30.0
+#define STATUSBAR 20.0
+#define TILE 32
+
+@interface PageView : View
+{
+    id browser;
+}
+- initFrame:(const NXRect *)frameRect browser:aBrowser;
+@end
+
+@interface Browser : Object
+{
+    id window, pageView, addressField, statusField;
+    id backButton, forwardButton, reloadButton, upButton, downButton;
+    int sock;
+    BOOL color;
+    int pageWidth, pageHeight;
+    unsigned char *input;
+    int inputLength, inputCapacity;
+    unsigned char *pixels;
+    int pixelCapacity;
+    int file;                   /* a download being received, or -1 */
+    unsigned long fileRemaining;
+    char fileName[MAXPATHLEN];
+    char title[512];
+    BOOL loading;
+}
+- appDidInit:sender;
+- (BOOL)isColor;
+- sendBytes:(const unsigned char *)bytes length:(int)length;
+- sendLetter:(char)letter;
+- mouse:(int)kind at:(const NXPoint *)point clicks:(int)clicks;
+- key:(int)down event:(NXEvent *)event;
+- readSocket;
+- finishDownload;
+- layout;
+@end
+
+static void word(unsigned char *p, int value)
+{
+    p[0] = (value >> 8) & 0xFF;
+    p[1] = value & 0xFF;
+}
+
+@implementation PageView
+
+- initFrame:(const NXRect *)frameRect browser:aBrowser
+{
+    [super initFrame:frameRect];
+    browser = aBrowser;
+    [self setOpaque:YES];
+    return self;
+}
+
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse { return YES; }
+
+/* The page is drawn as it arrives; this only clears what has no picture yet. */
+- drawSelf:(const NXRect *)rects :(int)count
+{
+    PSsetgray(NX_WHITE);
+    NXRectFill(&bounds);
+    return self;
+}
+
+- mouseDown:(NXEvent *)event
+{
+    NXPoint p = event->location;
+    int oldMask, done = 0;
+    NXEvent *next;
+
+    [window makeFirstResponder:self];
+    [self convertPoint:&p fromView:nil];
+    [browser mouse:1 at:&p clicks:event->data.mouse.click];
+    oldMask = [window addToEventMask:NX_LMOUSEDRAGGEDMASK];
+    while (!done) {
+        next = [NXApp getNextEvent:NX_LMOUSEUPMASK | NX_LMOUSEDRAGGEDMASK];
+        p = next->location;
+        [self convertPoint:&p fromView:nil];
+        if (next->type == NX_LMOUSEUP) {
+            [browser mouse:2 at:&p clicks:next->data.mouse.click];
+            done = 1;
+        } else {
+            [browser mouse:3 at:&p clicks:1];
+        }
+    }
+    [window setEventMask:oldMask];
+    return self;
+}
+
+- mouseMoved:(NXEvent *)event
+{
+    NXPoint p = event->location;
+
+    [self convertPoint:&p fromView:nil];
+    if (NXPointInRect(&p, &bounds)) [browser mouse:0 at:&p clicks:0];
+    return self;
+}
+
+- keyDown:(NXEvent *)event { [browser key:1 event:event]; return self; }
+- keyUp:(NXEvent *)event { [browser key:0 event:event]; return self; }
+
+@end
+
+static void socketReady(int fd, void *userData)
+{
+    [(id)userData readSocket];
+}
+
+@implementation Browser
+
+- (BOOL)isColor { return color; }
+
+- status:(const char *)text
+{
+    [statusField setStringValue:text];
+    return self;
+}
+
+- sendBytes:(const unsigned char *)bytes length:(int)length
+{
+    int done = 0, count;
+
+    if (sock < 0) return self;
+    while (done < length) {
+        count = write(sock, bytes + done, length - done);
+        if (count <= 0) {
+            if (count < 0 && errno == EINTR) continue;
+            break;
+        }
+        done += count;
+    }
+    return self;
+}
+
+- sendLetter:(char)letter
+{
+    unsigned char c = letter;
+    return [self sendBytes:&c length:1];
+}
+
+- sendSize:(char)letter
+{
+    unsigned char m[6];
+
+    m[0] = letter;
+    word(m + 1, pageWidth);
+    word(m + 3, pageHeight);
+    m[5] = color ? 12 : 2;
+    return [self sendBytes:m length:letter == 'H' ? 6 : 5];
+}
+
+- mouse:(int)kind at:(const NXPoint *)point clicks:(int)clicks
+{
+    unsigned char m[7];
+    int x = point->x, y = pageHeight - point->y;
+
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= pageWidth) x = pageWidth - 1;
+    if (y >= pageHeight) y = pageHeight - 1;
+    m[0] = 'M';
+    m[1] = kind;
+    word(m + 2, x);
+    word(m + 4, y);
+    m[6] = clicks;
+    return [self sendBytes:m length:7];
+}
+
+- key:(int)down event:(NXEvent *)event
+{
+    unsigned char m[7];
+    int flags = 0;
+
+    if (event->flags & NX_SHIFTMASK) flags |= 1;
+    if (event->flags & NX_CONTROLMASK) flags |= 2;
+    if (event->flags & NX_ALTERNATEMASK) flags |= 4;
+    if (event->flags & NX_COMMANDMASK) flags |= 8;
+    m[0] = 'K';
+    m[1] = down;
+    m[2] = event->data.key.charSet == NX_SYMBOLSET ? 1 : 0;
+    word(m + 3, event->data.key.charCode);
+    word(m + 5, flags);
+    return [self sendBytes:m length:7];
+}
+
+- scrollBy:(int)dy
+{
+    unsigned char m[5];
+
+    m[0] = 'W';
+    word(m + 1, 0);
+    word(m + 3, dy);
+    return [self sendBytes:m length:5];
+}
+
+/* Actions of the buttons and the address field. */
+- back:sender { return [self sendLetter:'B']; }
+- forward:sender { return [self sendLetter:'F']; }
+- reload:sender { return [self sendLetter:loading ? 'X' : 'R']; }
+- pageUp:sender { return [self scrollBy:-(pageHeight - 2 * TILE)]; }
+- pageDown:sender { return [self scrollBy:pageHeight - 2 * TILE]; }
+
+- go:sender
+{
+    const char *text = [addressField stringValue];
+    int length = strlen(text);
+    unsigned char *m;
+
+    if (length == 0 || length > 2000) return self;
+    m = (unsigned char *)malloc(length + 3);
+    m[0] = 'U';
+    word(m + 1, length);
+    bcopy(text, m + 3, length);
+    [self sendBytes:m length:length + 3];
+    free(m);
+    [window makeFirstResponder:pageView];
+    return self;
+}
+
+/* The page asks for a file: an Open panel, then the file or "none". */
+- sendFile
+{
+    id panel = [OpenPanel new];
+    unsigned char header[4 + MAXPATHLEN], none[7] = { 'P', 0, 0, 0xFF, 0xFF, 0xFF, 0xFF };
+    char path[2 * MAXPATHLEN + 2], buffer[8192];
+    const char *const *names;
+    struct stat info;
+    int fd, count, length;
+
+    [panel allowMultipleFiles:NO];
+    if (![panel runModal] || !(names = [panel filenames]) || !names[0])
+        return [self sendBytes:none length:7];
+    sprintf(path, "%s/%s", [panel directory], names[0]);
+    if (stat(path, &info) < 0 || (fd = open(path, O_RDONLY, 0)) < 0) {
+        [self status:"Cannot read that file"];
+        return [self sendBytes:none length:7];
+    }
+    length = strlen(names[0]);
+    header[0] = 'P';
+    word(header + 1, length);
+    bcopy(names[0], header + 3, length);
+    word(header + 3 + length, (info.st_size >> 16) & 0xFFFF);
+    word(header + 5 + length, info.st_size & 0xFFFF);
+    [self sendBytes:header length:7 + length];
+    while ((count = read(fd, buffer, sizeof buffer)) > 0)
+        [self sendBytes:(unsigned char *)buffer length:count];
+    close(fd);
+    return self;
+}
+
+/* A rectangle of the page: unpack it if need be and draw it. */
+- drawRectX:(int)x y:(int)y width:(int)width height:(int)height packed:(int)packed
+       data:(const unsigned char *)data length:(int)length
+{
+    int rowBytes = color ? width * 2 : (width + 3) / 4;
+    int unit = !color ? 1 : packed == 2 ? 8 : 2, need = rowBytes * height;
+    const unsigned char *planes[5];
+    NXRect rect;
+
+    if (width <= 0 || height <= 0 || x + width > pageWidth + TILE || y + height > pageHeight + TILE) return self;
+    if (need > pixelCapacity) {
+        pixels = (unsigned char *)(pixels ? realloc(pixels, need) : malloc(need));
+        pixelCapacity = need;
+    }
+    if (!packed) {
+        if (length < need) return self;
+        planes[0] = data;
+    } else {
+        const unsigned char *in = data, *end = data + length;
+        unsigned char *out = pixels, *limit = pixels + need;
+
+        while (in < end && out < limit) {
+            int n = *in++;
+
+            if (n < 128) {
+                n = (n + 1) * unit;
+                if (in + n > end || out + n > limit) break;
+                bcopy(in, out, n);
+                in += n;
+                out += n;
+            } else {
+                n -= 126;
+                if (in + unit > end || out + n * unit > limit) break;
+                if (unit == 1) {
+                    memset(out, in[0], n);
+                    out += n;
+                } else if (unit == 2) {
+                    unsigned char a = in[0], b = in[1];
+
+                    while (n-- > 0) { *out++ = a; *out++ = b; }
+                } else {
+                    while (n-- > 0) { bcopy(in, out, unit); out += unit; }
+                }
+                in += unit;
+            }
+        }
+        if (out < limit) bzero(out, limit - out);
+        planes[0] = pixels;
+    }
+    planes[1] = planes[2] = planes[3] = planes[4] = 0;
+    NXSetRect(&rect, x, pageHeight - y - height, width, height);
+    [pageView lockFocus];
+    if (color)
+        NXDrawBitmap(&rect, width, height, 4, 4, 16, rowBytes, NO, YES, NX_RGBColorSpace, planes);
+    else
+        NXDrawBitmap(&rect, width, height, 2, 1, 2, rowBytes, NO, NO, NX_OneIsWhiteColorSpace, planes);
+    [pageView unlockFocus];
+    return self;
+}
+
+/* A text message: 't' title, 'u' address, 's' status. */
+- text:(int)letter :(const char *)text
+{
+    char name[600];
+
+    switch (letter) {
+    case 't':
+        strncpy(title, text, sizeof title - 1);
+        sprintf(name, "%s%sWebBrowser", title, title[0] ? " - " : "");
+        [window setTitle:name];
+        break;
+    case 'u':
+        /* Not while the address is being typed. */
+        if (![addressField currentEditor]) [addressField setStringValue:text];
+        break;
+    case 's':
+        [self status:text];
+        break;
+    }
+    return self;
+}
+
+- startDownload:(const char *)name size:(unsigned long)size
+{
+    char folder[MAXPATHLEN], message[MAXPATHLEN + 40];
+    const char *base = rindex(name, '/');
+
+    base = base ? base + 1 : name;
+    if (!base[0]) base = "download";
+    sprintf(folder, "%s/Downloads", NXHomeDirectory());
+    mkdir(folder, 0755);
+    sprintf(fileName, "%s/%s", folder, base);
+    file = open(fileName, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    fileRemaining = size;
+    sprintf(message, "Downloading %s...", base);
+    [self status:message];
+    if (size == 0) [self finishDownload];
+    return self;
+}
+
+- finishDownload
+{
+    char message[MAXPATHLEN + 40];
+
+    if (file >= 0) close(file);
+    sprintf(message, file >= 0 ? "Saved %s" : "Could not save %s", fileName);
+    file = -1;
+    [self status:message];
+    return self;
+}
+
+/* How many bytes of `input` the message at its start takes, 0 if it is not all here. */
+- (int)takeMessage
+{
+    unsigned char *m = input;
+    int n = inputLength, length;
+
+    if (n < 1) return 0;
+    switch (m[0]) {
+    case 'r':
+        if (n < 14) return 0;
+        length = (m[10] << 24) | (m[11] << 16) | (m[12] << 8) | m[13];
+        if (n < 14 + length) return 0;
+        [self drawRectX:(m[1] << 8) | m[2] y:(m[3] << 8) | m[4] width:(m[5] << 8) | m[6] height:(m[7] << 8) | m[8]
+                 packed:m[9] data:m + 14 length:length];
+        return 14 + length;
+    case 'e':
+        /* On the screen; then the Mac may send the next picture. */
+        [window flushWindow];
+        NXPing();
+        [self sendLetter:'A'];
+        return 1;
+    case 't': case 'u': case 's':
+        if (n < 3) return 0;
+        length = (m[1] << 8) | m[2];
+        if (n < 3 + length) return 0;
+        {
+            char text[1024];
+            int count = length < 1023 ? length : 1023;
+
+            bcopy(m + 3, text, count);
+            text[count] = 0;
+            [self text:m[0] :text];
+        }
+        return 3 + length;
+    case 'p':
+        if (n < 2) return 0;
+        loading = m[1] < 100;
+        [reloadButton setTitle:loading ? "Stop" : "Reload"];
+        return 2;
+    case 'n':
+        if (n < 3) return 0;
+        [backButton setEnabled:m[1] != 0];
+        [forwardButton setEnabled:m[2] != 0];
+        return 3;
+    case 'f':
+        /* After this message is out of the way: the panel runs its own event loop. */
+        [self perform:@selector(sendFile) with:nil afterDelay:1 cancelPrevious:YES];
+        return 1;
+    case 'd':
+        if (n < 3) return 0;
+        length = (m[1] << 8) | m[2];
+        if (n < 7 + length) return 0;
+        {
+            char name[MAXPATHLEN];
+            int count = length < MAXPATHLEN - 1 ? length : MAXPATHLEN - 1;
+            unsigned char *s = m + 3 + length;
+
+            bcopy(m + 3, name, count);
+            name[count] = 0;
+            [self startDownload:name size:((unsigned long)s[0] << 24) | (s[1] << 16) | (s[2] << 8) | s[3]];
+        }
+        return 7 + length;
+    default:
+        /* Not a message: drop what is here. */
+        return n;
+    }
+}
+
+- readSocket
+{
+    int count, used;
+
+    if (inputCapacity - inputLength < 16384) {
+        inputCapacity += 65536;
+        input = (unsigned char *)(input ? realloc(input, inputCapacity) : malloc(inputCapacity));
+    }
+    count = read(sock, input + inputLength, inputCapacity - inputLength);
+    if (count <= 0) {
+        if (count < 0 && errno == EINTR) return self;
+        DPSRemoveFD(sock);
+        close(sock);
+        sock = -1;
+        [self status:"The connection to the Mac is closed."];
+        return self;
+    }
+    inputLength += count;
+    used = 0;
+    for (;;) {
+        int taken;
+
+        /* A download's bytes go straight to its file. */
+        if (fileRemaining > 0) {
+            int n = inputLength - used;
+
+            if (n <= 0) break;
+            if ((unsigned long)n > fileRemaining) n = fileRemaining;
+            if (file >= 0 && write(file, input + used, n) != n) { close(file); file = -1; }
+            used += n;
+            fileRemaining -= n;
+            if (fileRemaining == 0) [self finishDownload];
+            continue;
+        }
+        if (used > 0) {
+            bcopy(input + used, input, inputLength - used);
+            inputLength -= used;
+            used = 0;
+        }
+        taken = [self takeMessage];
+        if (taken == 0) break;
+        used = taken;
+    }
+    if (used > 0) {
+        bcopy(input + used, input, inputLength - used);
+        inputLength -= used;
+    }
+    [window flushWindow];
+    NXPing();
+    return self;
+}
+
+- connect
+{
+    struct sockaddr_in address;
+    struct hostent *host;
+    int on = 1, size = 48 * 1024;
+
+    bzero((char *)&address, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_port = htons(PORT);
+    host = gethostbyname("mac");
+    if (host) bcopy(host->h_addr, (char *)&address.sin_addr, host->h_length);
+    else address.sin_addr.s_addr = inet_addr("10.0.2.2");
+    sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock >= 0) {
+        setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char *)&size, sizeof size);
+        if (connect(sock, (struct sockaddr *)&address, sizeof address) < 0) {
+            close(sock);
+            sock = -1;
+        }
+    }
+    if (sock < 0) {
+        [self status:"Cannot reach the Mac: is MacXT's network on (Machine > Network)?"];
+        return self;
+    }
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof on);
+    DPSAddFD(sock, socketReady, (void *)self, NX_BASETHRESHOLD);
+    [self sendSize:'H'];
+    [self status:"Connected to the Mac."];
+    return self;
+}
+
+/* Places the views for the window's content size; the page's width is whole tiles. */
+- layout
+{
+    NXRect content, r;
+    float x;
+
+    [[window contentView] getBounds:&content];
+    pageWidth = ((int)content.size.width / TILE) * TILE;
+    pageHeight = content.size.height - TOOLBAR - STATUSBAR;
+    NXSetRect(&r, 0, STATUSBAR, pageWidth, pageHeight);
+    [pageView setFrame:&r];
+    NXSetRect(&r, 4, 2, content.size.width - 8, STATUSBAR - 4);
+    [statusField setFrame:&r];
+    x = 4;
+    NXSetRect(&r, x, content.size.height - TOOLBAR + 3, 50, TOOLBAR - 6);
+    [backButton setFrame:&r];
+    r.origin.x = (x += 54); r.size.width = 66;
+    [forwardButton setFrame:&r];
+    r.origin.x = (x += 70); r.size.width = 60;
+    [reloadButton setFrame:&r];
+    r.origin.x = (x += 64); r.size.width = 40;
+    [upButton setFrame:&r];
+    r.origin.x = (x += 44); r.size.width = 50;
+    [downButton setFrame:&r];
+    r.origin.x = (x += 56); r.size.width = content.size.width - x - 4;
+    [addressField setFrame:&r];
+    return self;
+}
+
+- button:(const char *)name action:(SEL)action
+{
+    NXRect r = {{0, 0}, {50, 24}};
+    id button = [[Button alloc] initFrame:&r title:name tag:0 target:self action:action key:0 enabled:YES];
+
+    [[window contentView] addSubview:button];
+    return button;
+}
+
+- makeMenu
+{
+    id menu = [[Menu alloc] initTitle:"WebBrowser"];
+    id edit = [[Menu alloc] initTitle:"Edit"];
+    id item;
+
+    [edit addItem:"Cut" action:@selector(cut:) keyEquivalent:'x'];
+    [edit addItem:"Copy" action:@selector(copy:) keyEquivalent:'c'];
+    [edit addItem:"Paste" action:@selector(paste:) keyEquivalent:'v'];
+    [edit addItem:"Select All" action:@selector(selectAll:) keyEquivalent:'a'];
+    item = [menu addItem:"Edit" action:@selector(submenuAction:) keyEquivalent:0];
+    [menu setSubmenu:edit forItem:item];
+    [[menu addItem:"Back" action:@selector(back:) keyEquivalent:'['] setTarget:self];
+    [[menu addItem:"Forward" action:@selector(forward:) keyEquivalent:']'] setTarget:self];
+    [[menu addItem:"Reload" action:@selector(reload:) keyEquivalent:'r'] setTarget:self];
+    [[menu addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
+    [[menu addItem:"Quit" action:@selector(terminate:) keyEquivalent:'q'] setTarget:NXApp];
+    [menu sizeToFit];
+    [NXApp setMainMenu:menu];
+    return self;
+}
+
+- appDidInit:sender
+{
+    NXRect content = {{120, 140}, {800, 600 + TOOLBAR + STATUSBAR}};
+    NXRect r = {{0, 0}, {100, 20}};
+    NXSize minimum = {320 + 0, 200 + TOOLBAR + STATUSBAR};
+    const NXScreen *screen = [NXApp colorScreen];
+
+    sock = -1;
+    file = -1;
+    color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
+    [self makeMenu];
+    window = [[Window alloc] initContent:&content style:NX_RESIZEBARSTYLE backing:NX_BUFFERED
+                              buttonMask:NX_CLOSEBUTTONMASK | NX_MINIATURIZEBUTTONMASK defer:NO];
+    [window setTitle:"WebBrowser"];
+    [window setMinSize:&minimum];
+    [window setDelegate:self];
+    backButton = [self button:"Back" action:@selector(back:)];
+    forwardButton = [self button:"Forward" action:@selector(forward:)];
+    reloadButton = [self button:"Reload" action:@selector(reload:)];
+    upButton = [self button:"Up" action:@selector(pageUp:)];
+    downButton = [self button:"Down" action:@selector(pageDown:)];
+    [backButton setEnabled:NO];
+    [forwardButton setEnabled:NO];
+    addressField = [[TextField alloc] initFrame:&r];
+    [addressField setEditable:YES];
+    [addressField setBezeled:YES];
+    [addressField setBackgroundGray:NX_WHITE];
+    [addressField setTarget:self];
+    [addressField setAction:@selector(go:)];
+    [[window contentView] addSubview:addressField];
+    statusField = [[TextField alloc] initFrame:&r];
+    [statusField setEditable:NO];
+    [statusField setSelectable:NO];
+    [statusField setBezeled:NO];
+    [statusField setBackgroundGray:NX_LTGRAY];
+    [[window contentView] addSubview:statusField];
+    pageView = [[PageView alloc] initFrame:&r browser:self];
+    [[window contentView] addSubview:pageView];
+    [self layout];
+    [window addToEventMask:NX_MOUSEMOVEDMASK | NX_KEYUPMASK];
+    [window makeFirstResponder:pageView];
+    [window display];
+    [window makeKeyAndOrderFront:self];
+    [self connect];
+    return self;
+}
+
+/* The window's delegate: a new size is a new page size. */
+- windowDidResize:sender
+{
+    [self layout];
+    [window display];
+    [self sendSize:'S'];
+    return self;
+}
+
+- windowWillClose:sender
+{
+    [NXApp terminate:self];
+    return self;
+}
+
+@end
+
+int main(int argc, char *argv[])
+{
+    NXApp = [Application new];
+    [NXApp setDelegate:[[Browser alloc] init]];
+    [NXApp run];
+    [NXApp free];
+    return 0;
+}

@@ -7,6 +7,7 @@ import SwiftUI
 struct MacXTEntry {
     static func main() throws {
         let args = Array(CommandLine.arguments.dropFirst())
+        if args.contains("--web-host") { WebHostServer.run() }
         if let flag = args.firstIndex(of: "--probe-rom"), args.indices.contains(flag + 1) {
             var instructionLimit = 100_000
             if let index = args.firstIndex(of: "--probe-limit") {
@@ -275,6 +276,21 @@ final class EmulatorSession: ObservableObject {
         return media
     }
 
+    /// The floppy disk image with MacXT's applications for the guest (the WebBrowser for
+    /// NeXTSTEP): in the application's resources, or for a build run from the source
+    /// folder, in its Guest folder.
+    static let toolsDisk: URL? = {
+        if let url = Bundle.main.url(forResource: "MacXTTools", withExtension: "img") { return url }
+        var folder = Bundle.main.executableURL?.deletingLastPathComponent()
+        for _ in 0..<5 {
+            guard let current = folder else { break }
+            let url = current.appendingPathComponent("Guest/MacXTTools.img")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+            folder = current.deletingLastPathComponent()
+        }
+        return nil
+    }()
+
     /// Creates an empty floppy disk image of `bytes` at a place the user chooses and puts
     /// it in the drive. The guest has to initialize it.
     func insertBlankFloppy(bytes: Int) {
@@ -334,7 +350,10 @@ final class EmulatorSession: ObservableObject {
                                           floppyDrive: true)
             if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
             if networkOn {
-                network = UserNetwork()
+                let network = UserNetwork()
+                // The WebBrowser application in the machine connects to this.
+                network.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
+                self.network = network
                 machine.bus.network = network
             }
             color = machine.bus.color
@@ -502,6 +521,10 @@ struct DriveItems: View {
                 Button("1.44 MB…") { session.insertBlankFloppy(bytes: Floppy.sizes[1]) }
                 Button("2.88 MB…") { session.insertBlankFloppy(bytes: Floppy.sizes[2]) }
             }
+            // Write-protected: it is the application's own copy.
+            Button("Insert MacXT Tools Disk") {
+                if let url = EmulatorSession.toolsDisk { session.insert(url, in: .floppy, locked: true) }
+            }.disabled(EmulatorSession.toolsDisk == nil)
             Button("Eject Floppy Disk") { session.insert(nil, in: .floppy) }.disabled(session.floppyURL == nil)
         }
     }

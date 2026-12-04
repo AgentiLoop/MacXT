@@ -28,6 +28,8 @@ iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icn
 cp "$bin" "$app/Contents/MacOS/MacXT"
 cp Bundle/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
+# The floppy disk with the applications for the guest (Disk > Insert MacXT Tools Disk).
+cp Guest/MacXTTools.img "$app/Contents/Resources/MacXTTools.img"
 # The licences of the two CPU core packages the binary contains.
 cp .build/checkouts/M68K/LICENSE "$app/Contents/Resources/Licenses/M68K-LICENSE.txt"
 cp .build/checkouts/I860/LICENSE "$app/Contents/Resources/Licenses/I860-LICENSE.txt"

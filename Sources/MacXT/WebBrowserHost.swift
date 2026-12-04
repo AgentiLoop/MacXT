@@ -1,0 +1,668 @@
+import AppKit
+import Network
+import WebKit
+
+/// The Mac's side of the web browser for the machine: a web page that WebKit renders
+/// out of sight, shown in a window of the WebBrowser application in NeXTSTEP. The page's
+/// picture goes to the machine as it changes, the machine's mouse and keys come back, and
+/// files pass both ways. The two talk over a TCP connection to port 3333 of the gateway
+/// (`UserNetwork.addService`).
+///
+/// Messages, each a letter and then its fields, numbers in big-endian order.
+/// From the machine:
+///   H  width, height (16 bits each), depth (8 bits: 2 = two-bit gray, 12 = RGB 4-4-4)
+///   S  width, height: the view's new size
+///   U  length (16), text: go to this address, or search for these words
+///   B, F, R, X  back, forward, reload, stop
+///   A  the picture up to the last "e" is on the screen: the next may come
+///   M  kind (8: 0 move, 1 down, 2 up, 3 drag), x, y (16), clicks (8)
+///   W  dx, dy (16, signed): scroll by so many pixels
+///   K  down (8), character set (8: 0 ASCII, 1 symbols), character (16), flags (16:
+///      1 shift, 2 control, 4 alternate, 8 command)
+///   P  name length (16), name, size (32), data: a file for the page (size $FFFFFFFF: none)
+/// To the machine:
+///   r  x, y, width, height (16), encoding (8: 0 as is, 1 run-length by pixels, or
+///      for two-bit gray by bytes, 2 run-length by four pixels), length (32), data
+///   e  the picture is complete for now: answer with A
+///   t, u, s  length (16), text: the page's title, its address, a status line
+///   p  percent loaded (8); n  can go back (8), can go forward (8)
+///   d  name length (16), name, size (32), data: a file the page had to download
+///   f  the page asks for a file: answer with P
+enum WebBrowserProtocol {
+    static let port: UInt16 = 3333
+    static let tile = 32
+}
+
+/// Turns pictures of a page into the messages that change the machine's copy into them.
+struct WebFrameEncoder {
+    enum Depth: UInt8 { case gray = 2, color = 12 }
+
+    let width: Int
+    let height: Int
+    let depth: Depth
+    /// The bytes of one row in the machine's format.
+    var rowBytes: Int { depth == .gray ? (width + 3) / 4 : width * 2 }
+    // What the machine shows now, in its format; nil until the first picture.
+    private var shown: [UInt8]?
+
+    init(width: Int, height: Int, depth: Depth) {
+        self.width = width
+        self.height = height
+        self.depth = depth
+    }
+
+    // Ordered dithering keeps a still picture still: the same pixel always rounds the
+    // same way, so only what the page changed is sent.
+    private static let bayer: [Int] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+    /// The picture in the machine's format: two bits a pixel with 3 as white, or 16 bits
+    /// with four each of red, green, blue and (opaque) alpha. `rgba` has `width` by
+    /// `height` pixels of four bytes, top row first.
+    func converted(_ rgba: UnsafeBufferPointer<UInt8>) -> [UInt8] {
+        var output = [UInt8](repeating: 0, count: rowBytes * height)
+        for y in 0..<height {
+            var input = y * width * 4
+            let row = y * rowBytes
+            for x in 0..<width {
+                let threshold = Self.bayer[(y & 3) << 2 | x & 3]
+                let r = Int(rgba[input]), g = Int(rgba[input + 1]), b = Int(rgba[input + 2])
+                input += 4
+                if depth == .gray {
+                    // 0–255 to 0–3: 85 to a step, the threshold spread over one step.
+                    let gray = (r * 77 + g * 151 + b * 28) >> 8
+                    let level = min(3, (gray * 3 + threshold * 16 + 8) / 255)
+                    output[row + x >> 2] |= UInt8(level) << UInt8(6 - (x & 3) * 2)
+                } else {
+                    // 0–255 to 0–15: 17 to a step.
+                    func nibble(_ value: Int) -> Int { min(15, (value * 15 + threshold * 16 + 8) / 255) }
+                    output[row + x * 2] = UInt8(nibble(r) << 4 | nibble(g))
+                    output[row + x * 2 + 1] = UInt8(nibble(b) << 4 | 0x0F)
+                }
+            }
+        }
+        return output
+    }
+
+    /// Run-length coding of `data` in units of `unit` bytes: a count byte below 128
+    /// is followed by that many units plus one as they are, one of 128 or more by a
+    /// single unit to repeat that many times minus 126.
+    static func runLength(_ data: ArraySlice<UInt8>, unit: Int) -> [UInt8] {
+        var output: [UInt8] = []
+        let count = data.count / unit, base = data.startIndex
+        func same(_ a: Int, _ b: Int) -> Bool {
+            for offset in 0..<unit where data[base + a * unit + offset] != data[base + b * unit + offset] { return false }
+            return true
+        }
+        var index = 0
+        while index < count {
+            var run = 1
+            while index + run < count, run < 129, same(index, index + run) { run += 1 }
+            if run >= 2 {
+                output.append(UInt8(run + 126))
+                output += data[base + index * unit..<base + (index + 1) * unit]
+                index += run
+                continue
+            }
+            // Units as they are, up to the next run of three or more.
+            var literal = 1
+            while index + literal < count, literal < 128 {
+                if index + literal + 2 < count, same(index + literal, index + literal + 1), same(index + literal, index + literal + 2) { break }
+                literal += 1
+            }
+            output.append(UInt8(literal - 1))
+            output += data[base + index * unit..<base + (index + literal) * unit]
+            index += literal
+        }
+        return output
+    }
+
+    private static func word(_ value: Int) -> [UInt8] { [UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)] }
+
+    /// The messages that turn what the machine shows into `picture` (in the machine's
+    /// format): a rectangle for each run of changed tiles, then "e". Empty when nothing
+    /// changed. The picture then counts as shown.
+    mutating func update(to picture: [UInt8]) -> [UInt8] {
+        let tile = WebBrowserProtocol.tile
+        let units: [(UInt8, Int)] = depth == .gray ? [(1, 1)] : [(1, 2), (2, 8)]
+        let columns = (width + tile - 1) / tile
+        var output: [UInt8] = []
+        var y = 0
+        while y < height {
+            let rows = min(tile, height - y)
+            // Which tiles of this band differ.
+            var changed = [Bool](repeating: shown == nil, count: columns)
+            if let shown {
+                for column in 0..<columns {
+                    let x = column * tile, pixels = min(tile, width - x)
+                    let start = depth == .gray ? x / 4 : x * 2, count = depth == .gray ? (pixels + 3) / 4 : pixels * 2
+                    for row in y..<y + rows where !changed[column] {
+                        let offset = row * rowBytes + start
+                        if picture[offset..<offset + count] != shown[offset..<offset + count] { changed[column] = true }
+                    }
+                }
+            }
+            var column = 0
+            while column < columns {
+                guard changed[column] else { column += 1; continue }
+                var end = column
+                while end + 1 < columns, changed[end + 1] { end += 1 }
+                let x = column * tile, pixels = min((end + 1) * tile, width) - x
+                let start = depth == .gray ? x / 4 : x * 2, count = depth == .gray ? (pixels + 3) / 4 : pixels * 2
+                var raw: [UInt8] = []
+                raw.reserveCapacity(count * rows)
+                for row in y..<y + rows { raw += picture[row * rowBytes + start..<row * rowBytes + start + count] }
+                // Runs of single pixels suit flat color; runs of four pixels suit what
+                // the dithering made of a color between two the machine has.
+                var encoding: UInt8 = 0, data = raw
+                for (number, unit) in units {
+                    let packed = Self.runLength(raw[...], unit: unit)
+                    if packed.count < data.count { data = packed; encoding = number }
+                }
+                output += [UInt8(ascii: "r")] + Self.word(x) + Self.word(y) + Self.word(pixels) + Self.word(rows)
+                output += [encoding] + Self.word(data.count >> 16) + Self.word(data.count & 0xFFFF) + data
+                column = end + 1
+            }
+            y += rows
+        }
+        shown = picture
+        if !output.isEmpty { output.append(UInt8(ascii: "e")) }
+        return output
+    }
+
+    /// Forgets what the machine shows, so that the next picture is sent whole.
+    mutating func invalidate() { shown = nil }
+}
+
+/// A web page out of sight: a WebKit view in a window that is never on a screen.
+@MainActor
+final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    // The window never has the Mac's keyboard, but says it does: WebKit shows the text
+    // cursor and reports focus to the page only in a key window.
+    private final class Window: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+    }
+
+    private let window: NSWindow
+    let view: WKWebView
+    private(set) var size: (width: Int, height: Int)
+    private var eventNumber = 0
+    private var observations: [NSKeyValueObservation] = []
+    private var downloads: [ObjectIdentifier: URL] = [:]
+    private var fileRequest: (([URL]?) -> Void)?
+    private var snapshotting = false
+
+    /// Told of the page's title, address, status line, progress (0 to 1) and history.
+    var onTitle: ((String) -> Void)?
+    var onAddress: ((String) -> Void)?
+    var onStatus: ((String) -> Void)?
+    var onProgress: ((Double) -> Void)?
+    var onHistory: ((_ back: Bool, _ forward: Bool) -> Void)?
+    /// A file the page had to download instead of showing.
+    var onDownload: ((_ name: String, _ data: Data) -> Void)?
+    /// The page asks for a file; answer with `provideFile`.
+    var onFileRequest: (() -> Void)?
+
+    static let home = "https://duckduckgo.com/lite/"
+
+    init(width: Int, height: Int) {
+        size = (width, height)
+        // Far from every screen.
+        window = Window(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height), styleMask: .borderless,
+                        backing: .buffered, defer: false)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)
+        super.init()
+        // Pages are asked for their light form: it suits the machine's display, and
+        // dark grays dither to patterns that take longer to send.
+        view.appearance = NSAppearance(named: .aqua)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        window.makeFirstResponder(view)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        observations = [
+            view.observe(\.title) { [weak self] view, _ in MainActor.assumeIsolated { self?.onTitle?(view.title ?? "") } },
+            view.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.onAddress?(view.url?.absoluteString ?? "") } },
+            view.observe(\.estimatedProgress) { [weak self] view, _ in MainActor.assumeIsolated { self?.onProgress?(view.estimatedProgress) } },
+            view.observe(\.canGoBack) { [weak self] view, _ in MainActor.assumeIsolated { self?.onHistory?(view.canGoBack, view.canGoForward) } },
+            view.observe(\.canGoForward) { [weak self] view, _ in MainActor.assumeIsolated { self?.onHistory?(view.canGoBack, view.canGoForward) } },
+        ]
+    }
+
+    func close() {
+        observations = []
+        fileRequest?(nil)
+        fileRequest = nil
+        view.stopLoading()
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        window.orderOut(nil)
+        window.contentView = nil
+    }
+
+    func resize(width: Int, height: Int) {
+        size = (width, height)
+        window.setContentSize(NSSize(width: width, height: height))
+        view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    }
+
+    /// Turns what was typed into an address: a full one as it is, "example.com" over
+    /// https, anything else a search.
+    nonisolated static func address(_ typed: String) -> URL? {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if text.contains("://") || text.hasPrefix("about:") || text.hasPrefix("data:") { return URL(string: text) }
+        if text.contains(" ") || !text.contains(".") {
+            var search = URLComponents(string: "https://duckduckgo.com/lite/")!
+            search.queryItems = [URLQueryItem(name: "q", value: text)]
+            return search.url
+        }
+        return URL(string: "https://" + text)
+    }
+
+    func go(to typed: String) {
+        guard let url = Self.address(typed) else { return }
+        view.load(URLRequest(url: url))
+    }
+
+    // MARK: Picture
+
+    /// The page's picture as `size` pixels of four bytes (red, green, blue, unused), top
+    /// row first; nil if it cannot be had, or while another is being taken.
+    func snapshot(_ completion: @escaping ([UInt8]?) -> Void) {
+        guard !snapshotting else { return completion(nil) }
+        snapshotting = true
+        let (width, height) = size
+        let configuration = WKSnapshotConfiguration()
+        configuration.snapshotWidth = NSNumber(value: width)
+        view.takeSnapshot(with: configuration) { [weak self] image, _ in
+            MainActor.assumeIsolated {
+                self?.snapshotting = false
+                guard let image = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                      let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+                      let data = context.data else { return completion(nil) }
+                context.interpolationQuality = .high
+                context.setFillColor(CGColor(gray: 1, alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                completion(Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: width * height * 4)))
+            }
+        }
+    }
+
+    // MARK: Input
+
+    /// A mouse event at `x`, `y` from the page's top left: 0 move, 1 down, 2 up, 3 drag.
+    func mouse(kind: Int, x: Int, y: Int, clicks: Int) {
+        let types: [NSEvent.EventType] = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged]
+        guard types.indices.contains(kind) else { return }
+        eventNumber += 1
+        guard let event = NSEvent.mouseEvent(with: types[kind], location: NSPoint(x: x, y: size.height - y), modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: eventNumber, clickCount: max(1, clicks), pressure: kind == 2 ? 0 : 1) else { return }
+        switch kind {
+        // WebKit takes no "moved" from a window the pointer is not over, but takes the
+        // same event as the move of a drag.
+        case 0: view.mouseDragged(with: event)
+        case 1: view.mouseDown(with: event)
+        case 2: view.mouseUp(with: event)
+        default: view.mouseDragged(with: event)
+        }
+    }
+
+    /// Scrolls what is under the pointer by `dx`, `dy` pixels, down and right positive.
+    func scroll(dx: Int, dy: Int, x: Int, y: Int) {
+        guard let source = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0) else { return }
+        // Where the pointer is, in the window's place on the (flipped) desktop.
+        let frame = window.frame, top = NSScreen.screens.first?.frame.maxY ?? 0
+        source.location = CGPoint(x: frame.minX + CGFloat(x), y: top - frame.maxY + CGFloat(y))
+        if let event = NSEvent(cgEvent: source) { view.scrollWheel(with: event) }
+    }
+
+    /// A key of the machine's keyboard: `character` in NeXT's ASCII set (0) or its
+    /// symbol set (1), where the arrow keys are; `flags` are 1 shift, 2 control,
+    /// 4 alternate, 8 command.
+    func key(down: Bool, set: Int, character: Int, flags: Int) {
+        var modifiers: NSEvent.ModifierFlags = []
+        if flags & 1 != 0 { modifiers.insert(.shift) }
+        if flags & 2 != 0 { modifiers.insert(.control) }
+        if flags & 4 != 0 { modifiers.insert(.option) }
+        if flags & 8 != 0 { modifiers.insert(.command) }
+        var text: String, code: UInt16 = 0xFF
+        if set == 1 {
+            // Left, up, right, down in the symbol set.
+            let arrows: [Int: (Int, UInt16)] = [0xAC: (NSLeftArrowFunctionKey, 123), 0xAD: (NSUpArrowFunctionKey, 126),
+                                                0xAE: (NSRightArrowFunctionKey, 124), 0xAF: (NSDownArrowFunctionKey, 125)]
+            guard let arrow = arrows[character], let scalar = Unicode.Scalar(arrow.0) else { return }
+            text = String(Character(scalar))
+            code = arrow.1
+            modifiers.insert([.function, .numericPad])
+            // An arrow key moves the cursor in a field that has one and scrolls the
+            // page otherwise.
+            if flags == 0 {
+                guard down else { return }
+                let moves: [Int: (Int, Int)] = [0xAC: (-48, 0), 0xAD: (0, -48), 0xAE: (48, 0), 0xAF: (0, 48)]
+                let editing = "(function(){var e=document.activeElement;return !!e&&(e.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))})()"
+                view.evaluateJavaScript(editing) { [weak self] result, _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if result as? Bool == true {
+                            self.press(text, code: code, modifiers: modifiers)
+                        } else if let move = moves[character] {
+                            self.scroll(dx: move.0, dy: move.1, x: self.size.width / 2, y: self.size.height / 2)
+                        }
+                    }
+                }
+                return
+            }
+        } else {
+            switch character {
+            case 13, 3: text = "\r"; code = 36
+            case 127, 8: text = "\u{7F}"; code = 51
+            case 9: text = "\t"; code = 48
+            case 25: text = "\u{19}"; code = 48 // back tab
+            case 27: text = "\u{1B}"; code = 53
+            case 32..<127: text = String(Character(Unicode.Scalar(UInt8(character))))
+            default: return
+            }
+        }
+        send(down: down, text, code: code, modifiers: modifiers)
+    }
+
+    private func send(down: Bool, _ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags) {
+        guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                                           characters: text, charactersIgnoringModifiers: text.lowercased(), isARepeat: false, keyCode: code) else { return }
+        if down { view.keyDown(with: event) } else { view.keyUp(with: event) }
+    }
+
+    private func press(_ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags) {
+        send(down: true, text, code: code, modifiers: modifiers)
+        send(down: false, text, code: code, modifiers: modifiers)
+    }
+
+    // MARK: Files
+
+    /// The file the page asked for, or nil for none.
+    func provideFile(name: String, data: Data?) {
+        guard let fileRequest else { return }
+        self.fileRequest = nil
+        guard let data else { return fileRequest(nil) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-upload-\(UUID().uuidString)", isDirectory: true)
+        let url = folder.appendingPathComponent((name as NSString).lastPathComponent.isEmpty ? "file" : (name as NSString).lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: url)
+            fileRequest([url])
+        } catch {
+            fileRequest(nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        fileRequest?(nil)
+        guard let onFileRequest else { return completionHandler(nil) }
+        fileRequest = completionHandler
+        onFileRequest()
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        navigationResponse.canShowMIMEType ? .allow : .download
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-download-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(suggestedFilename.isEmpty ? "download" : suggestedFilename)
+        downloads[ObjectIdentifier(download)] = url
+        onStatus?("Downloading \(url.lastPathComponent)…")
+        return url
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let url = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        if let data = try? Data(contentsOf: url) { onDownload?(url.lastPathComponent, data) }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let url = downloads.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        onStatus?("Download failed: \(error.localizedDescription)")
+    }
+
+    // A link that wants a new window opens in this one.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onStatus?(error.localizedDescription) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // A download that takes a navigation's place reports it as cancelled.
+        if (error as NSError).code != NSURLErrorCancelled, (error as NSError).code != 102 { onStatus?(error.localizedDescription) }
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onStatus?("") }
+}
+
+/// One WebBrowser window of the machine: the connection's messages on one side, a
+/// `WebPage` on the other.
+final class WebBrowserService: GuestService, @unchecked Sendable {
+    // Used on the network's queue.
+    private var input: [UInt8] = []
+    private var send: (@Sendable (Data) -> Void)?
+    // Used on the main actor.
+    @MainActor private var page: WebPage?
+    @MainActor private var encoder: WebFrameEncoder?
+    @MainActor private var timer: Timer?
+    // True while a picture is on its way to the machine: the next waits for it.
+    @MainActor private var inFlight = false
+    @MainActor private var quietFrames = 0
+    @MainActor private var pointer = (x: 0, y: 0)
+
+    init() {}
+
+    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) { self.send = send }
+
+    // A picture is paced by the machine's "A", sent once it shows it, not by the bytes'
+    // delivery.
+    func drained() {}
+
+    func closed() {
+        send = nil
+        Task { @MainActor in
+            self.timer?.invalidate()
+            self.timer = nil
+            self.page?.close()
+            self.page = nil
+        }
+    }
+
+    private static func word(_ data: [UInt8], _ offset: Int) -> Int { Int(data[offset]) << 8 | Int(data[offset + 1]) }
+    private static func signed(_ data: [UInt8], _ offset: Int) -> Int { Int(Int16(truncatingIfNeeded: word(data, offset))) }
+
+    /// The length of the message at the start of `data`, or nil while it is not all
+    /// there; 0 for a letter that is no message.
+    static func messageLength(_ data: [UInt8]) -> Int? {
+        guard let letter = data.first else { return nil }
+        switch letter {
+        case UInt8(ascii: "H"): return 6
+        case UInt8(ascii: "S"), UInt8(ascii: "W"): return 5
+        case UInt8(ascii: "B"), UInt8(ascii: "F"), UInt8(ascii: "R"), UInt8(ascii: "X"), UInt8(ascii: "A"): return 1
+        case UInt8(ascii: "M"): return 7
+        case UInt8(ascii: "K"): return 7
+        case UInt8(ascii: "U"): return data.count >= 3 ? 3 + word(data, 1) : nil
+        case UInt8(ascii: "P"):
+            guard data.count >= 3 else { return nil }
+            let name = word(data, 1)
+            guard data.count >= 7 + name else { return nil }
+            let size = word(data, 3 + name) << 16 | word(data, 5 + name)
+            return 7 + name + (size == 0xFFFF_FFFF ? 0 : size)
+        default: return 0
+        }
+    }
+
+    func received(_ data: Data) {
+        input += data
+        while let length = Self.messageLength(input) {
+            // A letter that is no message: the connection is not a browser's.
+            guard length > 0 else { input.removeAll(); return }
+            guard input.count >= length else { return }
+            let message = Array(input[0..<length])
+            input.removeFirst(length)
+            Task { @MainActor in self.handle(message) }
+        }
+    }
+
+    private func transmit(_ letter: Character, _ payload: [UInt8] = []) {
+        send?(Data([letter.asciiValue ?? 0] + payload))
+    }
+
+    private func transmit(_ letter: Character, text: String) {
+        // NeXTSTEP shows ASCII; what is not becomes a question mark.
+        let bytes = Array(text.prefix(300).unicodeScalars.map { $0.isASCII && $0.value >= 32 ? UInt8($0.value) : UInt8(ascii: "?") })
+        transmit(letter, [UInt8(bytes.count >> 8), UInt8(bytes.count & 0xFF)] + bytes)
+    }
+
+    @MainActor private func start(width: Int, height: Int, depth: WebFrameEncoder.Depth) {
+        page?.close()
+        let page = WebPage(width: width, height: height)
+        self.page = page
+        encoder = WebFrameEncoder(width: width, height: height, depth: depth)
+        inFlight = false
+        page.onTitle = { [weak self] in self?.transmit("t", text: $0) }
+        page.onAddress = { [weak self] in self?.transmit("u", text: $0) }
+        page.onStatus = { [weak self] in self?.transmit("s", text: $0) }
+        page.onProgress = { [weak self] in self?.transmit("p", [UInt8(max(0, min(100, $0 * 100)))]) }
+        page.onHistory = { [weak self] in self?.transmit("n", [$0 ? 1 : 0, $1 ? 1 : 0]) }
+        page.onFileRequest = { [weak self] in self?.transmit("f") }
+        page.onDownload = { [weak self] name, data in
+            let bytes = Array(name.utf8.prefix(255)), size = data.count
+            self?.send?(Data([UInt8(ascii: "d"), 0, UInt8(bytes.count)] + bytes
+                             + [UInt8(size >> 24 & 0xFF), UInt8(size >> 16 & 0xFF), UInt8(size >> 8 & 0xFF), UInt8(size & 0xFF)]) + data)
+        }
+        page.go(to: WebPage.home)
+        timer?.invalidate()
+        // Sixty times a second at most; less when the machine is slow to take a picture.
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.frame() }
+        }
+    }
+
+    @MainActor private func frame() {
+        guard let page, !inFlight else { return }
+        // A page that has not changed for a second is looked at ten times a second.
+        if quietFrames > 60, quietFrames % 6 != 0 { quietFrames += 1; return }
+        page.snapshot { [weak self] rgba in
+            guard let self, let rgba, var encoder = self.encoder, !self.inFlight,
+                  rgba.count == encoder.width * encoder.height * 4 else { return }
+            let update = rgba.withUnsafeBufferPointer { encoder.update(to: encoder.converted($0)) }
+            self.encoder = encoder
+            guard !update.isEmpty else { self.quietFrames += 1; return }
+            self.quietFrames = 0
+            self.inFlight = true
+            self.send?(Data(update))
+        }
+    }
+
+    @MainActor private func handle(_ message: [UInt8]) {
+        if message[0] == UInt8(ascii: "A") {
+            inFlight = false
+            return
+        }
+        quietFrames = 0
+        switch message[0] {
+        case UInt8(ascii: "H"):
+            let depth = WebFrameEncoder.Depth(rawValue: message[5]) ?? .gray
+            start(width: max(64, min(2048, Self.word(message, 1))), height: max(64, min(2048, Self.word(message, 3))), depth: depth)
+        case UInt8(ascii: "S"):
+            guard let page, let old = encoder else { return }
+            let width = max(64, min(2048, Self.word(message, 1))), height = max(64, min(2048, Self.word(message, 3)))
+            page.resize(width: width, height: height)
+            encoder = WebFrameEncoder(width: width, height: height, depth: old.depth)
+        case UInt8(ascii: "U"): page?.go(to: String(decoding: message[3...], as: UTF8.self))
+        case UInt8(ascii: "B"): page?.view.goBack()
+        case UInt8(ascii: "F"): page?.view.goForward()
+        case UInt8(ascii: "R"): page?.view.reload()
+        case UInt8(ascii: "X"): page?.view.stopLoading()
+        case UInt8(ascii: "M"):
+            pointer = (Self.word(message, 2), Self.word(message, 4))
+            page?.mouse(kind: Int(message[1]), x: pointer.x, y: pointer.y, clicks: Int(message[6]))
+        case UInt8(ascii: "W"): page?.scroll(dx: Self.signed(message, 1), dy: Self.signed(message, 3), x: pointer.x, y: pointer.y)
+        case UInt8(ascii: "K"): page?.key(down: message[1] != 0, set: Int(message[2]), character: Self.word(message, 3), flags: Self.word(message, 5))
+        case UInt8(ascii: "P"):
+            let name = Self.word(message, 1)
+            let none = message.count == 7 + name && Self.word(message, 3 + name) == 0xFFFF
+            page?.provideFile(name: String(decoding: message[3..<3 + name], as: UTF8.self), data: none ? nil : Data(message[(7 + name)...]))
+        default: break
+        }
+    }
+}
+
+/// The browser's service on a TCP port of the Mac itself instead of inside a machine's
+/// network: `MacXT --web-host` runs only this. A machine whose network reaches the Mac
+/// (a connection to the gateway does) can then use the WebBrowser application with a
+/// MacXT that is not the one running it. Each picture counts as taken once the Mac's
+/// own socket has it, which is earlier than the machine has.
+@MainActor
+enum WebHostServer {
+    private final class Client: @unchecked Sendable {
+        let connection: NWConnection
+        let service = WebBrowserService()
+        var outstanding = 0
+        init(_ connection: NWConnection) { self.connection = connection }
+    }
+
+    static func run() -> Never {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        let queue = DispatchQueue(label: "MacXT web host")
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: WebBrowserProtocol.port)!)
+        parameters.allowLocalEndpointReuse = true
+        guard let listener = try? NWListener(using: parameters) else {
+            print("MacXT: port \(WebBrowserProtocol.port) is taken")
+            exit(1)
+        }
+        listener.newConnectionHandler = { connection in
+            let client = Client(connection)
+            @Sendable func listen() {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, complete, error in
+                    if let data, !data.isEmpty { client.service.received(data) }
+                    if complete || error != nil {
+                        client.service.closed()
+                        connection.cancel()
+                    } else {
+                        listen()
+                    }
+                }
+            }
+            client.service.opened(send: { data in
+                queue.async {
+                    client.outstanding += 1
+                    connection.send(content: data, completion: .contentProcessed { _ in
+                        client.outstanding -= 1
+                        if client.outstanding == 0 { client.service.drained() }
+                    })
+                }
+            }, close: { connection.cancel() })
+            connection.start(queue: queue)
+            listen()
+        }
+        listener.start(queue: queue)
+        print("MacXT: serving the web browser on 127.0.0.1:\(WebBrowserProtocol.port)")
+        application.run()
+        exit(0)
+    }
+}

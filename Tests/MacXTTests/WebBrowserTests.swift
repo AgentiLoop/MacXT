@@ -1,0 +1,210 @@
+import AppKit
+import Foundation
+import Testing
+@testable import MacXT
+
+private func picture(width: Int, height: Int, _ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    for y in 0..<height {
+        for x in 0..<width {
+            let (r, g, b) = color(x, y)
+            rgba.replaceSubrange((y * width + x) * 4..<(y * width + x) * 4 + 3, with: [r, g, b])
+        }
+    }
+    return rgba
+}
+
+/// The machine's side of the run-length coding, as WebBrowser.m has it.
+private func unpacked(_ data: [UInt8], unit: Int) -> [UInt8] {
+    var output: [UInt8] = [], index = 0
+    while index < data.count {
+        let count = Int(data[index])
+        index += 1
+        if count < 128 {
+            output += data[index..<index + (count + 1) * unit]
+            index += (count + 1) * unit
+        } else {
+            for _ in 0..<count - 126 { output += data[index..<index + unit] }
+            index += unit
+        }
+    }
+    return output
+}
+
+/// The rectangles of an update: where they are and their pixels, unpacked.
+private func rectangles(_ update: [UInt8], gray: Bool) throws -> [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] {
+    var result: [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] = [], index = 0
+    func word(_ offset: Int) -> Int { Int(update[offset]) << 8 | Int(update[offset + 1]) }
+    while index < update.count, update[index] == UInt8(ascii: "r") {
+        let length = word(index + 10) << 16 | word(index + 12)
+        let data = Array(update[index + 14..<index + 14 + length])
+        let pixels = update[index + 9] == 0 ? data : unpacked(data, unit: gray ? 1 : update[index + 9] == 2 ? 8 : 2)
+        result.append((word(index + 1), word(index + 3), word(index + 5), word(index + 7), pixels))
+        try #require(pixels.count == (gray ? word(index + 5) / 4 : word(index + 5) * 2) * word(index + 7))
+        index += 14 + length
+    }
+    try #require(index == update.count - 1 && update[index] == UInt8(ascii: "e"))
+    return result
+}
+
+@Test func webFramesAreConvertedToTheMachinesPixels() {
+    // Black, white and the two grays between them, each exactly one of the four levels.
+    let grays = picture(width: 8, height: 4) { x, _ in [(0, 0, 0), (85, 85, 85), (170, 170, 170), (255, 255, 255)][x / 2] }
+    let gray = WebFrameEncoder(width: 8, height: 4, depth: .gray)
+    #expect(grays.withUnsafeBufferPointer { gray.converted($0) } == [0x05, 0xAF, 0x05, 0xAF, 0x05, 0xAF, 0x05, 0xAF])
+    // A gray between two levels is dithered: half the pixels one, half the other, the
+    // same way every time.
+    let between = picture(width: 8, height: 4) { _, _ in (128, 128, 128) }
+    let dithered = between.withUnsafeBufferPointer { gray.converted($0) }
+    let levels = dithered.flatMap { byte in (0..<4).map { byte >> UInt8(6 - $0 * 2) & 3 } }
+    #expect(levels.filter { $0 == 1 }.count == 16 && levels.filter { $0 == 2 }.count == 16)
+    #expect(between.withUnsafeBufferPointer { gray.converted($0) } == dithered)
+    // Color: four bits each of red, green and blue, then opaque alpha.
+    let colors = picture(width: 4, height: 1) { x, _ in [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)][x] }
+    let color = WebFrameEncoder(width: 4, height: 1, depth: .color)
+    #expect(colors.withUnsafeBufferPointer { color.converted($0) } == [0xF0, 0x0F, 0x0F, 0x0F, 0x00, 0xFF, 0xFF, 0xFF])
+    #expect(gray.rowBytes == 2 && color.rowBytes == 8)
+}
+
+@Test func webRunLengthCodingRoundTrips() {
+    for unit in [1, 2, 8] {
+        var data: [UInt8] = []
+        // A long run, a short one, single units, and a run longer than one count holds.
+        data += [UInt8](repeating: 7, count: unit * 5)
+        data += (0..<unit * 3).map { UInt8($0 * 11 + 1) }
+        data += [UInt8](repeating: 9, count: unit * 2)
+        data += (0..<unit * 200).map { UInt8(truncatingIfNeeded: $0 * 5 + $0 / 7) }
+        data += [UInt8](repeating: 0xEE, count: unit * 300)
+        let packed = WebFrameEncoder.runLength(data[...], unit: unit)
+        #expect(unpacked(packed, unit: unit) == data)
+        #expect(packed.count < data.count)
+    }
+    #expect(WebFrameEncoder.runLength([UInt8]()[...], unit: 2).isEmpty)
+    #expect(WebFrameEncoder.runLength([5, 6][...], unit: 2) == [0, 5, 6])
+    #expect(WebFrameEncoder.runLength([UInt8](repeating: 3, count: 258)[...], unit: 2) == [255, 3, 3])
+}
+
+@Test(arguments: [WebFrameEncoder.Depth.gray, .color]) func webFramesSendOnlyWhatChanged(depth: WebFrameEncoder.Depth) throws {
+    let width = 96, height = 70
+    var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
+    let gray = depth == .gray
+    func converted(_ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
+        picture(width: width, height: height, color).withUnsafeBufferPointer { encoder.converted($0) }
+    }
+    // The first picture goes whole: one rectangle for each band of 32 rows.
+    let white = converted { _, _ in (255, 255, 255) }
+    var update = encoder.update(to: white)
+    var rects = try rectangles(update, gray: gray)
+    #expect(rects.map(\.y) == [0, 32, 64] && rects.map(\.height) == [32, 32, 6] && rects.allSatisfy { $0.x == 0 && $0.width == 96 })
+    #expect(rects.flatMap(\.pixels) == white)
+    // Flat white packs well: a few bytes for each rectangle.
+    #expect(update.count < 200)
+    // The same again changes nothing.
+    #expect(encoder.update(to: white).isEmpty)
+    // One black pixel: only its tile is sent.
+    let dotted = converted { x, y in x == 70 && y == 40 ? (0, 0, 0) : (255, 255, 255) }
+    update = encoder.update(to: dotted)
+    rects = try rectangles(update, gray: gray)
+    #expect(rects.count == 1 && rects[0].x == 64 && rects[0].y == 32 && rects[0].width == 32 && rects[0].height == 32)
+    let row = gray ? 8 : 64
+    #expect(Array(rects[0].pixels[8 * row..<9 * row]) == Array(dotted[(40 * encoder.rowBytes + (gray ? 16 : 128))...].prefix(row)))
+    // Changes in two tiles side by side are one rectangle; a dithered color packs by
+    // its pattern of four pixels.
+    let striped = converted { x, y in y < 32 && x >= 32 ? (100, 150, 200) : x == 70 && y == 40 ? (0, 0, 0) : (255, 255, 255) }
+    update = encoder.update(to: striped)
+    rects = try rectangles(update, gray: gray)
+    #expect(rects.count == 1 && rects[0].x == 32 && rects[0].y == 0 && rects[0].width == 64 && rects[0].height == 32)
+    #expect(update.count < 400)
+    // Forgotten, everything is sent again.
+    encoder.invalidate()
+    #expect(try rectangles(encoder.update(to: striped), gray: gray).flatMap(\.pixels) == striped)
+}
+
+@Test func webMessagesAreTakenWhenComplete() {
+    func length(_ text: String, _ rest: [UInt8] = []) -> Int? { WebBrowserService.messageLength(Array(text.utf8) + rest) }
+    #expect(length("") == nil)
+    #expect(length("H") == 6 && length("S") == 5 && length("W") == 5 && length("M") == 7 && length("K") == 7)
+    #expect(length("B") == 1 && length("F") == 1 && length("R") == 1 && length("X") == 1 && length("A") == 1)
+    // An address: its length follows the letter.
+    #expect(length("U") == nil && length("U", [0]) == nil && length("U", [0, 5]) == 8)
+    // A file: name, then size; "none" has no data.
+    #expect(length("P", [0, 3]) == nil && length("P", [0, 3, 1, 2, 3, 0, 1, 0, 0]) == 7 + 3 + 65_536)
+    #expect(length("P", [0, 0, 0xFF, 0xFF, 0xFF, 0xFF]) == 7)
+    // Anything else is not a browser talking.
+    #expect(length("z") == 0 && length("G", [69, 84]) == 0)
+}
+
+@Test func webAddressesComeFromWhatIsTyped() {
+    #expect(WebPage.address("example.com")?.absoluteString == "https://example.com")
+    #expect(WebPage.address(" http://127.0.0.1:8080/a ")?.absoluteString == "http://127.0.0.1:8080/a")
+    #expect(WebPage.address("next computer")?.absoluteString == "https://duckduckgo.com/lite/?q=next%20computer")
+    #expect(WebPage.address("nextstep")?.absoluteString == "https://duckduckgo.com/lite/?q=nextstep")
+    #expect(WebPage.address("about:blank")?.absoluteString == "about:blank")
+    #expect(WebPage.address("   ") == nil)
+}
+
+/// The whole of the Mac's side with WebKit itself: a page is shown, clicked and typed
+/// into as the machine's WebBrowser would. Skipped on a Mac with no display.
+@MainActor @Test func webPageIsShownClickedAndTypedInto() async throws {
+    guard !NSScreen.screens.isEmpty else { return }
+    let service = WebBrowserService()
+    final class Received: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data: [UInt8] = []
+        func append(_ more: Data) { lock.withLock { data += more } }
+        var bytes: [UInt8] { lock.withLock { data } }
+        func clear() { lock.withLock { data.removeAll() } }
+    }
+    let received = Received()
+    service.opened(send: { received.append($0) }, close: {})
+    defer { service.closed() }
+    func message(_ letter: Character, _ bytes: [UInt8] = []) { service.received(Data([letter.asciiValue!] + bytes)) }
+    func word(_ value: Int) -> [UInt8] { [UInt8(value >> 8), UInt8(value & 0xFF)] }
+    /// Waits for `text` among the messages, acknowledging each picture like the machine.
+    func wait(for text: String, seconds: Double = 20) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds), wanted = Array(text.utf8)
+        while Date() < deadline {
+            let bytes = received.bytes
+            if bytes.last == UInt8(ascii: "e") { message("A") }
+            if bytes.count >= wanted.count, (0...bytes.count - wanted.count).contains(where: { Array(bytes[$0..<$0 + wanted.count]) == wanted }) { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return false
+    }
+    message("H", word(320) + word(200) + [2])
+    let html = "<title>start</title><body style='margin:0'><button style='position:absolute;left:0;top:0;width:160px;height:100px' "
+        + "onclick=\"document.title='clicked'\">b</button><input id='i' style='position:absolute;left:0;top:120px;width:300px;height:40px' "
+        + "oninput=\"document.title='typed '+this.value\"></body>"
+    let address = Array(("data:text/html," + html.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!).utf8)
+    message("U", word(address.count) + address)
+    // The title comes as a "t" message, and the picture as rectangles.
+    #expect(await wait(for: "t\0\u{5}start"))
+    #expect(await wait(for: "e"))
+    #expect(received.bytes.contains(UInt8(ascii: "r")))
+    // A click on the button, then on the field and two keys.
+    message("M", [1] + word(80) + word(50) + [1])
+    message("M", [2] + word(80) + word(50) + [1])
+    #expect(await wait(for: "t\0\u{7}clicked"))
+    message("M", [1] + word(100) + word(140) + [1])
+    message("M", [2] + word(100) + word(140) + [1])
+    try await Task.sleep(nanoseconds: 300_000_000)
+    for character in "ok".utf8 {
+        message("K", [1, 0] + word(Int(character)) + word(0))
+        message("K", [0, 0] + word(Int(character)) + word(0))
+    }
+    #expect(await wait(for: "t\0\u{8}typed ok"))
+    // With the cursor in the field an arrow key moves it; elsewhere it scrolls the page.
+    let tall = "<title>top</title><body onscroll=\"document.title='scrolled'\" style='margin:0'><div style='height:3000px'>x</div></body>"
+    let next = Array(("data:text/html," + tall.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!).utf8)
+    message("U", word(next.count) + next)
+    #expect(await wait(for: "t\0\u{3}top"))
+    // The title is known before the page is laid out; a key pressed before that scrolls
+    // nothing, so the key is pressed until it does.
+    var scrolled = false
+    for _ in 0..<10 where !scrolled {
+        message("K", [1, 1] + word(0xAF) + word(0))
+        message("K", [0, 1] + word(0xAF) + word(0))
+        scrolled = await wait(for: "t\0\u{8}scrolled", seconds: 1)
+    }
+    #expect(scrolled)
+}
