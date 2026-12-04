@@ -1,6 +1,26 @@
 import Foundation
 import I860
 
+/// A NeXTdimension board's main memory (four banks 16 MiB apart, whatever is in them)
+/// and its video memory: two blocks, allocated once and addressed directly, as these
+/// are read and written for nearly every instruction the board's processor executes.
+final class DimensionMemory: @unchecked Sendable {
+    static let ramBytes = 64 << 20, vramBytes = 4 << 20
+    let ram: UnsafeMutableRawPointer
+    let vram: UnsafeMutableRawPointer
+
+    init() {
+        // Zero, and no page of it is taken from the Mac before the guest writes to it.
+        ram = calloc(Self.ramBytes, 1)
+        vram = calloc(Self.vramBytes, 1)
+    }
+
+    deinit {
+        free(ram)
+        free(vram)
+    }
+}
+
 /// The NeXTdimension board's memory and devices, as both its own i860 and the 68k host
 /// see them. Addresses are the board's own, with the top four bits set: the i860's
 /// addresses and the host's board space ($2xxxxxxx for slot 2) both select within
@@ -17,17 +37,29 @@ import I860
 /// Not verified against NeXT hardware documentation. The video input and output chips
 /// behind the data path's IIC bus, the JPEG path and video DMA are not modelled: their
 /// registers store what is written.
+///
+/// Main and video memory are a `DimensionMemory`, which a copy of the board shares.
 struct DimensionBoard: I860Bus {
     /// Megabytes in each of the four main memory banks: 4 or 16, or 0 for an empty one.
     static let defaultBanks = [16, 16, 0, 0]
     static let videoRowPixels = 1152
 
-    var ram: [UInt8]
-    private(set) var vram = [UInt8](repeating: 0, count: 4 << 20)
+    private let memory = DimensionMemory()
+    // Where its two blocks are, kept here so that an access has no reference to follow.
+    private let ramBase: UnsafeMutableRawPointer
+    private let vramBase: UnsafeMutableRawPointer
+    /// A copy of main memory, with its four banks 16 MiB apart.
+    var ram: [UInt8] { Array(UnsafeRawBufferPointer(start: ramBase, count: DimensionMemory.ramBytes)) }
+    /// A copy of video memory.
+    var vram: [UInt8] { Array(UnsafeRawBufferPointer(start: vramBase, count: DimensionMemory.vramBytes)) }
+    /// Video memory where it is, for as long as `body` runs.
+    func withVideoMemory<Result>(_ body: (UnsafeRawBufferPointer) throws -> Result) rethrows -> Result {
+        try body(UnsafeRawBufferPointer(start: vramBase, count: DimensionMemory.vramBytes))
+    }
     private var rom: [UInt8]
     private var dither = [UInt8](repeating: 0, count: 512)
-    // Address mask of each bank within `ram`, which keeps the banks 16 MiB apart.
-    private let bankMask: [UInt32]
+    // Address mask of each bank within main memory, which keeps the banks 16 MiB apart.
+    private let bankMask: (UInt32, UInt32, UInt32, UInt32)
     /// Counts the writes to video memory, by either processor.
     private(set) var vramWrites = 0
     /// Counts everything that can change what a later read returns: every write, and
@@ -82,8 +114,10 @@ struct DimensionBoard: I860Bus {
     init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks) {
         precondition(banks.count == 4 && banks.allSatisfy { [0, 4, 16].contains($0) })
         self.rom = Array(rom.prefix(128 * 1024)) + [UInt8](repeating: 0, count: max(0, 128 * 1024 - rom.count))
-        ram = [UInt8](repeating: 0, count: 64 << 20)
-        bankMask = banks.map { $0 == 0 ? 0 : 0x0300_0000 | (UInt32($0 << 20) - 1) }
+        ramBase = memory.ram
+        vramBase = memory.vram
+        let masks = banks.map { $0 == 0 ? UInt32(0) : 0x0300_0000 | (UInt32($0 << 20) - 1) }
+        bankMask = (masks[0], masks[1], masks[2], masks[3])
         slotID = UInt32(slot) | 1 << 4 // memory controller step 1
         dataPath[4] = 0xC; dataPath[5] = 0xC; dataPath[6] = 0xD; dataPath[7] = 0xD
     }
@@ -117,11 +151,15 @@ struct DimensionBoard: I860Bus {
 
     private enum Region { case ram(Int), empty, vram(Int), rom, dataPath, ramdac, controller, unmapped }
 
+    @inline(__always) private func mask(ofBank bank: Int) -> UInt32 {
+        withUnsafeBytes(of: bankMask) { $0.load(fromByteOffset: (bank & 3) &* 4, as: UInt32.self) }
+    }
+
     @inline(__always) private func region(_ address: UInt32) -> Region {
         let address = address | 0xF000_0000
         switch address >> 24 {
         case 0xF8...0xFB:
-            let mask = bankMask[Int(address >> 24) & 3]
+            let mask = mask(ofBank: Int(address >> 24))
             return mask == 0 ? .empty : .ram(Int(address & mask))
         case 0xFE: return .vram(Int(address & 0x003F_FFFF))
         case 0xFF:
@@ -136,10 +174,81 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    mutating func readByte(at address: UInt32) -> UInt8 {
+    // Nearly every access is to main memory or to video memory. Those take the short
+    // way below; everything else, and the last bytes of a block that a word or a long
+    // would run over, goes the long way through `region`.
+
+    /// Where in main memory `address` is, if it is in a bank that has memory and
+    /// `size` bytes fit there.
+    @inline(__always) private func ramOffset(_ address: UInt32, size: Int) -> Int? {
+        guard address & 0x0C00_0000 == 0x0800_0000 else { return nil } // $x8000000–$xBFFFFFF
+        let mask = mask(ofBank: Int(address >> 24))
+        let offset = Int(address & mask)
+        return mask != 0 && offset <= DimensionMemory.ramBytes - size ? offset : nil
+    }
+
+    /// The same for video memory.
+    @inline(__always) private func vramOffset(_ address: UInt32, size: Int) -> Int? {
+        guard address & 0x0F00_0000 == 0x0E00_0000 else { return nil } // $xE000000–$xEFFFFFF
+        let offset = Int(address & 0x003F_FFFF)
+        return offset <= DimensionMemory.vramBytes - size ? offset : nil
+    }
+
+    @inline(__always) mutating func readByte(at address: UInt32) -> UInt8 {
+        if let offset = ramOffset(address, size: 1) { return ramBase.load(fromByteOffset: offset, as: UInt8.self) }
+        return readByteElsewhere(at: address)
+    }
+
+    @inline(__always) mutating func readWord(at address: UInt32) -> UInt16 {
+        if let offset = ramOffset(address, size: 2) {
+            return UInt16(bigEndian: ramBase.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
+        }
+        return readWordElsewhere(at: address)
+    }
+
+    @inline(__always) mutating func readLong(at address: UInt32) -> UInt32 {
+        if let offset = ramOffset(address, size: 4) {
+            return UInt32(bigEndian: ramBase.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+        }
+        if let offset = vramOffset(address, size: 4) {
+            return UInt32(bigEndian: vramBase.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+        }
+        return readLongElsewhere(at: address)
+    }
+
+    @inline(__always) mutating func writeByte(_ value: UInt8, at address: UInt32) {
+        if let offset = ramOffset(address, size: 1) {
+            activity &+= 1
+            return ramBase.storeBytes(of: value, toByteOffset: offset, as: UInt8.self)
+        }
+        writeByteElsewhere(value, at: address)
+    }
+
+    @inline(__always) mutating func writeWord(_ value: UInt16, at address: UInt32) {
+        if let offset = ramOffset(address, size: 2) {
+            activity &+= 1
+            return ramBase.storeBytes(of: value.bigEndian, toByteOffset: offset, as: UInt16.self)
+        }
+        writeWordElsewhere(value, at: address)
+    }
+
+    @inline(__always) mutating func writeLong(_ value: UInt32, at address: UInt32) {
+        if let offset = ramOffset(address, size: 4) {
+            activity &+= 1
+            return ramBase.storeBytes(of: value.bigEndian, toByteOffset: offset, as: UInt32.self)
+        }
+        if let offset = vramOffset(address, size: 4) {
+            activity &+= 1
+            vramWrites &+= 1
+            return vramBase.storeBytes(of: value.bigEndian, toByteOffset: offset, as: UInt32.self)
+        }
+        writeLongElsewhere(value, at: address)
+    }
+
+    private mutating func readByteElsewhere(at address: UInt32) -> UInt8 {
         switch region(address) {
-        case .ram(let index): return ram[index]
-        case .vram(let index): return vram[index]
+        case .ram(let index): return ramBase.load(fromByteOffset: index, as: UInt8.self)
+        case .vram(let index): return vramBase.load(fromByteOffset: index, as: UInt8.self)
         case .rom:
             activity &+= 1
             return romRead(Int(address >> 2) & 0x1FFFF)
@@ -154,10 +263,11 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    mutating func readWord(at address: UInt32) -> UInt16 {
+    private mutating func readWordElsewhere(at address: UInt32) -> UInt16 {
         switch region(address) {
-        case .ram(let index) where index + 1 < ram.count: return UInt16(ram[index]) << 8 | UInt16(ram[index + 1])
-        case .vram(let index) where index + 1 < vram.count: return UInt16(vram[index]) << 8 | UInt16(vram[index + 1])
+        // A word or a long that would run over the end of a block reads as zero.
+        case .vram(let index) where index + 1 < DimensionMemory.vramBytes:
+            return UInt16(bigEndian: vramBase.loadUnaligned(fromByteOffset: index, as: UInt16.self))
         case .rom:
             activity &+= 1
             return UInt16(romRead(Int(address >> 2) & 0x1FFFF)) << 8 // the ROM drives the top byte lane
@@ -173,12 +283,8 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    mutating func readLong(at address: UInt32) -> UInt32 {
+    private mutating func readLongElsewhere(at address: UInt32) -> UInt32 {
         switch region(address) {
-        case .ram(let index) where index + 3 < ram.count:
-            return ram.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: index, as: UInt32.self)) }
-        case .vram(let index) where index + 3 < vram.count:
-            return vram.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: index, as: UInt32.self)) }
         case .rom:
             activity &+= 1
             return UInt32(romRead(Int(address >> 2) & 0x1FFFF)) << 24
@@ -197,12 +303,11 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    mutating func writeByte(_ value: UInt8, at address: UInt32) {
+    private mutating func writeByteElsewhere(_ value: UInt8, at address: UInt32) {
         activity &+= 1
         switch region(address) {
-        case .ram(let index): ram[index] = value
         case .vram(let index):
-            vram[index] = value
+            vramBase.storeBytes(of: value, toByteOffset: index, as: UInt8.self)
             vramWrites &+= 1
         case .rom: romWrite(value, Int(address >> 2) & 0x1FFFF)
         case .dataPath:
@@ -213,15 +318,12 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    mutating func writeWord(_ value: UInt16, at address: UInt32) {
+    private mutating func writeWordElsewhere(_ value: UInt16, at address: UInt32) {
         activity &+= 1
         switch region(address) {
-        case .ram(let index) where index + 1 < ram.count:
-            ram[index] = UInt8(value >> 8)
-            ram[index + 1] = UInt8(truncatingIfNeeded: value)
-        case .vram(let index) where index + 1 < vram.count:
-            vram[index] = UInt8(value >> 8)
-            vram[index + 1] = UInt8(truncatingIfNeeded: value)
+        // A word or a long that would run over the end of a block is not stored.
+        case .vram(let index) where index + 1 < DimensionMemory.vramBytes:
+            vramBase.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt16.self)
             vramWrites &+= 1
         case .rom: romWrite(UInt8(value >> 8), Int(address >> 2) & 0x1FFFF)
         case .dataPath:
@@ -237,14 +339,9 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    mutating func writeLong(_ value: UInt32, at address: UInt32) {
+    private mutating func writeLongElsewhere(_ value: UInt32, at address: UInt32) {
         activity &+= 1
         switch region(address) {
-        case .ram(let index) where index + 3 < ram.count:
-            ram.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt32.self) }
-        case .vram(let index) where index + 3 < vram.count:
-            vram.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt32.self) }
-            vramWrites &+= 1
         case .rom: romWrite(UInt8(value >> 24), Int(address >> 2) & 0x1FFFF)
         case .dataPath:
             let offset = Int(address & 0xFFF)
@@ -410,7 +507,11 @@ struct DimensionBoard: I860Bus {
 /// A NeXTdimension board in a NextBus slot: its memory and devices, its i860, and the
 /// time they keep. The host's processor reaches `board` through the bus; the machine
 /// calls `advance` with the time that passed for it.
-struct Dimension {
+///
+/// A class, so that the bus refers to the board instead of holding it: read from an
+/// optional structure, a single flag of it costs a copy of the processor and all.
+/// Like the rest of a machine it is used from one thread at a time.
+final class Dimension: @unchecked Sendable {
     var cpu = I860XR()
     var board: DimensionBoard
 
@@ -436,9 +537,12 @@ struct Dimension {
     }
 
     /// Advances the board by `nanoseconds` of machine time: the i860 runs its share of
-    /// instructions, and the retrace signals change when they are due.
-    mutating func advance(nanoseconds: Int) {
+    /// instructions, and the retrace signals change when they are due. Returns the
+    /// instructions the i860 executed: none while it idles.
+    @discardableResult
+    func advance(nanoseconds: Int) -> Int {
         var remaining = UInt64(max(0, nanoseconds))
+        var worked = 0
         while remaining > 0 {
             let slice = min(remaining, min(displayDue, videoDue) - clock)
             clock += slice
@@ -446,7 +550,7 @@ struct Dimension {
             owed += Int(slice) * instructionsPerMicrosecond
             let instructions = owed / 1000
             owed %= 1000
-            run(instructions: instructions)
+            worked += run(instructions: instructions)
             if clock >= displayDue {
                 board.displayBlank(displayBlank)
                 displayBlank.toggle()
@@ -458,12 +562,18 @@ struct Dimension {
                 videoDue += Self.videoHalfPeriod
             }
         }
+        return worked
     }
 
+    /// Machine time, in nanoseconds, until a retrace signal next changes.
+    var nanosecondsToRetrace: Int { Int(min(displayDue, videoDue) - clock) }
+
     /// The machine's reset button: the i860 and the board's registers, not its memory.
-    mutating func reset() {
+    func reset() {
         board.resetRegisters()
         cpu.reset()
+        idle = false
+        quietCalls = 0
     }
 
     /// Instructions passed over instead of executed while the i860 sat in an idle loop.
@@ -471,7 +581,7 @@ struct Dimension {
     // The i860 is in a loop that only reads main memory and returns to the very same
     // state, as its kernel is while it has nothing to do: until the board's memory or
     // devices change (`activity`) or the INT pin does, running it changes nothing.
-    private var idle = false
+    private(set) var idle = false
     private var idleActivity = 0
     private var idleInterrupt = false
     // Calls in a row that changed nothing on the board, and how many it takes before
@@ -479,17 +589,27 @@ struct Dimension {
     private var quietCalls = 0
     private var quietNeeded = 2
     private static let longestIdleLoop = 64
+    // The most an idling processor that something has woken runs in the call that finds
+    // it woken. What woke it happened somewhere in the time the call covers; it is
+    // taken to have happened near the end, as the processor was idle until then.
+    private static let mostAfterWaking = 2700
 
     /// Runs the i860 for `count` instructions; a reset the board asked for is applied
     /// where it was asked. While the processor idles, the instructions are counted
-    /// but not executed.
-    mutating func run(instructions count: Int) {
+    /// but not executed. Returns the instructions executed.
+    @discardableResult
+    func run(instructions count: Int) -> Int {
+        var count = count
         if idle {
             if board.activity == idleActivity && board.interruptRequest == idleInterrupt && !board.resetRequested {
                 idleInstructions += count
-                return
+                return 0
             }
             idle = false
+            if count > Self.mostAfterWaking {
+                idleInstructions += count - Self.mostAfterWaking
+                count = Self.mostAfterWaking
+            }
         }
         let before = board.activity
         var left = count
@@ -503,10 +623,10 @@ struct Dimension {
         }
         guard board.activity == before, !cpu.isHalted else {
             quietCalls = 0
-            return
+            return count - left
         }
         quietCalls += 1
-        guard quietCalls >= quietNeeded else { return }
+        guard quietCalls >= quietNeeded else { return count - left }
         // Watch for the state to come round again within a short loop.
         let start = cpu
         for _ in 0..<Self.longestIdleLoop {
@@ -517,10 +637,11 @@ struct Dimension {
                 idleActivity = before
                 idleInterrupt = board.interruptRequest
                 quietNeeded = 2
-                return
+                return count - left
             }
         }
         quietCalls = 0
         quietNeeded = min(quietNeeded * 2, 64)
+        return count - left
     }
 }

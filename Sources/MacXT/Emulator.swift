@@ -192,7 +192,7 @@ final class Emulator: @unchecked Sendable {
                 Thread.sleep(forTimeInterval: min(0.002, Double(position + count - target) / Self.rate))
                 continue
             }
-            let idleBefore = machine.idleInstructions
+            let restBefore = machine.restInstructions
             while failure == nil && machine.instructions < position + count {
                 let before = machine.instructions
                 let piece = drawing ? min(Self.drawingPiece, position + count - before) : position + count - before
@@ -215,7 +215,9 @@ final class Emulator: @unchecked Sendable {
             if !limited {
                 // Unpaced, the time the guest spent waiting still passes at its real rate.
                 // A sleep that ran late is made up for, by a few milliseconds at most.
-                idleUntil = max(idleUntil, now - 0.005) + Double(machine.idleInstructions - idleBefore) / Self.rate
+                // (What the processor waited through while a NeXTdimension's i860 worked
+                // is not such time: that work is done as fast as it can be, too.)
+                idleUntil = max(idleUntil, now - 0.005) + Double(machine.restInstructions - restBefore) / Self.rate
                 let wait = idleUntil - ProcessInfo.processInfo.systemUptime
                 if wait > 0.001 { Thread.sleep(forTimeInterval: wait) }
             }
@@ -256,11 +258,11 @@ final class Emulator: @unchecked Sendable {
             let boardWrites = machine.bus.dimension!.board.vramWrites
             if boardWrites != publishedDimensionWrites {
                 publishedDimensionWrites = boardWrites
-                let differs = machine.bus.dimension!.board.vram.withUnsafeBytes { new in
+                let differs = machine.bus.dimension!.board.withVideoMemory { new in
                     publishedDimension.withUnsafeBytes { old in memcmp(old.baseAddress, new.baseAddress, old.count) != 0 }
                 }
                 if differs {
-                    publishedDimension = Array(machine.bus.dimension!.board.vram.prefix(Self.dimensionBytes))
+                    publishedDimension = machine.bus.dimension!.board.withVideoMemory { Array($0.prefix(Self.dimensionBytes)) }
                     changedDimension = publishedDimension
                 }
             }

@@ -568,6 +568,13 @@ struct BoardRegisters {
         try floppy?.event(now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
+    /// The clock chip's time in seconds since 1970, which starts as the host's. Set
+    /// before the machine runs, it makes a run repeatable.
+    var clockSeconds: Int {
+        get { rtc.seconds }
+        set { rtc.seconds = newValue }
+    }
+
     var soundOutputActive: Bool { kms.soundOutActive }
 
     /// Receives the sound the guest plays.

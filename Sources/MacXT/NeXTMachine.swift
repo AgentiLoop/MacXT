@@ -101,13 +101,23 @@ struct NeXTBus: M68KBus {
     /// The NeXTdimension board in slot 2, if one is installed: slot space $F2000000 and
     /// board space $20000000.
     var dimension: Dimension?
+    /// True while the board's i860 idles: it then stays so until its interrupt pin
+    /// changes or the host writes to the board, which is why such a write ends the
+    /// host's batch of instructions (`needsAttention`). Kept by `NeXTMachine`.
+    var dimensionIdle = false
 
     var interruptLevel: Int { board.interruptLevel }
 
+    // The two questions the machine asks before every batch of instructions, as
+    // mutating methods: asked of a class's stored structure, a mutating method works
+    // on it in place, where a getter that is not inlined is handed a copy of all of it.
+    mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
+    mutating func quietInstructionCount() -> Int { quietInstructions }
+
     /// Brings the slots' interrupt request to the host up to date with the board.
     mutating func syncSlotInterrupt() {
-        guard let dimension else { return }
-        board.remoteInterrupt = dimension.board.hostInterrupt
+        // Not `if let`: that would copy the whole board with its processor.
+        if dimension != nil { board.remoteInterrupt = dimension!.board.hostInterrupt }
     }
 
     /// The board's own address for a host address in its slot or board space.
@@ -133,6 +143,7 @@ struct NeXTBus: M68KBus {
     }
 
     private mutating func dimensionWriteByte(_ value: UInt8, _ address: UInt32, host: UInt32) throws {
+        if dimensionIdle { needsAttention = true }
         guard dimensionRegister(address) else { return dimension!.board.writeByte(value, at: address) }
         guard dimension!.board.nbicWrite(value, address) else { throw NeXTBusError(address: host, write: true) }
     }
@@ -311,6 +322,12 @@ struct NeXTBus: M68KBus {
 
     /// Puts a disk in the floppy drive, or with nil takes it out.
     mutating func insertFloppy(_ media: Media?) throws { try board.insertFloppy(media) }
+
+    /// The clock chip's time; see `BoardRegisters.clockSeconds`.
+    var clockSeconds: Int {
+        get { board.clockSeconds }
+        set { board.clockSeconds = newValue }
+    }
 
     /// Receives the sound the guest plays; nil discards it.
     var soundSink: SoundBuffer? {
@@ -513,6 +530,7 @@ struct NeXTBus: M68KBus {
             }
         }
         if let slot = dimensionAddress(address), !dimensionRegister(slot) {
+            if dimensionIdle { needsAttention = true }
             dimension!.board.writeWord(value, at: slot)
             memoryWrites &+= 1
             return
@@ -544,6 +562,7 @@ struct NeXTBus: M68KBus {
             }
         }
         if let slot = dimensionAddress(address), !dimensionRegister(slot) {
+            if dimensionIdle { needsAttention = true }
             dimension!.board.writeLong(value, at: slot)
             memoryWrites &+= 1
             return
@@ -912,7 +931,9 @@ final class NeXTMachine {
         motion = (0, 0)
         motionDue = 0
         dimensionSynced = 0
+        skippedSinceSync = 0
         bus.dimension?.reset()
+        bus.dimensionIdle = false
         bus.resetDevices()
         try cpu.reset(memory: &bus)
     }
@@ -922,6 +943,8 @@ final class NeXTMachine {
     private let hasDimension: Bool
     private var dimensionSynced = 0
     private static let dimensionBatch = 512
+    // Instructions of an idle loop passed over since the board last caught up.
+    private var skippedSinceSync = 0
     private static let nanosecondsPerInstruction = NeXTBus.clocksPerInstruction * 1000 / NeXTBus.clocksPerMicrosecond
 
     /// Lets the board catch up with the instructions run since the last call, and its
@@ -929,15 +952,31 @@ final class NeXTMachine {
     private func syncDimension() {
         let elapsed = instructions - dimensionSynced
         if elapsed > 0 {
-            bus.dimension!.advance(nanoseconds: elapsed * Self.nanosecondsPerInstruction)
+            let worked = bus.dimension!.advance(nanoseconds: elapsed * Self.nanosecondsPerInstruction)
             dimensionSynced = instructions
+            // The host waited and the board had nothing to do either: the machine rested.
+            if worked == 0 { restInstructions += skippedSinceSync }
+            skippedSinceSync = 0
+            bus.dimensionIdle = bus.dimension!.idle
         }
         bus.syncSlotInterrupt()
+    }
+
+    /// How many instructions the host may run before the board has to catch up: few
+    /// while its i860 works, so that the two keep step; while it idles, up to its next
+    /// retrace signal, as nothing else can wake it but a write that ends the batch.
+    private func dimensionBatchLimit() -> Int {
+        guard bus.dimensionIdle else { return Self.dimensionBatch }
+        return max(Self.dimensionBatch, bus.dimension!.nanosecondsToRetrace / Self.nanosecondsPerInstruction)
     }
 
     /// Instructions counted in `instructions` that were passed over instead of executed,
     /// while the guest sat in an idle loop.
     private(set) var idleInstructions = 0
+    /// Those of `idleInstructions` during which nothing else in the machine worked
+    /// either: time a host that runs the machine as fast as it can may sleep through.
+    /// A NeXTdimension board's i860 often works while the host's processor waits for it.
+    private(set) var restInstructions = 0
     // A device access ended the last batch: the next instruction runs on its own.
     private var singleNext = false
     // Instructions run since the last memory write, device access or mode change, and how
@@ -976,7 +1015,7 @@ final class NeXTMachine {
             let writes = bus.memoryWrites
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
             if hasDimension { syncDimension() }
-            let level = bus.interruptLevel
+            let level = bus.pendingInterruptLevel()
             // The library accepts a level-7 request regardless of SR's mask. Present
             // it only on a transition to 7, not repeatedly while the line stays high.
             if level != 0 && (level != 7 || previousInterruptLevel != 7) {
@@ -986,8 +1025,8 @@ final class NeXTMachine {
             if cpu.isStopped { break }
 
             // Up to and including the tick that runs the next device event.
-            var batch = min(remaining, bus.quietInstructions + 1)
-            if hasDimension { batch = min(batch, Self.dimensionBatch) }
+            var batch = min(remaining, bus.quietInstructionCount() + 1)
+            if hasDimension { batch = min(batch, dimensionBatchLimit()) }
             // Pointer movement goes out at a set instruction count.
             if motion.dx != 0 || motion.dy != 0 { batch = min(batch, max(1, motionDue - instructions)) }
             if skippingIdle && cleanRun < cleanNeeded { batch = min(batch, cleanNeeded - cleanRun) }
@@ -1013,6 +1052,7 @@ final class NeXTMachine {
                     try bus.advance(instructions: skipped)
                     instructions += skipped
                     idleInstructions += skipped
+                    if hasDimension { skippedSinceSync += skipped } else { restInstructions += skipped }
                     remaining -= skipped
                 case .unfinished where limit < Self.longestIdleLoop:
                     break // A device event came first; look again after it.

@@ -240,7 +240,7 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
 }
 
 @Test func boardKeepsTimeWithTheHost() throws {
-    var board = Dimension(rom: boardROM([branch(-1), nop]))
+    let board = Dimension(rom: boardROM([branch(-1), nop]))
     // 33 instructions a microsecond; the display blanks every 1/68 s for half that time.
     board.advance(nanoseconds: 999_000)
     #expect(board.board.csr0 == 0x02)
