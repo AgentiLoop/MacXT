@@ -247,8 +247,9 @@ Bundle/make-app.sh        # .build/MacXT.app
 MacXT is created by Todd Bruss. Its code is based on reading Motorola's processor
 manuals and NeXT's hardware manuals.
 
-MacXT was inspired by, and owes a great deal to, [Previous](http://previous.alternative-system.com), the NeXT
-emulator written by Andreas Grabher, Simon Schubiger and Gilles Fétis.
+MacXT was inspired by, and owes a great deal to,
+[Previous](http://previous.alternative-system.com), the NeXT emulator written by Andreas
+Grabher, Simon Schubiger and Gilles Fétis.
 
 Two parts of MacXT are ports of Previous's code to Swift, under its license:
 
@@ -260,10 +261,10 @@ Two parts of MacXT are ports of Previous's code to Swift, under its license:
 
 The rest is MacXT's own code; a comparison of the two sources found no lines of
 Previous in it. Where the NeXT manuals left gaps in how the hardware behaves, the
-source of Previous was our reference: the memory
-map and the board's registers, the clock chip, the keyboard, mouse and sound interface,
-the serial and printer ports, SCSI and its DMA, the floppy and optical drives, Ethernet,
-the turbo boards' controllers and the NeXTdimension board's memory and devices. Without
+source of Previous was our reference, in parts of: the memory map and the board's
+registers, the clock chip, the keyboard, mouse and sound interface, the serial and
+printer ports, SCSI and its DMA, the floppy and optical drives, Ethernet, the turbo
+boards' controllers and the NeXTdimension board's memory and devices. Without
 that work MacXT would not exist in this form. [NOTICE](NOTICE) lists it file by file.
 
 ### License
