@@ -75,6 +75,13 @@ struct BoardRegisters {
         }
     }
 
+    /// The NextBus slots' interrupt request (INT_REMOTE, level 5), as a board's NBIC
+    /// drives it (Previous nd_nbic.cpp nd_nbic_interrupt).
+    var remoteInterrupt: Bool {
+        get { interruptStatus & 0x0001_0000 != 0 }
+        set { if newValue { interruptStatus |= 0x0001_0000 } else { interruptStatus &= ~0x0001_0000 } }
+    }
+
     // Previous sysReg.c/sysReg.h; NetBSD next68k/include/cpu.h interrupt layout.
     var interruptLevel: Int {
         let pending = interruptStatus & interruptMask

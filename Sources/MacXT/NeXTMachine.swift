@@ -9,7 +9,7 @@ enum CPUModel: String, CaseIterable, Identifiable {
 /// The board a 68040 runs on; the other CPUs always use the cube's monochrome board.
 /// Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor, each with and without
 /// bTurbo. The turbo boards need a turbo ROM (Rev 3.x). There is no color cube: a cube
-/// gets color from a NeXTdimension board, which is not modeled.
+/// gets color from a NeXTdimension board in a NextBus slot (`NeXTBus.dimension`).
 enum MachineType: String, CaseIterable, Identifiable {
     case cube = "NeXTcube", colorStation = "NeXTstation Color"
     case cubeTurbo = "NeXTcube Turbo", colorStationTurbo = "NeXTstation Turbo Color"
@@ -33,6 +33,7 @@ struct NeXTBusError: M68KAccessFault, Equatable {
 enum MachineError: Error, CustomStringConvertible {
     case invalidROM(Int)
     case needs68040
+    case needsCube
     case unmapped(UInt32, write: Bool)
     case readOnly(UInt32)
 
@@ -40,6 +41,7 @@ enum MachineError: Error, CustomStringConvertible {
         switch self {
         case .invalidROM(let size): return "Expected a 64 or 128 KiB ROM; received \(size) bytes."
         case .needs68040: return "Color and turbo machines need the 68040."
+        case .needsCube: return "A NeXTdimension board needs a NeXTcube with a 68040."
         case .unmapped(let address, let write):
             return String(format: "Unimplemented %@ at $%08X", write ? "write" : "read", address)
         case .readOnly(let address): return String(format: "ROM write at $%08X", address)
@@ -83,8 +85,44 @@ struct NeXTBus: M68KBus {
     // CPU-board slot registers (src/nbic.c 255–280). Interrupt status stays clear:
     // no NextBus board is modeled (src/NextBus.cpp 178–186).
     private var nbicInterruptMask: UInt8 = 0
+    /// The NeXTdimension board in slot 2, if one is installed: slot space $F2000000 and
+    /// board space $20000000 (Previous src/NextBus.cpp, dimension.cpp 67–135).
+    var dimension: Dimension?
 
     var interruptLevel: Int { board.interruptLevel }
+
+    /// Brings the slots' interrupt request to the host up to date with the board.
+    mutating func syncSlotInterrupt() {
+        guard let dimension else { return }
+        board.remoteInterrupt = dimension.board.hostInterrupt
+    }
+
+    /// The board's own address for a host address in its slot or board space.
+    @inline(__always) private func dimensionAddress(_ address: UInt32) -> UInt32? {
+        guard dimension != nil else { return nil }
+        if address >> 28 == 2 { return address | 0xF000_0000 }
+        if address >> 24 == 0xF2 { return address | 0x0F00_0000 }
+        return nil
+    }
+
+    /// The last 24 bytes of slot space are the board's NBIC registers; a host access to
+    /// anything but the board's memory may change what it requests of either processor.
+    @inline(__always) private mutating func dimensionRegister(_ address: UInt32) -> Bool {
+        if address >= 0xFF00_0000 { needsAttention = true }
+        return address >= 0xFFFF_FFE8
+    }
+
+
+    private mutating func dimensionReadByte(_ address: UInt32, host: UInt32) throws -> UInt8 {
+        guard dimensionRegister(address) else { return dimension!.board.readByte(at: address) }
+        guard let value = dimension!.board.nbicRead(address) else { throw NeXTBusError(address: host, write: false) }
+        return value
+    }
+
+    private mutating func dimensionWriteByte(_ value: UInt8, _ address: UInt32, host: UInt32) throws {
+        guard dimensionRegister(address) else { return dimension!.board.writeByte(value, at: address) }
+        guard dimension!.board.nbicWrite(value, address) else { throw NeXTBusError(address: host, write: true) }
+    }
 
     /// Set by every access that is not to ROM, RAM or video memory: the only accesses
     /// that can change which interrupt is pending. See `M68KBus`.
@@ -184,11 +222,16 @@ struct NeXTBus: M68KBus {
 
     /// `scsiTargets` maps SCSI IDs 0–6 to attached devices. `turbo` makes the machine its
     /// turbo counterpart: a NeXTcube Turbo or a NeXTstation Turbo Color.
+    /// `dimensionROM` installs a NeXTdimension board with that EEPROM image in slot 2.
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
-         scsiTargets: [Int: SCSITarget] = [:]) throws {
+         scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil) throws {
         let turbo = requested || machine.isTurbo
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
+        if let dimensionROM {
+            guard !machine.isColor, model == .m68040 else { throw MachineError.needsCube }
+            dimension = Dimension(rom: dimensionROM)
+        }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         self.rom = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
         color = machine.isColor
@@ -287,6 +330,7 @@ struct NeXTBus: M68KBus {
         if (Self.ramBase..<ramEnd).contains(address) { return ram[Int(address - Self.ramBase)] }
         if videoRange.contains(address) { return video[Int(address & videoMask)] }
         if hasWriteFunctions, let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
+        if let slot = dimensionAddress(address) { return try dimensionReadByte(slot, host: address) }
         try touchDevice()
         let device = deviceAddress(address)
         if board.contains(device) { return try board.readByte(at: device) }
@@ -317,6 +361,9 @@ struct NeXTBus: M68KBus {
             let offset = Int(address & videoMask)
             if offset < video.count - 1 { return UInt16(video[offset]) << 8 | UInt16(video[offset + 1]) }
         }
+        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
+            return dimension!.board.readWord(at: slot)
+        }
         return try UInt16(readByte(at: address)) << 8 | UInt16(readByte(at: address &+ 1))
     }
 
@@ -332,6 +379,10 @@ struct NeXTBus: M68KBus {
                 return UInt32(video[offset]) << 24 | UInt32(video[offset + 1]) << 16
                     | UInt32(video[offset + 2]) << 8 | UInt32(video[offset + 3])
             }
+        }
+        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
+            let value = dimension!.board.readLong(at: slot)
+            return value
         }
         // DMA controller registers support only aligned long accesses.
         if let value = board.readDMALong(at: deviceAddress(address)) {
@@ -359,6 +410,11 @@ struct NeXTBus: M68KBus {
         if hasWriteFunctions, let alias = writeFunction(at: address) {
             let old = try readByte(at: alias.target)
             try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
+            return
+        }
+        if let slot = dimensionAddress(address) {
+            try dimensionWriteByte(value, slot, host: address)
+            memoryWrites &+= 1
             return
         }
         try touchDevice()
@@ -401,6 +457,11 @@ struct NeXTBus: M68KBus {
                 return
             }
         }
+        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
+            dimension!.board.writeWord(value, at: slot)
+            memoryWrites &+= 1
+            return
+        }
         try writeByte(UInt8(truncatingIfNeeded: value >> 8), at: address)
         try writeByte(UInt8(truncatingIfNeeded: value), at: address &+ 1)
     }
@@ -426,6 +487,11 @@ struct NeXTBus: M68KBus {
                 videoWrites &+= 1
                 return
             }
+        }
+        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
+            dimension!.board.writeLong(value, at: slot)
+            memoryWrites &+= 1
+            return
         }
         let device = deviceAddress(address)
         // The registers written as one long are all in the device banks.
@@ -653,9 +719,11 @@ final class NeXTMachine {
     }
 
     init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
-         scsiTargets: [Int: SCSITarget] = [:]) throws {
+         scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil) throws {
         self.model = model
-        bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, scsiTargets: scsiTargets)
+        bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, scsiTargets: scsiTargets,
+                          dimensionROM: dimensionROM)
+        hasDimension = bus.dimension != nil
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
     }
@@ -667,8 +735,28 @@ final class NeXTMachine {
         inputQueue.removeAll()
         motion = (0, 0)
         motionDue = 0
+        dimensionSynced = 0
+        bus.dimension?.reset()
         bus.resetDevices()
         try cpu.reset(memory: &bus)
+    }
+
+    // A NeXTdimension board runs its i860 for the time each batch of 68k instructions
+    // took, so the batches are kept short: this many instructions, 82 µs of machine time.
+    private let hasDimension: Bool
+    private var dimensionSynced = 0
+    private static let dimensionBatch = 512
+    private static let nanosecondsPerInstruction = NeXTBus.clocksPerInstruction * 1000 / NeXTBus.clocksPerMicrosecond
+
+    /// Lets the board catch up with the instructions run since the last call, and its
+    /// interrupt request reach the host.
+    private func syncDimension() {
+        let elapsed = instructions - dimensionSynced
+        if elapsed > 0 {
+            bus.dimension!.advance(nanoseconds: elapsed * Self.nanosecondsPerInstruction)
+            dimensionSynced = instructions
+        }
+        bus.syncSlotInterrupt()
     }
 
     /// Instructions counted in `instructions` that were passed over instead of executed,
@@ -697,6 +785,7 @@ final class NeXTMachine {
         while remaining > 0 {
             let writes = bus.memoryWrites
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
+            if hasDimension { syncDimension() }
             let level = bus.interruptLevel
             // The library accepts a level-7 request regardless of SR's mask. Present
             // it only on a transition to 7, not repeatedly while the line stays high.
@@ -708,6 +797,7 @@ final class NeXTMachine {
 
             // Up to and including the tick that runs the next device event.
             var batch = min(remaining, bus.quietInstructions + 1)
+            if hasDimension { batch = min(batch, Self.dimensionBatch) }
             // Pointer movement goes out at a set instruction count.
             if motion.dx != 0 || motion.dy != 0 { batch = min(batch, max(1, motionDue - instructions)) }
             if skippingIdle && cleanRun < cleanNeeded { batch = min(batch, cleanNeeded - cleanRun) }
@@ -747,6 +837,7 @@ final class NeXTMachine {
             let clean = done == batch && !singleNext && !bus.needsAttention && bus.memoryWrites == writes
             cleanRun = clean ? cleanRun + done : 0
         }
+        if hasDimension { syncDimension() }
     }
 
     /// The reference for `run`: one instruction, one device tick and one look at the
@@ -754,6 +845,7 @@ final class NeXTMachine {
     func runStepwise(instructions limit: Int) throws {
         for _ in 0..<max(0, limit) {
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
+            if hasDimension { syncDimension() }
             let level = bus.interruptLevel
             if level != 0 && (level != 7 || previousInterruptLevel != 7) {
                 try cpu.interrupt(level: level, memory: &bus)
@@ -764,6 +856,7 @@ final class NeXTMachine {
             instructions += 1
             try bus.tick()
         }
+        if hasDimension { syncDimension() }
     }
 
     /// Runs up to `count` instructions as one batch and brings the devices up to date.
