@@ -125,3 +125,17 @@ private func temporaryFile(_ data: Data) throws -> URL {
     session.insert(disk, in: .floppy)
     #expect(session.floppyURL == disk && !session.floppyLocked)
 }
+
+@MainActor @Test func sessionPutsTheMachineOnTheNetworkUnlessToldNotTo() throws {
+    let rom = try temporaryFile(powerDownROM())
+    defer { try? FileManager.default.removeItem(at: rom) }
+    let session = EmulatorSession()
+    #expect(session.networkOn)
+    session.romURL = rom
+    session.start()
+    #expect(session.hasMachine && session.hasNetwork)
+    session.networkOn = false
+    #expect(session.hasNetwork) // the running machine keeps what it was started with
+    session.start()
+    #expect(session.hasMachine && !session.hasNetwork)
+}

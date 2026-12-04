@@ -1,10 +1,27 @@
-/// Non-Turbo MB8795 Ethernet controller registers at $02006000–$0200600F, with no network
-/// attached. Decode mask $1F01F, so the block repeats every $20 bytes through $02006FFF.
+/// What an Ethernet controller is plugged into. The controller calls both from the
+/// emulation thread.
+protocol NetworkAttachment: AnyObject, Sendable {
+    /// A frame the machine has sent, without its checksum.
+    func transmit(_ frame: [UInt8])
+    /// The next frame for the machine, if one is waiting.
+    func receive() -> [UInt8]?
+}
+
+/// Non-Turbo MB8795 Ethernet controller registers at $02006000–$0200600F. Decode mask
+/// $1F01F, so the block repeats every $20 bytes through $02006FFF.
 /// Not verified against NeXT hardware documentation.
-/// No network is attached. Out of reset, `io` moves frames
-/// by DMA: with loopback enabled a transmitted frame is received again, otherwise the
-/// transmission fails with 16 collisions.
+/// Out of reset, `io` moves frames by DMA: with loopback enabled a transmitted frame is
+/// received again; with a `network` attached and selected, frames go to it and come from
+/// it; otherwise the transmission fails with 16 collisions.
 struct Ethernet {
+    /// Where a transmitted frame goes. A thin-wire transceiver hears its own frames, a
+    /// twisted-pair one does not.
+    enum Link { case disconnected, loopback, thinWire, twistedPair }
+
+    /// The network on the board's connector: twisted pair on the 68040 boards, thin wire
+    /// on the 68030 board, which has no other.
+    var network: (any NetworkAttachment)?
+
     // Interrupt status bits.
     static let receiveInterrupt: UInt32 = 0x0000_0200
     static let transmitInterrupt: UInt32 = 0x0000_0400
@@ -68,7 +85,8 @@ struct Ethernet {
             switch register {
             case 0x2:
                 if transmitMode & 0x06 == 0 { throw NeXTBusError(address: address, write: false) }
-            case 0x6: return (inReset ? 0x80 : 0) | (transmitMode & 0x04 != 0 ? 0x40 : 0)
+            // Bit $40: twisted pair selected with nothing on it.
+            case 0x6: return (inReset ? 0x80 : 0) | (transmitMode & 0x04 != 0 && network == nil ? 0x40 : 0)
             case 0x7: return savedNibble & 0x0F
             case 0xE, 0xF: return 0
             default: break
@@ -108,14 +126,30 @@ struct Ethernet {
         checkInterrupts(&interrupts)
     }
 
-    /// One pass of frame I/O. `loopback` is the board's loopback state; any other
-    /// state is disconnected here. Returns microseconds until the next pass (500, or 40
-    /// while receiving), or nil while the controller is held in reset.
-    mutating func io(loopback bmapLoopback: Bool, dma: inout DMAController, ram: inout [UInt8],
+    /// The link as the registers select it. Non-turbo boards loop back unless bit $02
+    /// of the transmit mode is set; the 68040 ones choose the twisted-pair transceiver
+    /// through the board (`twistedPair`), and with it there is no loopback. Turbo boards
+    /// loop back when bit $02 is set and choose twisted pair with bit $04.
+    func link(twistedPair: Bool, thinWireOnly: Bool) -> Link {
+        if turbo {
+            if transmitMode & 0x02 != 0 { return .loopback }
+            return transmitMode & 0x04 != 0 && network != nil ? .twistedPair : .disconnected
+        }
+        if twistedPair && !thinWireOnly { return network != nil ? .twistedPair : .disconnected }
+        if transmitMode & 0x02 == 0 { return .loopback }
+        return thinWireOnly && network != nil ? .thinWire : .disconnected
+    }
+
+    /// One pass of frame I/O over `link`. Returns microseconds until the next pass (500,
+    /// or 40 while receiving), or nil while the controller is held in reset.
+    mutating func io(link: Link, dma: inout DMAController, ram: inout [UInt8],
                      interrupts: inout UInt32) throws -> Int? {
         guard !inReset else { return nil }
-        // Non-turbo: loopback unless bit $02 of the transmit mode is set. Turbo: loopback when it is.
-        let loopback = turbo ? transmitMode & 0x02 != 0 : bmapLoopback && transmitMode & 0x02 == 0
+        let loopback = link == .loopback
+        // The next frame from the network, once the last has been dealt with.
+        if receivePacket.isEmpty, link == .thinWire || link == .twistedPair {
+            while receivePacket.isEmpty, let frame = network?.receive() { receive(frame) }
+        }
         if receivePosition < receivePacket.count {
             if !receiving {
                 receiveChain = false
@@ -150,7 +184,7 @@ struct Ethernet {
             if transmitMode & 0x80 != 0 && transmitStatus & 0x40 == 0 {
                 _ = dma.ethernetTransmit(into: &transmitBuffer, ram: ram, interrupts: &interrupts)
                 if !transmitBuffer.isEmpty {
-                    if loopback { receive(transmitBuffer) } else { transmitStatus |= 0x02 } // 16 collisions
+                    if link == .disconnected { transmitStatus |= 0x02 } else { send(transmitBuffer, link: link) } // 16 collisions
                     transmitBuffer = []
                     transmitStatus |= 0x80
                 }
@@ -163,7 +197,7 @@ struct Ethernet {
                 if transmitBuffer.count == before && !done {
                     transmitStatus |= 0x08 // underflow
                     transmitBuffer = []
-                } else if !loopback {
+                } else if link == .disconnected {
                     transmitStatus |= 0x02 // 16 collisions: nothing on the wire
                     transmitBuffer = []
                     done = false
@@ -177,12 +211,17 @@ struct Ethernet {
                 }
             }
             if done {
-                receive(transmitBuffer)
+                send(transmitBuffer, link: link)
                 transmitBuffer = []
             }
         }
         checkInterrupts(&interrupts)
         return receiving ? 40 : 500
+    }
+
+    private mutating func send(_ frame: [UInt8], link: Link) {
+        if link == .thinWire || link == .twistedPair { network?.transmit(frame) }
+        if link == .loopback || link == .thinWire { receive(frame) }
     }
 
     private mutating func dropReceivedPacket() {

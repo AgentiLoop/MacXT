@@ -100,6 +100,7 @@ struct MacXTApp: App {
 /// `--cd PATH` (the disc in the CD-ROM drive at the next ID: an image, or a host drive's
 /// device) and `--floppy PATH` (the disk in the floppy drive, written in place; read-only
 /// with `--floppy-locked`) on the command line choose the files and start at once;
+/// `--no-network` leaves the Ethernet connector empty;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
 /// `--screen 1920x1080` gives a turbo machine that screen (Machine > 1920 × 1080 Screen).
@@ -134,6 +135,9 @@ final class EmulatorSession: ObservableObject {
     /// the guest writes to unless `floppyLocked` is set.
     @Published private(set) var floppyURL: URL?
     @Published private(set) var floppyLocked = false
+    /// Machine > Network. On, the next machine started has its Ethernet connector on a
+    /// private network whose gateway is this Mac (`UserNetwork`).
+    @Published var networkOn = true
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn } }
     /// The EEPROM image of a NeXTdimension board; with it the board is in slot 2.
@@ -153,6 +157,9 @@ final class EmulatorSession: ObservableObject {
     let renderer: MetalDisplay?
     private var emulator: Emulator?
     private var player: SoundPlayer?
+    private var network: UserNetwork?
+    /// True while the running machine is on the network.
+    var hasNetwork: Bool { network != nil }
     private var seenEjections: [NeXTMachine.Drive: Int] = [:]
     private var mediaNotice: String?
     private var shownFrame = -1
@@ -191,6 +198,7 @@ final class EmulatorSession: ObservableObject {
         floppyURL = path(after: "--floppy")
         floppyLocked = arguments.contains("--floppy-locked")
         soundOn = !arguments.contains("--no-sound")
+        networkOn = !arguments.contains("--no-network")
         dimensionURL = path(after: "--dimension")
         machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
@@ -303,6 +311,8 @@ final class EmulatorSession: ObservableObject {
         emulator = nil
         player?.stop()
         player = nil
+        network?.stop()
+        network = nil
         running = false
         hasMachine = false
         hasCDDrive = false
@@ -323,6 +333,10 @@ final class EmulatorSession: ObservableObject {
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
                                           floppyDrive: true)
             if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
+            if networkOn {
+                network = UserNetwork()
+                machine.bus.network = network
+            }
             color = machine.bus.color
             turbo = machine.bus.turbo
             screenSize = machine.bus.screen
@@ -426,6 +440,8 @@ struct MenuCommands: Commands {
             }
             .disabled(session?.dimensionURL == nil)
             Toggle("CD-ROM Drive", isOn: Binding(get: { session?.cdDrive ?? true }, set: { session?.cdDrive = $0 }))
+                .disabled(session == nil)
+            Toggle("Network", isOn: Binding(get: { session?.networkOn ?? true }, set: { session?.networkOn = $0 }))
                 .disabled(session == nil)
             Toggle("Sound", isOn: Binding(get: { session?.soundOn ?? true }, set: { session?.soundOn = $0 }))
                 .disabled(session == nil)

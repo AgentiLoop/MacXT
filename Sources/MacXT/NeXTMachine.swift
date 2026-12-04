@@ -299,6 +299,13 @@ struct NeXTBus: M68KBus {
         set { board[scsiTarget: id] = newValue }
     }
 
+    /// The network on the Ethernet connector: twisted pair on the 68040 boards, thin wire
+    /// on the 68030 board. Nil leaves the connector empty.
+    var network: (any NetworkAttachment)? {
+        get { board.network }
+        set { board.network = newValue }
+    }
+
     /// Whether the floppy drive holds a disk; nil without a drive.
     var floppyHasMedia: Bool? { board.floppyHasMedia }
 

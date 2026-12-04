@@ -276,8 +276,8 @@ struct BoardRegisters {
         default:
             let offset = Int((address & 0x7FFF_FFFF) - 0x020C_0000)
             // DATA_RW: heartbeat (bit 29) high and ILBC (bit 28) low with no twisted-pair
-            // Ethernet connection.
-            return offset == 0x34 ? (bmap[offset] & ~0x30) | 0x20 : bmap[offset]
+            // Ethernet connection, the other way round with one.
+            return offset == 0x34 ? (bmap[offset] & ~0x30) | (ethernet.network != nil ? 0x10 : 0x20) : bmap[offset]
         }
     }
 
@@ -633,11 +633,16 @@ struct BoardRegisters {
         hardclock.advance(now: microseconds, interrupts: &interruptStatus)
     }
 
+    /// The network on the Ethernet connector, if any; see `Ethernet.network`.
+    var network: (any NetworkAttachment)? {
+        get { ethernet.network }
+        set { ethernet.network = newValue }
+    }
+
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
-        // Loopback unless the transmit mode disables it or, on BMAP boards, the
-        // twisted-pair transceiver is selected; no external network exists.
-        let loopback = !(model == .m68040 && twistedPairSelected)
-        return try ethernet.io(loopback: loopback, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        // Only the BMAP boards have a twisted-pair transceiver to select.
+        let link = ethernet.link(twistedPair: twistedPairSelected, thinWireOnly: model != .m68040)
+        return try ethernet.io(link: link, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
     private mutating func resetFloppy() {
