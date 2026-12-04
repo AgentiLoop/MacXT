@@ -60,6 +60,8 @@ struct BoardRegisters {
     private var floppyPerpendicularPending = false
     private var interruptStatus: UInt32 = 0
     private var dsp: DSP56001
+    /// Not hardware: see `ATCFrameCounts`.
+    var atcFrameCounts = ATCFrameCounts()
     // Boards other than the original 68030 one switch the DSP memory with SCR2 bit $20;
     // that one enables it while the DSP is out of reset.
     private var dspMemoryFollowsSCR2: Bool { model == .m68040 }
@@ -453,6 +455,7 @@ struct BoardRegisters {
                 let changed = UInt32((systemControl2[0] ^ value) & 3)
                 interruptStatus = (interruptStatus & ~changed) | (UInt32(value) & changed)
                 if (systemControl2[0] ^ value) & 0x80 != 0 {
+                    atcFrameCounts.restart()
                     if value & 0x80 != 0 {
                         dsp.start(mode: UInt32(~(value >> 3)) & 3)
                         if !dspMemoryFollowsSCR2 { dsp.memoryEnabled = true }
@@ -553,7 +556,10 @@ struct BoardRegisters {
         let toDSP = dsp.dmaDirection == 2
         let outgoing = toDSP ? 0 : dsp.readHost(register)
         let (incoming, blockEnd) = dma.dspByte(outgoing, toMemory: !toDSP, ram: &ram, interrupts: &interruptStatus)
-        if toDSP { dsp.writeHost(incoming, register: register) }
+        if toDSP {
+            let words = dsp.dmaMode == 2 && systemControl2[0] & 0x20 == 0
+            dsp.writeHost(atcFrameCounts.pass(incoming, sixteenBitWords: words), register: register)
+        }
         // SCR2 bit $40: IRQB to the DSP at the end of each DMA block.
         if blockEnd && systemControl2[0] & 0x40 != 0 { dsp.setInterrupt(DSP56001.intIRQB, true) }
     }
@@ -770,6 +776,7 @@ struct BoardRegisters {
         twistedPairSelected = false
         interruptMask = 0
         dsp.reset()
+        atcFrameCounts.restart()
         dsp.memoryEnabled = dspMemoryFollowsSCR2 && dspMemoryEnabledBySCR2
     }
 }

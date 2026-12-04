@@ -331,6 +331,12 @@ struct NeXTBus: M68KBus {
     /// True while the guest's sound output is running.
     var soundOutputActive: Bool { board.soundOutputActive }
 
+    /// The ATC frame count compatibility filter (not hardware): see `ATCFrameCounts`.
+    var atcFrameCountsEnabled: Bool {
+        get { board.atcFrameCounts.enabled }
+        set { board.atcFrameCounts.enabled = newValue }
+    }
+
     mutating func resetDevices() {
         if !deviceTimeExact {
             resetDeferred = true
