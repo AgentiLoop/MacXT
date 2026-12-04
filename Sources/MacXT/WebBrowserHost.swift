@@ -21,6 +21,7 @@ import WebKit
 ///   K  down (8), character set (8: 0 ASCII, 1 symbols), character (16), flags (16:
 ///      1 shift, 2 control, 4 alternate, 8 command)
 ///   P  name length (16), name, size (32), data: a file for the page (size $FFFFFFFF: none)
+///   T  text smoothing (8): percent of WebKit's antialiasing kept, 100 all, 0 none
 /// To the machine:
 ///   r  x, y, width, height (16), encoding (8: 0 as is, 1 run-length by pixels, or
 ///      for two-bit gray by bytes, 2 run-length by four pixels), length (32), data
@@ -96,6 +97,39 @@ struct WebFrameEncoder {
                     func nibble(_ value: Int) -> Int { min(15, (value * 15 + threshold * 16 + 8) / 255) }
                     output[row + x * 2] = UInt8(nibble(r) << 4 | nibble(g))
                     output[row + x * 2 + 1] = UInt8(nibble(b) << 4 | 0x0F)
+                }
+            }
+        }
+        return output
+    }
+
+    /// The picture with only `smoothing` percent (0–99) of its antialiasing: each color
+    /// of a pixel goes the rest of the way to whichever is nearer of the darkest and the
+    /// lightest of it among the pixel and its eight neighbours, so the gray edges of
+    /// letters turn into their ink or their paper.
+    static func sharpened(_ rgba: [UInt8], width: Int, height: Int, smoothing: Int) -> [UInt8] {
+        let pull = 100 - smoothing
+        var output = rgba
+        rgba.withUnsafeBufferPointer { input in
+            output.withUnsafeMutableBufferPointer { output in
+                for y in 0..<height {
+                    let rows = max(0, y - 1)...min(height - 1, y + 1)
+                    for x in 0..<width {
+                        let columns = max(0, x - 1)...min(width - 1, x + 1)
+                        for channel in 0..<3 {
+                            var low = 255, high = 0
+                            for ny in rows {
+                                for nx in columns {
+                                    let value = Int(input[(ny * width + nx) * 4 + channel])
+                                    low = min(low, value)
+                                    high = max(high, value)
+                                }
+                            }
+                            let index = (y * width + x) * 4 + channel, value = Int(input[index])
+                            let target = value - low < high - value ? low : high
+                            output[index] = UInt8(value + (target - value) * pull / 100)
+                        }
+                    }
                 }
             }
         }
@@ -490,6 +524,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
     @MainActor private var inFlight = false
     @MainActor private var quietFrames = 0
     @MainActor private var pointer = (x: 0, y: 0)
+    @MainActor private var smoothing = 100
 
     init() {}
 
@@ -520,6 +555,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
         case UInt8(ascii: "H"): return 6
         case UInt8(ascii: "S"), UInt8(ascii: "W"): return 5
         case UInt8(ascii: "B"), UInt8(ascii: "F"), UInt8(ascii: "R"), UInt8(ascii: "X"), UInt8(ascii: "A"): return 1
+        case UInt8(ascii: "T"): return 2
         case UInt8(ascii: "M"): return 7
         case UInt8(ascii: "K"): return 7
         case UInt8(ascii: "U"): return data.count >= 3 ? 3 + word(data, 1) : nil
@@ -585,8 +621,11 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
         // A page that has not changed for a second is looked at ten times a second.
         if quietFrames > 60, quietFrames % 6 != 0 { quietFrames += 1; return }
         page.snapshot { [weak self] rgba in
-            guard let self, let rgba, var encoder = self.encoder, !self.inFlight,
+            guard let self, var rgba, var encoder = self.encoder, !self.inFlight,
                   rgba.count == encoder.width * encoder.height * 4 else { return }
+            if self.smoothing < 100 {
+                rgba = WebFrameEncoder.sharpened(rgba, width: encoder.width, height: encoder.height, smoothing: self.smoothing)
+            }
             let update = rgba.withUnsafeBufferPointer { encoder.update(to: encoder.converted($0)) }
             self.encoder = encoder
             guard !update.isEmpty else { self.quietFrames += 1; return }
@@ -611,6 +650,8 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             let width = max(64, min(2048, Self.word(message, 1))), height = max(64, min(2048, Self.word(message, 3)))
             page.resize(width: width, height: height)
             encoder = WebFrameEncoder(width: width, height: height, depth: old.depth)
+        case UInt8(ascii: "T"):
+            smoothing = min(100, Int(message[1]))
         case UInt8(ascii: "U"): page?.go(to: String(decoding: message[3...], as: UTF8.self))
         case UInt8(ascii: "B"): page?.view.goBack()
         case UInt8(ascii: "F"): page?.view.goForward()

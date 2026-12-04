@@ -213,3 +213,33 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     }
     #expect(scrolled)
 }
+
+@Test func webTextSmoothingIsTakenAwayInPart() {
+    #expect(WebBrowserService.messageLength(Array("T".utf8)) == 2)
+    // Black, a gray between, white: the gray goes to the nearer of black and white of
+    // its neighbours (white) by the part of the smoothing taken away; the ends stay.
+    let edge = picture(width: 3, height: 1) { x, _ in [(0, 0, 0), (128, 128, 128), (255, 255, 255)][x] }
+    func middle(_ smoothing: Int) -> UInt8 { WebFrameEncoder.sharpened(edge, width: 3, height: 1, smoothing: smoothing)[4] }
+    #expect(middle(100) == 128 && middle(99) == 129 && middle(50) == 191 && middle(0) == 255)
+    let none = WebFrameEncoder.sharpened(edge, width: 3, height: 1, smoothing: 0)
+    #expect(Array(none[0..<3]) == [0, 0, 0] && Array(none[8..<11]) == [255, 255, 255])
+}
+
+@MainActor @Test func webTextLosesItsSmoothing() async throws {
+    guard !NSScreen.screens.isEmpty else { return }
+    let page = WebPage(width: 300, height: 80)
+    defer { page.close() }
+    let html = "<body style='margin:4px;font:24px Helvetica'>Smoothing Wg</body>"
+    page.go(to: "data:text/html," + html.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)
+    func shot() async -> [UInt8]? { await withCheckedContinuation { done in page.snapshot { done.resume(returning: $0) } } }
+    /// The pixels of the text that are neither its ink nor its paper.
+    func edges(_ rgba: [UInt8]) -> Int { stride(from: 0, to: rgba.count, by: 4).filter { rgba[$0] > 40 && rgba[$0] < 215 }.count }
+    var rgba: [UInt8] = []
+    for _ in 0..<100 where edges(rgba) == 0 {
+        try await Task.sleep(nanoseconds: 50_000_000)
+        rgba = await shot() ?? []
+    }
+    let counts = [100, 50, 0].map { edges($0 == 100 ? rgba : WebFrameEncoder.sharpened(rgba, width: 300, height: 80, smoothing: $0)) }
+    print("WEB SMOOTHING gray pixels at 100, 50, 0 percent: \(counts)")
+    #expect(counts[0] > 100 && counts[1] < counts[0] && counts[2] * 10 < counts[0])
+}

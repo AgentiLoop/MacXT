@@ -8,6 +8,8 @@ Type an address or some words to search for in the field and press Return.
 Click and type in the page as usual. The arrow keys and the Up and Down
 buttons scroll. Files the page downloads are saved in ~/Downloads; when a
 page asks for a file to upload, an Open panel lets you choose it.
+Text Smoothing in the menu sets how much of the Mac's antialiasing of text
+is kept, from 100% to Off.
 
 The Source folder has what it is built from, with the Developer tools:
     cc -O -sectcreate __ICON __header WebBrowser.iconheader \

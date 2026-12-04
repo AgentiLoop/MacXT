@@ -44,6 +44,7 @@
     id backButton, forwardButton, reloadButton, upButton, downButton;
     int sock;
     BOOL color;
+    int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
     BOOL deep;                  /* eight bits a color component (NeXTdimension) */
     int pageWidth, pageHeight;
     unsigned char *input;
@@ -66,6 +67,8 @@
 - finishDownload;
 - layout;
 - about:sender;
+- smooth:sender;
+- sendSmoothing;
 @end
 
 static void word(unsigned char *p, int value)
@@ -233,6 +236,22 @@ static void socketReady(int fd, void *userData)
         "WebBrowser for NeXTSTEP 3.3 under MacXT, by Todd Bruss. Pages are rendered on the Mac by WebKit.",
         "OK", NULL, NULL);
     return self;
+}
+
+/* Text Smoothing: an item's tag is the percent of it kept, 0 for Off. */
+- sendSmoothing
+{
+    unsigned char m[2];
+
+    m[0] = 'T';
+    m[1] = smoothing;
+    return sock < 0 ? self : [self sendBytes:m length:2];
+}
+
+- smooth:sender
+{
+    smoothing = [[sender selectedCell] tag];
+    return [self sendSmoothing];
 }
 
 - back:sender { return [self sendLetter:'B']; }
@@ -549,6 +568,7 @@ static void socketReady(int fd, void *userData)
     setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof on);
     DPSAddFD(sock, socketReady, (void *)self, NX_BASETHRESHOLD);
     [self sendSize:'H'];
+    if (smoothing != 100) [self sendSmoothing];
     [self status:"Connected to the Mac."];
     return self;
 }
@@ -595,7 +615,10 @@ static void socketReady(int fd, void *userData)
 {
     id menu = [[Menu alloc] initTitle:"WebBrowser"];
     id edit = [[Menu alloc] initTitle:"Edit"];
+    id smooth = [[Menu alloc] initTitle:"Text Smoothing"];
+    static const char *const percents[] = {"100%", "75%", "50%", "25%", "Off"};
     id item;
+    int i;
 
     [edit addItem:"Cut" action:@selector(cut:) keyEquivalent:'x'];
     [edit addItem:"Copy" action:@selector(copy:) keyEquivalent:'c'];
@@ -604,6 +627,11 @@ static void socketReady(int fd, void *userData)
     [[menu addItem:"Info..." action:@selector(about:) keyEquivalent:0] setTarget:self];
     item = [menu addItem:"Edit" action:@selector(submenuAction:) keyEquivalent:0];
     [menu setSubmenu:edit forItem:item];
+    for (i = 0; i < 5; i++)
+        [[[smooth addItem:percents[i] action:@selector(smooth:) keyEquivalent:0] setTarget:self] setTag:100 - 25 * i];
+    [smooth sizeToFit];
+    item = [menu addItem:"Text Smoothing" action:@selector(submenuAction:) keyEquivalent:0];
+    [menu setSubmenu:smooth forItem:item];
     [[menu addItem:"Back" action:@selector(back:) keyEquivalent:'['] setTarget:self];
     [[menu addItem:"Forward" action:@selector(forward:) keyEquivalent:']'] setTarget:self];
     [[menu addItem:"Reload" action:@selector(reload:) keyEquivalent:'r'] setTarget:self];
@@ -623,6 +651,7 @@ static void socketReady(int fd, void *userData)
 
     sock = -1;
     file = -1;
+    smoothing = 100;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
     deep = color && NXBPSFromDepth(screen->depth) >= 8;
     [self makeMenu];
