@@ -44,6 +44,7 @@
     id backButton, forwardButton, reloadButton, upButton, downButton;
     int sock;
     BOOL color;
+    BOOL deep;                  /* eight bits a color component (NeXTdimension) */
     int pageWidth, pageHeight;
     unsigned char *input;
     int inputLength, inputCapacity;
@@ -176,7 +177,7 @@ static void socketReady(int fd, void *userData)
     m[0] = letter;
     word(m + 1, pageWidth);
     word(m + 3, pageHeight);
-    m[5] = color ? 12 : 2;
+    m[5] = deep ? 24 : color ? 12 : 2;
     return [self sendBytes:m length:letter == 'H' ? 6 : 5];
 }
 
@@ -283,8 +284,8 @@ static void socketReady(int fd, void *userData)
 - drawRectX:(int)x y:(int)y width:(int)width height:(int)height packed:(int)packed
        data:(const unsigned char *)data length:(int)length
 {
-    int rowBytes = color ? width * 2 : (width + 3) / 4;
-    int unit = !color ? 1 : packed == 2 ? 8 : 2, need = rowBytes * height;
+    int pixelBytes = deep ? 4 : 2, rowBytes = color ? width * pixelBytes : (width + 3) / 4;
+    int unit = !color ? 1 : packed == 2 ? 4 * pixelBytes : pixelBytes, need = rowBytes * height;
     const unsigned char *planes[5];
     NXRect rect;
 
@@ -331,7 +332,9 @@ static void socketReady(int fd, void *userData)
     planes[1] = planes[2] = planes[3] = planes[4] = 0;
     NXSetRect(&rect, x, pageHeight - y - height, width, height);
     [pageView lockFocus];
-    if (color)
+    if (deep)
+        NXDrawBitmap(&rect, width, height, 8, 4, 32, rowBytes, NO, YES, NX_RGBColorSpace, planes);
+    else if (color)
         NXDrawBitmap(&rect, width, height, 4, 4, 16, rowBytes, NO, YES, NX_RGBColorSpace, planes);
     else
         NXDrawBitmap(&rect, width, height, 2, 1, 2, rowBytes, NO, NO, NX_OneIsWhiteColorSpace, planes);
@@ -611,6 +614,7 @@ static void socketReady(int fd, void *userData)
     sock = -1;
     file = -1;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
+    deep = color && NXBPSFromDepth(screen->depth) >= 8;
     [self makeMenu];
     window = [[Window alloc] initContent:&content style:NX_RESIZEBARSTYLE backing:NX_BUFFERED
                               buttonMask:NX_CLOSEBUTTONMASK | NX_MINIATURIZEBUTTONMASK defer:NO];

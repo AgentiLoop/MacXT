@@ -10,7 +10,8 @@ import WebKit
 ///
 /// Messages, each a letter and then its fields, numbers in big-endian order.
 /// From the machine:
-///   H  width, height (16 bits each), depth (8 bits: 2 = two-bit gray, 12 = RGB 4-4-4)
+///   H  width, height (16 bits each), depth (8 bits: 2 = two-bit gray, 12 = RGB 4-4-4,
+///      24 = RGB 8-8-8, sent as 32 bits a pixel with the fourth byte opaque alpha)
 ///   S  width, height: the view's new size
 ///   U  length (16), text: go to this address, or search for these words
 ///   B, F, R, X  back, forward, reload, stop
@@ -35,13 +36,21 @@ enum WebBrowserProtocol {
 
 /// Turns pictures of a page into the messages that change the machine's copy into them.
 struct WebFrameEncoder {
-    enum Depth: UInt8 { case gray = 2, color = 12 }
+    enum Depth: UInt8 { case gray = 2, color = 12, trueColor = 24 }
 
     let width: Int
     let height: Int
     let depth: Depth
     /// The bytes of one row in the machine's format.
-    var rowBytes: Int { depth == .gray ? (width + 3) / 4 : width * 2 }
+    var rowBytes: Int { bytes(width) }
+    /// The bytes of `pixels` pixels of a row (for gray, a multiple of four from its start).
+    func bytes(_ pixels: Int) -> Int {
+        switch depth {
+        case .gray: return (pixels + 3) / 4
+        case .color: return pixels * 2
+        case .trueColor: return pixels * 4
+        }
+    }
     // What the machine shows now, in its format; nil until the first picture.
     private var shown: [UInt8]?
 
@@ -55,11 +64,21 @@ struct WebFrameEncoder {
     // same way, so only what the page changed is sent.
     private static let bayer: [Int] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
-    /// The picture in the machine's format: two bits a pixel with 3 as white, or 16 bits
-    /// with four each of red, green, blue and (opaque) alpha. `rgba` has `width` by
-    /// `height` pixels of four bytes, top row first.
+    /// The picture in the machine's format: two bits a pixel with 3 as white, 16 bits
+    /// with four each of red, green, blue and (opaque) alpha, or 32 bits with eight each.
+    /// `rgba` has `width` by `height` pixels of four bytes, top row first.
     func converted(_ rgba: UnsafeBufferPointer<UInt8>) -> [UInt8] {
         var output = [UInt8](repeating: 0, count: rowBytes * height)
+        if depth == .trueColor {
+            // As it is, without dithering: only the unused byte becomes opaque alpha.
+            for index in stride(from: 0, to: width * height * 4, by: 4) {
+                output[index] = rgba[index]
+                output[index + 1] = rgba[index + 1]
+                output[index + 2] = rgba[index + 2]
+                output[index + 3] = 0xFF
+            }
+            return output
+        }
         for y in 0..<height {
             var input = y * width * 4
             let row = y * rowBytes
@@ -123,7 +142,8 @@ struct WebFrameEncoder {
     /// changed. The picture then counts as shown.
     mutating func update(to picture: [UInt8]) -> [UInt8] {
         let tile = WebBrowserProtocol.tile
-        let units: [(UInt8, Int)] = depth == .gray ? [(1, 1)] : [(1, 2), (2, 8)]
+        // Units of one pixel and of four (gray: of a byte, which is four pixels).
+        let units: [(UInt8, Int)] = depth == .gray ? [(UInt8(1), 1)] : [(UInt8(1), bytes(1)), (UInt8(2), bytes(4))]
         let columns = (width + tile - 1) / tile
         var output: [UInt8] = []
         var y = 0
@@ -134,7 +154,7 @@ struct WebFrameEncoder {
             if let shown {
                 for column in 0..<columns {
                     let x = column * tile, pixels = min(tile, width - x)
-                    let start = depth == .gray ? x / 4 : x * 2, count = depth == .gray ? (pixels + 3) / 4 : pixels * 2
+                    let start = bytes(x), count = bytes(pixels)
                     for row in y..<y + rows where !changed[column] {
                         let offset = row * rowBytes + start
                         if picture[offset..<offset + count] != shown[offset..<offset + count] { changed[column] = true }
@@ -147,7 +167,7 @@ struct WebFrameEncoder {
                 var end = column
                 while end + 1 < columns, changed[end + 1] { end += 1 }
                 let x = column * tile, pixels = min((end + 1) * tile, width) - x
-                let start = depth == .gray ? x / 4 : x * 2, count = depth == .gray ? (pixels + 3) / 4 : pixels * 2
+                let start = bytes(x), count = bytes(pixels)
                 var raw: [UInt8] = []
                 raw.reserveCapacity(count * rows)
                 for row in y..<y + rows { raw += picture[row * rowBytes + start..<row * rowBytes + start + count] }

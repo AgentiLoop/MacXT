@@ -32,15 +32,16 @@ private func unpacked(_ data: [UInt8], unit: Int) -> [UInt8] {
 }
 
 /// The rectangles of an update: where they are and their pixels, unpacked.
-private func rectangles(_ update: [UInt8], gray: Bool) throws -> [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] {
+private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws -> [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] {
     var result: [(x: Int, y: Int, width: Int, height: Int, pixels: [UInt8])] = [], index = 0
     func word(_ offset: Int) -> Int { Int(update[offset]) << 8 | Int(update[offset + 1]) }
+    let format = WebFrameEncoder(width: 1, height: 1, depth: depth), gray = depth == .gray
     while index < update.count, update[index] == UInt8(ascii: "r") {
         let length = word(index + 10) << 16 | word(index + 12)
         let data = Array(update[index + 14..<index + 14 + length])
-        let pixels = update[index + 9] == 0 ? data : unpacked(data, unit: gray ? 1 : update[index + 9] == 2 ? 8 : 2)
+        let pixels = update[index + 9] == 0 ? data : unpacked(data, unit: gray ? 1 : format.bytes(update[index + 9] == 2 ? 4 : 1))
         result.append((word(index + 1), word(index + 3), word(index + 5), word(index + 7), pixels))
-        try #require(pixels.count == (gray ? word(index + 5) / 4 : word(index + 5) * 2) * word(index + 7))
+        try #require(pixels.count == format.bytes(word(index + 5)) * word(index + 7))
         index += 14 + length
     }
     try #require(index == update.count - 1 && update[index] == UInt8(ascii: "e"))
@@ -64,6 +65,11 @@ private func rectangles(_ update: [UInt8], gray: Bool) throws -> [(x: Int, y: In
     let color = WebFrameEncoder(width: 4, height: 1, depth: .color)
     #expect(colors.withUnsafeBufferPointer { color.converted($0) } == [0xF0, 0x0F, 0x0F, 0x0F, 0x00, 0xFF, 0xFF, 0xFF])
     #expect(gray.rowBytes == 2 && color.rowBytes == 8)
+    // Eight bits a component: as they are, not dithered, with opaque alpha.
+    let shades = picture(width: 2, height: 1) { x, _ in [(100, 150, 200), (1, 2, 254)][x] }
+    let trueColor = WebFrameEncoder(width: 2, height: 1, depth: .trueColor)
+    #expect(shades.withUnsafeBufferPointer { trueColor.converted($0) } == [100, 150, 200, 0xFF, 1, 2, 254, 0xFF])
+    #expect(trueColor.rowBytes == 8)
 }
 
 @Test func webRunLengthCodingRoundTrips() {
@@ -84,40 +90,39 @@ private func rectangles(_ update: [UInt8], gray: Bool) throws -> [(x: Int, y: In
     #expect(WebFrameEncoder.runLength([UInt8](repeating: 3, count: 258)[...], unit: 2) == [255, 3, 3])
 }
 
-@Test(arguments: [WebFrameEncoder.Depth.gray, .color]) func webFramesSendOnlyWhatChanged(depth: WebFrameEncoder.Depth) throws {
+@Test(arguments: [WebFrameEncoder.Depth.gray, .color, .trueColor]) func webFramesSendOnlyWhatChanged(depth: WebFrameEncoder.Depth) throws {
     let width = 96, height = 70
     var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
-    let gray = depth == .gray
     func converted(_ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
         picture(width: width, height: height, color).withUnsafeBufferPointer { encoder.converted($0) }
     }
     // The first picture goes whole: one rectangle for each band of 32 rows.
     let white = converted { _, _ in (255, 255, 255) }
     var update = encoder.update(to: white)
-    var rects = try rectangles(update, gray: gray)
+    var rects = try rectangles(update, depth: depth)
     #expect(rects.map(\.y) == [0, 32, 64] && rects.map(\.height) == [32, 32, 6] && rects.allSatisfy { $0.x == 0 && $0.width == 96 })
     #expect(rects.flatMap(\.pixels) == white)
     // Flat white packs well: a few bytes for each rectangle.
-    #expect(update.count < 200)
+    #expect(update.count < (depth == .trueColor ? 400 : 200))
     // The same again changes nothing.
     #expect(encoder.update(to: white).isEmpty)
     // One black pixel: only its tile is sent.
     let dotted = converted { x, y in x == 70 && y == 40 ? (0, 0, 0) : (255, 255, 255) }
     update = encoder.update(to: dotted)
-    rects = try rectangles(update, gray: gray)
+    rects = try rectangles(update, depth: depth)
     #expect(rects.count == 1 && rects[0].x == 64 && rects[0].y == 32 && rects[0].width == 32 && rects[0].height == 32)
-    let row = gray ? 8 : 64
-    #expect(Array(rects[0].pixels[8 * row..<9 * row]) == Array(dotted[(40 * encoder.rowBytes + (gray ? 16 : 128))...].prefix(row)))
+    let row = encoder.bytes(32)
+    #expect(Array(rects[0].pixels[8 * row..<9 * row]) == Array(dotted[(40 * encoder.rowBytes + encoder.bytes(64))...].prefix(row)))
     // Changes in two tiles side by side are one rectangle; a dithered color packs by
     // its pattern of four pixels.
     let striped = converted { x, y in y < 32 && x >= 32 ? (100, 150, 200) : x == 70 && y == 40 ? (0, 0, 0) : (255, 255, 255) }
     update = encoder.update(to: striped)
-    rects = try rectangles(update, gray: gray)
+    rects = try rectangles(update, depth: depth)
     #expect(rects.count == 1 && rects[0].x == 32 && rects[0].y == 0 && rects[0].width == 64 && rects[0].height == 32)
     #expect(update.count < 400)
     // Forgotten, everything is sent again.
     encoder.invalidate()
-    #expect(try rectangles(encoder.update(to: striped), gray: gray).flatMap(\.pixels) == striped)
+    #expect(try rectangles(encoder.update(to: striped), depth: depth).flatMap(\.pixels) == striped)
 }
 
 @Test func webMessagesAreTakenWhenComplete() {
