@@ -450,6 +450,32 @@ struct DMAController {
         return start..<start + Int(count)
     }
 
+    private static let dsp = 6
+
+    /// The DSP channel is enabled with bytes left before its limit.
+    var dspReady: Bool {
+        channels[Self.dsp].csr & Self.enable != 0 && channels[Self.dsp].current[0] < channels[Self.dsp].current[1]
+    }
+
+    /// One byte between memory and the DSP host port, `toMemory` or from it. Returns the
+    /// byte read (zero when writing or on a bus error), and true for `blockEnd` when the
+    /// transfer reached the limit.
+    mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8],
+                          interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
+        let c = Self.dsp
+        guard dspReady else { return (0, false) }
+        var value: UInt8 = 0
+        guard let index = Self.ramIndex(channels[c].current[0], ram: ram) else {
+            channels[c].csr = (channels[c].csr & ~Self.enable) | Self.complete | Self.busException
+            return (0, false)
+        }
+        if toMemory { ram[index] = byte } else { value = ram[index] }
+        channels[c].current[0] += 1
+        let end = channels[c].current[0] == channels[c].current[1]
+        if end { limitInterrupt(c, interrupts: &interrupts) }
+        return (value, end)
+    }
+
     /// The vertical retrace interrupt of monochrome boards. The guest
     /// arms it by writing $EA to the video channel's limit register and releases it by
     /// clearing COMPLETE through the CSR. Other limit values are not supported.

@@ -9,16 +9,15 @@ private func dspROM() -> Data {
     return rom
 }
 
-// With no DSP: fixed readback, writes ignored.
-@Test(arguments: CPUModel.allCases) func dspHostPortWithoutDSP(model: CPUModel) throws {
+// The host port's reset values, every eight bytes; ISR and data bytes are read-only.
+@Test(arguments: CPUModel.allCases) func dspHostPortResetValues(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
     for base: UInt32 in [0x0200_8000, 0x0200_8008, 0x0200_9FF8] {
-        #expect(try bus.readLong(at: base) == 0x7FFF_FFFF)
-        #expect(try bus.readLong(at: base + 4) == 0)
-        for lane in UInt32(0)..<8 { try bus.writeByte(0xA5, at: base + lane) }
-        #expect(try bus.readLong(at: base) == 0x7FFF_FFFF)
+        #expect(try bus.readLong(at: base) == 0x0012_060F)
         #expect(try bus.readLong(at: base + 4) == 0)
     }
+    try bus.writeByte(0xFF, at: 0x0200_8002)
+    #expect(try bus.readByte(at: 0x0200_8002) == 0x06)
     #expect(try bus.readLong(at: 0x0200_7000) == 0)
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_A000) }
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_7FFF) }
@@ -27,7 +26,76 @@ private func dspROM() -> Data {
 @Test func dspHostPortMirroredOn68040() throws {
     var bus = try NeXTBus(rom: dspROM(), model: .m68040)
     try bus.writeByte(0x08, at: 0x0210_8000) // the kernel's first host-port write
-    #expect(try bus.readByte(at: 0x0210_8002) == 0xFF)
+    #expect(try bus.readByte(at: 0x0200_8000) == 0x08)
+    #expect(try bus.readByte(at: 0x0210_8002) == 0x06)
+}
+
+// Waits for a host word, doubles it and sends it back.
+private let echoProgram: [UInt32] = [
+    0x0AA980, 0x000000, 0x54F000, 0x00FFEB, 0x200032,
+    0x0AA981, 0x000005, 0x547000, 0x00FFEB, 0x0C0000,
+]
+
+private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
+    try bus.writeByte(0x00, at: 0x0200_D000)  // reset
+    try bus.writeByte(0x90, at: 0x0200_D000)  // start in mode 1 (pin A low, B high)
+    for word in program {
+        for (i, shift) in [16, 8, 0].enumerated() {
+            try bus.writeByte(UInt8(truncatingIfNeeded: word >> UInt32(shift)), at: 0x0200_8005 + UInt32(i))
+        }
+    }
+    try bus.writeByte(0x08, at: 0x0200_8000) // HF0 ends the load
+    try bus.writeByte(0x00, at: 0x0200_8000)
+}
+
+// Programmed I/O through the bus, with HREQ as the level 3 interrupt (level 4 with SCR2 bit $40).
+@Test(arguments: [CPUModel.m68030, .m68040]) func dspRunsOnTheBus(model: CPUModel) throws {
+    var bus = try NeXTBus(rom: dspROM(), model: model)
+    try bus.writeLong(.max, at: 0x0200_7800)
+    try bootDSP(echoProgram, on: &bus)
+    try bus.writeByte(0x01, at: 0x0200_8000) // RREQ: interrupt when a word is ready
+    for word: UInt32 in [0x123456, 0x200001] {
+        for (i, shift) in [16, 8, 0].enumerated() {
+            try bus.writeByte(UInt8(truncatingIfNeeded: word >> UInt32(shift)), at: 0x0200_8005 + UInt32(i))
+        }
+        #expect(bus.interruptLevel == 0)
+        try bus.advance(instructions: 200)
+        #expect(bus.interruptLevel == 3)
+        #expect(try bus.readByte(at: 0x0200_8002) & 0x81 == 0x81)
+        let back = try bus.readLong(at: 0x0200_8004) & 0xFF_FFFF
+        #expect(back == (word << 1) & 0xFF_FFFF)
+        #expect(bus.interruptLevel == 0)
+    }
+    try bus.writeByte(0x40, at: 0x0200_D003)
+    if model == .m68040 { try bus.writeByte(0x20, at: 0x020C_000C) } // BMAP HREQ enable
+    for (i, byte) in [UInt8(0), 0, 1].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
+    try bus.advance(instructions: 200)
+    #expect(bus.interruptLevel == 4)
+}
+
+// DSP-to-memory DMA in 2-byte mode: the program sends three words, DMA packs their low
+// 16 bits into memory, and the channel completes with its interrupt.
+@Test func dspDMAToMemory() throws {
+    var bus = try NeXTBus(rom: dspROM(), model: .m68040)
+    try bus.writeLong(.max, at: 0x0200_7800)
+    let program: [UInt32] = [
+        0x56F400, 0x001234, // move #$001234,a
+        0x0AA981, 0x000002, // jclr #1,x:$ffe9,$2
+        0x567000, 0x00FFEB, // move a,x:$ffeb
+        0x200032,           // asl a (next word doubled)
+        0x0C0002,           // jmp $2
+    ]
+    try bootDSP(program, on: &bus)
+    let buffer = NeXTBus.ramBase + 0x1000
+    try bus.writeLong(buffer, at: 0x0200_40D0)      // next
+    try bus.writeLong(buffer + 6, at: 0x0200_40D4)  // limit
+    try bus.writeLong(0x0001_0000, at: 0x0200_00D0) // enable
+    try bus.writeByte(0x41, at: 0x0200_8000)        // 2-byte DMA, RREQ
+    try bus.advance(instructions: 2000)
+    #expect(try bus.readLong(at: buffer) == 0x1234_2468)
+    #expect(try bus.readWord(at: buffer + 4) == 0x48D0)
+    #expect(try bus.readLong(at: 0x0200_00D0) & 0x0900_0000 == 0x0800_0000) // complete, disabled
+    #expect(try bus.readLong(at: 0x0200_7000) & 0x0010_0000 != 0)
 }
 
 // The DSP control bits change only DSP state.

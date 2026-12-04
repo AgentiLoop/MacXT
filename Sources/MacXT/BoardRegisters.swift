@@ -59,6 +59,10 @@ struct BoardRegisters {
     private var floppySpecifyRemaining = 0
     private var floppyPerpendicularPending = false
     private var interruptStatus: UInt32 = 0
+    private var dsp = DSP56001()
+    // Boards other than the original 68030 one switch the DSP memory with SCR2 bit $20;
+    // that one enables it while the DSP is out of reset.
+    private var dspMemoryFollowsSCR2: Bool { turbo || model == .m68040 }
     private var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
@@ -220,9 +224,10 @@ struct BoardRegisters {
             }
         }
         if (0x0200_8000..<0x0200_A000).contains(address) {
-            // DSP56001 host port, eight bytes repeating (decode mask $1E007). No DSP is
-            // emulated: ICR, CVR, ISR and IVR read these fixed values and the data bytes zero.
-            return [0x7F, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0][Int(address & 7)]
+            // DSP56001 host port, eight bytes repeating (decode mask $1E007).
+            let value = dsp.readHost(Int(address & 7))
+            updateDSPInterrupt()
+            return value
         }
         if let register = Printer.register(address) {
             return printer.readByte(register, interrupts: &interruptStatus)
@@ -367,8 +372,11 @@ struct BoardRegisters {
             }
             throw MachineError.unmapped(address, write: true)
         }
-        // Host-port writes reach no DSP.
-        if (0x0200_8000..<0x0200_A000).contains(address) { return }
+        if (0x0200_8000..<0x0200_A000).contains(address) {
+            dsp.writeHost(value, register: Int(address & 7))
+            updateDSPInterrupt()
+            return
+        }
         if let register = Printer.register(address) {
             try printer.writeByte(value, register: register, interrupts: &interruptStatus)
             return
@@ -435,11 +443,29 @@ struct BoardRegisters {
             let lane = Int(address - 0x0200_D000)
             // Unsupported device activation must not latch configuration.
             if lane == 0 {
-                // Bits $80–$08 start/reset the DSP and set its DMA modes.
-                // No DSP is emulated, so they are only latched.
+                // Bits $80–$08: DSP reset (low) or start, block-end IRQB, unpacked DMA and
+                // the inverted mode pins B and A.
                 if value & 0x04 != 0 { throw UnsupportedControl.remoteInterrupt }
                 let changed = UInt32((systemControl2[0] ^ value) & 3)
                 interruptStatus = (interruptStatus & ~changed) | (UInt32(value) & changed)
+                if (systemControl2[0] ^ value) & 0x80 != 0 {
+                    if value & 0x80 != 0 {
+                        dsp.start(mode: UInt32(~(value >> 3)) & 3)
+                        if !dspMemoryFollowsSCR2 { dsp.memoryEnabled = true }
+                    } else {
+                        dsp.reset()
+                        if !dspMemoryFollowsSCR2 { dsp.memoryEnabled = false }
+                    }
+                }
+                systemControl2[0] = value
+                updateDSPInterrupt()
+                return
+            }
+            if lane == 1 && turbo {
+                // Bit $80 enables the DSP's TXD interrupt.
+                systemControl2[1] = value
+                updateDSPInterrupt()
+                return
             }
             if lane == 2 {
                 var readback = value
@@ -458,8 +484,14 @@ struct BoardRegisters {
             if lane == 3 {
                 // Bit $80 (the ROM bit) only latches the inverted non-turbo "local only"
                 // state; the ROM mapping never changes. Latched here too.
-                // Bits $40 (DSP interrupt level) and $20 (DSP memory)
-                // act on the DSP only; with none emulated they are latched as well.
+                // Bit $40 puts the DSP interrupt at level 4 instead of 3 (non-turbo).
+                // Bit $20 enables the DSP memory on turbo boards and disables it on others.
+                if (systemControl2[3] ^ value) & 0x20 != 0 && (turbo || dspMemoryFollowsSCR2) {
+                    dsp.memoryEnabled = (value & 0x20 != 0) == turbo
+                }
+                systemControl2[3] = value
+                updateDSPInterrupt()
+                return
             }
             systemControl2[lane] = value
             return
@@ -473,7 +505,52 @@ struct BoardRegisters {
                 if value & 0x90 == 0 { twistedPairSelected = false }
             }
             bmap[offset] = value
+            if offset == 0x0C { updateDSPInterrupt() } // DSP HREQ/TXD interrupt enables
         }
+    }
+
+    /// The DSP's interrupts to the CPU: HREQ (and TXD) at level 3 or 4.
+    private mutating func updateDSPInterrupt() {
+        let hreq = dsp.hostInterrupt, txd = dsp.transmitInterrupt
+        var level3 = false, level4 = false
+        if turbo {
+            level4 = hreq || (txd && systemControl2[1] & 0x80 != 0)
+        } else if systemControl2[3] & 0x40 != 0 {
+            level4 = model == .m68040 ? (hreq && bmap[0x0C] & 0x20 != 0) || (txd && bmap[0x0C] & 0x10 != 0) : hreq || txd
+        } else {
+            level3 = hreq
+        }
+        interruptStatus &= ~(Self.dspLevel3 | Self.dspLevel4)
+        if level3 { interruptStatus |= Self.dspLevel3 }
+        if level4 { interruptStatus |= Self.dspLevel4 }
+    }
+    private static let dspLevel3: UInt32 = 0x0000_0040, dspLevel4: UInt32 = 0x0000_4000
+
+    /// True while the DSP runs or its DMA has work: device time must step it every microsecond.
+    var dspActive: Bool { dsp.running || (dsp.dmaRequest && dma.dspReady) }
+
+    /// One microsecond of the DSP (25 MHz) and its host DMA.
+    mutating func dspMicrosecond(ram: inout [UInt8]) {
+        dsp.run(clocks: 25)
+        var budget = 8
+        let unpacked = systemControl2[0] & 0x20 != 0
+        while budget > 0 && dsp.dmaRequest && dma.dspReady {
+            budget -= 1
+            if dsp.dmaAddressCounter == 0 { dsp.dmaAddressCounter = unpacked && turbo ? 4 : 4 - dsp.dmaMode }
+            dsp.dmaAddressCounter -= 1
+            dspDMAByte(register: 7 - dsp.dmaAddressCounter, ram: &ram)
+            if unpacked && !turbo && dsp.dmaAddressCounter == 0 { dspDMAByte(register: 4, ram: &ram) }
+        }
+        updateDSPInterrupt()
+    }
+
+    private mutating func dspDMAByte(register: Int, ram: inout [UInt8]) {
+        let toDSP = dsp.dmaDirection == 2
+        let outgoing = toDSP ? 0 : dsp.readHost(register)
+        let (incoming, blockEnd) = dma.dspByte(outgoing, toMemory: !toDSP, ram: &ram, interrupts: &interruptStatus)
+        if toDSP { dsp.writeHost(incoming, register: register) }
+        // SCR2 bit $40: IRQB to the DSP at the end of each DMA block.
+        if blockEnd && systemControl2[0] & 0x40 != 0 { dsp.setInterrupt(DSP56001.intIRQB, true) }
     }
 
     /// Aligned long write to an ADB register; false when `address` is not one.
@@ -599,6 +676,7 @@ struct BoardRegisters {
     var quietMicroseconds: Int {
         var next = min(videoRetraceDue, microseconds + (1_000_000 - microseconds % 1_000_000))
         if kms.soundOutActive { next = min(next, microseconds + UInt64(kms.soundOutQuietMicroseconds)) }
+        if dspActive { next = microseconds + 1 }
         if let deadline = floppyPollDeadline { next = min(next, deadline) }
         if let deadline = floppy?.deadline { next = min(next, deadline) }
         if let deadline = hardclock.deadline { next = min(next, deadline) }
@@ -686,5 +764,7 @@ struct BoardRegisters {
         ethernet.reset(interrupts: &interruptStatus)
         twistedPairSelected = false
         interruptMask = 0
+        dsp.reset()
+        dsp.memoryEnabled = false
     }
 }

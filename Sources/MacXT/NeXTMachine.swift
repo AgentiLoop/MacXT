@@ -184,6 +184,7 @@ struct NeXTBus: M68KBus {
             microsecondDue += Self.clocksPerMicrosecond
             board.advanceMicrosecond()
             if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
+            if board.dspActive { board.dspMicrosecond(ram: &ram) }
             if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
         }
         if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
