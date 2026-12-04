@@ -28,7 +28,7 @@ file. The machine then has two screens. The window follows the one that was draw
 last, which is the boot console on the MegaPixel Display and then the board's screen;
 **Machine > Screen** fixes it to one of them.
 
-- **The i860** is a separate Swift package, [`../I860`](../I860) (`I860XR`): a port of
+- **The i860** is a separate Swift package, [I860](https://github.com/AgentiLoop/I860) (`I860XR`): a port of
   the i860 core of the Previous emulator, which is Jason Eckhardt's i860 emulator. It
   carries that code's terms, the GPL version 2 or later with his credit notice; see its
   NOTICE. MacXT built with it is a combined work under those terms.
@@ -469,8 +469,12 @@ rendering, or guest display modes changed in this cycle.
 
 ## Build and run
 
-Requires macOS 14+, Swift 6, Metal, and the sibling `../M68K` Swift package.
-The requested `../M64K` directory was absent; the existing `../M68K` package is used instead.
+Requires macOS 14+, Swift 6 and Metal. The two CPU cores are not in this repository:
+Swift Package Manager fetches the published packages
+[M68K](https://github.com/AgentiLoop/M68K) (1.3.0 or later, MIT) and
+[I860](https://github.com/AgentiLoop/I860) (1.0.0 or later, GPL version 2 or later),
+at the versions pinned in `Package.resolved`. Older sections below that cite
+`../M68K/...` paths refer to files of the M68K package.
 
 ```sh
 swift build

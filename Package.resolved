@@ -1,0 +1,24 @@
+{
+  "originHash" : "00e5525a321f34f030f58aa123f7f2dfc053b90bb5a77ad68ace27f89575c449",
+  "pins" : [
+    {
+      "identity" : "i860",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/I860.git",
+      "state" : {
+        "revision" : "583f24aca51241ce35b785256000293f399075d4",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "m68k",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/M68K.git",
+      "state" : {
+        "revision" : "a24c45dcf2e1ac7bd90538572944b7eb56dad695",
+        "version" : "1.3.0"
+      }
+    }
+  ],
+  "version" : 3
+}

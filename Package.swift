@@ -5,7 +5,10 @@ let package = Package(
     name: "MacXT",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
-    dependencies: [.package(path: "../M68K"), .package(path: "../I860")],
+    dependencies: [
+        .package(url: "https://github.com/AgentiLoop/M68K.git", from: "1.3.0"),
+        .package(url: "https://github.com/AgentiLoop/I860.git", from: "1.0.0")
+    ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
             .product(name: "M68K", package: "M68K"), .product(name: "I860", package: "I860")
