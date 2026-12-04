@@ -7,7 +7,8 @@ with a hard disk image and the installation image attached, at full speed, with 
 Mac's keyboard and mouse. The graphical installation completes, and the installed disk
 starts up to NeXTSTEP's first-run "Welcome" language and keyboard panel. The machine
 plays its sound, has a CD-ROM drive and a floppy disk drive whose disks can be changed
-while it runs, and is on a network through the Mac. **Still open:** a blank hard disk
+while it runs, is on a network through the Mac, and comes with a web browser for NeXTSTEP
+whose pages WebKit renders on the Mac. **Still open:** a blank hard disk
 needs a boot command typed at the ROM monitor, there is no DSP (sounds that NeXTSTEP has
 the DSP decompress stay silent) and no sound input.
 
@@ -50,6 +51,48 @@ The CPU cores are two separate Swift packages, fetched by Swift Package Manager:
 - [I860](https://github.com/AgentiLoop/I860): the Intel i860 XR of the NeXTdimension
   board (GPL version 2 or later).
 
+### A web browser for NeXTSTEP, rendered on the Mac (cycle 61)
+
+`Guest/WebBrowser/WebBrowser.m` is an application for NeXTSTEP 3.3 (Objective-C, the
+3.3 Application Kit, built in NeXTSTEP with the Developer tools). Its window has an
+address field, Back, Forward, Reload and scroll buttons, a status line, and a view that
+shows a web page. The page itself is a `WKWebView` on the Mac in a window that is never
+on a screen (`WebPage` in `WebBrowserHost.swift`). The two talk over a TCP connection to
+port 3333 of the gateway, which `UserNetwork.addService` gives to a `WebBrowserService`
+inside MacXT; the messages are listed at the top of `WebBrowserHost.swift`.
+
+- **Picture.** Up to 60 times a second the Mac takes a snapshot of the page, converts
+  it to the machine's pixels (two-bit gray, or 16 bits with four each of red, green and
+  blue; ordered dithering, so that a still page stays still) and sends the 32-pixel
+  tiles that changed, run-length coded (`WebFrameEncoder`). NeXTSTEP draws each
+  rectangle with `NXDrawBitmap` and answers when the picture is on the screen; the next
+  one is not taken before that, so the rate follows what the machine can show.
+- **Input.** Mouse clicks, drags and movement, keys with their modifiers, and scrolling
+  go to WebKit as the events a real mouse and keyboard would make.
+- **Files.** A download that WebKit makes is sent to the machine and saved in
+  `~/Downloads` there. When a page opens a file chooser, NeXTSTEP shows an Open panel
+  and the chosen file goes to the Mac and to the page.
+- **The disk.** `Guest/MacXTTools.img` is a NeXT-format floppy disk with WebBrowser.app
+  and its source, made in NeXTSTEP itself; Disk > Insert MacXT Tools Disk puts it in
+  the drive, write-protected. The Workspace starts only programs with an icon in their
+  `__ICON` segment, so the application has one (`MakeIcon.py`).
+
+Measured in NeXTSTEP 3.3, on a NeXTstation Turbo Color (color) and a NeXTcube (gray),
+with the application started from the disk by the Workspace: DuckDuckGo's search page
+appears; typing a query and Return shows the results; clicking a result opens
+Wikipedia's article; Back returns; an address typed in the field is loaded; the window
+resizes the page; a 40,000-byte download arrives in `~/Downloads` with the same
+checksum; a 20,337-byte file chosen in the Open panel reaches a page's script with the
+same size and sum. While typing, each change was on the NeXT screen about 10 ms after
+it was sent, 60 a second; a new page of text took about 0.2 seconds (140–280 KB after
+coding). The Mac's side has unit tests, one of them with WebKit itself.
+
+Not done: sound from pages, the pointer's shape over links, a scroll bar, copy and
+paste between the page and NeXTSTEP, several windows (a link that wants a new window
+opens in the same one), and printing. Text the page's title or address contains
+outside ASCII shows as question marks. The picture was judged by text recognition on
+the emulated screen, not by eye: the Mac was locked while this was built.
+
 ### A network through the Mac (cycle 61)
 
 The Ethernet controllers now have something to be plugged into (`NetworkAttachment`):
@@ -84,7 +127,8 @@ on the Mac, with text passing both ways; `telnet example.com 80` and an HTTP req
 answered from the Internet (the name resolved through 10.0.2.3); `/etc/ping 1.1.1.1`.
 The TCP side keeps to the machine's window, sends again what is not acknowledged and
 closes each direction separately. Connections to gateway ports can also be given to
-services inside MacXT (`UserNetwork.addService`), which is how NetInfo is served.
+services inside MacXT (`UserNetwork.addService`), which is how NetInfo and the web
+browser are served.
 
 Not done: connections from outside to the machine, IP fragments from the machine (NFS
 over UDP with large blocks would need them), other IP protocols, and a way to see the

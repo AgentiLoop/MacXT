@@ -87,6 +87,28 @@ no privileges: NeXTSTEP 3.3 with its factory settings configures itself when it 
 TCP connections, UDP and `ping` work from the machine outward. Nothing outside can
 connect to the machine, and other machines on the Mac's own network do not see it.
 
+### The web browser
+
+**Disk > Insert MacXT Tools Disk** puts a floppy disk in the drive that holds
+**WebBrowser.app** for NeXTSTEP 3.3 (and its source). Start it from the disk or copy it
+to your Apps folder first. The pages it shows are rendered by WebKit on the Mac, out of
+sight, so today's web works in it; the network must be on.
+
+- Type an address, or words to search for, in the field and press Return. Back,
+  Forward and Reload (Stop while a page loads) are buttons and menu commands.
+- Click, drag and type in the page as in any window. The arrow keys scroll, or move the
+  cursor in a text field; Up and Down scroll by nearly a page.
+- A file that a page downloads is saved in `Downloads` in your home folder in NeXTSTEP.
+  When a page asks for a file to upload, an Open panel in NeXTSTEP lets you choose it.
+- Resizing the window resizes the page.
+
+Only what changes on the page is sent to the machine, up to 60 times a second: typing
+and small changes are immediate, a whole new page takes a fraction of a second. A color
+machine shows 4,096 colors, a monochrome one four grays, both dithered.
+
+`MacXT --web-host` runs only the Mac's side of the browser, on port 3333 of the Mac's
+loopback address, for a WebBrowser whose machine has no such service in its own network.
+
 ### Examples
 
 ```sh
