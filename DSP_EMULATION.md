@@ -29,39 +29,54 @@ and 1500-host-traffic runs, plus approximately 830,000 DarkForest DSP instructio
 compared in lockstep for registers, program counter and host reads. That guest trace
 was not a comparison of every memory location.
 
-### DarkForest investigation
+### DarkForest sound
 
-A fresh headless run on a copied NeXTSTEP 3.3 disk (NeXTstation Turbo Color) reached
-DarkForest's directory window and 1366 million CPU instructions with `failure=none`.
-Its 17,780 collected output samples were all zero. This is not a sound fix.
+DarkForest's three sounds (Done, Forest, RipButton) are method-2 ATC and ship with a
+zero in every frame's length byte. Direct extraction from the installation `user.iso`
+gives the same bytes, so this is how the resources are, not a DMA truncation.
 
-The installed ATC core calls its input routine at P:$013C, compares the word against
-$FF at P:$0140, and branches to end-of-stream padding at P:$0141 when it is <= $FF.
-The sound resources themselves already contain those small words: at file offset
-$30, Done and RipButton start with $0007 and Forest starts with $0010. Direct
-extraction from the installation `user.iso` gives the same bytes; Done's file starts
-at ISO offset $10A9C000. The bytes are not evidence of a DMA truncation bug.
+With the unmodified disk the emulator stays up but plays silence: a headless run on a
+copied NeXTSTEP 3.3 disk (NeXTstation Turbo Color) reached 1366 million CPU
+instructions with `failure=none` and 17,780 output samples, all zero. The installed
+ATC core reads a word at P:$013C, compares it against $FF at P:$0140 and leaves normal
+decoding at P:$0141 when it is <= $FF; a frame that starts `00 07` is such a word.
 
-Control: running `sndplay /NextApps/Grab.app/TimerDone.snd` in the same headless
-configuration, without changing TXH, produced 90,112 samples, 74,196 nonzero, peak
-3095. This is also method-2 ATC; its first frame begins $6E06, not $0007. A subsequent
-`echo responsive` printed its output and the guest reached 1480 million instructions
-with `failure=none`. Nonzero output proves this playback path works, not bit-exact
-hardware fidelity or correct playback of DarkForest's resources.
+`Scripts/repair-darkforest-sound.py SOURCE DESTINATION` writes a new copy of a stopped
+guest disk in which each frame of those three resources has its length byte filled in.
+The length comes from the frame itself: 54 bytes of header, exponents and presence
+bits plus one 4-bit mantissa for each presence bit, rounded up to a 16-bit word; a
+frame with exponent 16 is 2 bytes. It changes 905 bytes, all of them zero before, and
+nothing else on the disk. It refuses any resource whose SHA-256 is not the one that
+was examined, refuses to overwrite a file and never writes to the source.
+`Scripts/test-darkforest-repair.py` covers it with synthetic data.
 
-`dspATCFrameHeaderThrough16BitHostTransfer` tests six boundary/resource-header values
-through the host port with TXH explicitly cleared, then executes the decoder's
-CMP/JLE sequence. All six cases pass. No forced high byte, replacement sound,
-production emulation change or original disk modification is part of this investigation.
-Why DarkForest ships zero frame-length bytes and how it should handle them remains
-unresolved; the earlier forced-TXH experiment is not a justified hardware correction.
+Result on a disk made by the tool (`/tmp/macxt-df-v2/run.log`): launching DarkForest
+gave 34,164 samples, 33,032 nonzero, peak 4586; `sndplay` of Forest and RipButton
+then brought the total to 968,052 samples with peak 9010; no sample reached 32000;
+after it `echo responsive` printed in Terminal and the run ended at 2490 million
+instructions with `failure=none`. The DSP emulation is unchanged: no forced TXH byte
+and no replacement sound.
 
-Local reproduction evidence (temporary files):
-- `/tmp/macxt-df-current/run.log`: DarkForest launch, silence and CPU status.
-- `/tmp/macxt-df-terminal/valid.log`: control playback and shell responsiveness.
-- `/tmp/df-atc19-scan.log`: method-2 sound headers extracted from the installation ISO.
-- `/tmp/df-header-test.log`: six host-transfer/header comparison cases.
-- `/tmp/df-suite.log`: release suite, 270 tests passed.
+Known limits:
+
+- Nobody has listened to the output or compared it with a reference decoder. The
+  figures above show plausible, unclipped audio, not correct audio.
+- The last frame of Done and of Forest is shorter in the file than its presence bits
+  call for (66 bytes where 82 and 80 are needed). The tool still writes the full
+  length. With that byte left at zero both sounds ended in a burst that reached full
+  scale (about 110 samples in Done); with it set the burst is gone. The missing
+  mantissas are not in the file. Three copies of Done found in the guest's memory
+  were each followed by zero bytes, but what the decoder receives was not traced.
+- `sndplay` output arrives in the test harness in whole 4096-frame buffers, so the
+  very end of a sound played that way was not always captured.
+- The CPU decoder in libsys (used by `sndconvert`) was not tried on a repaired file.
+- Why the resources carry zero length bytes is not known.
+
+Control, unchanged resources: `sndplay /NextApps/Grab.app/TimerDone.snd`, whose first
+frame begins $6E06, produced 90,112 samples, 74,196 nonzero, peak 3095
+(`/tmp/macxt-df-terminal/valid.log`). `dspATCFrameHeaderThrough16BitHostTransfer`
+checks six header words through the host port with TXH cleared and the decoder's
+CMP/JLE sequence.
 
 
 Not done: the SSI and the SCI have their registers and nothing behind them, so nothing
@@ -95,3 +110,4 @@ guest binaries are included.
 - `swift build -c release`
 - `swift test --filter DSP56001Tests`
 - `swift test --filter DSPHostPortTests`
+- `python3 Scripts/test-darkforest-repair.py`

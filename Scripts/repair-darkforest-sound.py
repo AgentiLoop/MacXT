@@ -23,11 +23,16 @@ def require(condition, message):
 
 
 def frame_lengths(data):
-    """Return complete-frame header edits and any incomplete final frame.
+    """Return every frame's header edit and any incomplete final frame.
 
     ATC: 2 header bytes, 20 packed exponent bytes, 32 presence bytes,
     then one 4-bit mantissa per set presence bit, rounded to 16-bit words.
     This is metadata reconstruction, not an audio decoder.
+
+    A final frame with fewer bytes than its presence bits call for still gets
+    its full length: left at zero, it made the DSP decoder end Done.snd and
+    Forest.snd with a full-scale burst. Its last mantissas are not in the
+    file; what the decoder receives in their place was not traced.
     """
     require(len(data) >= 48, "short sound header")
     magic, start, size, fmt, rate, channels = struct.unpack_from(">6I", data)
@@ -49,9 +54,9 @@ def frame_lengths(data):
             require(pos + 54 <= len(data), "short presence vector")
             mantissas = sum(byte.bit_count() for byte in data[pos + 22:pos + 54])
             count = 54 + 2 * ((mantissas + 3) // 4)
+        edits.append((pos, count))
         if pos + count > len(data):
             return edits, (pos, count, len(data) - pos)
-        edits.append((pos, count))
         pos += count
     return edits, None
 
@@ -60,7 +65,7 @@ def repair_resource(name, data):
     digest, frames, expected_tail = RESOURCES[name]
     require(hashlib.sha256(data).hexdigest() == digest, name + ": unrecognized resource; refusing repair")
     edits, tail = frame_lengths(data)
-    require(len(edits) == frames and tail == expected_tail, name + ": frame validation failed")
+    require(len(edits) == frames + (tail is not None) and tail == expected_tail, name + ": frame validation failed")
     return edits, {"name": name, "original_sha256": digest, "complete_frames": frames,
                    "incomplete_tail_offset_needed_available": tail}
 
@@ -184,7 +189,7 @@ def repair_disk(source, destination):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Stop the guest first. Original resources remain untouched; incomplete tails cannot be reconstructed.")
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Stop the guest first. The source disk remains untouched; the bytes missing from an incomplete final frame cannot be reconstructed.")
     parser.add_argument("source", type=Path, help="stopped NeXT UFS guest disk")
     parser.add_argument("destination", type=Path, help="new disk path (must not exist)")
     args = parser.parse_args()

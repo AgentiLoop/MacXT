@@ -38,9 +38,9 @@ class FrameTests(unittest.TestCase):
         self.assertEqual(repair.frame_lengths(sound(frame(5) + b"\0\x10" + frame(0))),
                          ([(48, 58), (106, 2), (108, 54)], None))
 
-    def test_truncated_tail_is_not_patched(self):
+    def test_truncated_tail_gets_its_full_length(self):
         self.assertEqual(repair.frame_lengths(sound(b"\0\x10" + frame(8)[:-2])),
-                         ([(48, 2)], (50, 58, 56)))
+                         ([(48, 2), (50, 58)], (50, 58, 56)))
 
     def test_invalid_headers(self):
         valid = sound(frame(1))
@@ -139,7 +139,7 @@ class OriginalAssetsTests(unittest.TestCase):
     def test_all_known_resources(self):
         with open(os.environ["MACXT_DF_ORIGINAL_HD"], "rb") as stream:
             patches, reports = repair.disk_patches(repair.Disk(stream))
-        self.assertEqual(len(patches), 903)
+        self.assertEqual(len(patches), 905)
         self.assertEqual([r["complete_frames"] for r in reports], [17, 672, 214])
 
 
