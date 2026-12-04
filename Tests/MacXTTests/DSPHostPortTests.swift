@@ -9,7 +9,7 @@ private func dspROM() -> Data {
     return rom
 }
 
-// Previous src/dsp/dsp.c 920–1060 with DSP_TYPE_NONE: fixed readback, writes ignored.
+// With no DSP: fixed readback, writes ignored.
 @Test(arguments: CPUModel.allCases) func dspHostPortWithoutDSP(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
     for base: UInt32 in [0x0200_8000, 0x0200_8008, 0x0200_9FF8] {
@@ -30,7 +30,7 @@ private func dspROM() -> Data {
     #expect(try bus.readByte(at: 0x0210_8002) == 0xFF)
 }
 
-// Previous sysReg.c 364–395 and 475–505: the DSP control bits change only DSP state.
+// The DSP control bits change only DSP state.
 @Test(arguments: CPUModel.allCases) func scr2DSPBitsLatchWithoutSideEffects(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
     try bus.writeLong(.max, at: 0x0200_7800)

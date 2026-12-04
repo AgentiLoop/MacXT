@@ -57,7 +57,7 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     }
 }
 
-// Previous src/scsi.c SCSI_ModeSense/SCSI_GetModePage, SCSI_StartStop, SCSI_FormatDrive.
+// MODE SENSE, START STOP UNIT and FORMAT UNIT.
 @Test func scsiModeSenseStartStopAndFormat() throws {
     try withTemporaryDisk(blocks: 4096) { url in
         var target = try SCSITarget(writableDisk: url)
@@ -161,7 +161,7 @@ private struct WriteHost {
     }
 }
 
-// Previous esp.c esp_dma_read_memory/esp_transfer_done and dma.c dma_esp_read_memory.
+// DATA OUT through the DMA channel.
 @Test(arguments: [CPUModel.m68030, .m68040])
 func scsiDMAWriteReachesTheDiskFile(model: CPUModel) throws {
     try withTemporaryDisk(blocks: 16) { url in

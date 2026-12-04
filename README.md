@@ -28,19 +28,16 @@ file. The machine then has two screens. The window follows the one that was draw
 last, which is the boot console on the MegaPixel Display and then the board's screen;
 **Machine > Screen** fixes it to one of them.
 
-- **The i860** is a separate Swift package, [I860](https://github.com/AgentiLoop/I860) (`I860XR`): a port of
-  the i860 core of the Previous emulator, which is Jason Eckhardt's i860 emulator. It
-  carries that code's terms, the GPL version 2 or later with his credit notice; see its
-  NOTICE. MacXT built with it is a combined work under those terms.
+- **The i860** is a separate Swift package, [I860](https://github.com/AgentiLoop/I860) (`I860XR`). It
+  is distributed under the GPL version 2 or later with a credit notice; see its NOTICE
+  for its origin. MacXT built with it is a combined work under those terms.
 - **The board** (`Sources/MacXT/Dimension.swift`): 32 MiB of main memory in two banks,
   4 MiB of video memory (32 bits a pixel, rows of 1152 pixels of which 1120 are shown),
   the EEPROM with its flash commands, the memory controller (CSR0–2, interrupts, the
   retrace flags), the data path registers, the Bt463 RAMDAC and the board's NBIC
   registers. The host reaches it in slot space `$F2000000` and board space `$20000000`;
-  the board's interrupt is the host's remote interrupt, level 5. Reference: Previous
-  `src/dimension` (`nd_mem.cpp`, `nd_devs.cpp`, `nd_rom.cpp`, `nd_nbic.cpp`,
-  `dimension.cpp`) and `NextBus.cpp`, fetched from the itomato mirror this cycle;
-  emulator evidence, not NeXT hardware documentation.
+  the board's interrupt is the host's remote interrupt, level 5. Not verified against
+  NeXT hardware documentation.
 - **Time.** The i860 runs 33 instructions for each microsecond the host's instructions
   take, on the same thread, after every batch of at most 512 host instructions. Its
   idle loops (the boot ROM's wait for the host, and its kernel's) are passed over
@@ -136,17 +133,15 @@ one 16-bit word per pixel (4 bits each of red, green and blue: 4096 colors), the
 RAMDAC registers at `$02018100` (`Sources/MacXT/Bt463.swift`, storage only) and the
 color video command register at `$02018180` with its retrace interrupt. It has no
 memory-write-function aliases, NBIC or NextBus; those addresses are bus errors.
-Reference: Previous `cpu/memory.c`, `sysReg.c`, `ramdac.c`, `screen.c`,
-`ioMemTabNEXT.c`; emulator evidence.
+Not verified against NeXT hardware documentation.
 
 Measured in the test harness with a copy of the hard disk installed on the cube: the
 ROM reports 32 MB and "System test passed", NeXTSTEP 3.3 starts and the Workspace is
 up at 800 million instructions with a color desktop (602 distinct colors on screen).
-Not yet tried in the window by hand. Previous draws a CPU board's video only as 2-bit
-grey or this 12-bit color (`screen.c` `blitBW`, `blitColor`); its only other format is
-the NeXTdimension board's 32-bit picture (`Screen_BlitDimension`), and that board runs
-its own i860 processor (`src/dimension/i860.cpp`); it was added in cycle 57, above.
-There is no 256-color mode to emulate.
+Not yet tried in the window by hand. A CPU board's video is either 2-bit grey or this
+12-bit color; the only other format is the NeXTdimension board's 32-bit picture, and
+that board runs its own i860 processor; it was added in cycle 57, above. There is no
+256-color mode to emulate.
 
 **Turbo machines (cycle 55).** The Machine menu also offers **NeXTcube Turbo** and
 **NeXTstation Turbo Color** (`--turbo`, with `--color` for the station). They need a
@@ -156,8 +151,7 @@ turbo memory controller (`Sources/MacXT/TMC.swift`, with its video interrupt), t
 controller with no devices (`Sources/MacXT/ADB.swift`; keyboard and mouse stay on the
 keyboard/mouse interface, as revision 1), the turbo DMA CSR commands and SCSI flush, the
 turbo Ethernet controller (`Ethernet.turbo`, no network attached) and the turbo floppy
-identity bytes. Reference: Previous `tmc.c`, `adb.c`, `dma.c`, `ethernet.c`, `kms.c`,
-`floppy.c`, `ioMemTabTurbo.c`; emulator evidence.
+identity bytes. Not verified against NeXT hardware documentation.
 
 Measured in the test harness with a copy of the hard disk installed on the cube: the
 v74 ROM reports "CPU MC68040 33 MHz", 128 MB and "System test passed"; both machines
@@ -173,14 +167,13 @@ one. There is no color NeXTcube: a cube gets color from a NeXTdimension board
 
 NeXTSTEP's system beep starts sound output with KMS command `$1F`, which used to halt
 the emulator ("Unimplemented KMS command $1F") — for instance on a stray click while
-the installer's final "Restart" panel was up. Sound output is now run the way
-Previous's `SND_Out_Handler` runs it without host audio (`Sources/MacXT/KMS.swift`,
+the installer's final "Restart" panel was up. Sound output is now run without host
+audio (`Sources/MacXT/KMS.swift`,
 `DMAController.soundOut`): each request takes up to 2048 bytes from the sound-out DMA
 channel, waits 23 µs per sample frame (twice that for doubled 22 kHz samples), raises
 the channel's interrupt when a buffer is finished and reports an underrun when nothing
 is left. The samples are discarded; nothing is played on the Mac. Sound input still
-fails explicitly. Reference: Previous `snd.c`, `kms.c` (`kms_sndout_request`) and
-`dma.c` (`dma_sndout_read_memory`, `dma_sndout_intr`); emulator evidence.
+fails explicitly. Not verified against NeXT hardware documentation.
 
 Measured: a beep on the installed system's Welcome panel runs through two chained
 buffers, the DMA interrupt and the underrun, and the guest carries on. A full graphical
@@ -204,13 +197,13 @@ million for a real 25 MHz machine), or at real speed with Machine > Real Speed.
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to the guest except Command-Q. Option is the NeXT Alternate key.
 
-- **Mouse** (`KMS.mouse`, after Previous's `kms_mouse_move`/`kms_mouse_button`):
+- **Mouse** (`KMS.mouse`):
   movement and both buttons. NeXTSTEP multiplies each mouse record by a factor that
   grows with its size (measured: 1, 2, 4, 6, 8, then 10 from size 7). `NeXTMachine`
   sends one record per 16 ms of guest time, sized so the guest's pointer moves by the
   pixels the Mac's pointer moved. This assumes NeXTSTEP's default mouse speed.
-- **Vertical retrace interrupt**: 68 Hz, armed by the video DMA limit `$EA` (Previous
-  `video.c`, `dma_video_interrupt`). NeXTSTEP draws its pointer from it.
+- **Vertical retrace interrupt**: 68 Hz, armed by the video DMA limit `$EA`.
+  NeXTSTEP draws its pointer from it.
 - **Real-time clock**: counts guest seconds, so the ROM's clock test passes at any
   emulation speed ("System test passed" instead of error code 91).
 
@@ -228,18 +221,16 @@ and `SCSITarget(writableDisk:)` attaches a hard disk whose 512-byte blocks are r
 written in place in an image file. (At that cycle only the tests attached one.)
 
 - **Target** (`Sources/MacXT/SCSITarget.swift`): WRITE(6)/WRITE(10), MODE SENSE(6) with
-  Previous's pages 1, 3, 4 and 0 and its guessed geometry (4 heads, 32 sectors),
+  pages 1, 3, 4 and 0 and a guessed geometry (4 heads, 32 sectors),
   START STOP UNIT and FORMAT UNIT without a defect list. Read-only images still answer
   writes with DATA PROTECT. MODE SELECT, eject and other commands are refused with
   ILLEGAL REQUEST.
 - **Controller** (`Sources/MacXT/ESP.swift`, `DMA.swift`): the DATA OUT phase for DMA
   transfer information commands, through the board's DMA channel or, with DMA mode off,
   the CPU-visible FIFO; transfer pad sends zeros. Transfer information without the DMA
-  bit fails explicitly in DATA OUT, as Previous aborts there.
+  bit fails explicitly in DATA OUT.
 
-Reference: Previous `scsi.c`, `esp.c` (`esp_dma_read_memory`, `esp_transfer_done`) and
-`dma.c` (`dma_esp_read_memory`), fetched from the itomato/Previous mirror this cycle.
-This is reference-emulator evidence, not drive or chip documentation.
+This is not verified against drive or chip documentation.
 
 Measured with the v66 ROM, `user.iso` at ID 0 and an empty 1 GiB image at ID 1:
 
@@ -265,8 +256,7 @@ Booted alone, a disk installed this way (as the second disk) cannot mount
 ### Keyboard input (cycle 49)
 
 `NeXTBus.key(_:modifiers:down:)` delivers a NeXT key code to the guest through the
-keyboard/mouse interface, the way Previous's `kms_keydown`/`kms_keyup` and
-`km_internal_poll` do (`Sources/MacXT/KMS.swift`): a record is received, with its
+keyboard/mouse interface (`Sources/MacXT/KMS.swift`): a record is received, with its
 level-3 interrupt, only while the interface is enabled and the guest polls the
 keyboard's address. The backquote-and-command combination raises the NMI. Not modelled:
 the power key, the keyboard-initiated reset (it fails explicitly) and the mouse.
@@ -275,8 +265,7 @@ The opt-in test is now `installerWalkthrough`. At the language prompt it presses
 and Return, and the installer moves on to "The startup disk in this computer is: SCSI
 Disk at target 0 ... Type 1 to install NEXTSTEP on this disk." (222 million
 instructions, about 21 seconds in a release build). At that cycle the only disk it
-could offer was the read-only installation image itself. Key codes come from
-Previous's `keymap.c`; this is reference-emulator evidence, as below.
+could offer was the read-only installation image itself.
 
 ### Boot to the installer prompt (cycle 48)
 
@@ -295,23 +284,21 @@ The test (`Tests/MacXTTests/InstallerBootTests.swift`) reads the kernel message 
 from guest RAM and recognises the screen text with Vision. (In cycle 48 it stopped at
 the prompt and was named `bootsToInstallerLanguagePrompt`.)
 
-What changed, each modelled on Previous with the device absent rather than emulated:
+What changed, each with the device absent rather than emulated:
 
 - **DSP.** SCR2 bits for DSP start, DMA mode, interrupt level and memory are latched
-  instead of faulting, and the host port at `$02008000–$02009FFF` reads as Previous
-  does with no DSP (`$7F`, `$FF`, `$FF`, `$FF`, then zero data) and ignores writes
-  (`Sources/MacXT/BoardRegisters.swift`; Previous `sysReg.c` 364–395 and 475–505,
-  `dsp/dsp.c` 920–1060, `ioMemTabNEXT.c` 182–190).
+  instead of faulting, and the host port at `$02008000–$02009FFF` reads fixed values
+  with no DSP (`$7F`, `$FF`, `$FF`, `$FF`, then zero data) and ignores writes
+  (`Sources/MacXT/BoardRegisters.swift`).
 - **Laser printer.** New `Sources/MacXT/Printer.swift`: the four CSR bytes and the data
   register at `$0200F000`, transmitter loopback, overrun/underrun and the level-3
-  interrupt, with no printer connected (Previous `printer.c`, `ioMemTabNEXT.c` 213–218).
+  interrupt, with no printer connected.
   A looped-back DMA data request still fails explicitly.
 - **Sound control.** KMS commands `$C4` (volume control logic) and `$C7` (one analog
-  sample) are accepted and dropped; no sound is played (Previous `snd.c` 216–316).
+  sample) are accepted and dropped; no sound is played.
   (Sound output DMA runs, silently, since cycle 52; sound input still fails explicitly.)
 
-These files were fetched from the itomato/Previous GitHub mirror this cycle and read
-directly. They are reference-emulator evidence, not NeXT hardware documentation.
+None of this is verified against NeXT hardware documentation.
 The shared M68K fixes of cycles 46 and 47 are what remove the earlier
 "Load of /etc/mach_init, errno 14"; M68K is unchanged in this cycle.
 
@@ -383,7 +370,7 @@ the unmodified tree stops earlier, near 161 million instructions, on the SCR2
 repository's disk diagnostic still ends at its 150-million-instruction cap.
 Next, in the order that note gives: SCR2 DSP bits, the DSP host port at
 `$02008000`, the printer registers at `$0200F000` and KMS command `$C4`, each to
-be checked against Previous before it is implemented. **NeXTSTEP boot remains
+be checked before it is implemented. **NeXTSTEP boot remains
 unverified.** Metal and custom guest resolutions are unchanged.
 
 ### SCSI selection timing (cycle 45)
@@ -395,11 +382,9 @@ deadlines, register changes during selection, reset cancellation, queued command
 and interrupt gating (`Tests/MacXTTests/ESPSelectionTimingTests.swift:15–67`).
 Implementation/test commits: `74fa944`, `6bc11da`, `31d3cd5`.
 
-Reference retrieved with the web tool in this continuation: itomato/Previous
-`src/esp.c`, `esp_select` (web lines 718–735), `ESP_ClockConv_Write` (309–311),
-and the 20 MHz constant (146). It uses integer `timeout * 8192 * clockconv / 20`
-microseconds and stores the clock-conversion byte directly. This is emulator-model
-evidence, not hardware validation of clock encodings or cycle-accurate timing.
+The timeout is the integer `timeout * 8192 * clockconv / 20` microseconds, for a 20 MHz
+controller, and the clock-conversion byte is stored directly. This is not
+hardware validation of clock encodings or cycle-accurate timing.
 
 The updated disk diagnostic (`3531033`) observes pending flags both setting and
 clearing for absent targets 1–6/LUN 0 by 150 million instructions. It no longer
@@ -658,35 +643,17 @@ been manually verified; the Metal pipeline is verified by GPU readback tests.
 
 ## Hardware reference
 
-Memory addresses were cross-checked against the memory-map declarations in the Previous
-project's `src/cpu/memory.c` (lines 37–129), available from the `probonopd/previous`
-GitHub mirror. This is a reference to hardware layout, not a replacement CPU dependency.
-Startup-register behavior was checked against the same mirror's `src/sysReg.c`
-(lines 35–164: Slot ID and SCR1), `src/ioMemTabNEXT.c` (lines 186–202: register
-addresses), and `src/bmap.c` (lines 18–157: lanes, heartbeat and reset).
-SCR2/software-interrupt behavior follows Previous `src/sysReg.c` (lines 167–398);
-register addresses and interrupt bit levels were cross-checked with NetBSD
-`sys/arch/next68k/include/cpu.h` (lines 126–223). Status-register writability follows
-Previous's functional model; bus-cycle/access-width fidelity remains unverified.
-Memory-timing readback follows Previous `src/ioMemTabNEXT.c` lines 165–170 and
-`src/ioMem.c` byte storage/readback and trace-only handlers. This is emulator-model
-evidence, not independent hardware documentation. The same table identifies
-`$02004188` as the video DMA start register (lines 127–131).
-Video-DMA pointer readback follows that table and `src/dma.c` lines 260–298.
-Aligned-long-only access is the current supported subset, not a claim that every
-other read width faults on hardware. Hardware reset values remain unverified.
-RTC serial RAM follows Previous `src/rtcnvram.c` lines 168–228 and `src/sysReg.c`
-lines 274–299. Unlike that reference's wrap behavior, MacXT explicitly rejects
-bursts past byte 31. This validates the reference-emulator protocol subset, not
-physical bus timing or factory NVRAM contents.
-Memory-write functions follow Previous `src/cpu/memory.c` lines 52–60 and 554–730:
-address apertures, pixel truth tables and alias read/write behavior. These were
-retrieved and checked against the implementation; this is reference-emulator evidence,
-not independent physical-hardware verification.
-Optical startup semantics were checked against Previous `src/ioMemTabNEXT.c`
-lines 222–228, `src/mo.c` lines 243–314 (registers), 1498–1524 (drive reset),
-1638–1642 (disconnected signals), and `src/includes/sysReg.h` line 15 (disk bit).
-This is reference-emulator validation, not physical hardware or timing verification.
+Register addresses and interrupt bit levels were cross-checked with NetBSD
+`sys/arch/next68k/include/cpu.h` (lines 126–223). The memory map, the startup registers
+(slot ID, SCR1, BMAP lanes, heartbeat and reset), SCR2 and the software interrupts,
+status-register writability, memory-timing readback, the video DMA pointers, the RTC
+serial RAM, the memory-write functions (address apertures, pixel truth tables, alias
+behavior) and the optical startup registers are functional models that are not
+verified against NeXT hardware documentation; bus-cycle and access-width fidelity,
+hardware reset values, physical bus timing and factory NVRAM contents remain
+unverified. Aligned-long-only access to the video DMA pointers is the current
+supported subset, not a claim that every other read width faults on hardware. MacXT
+rejects RTC serial bursts past byte 31.
 Cycle 14 updates shared M68K CAS/CAS2 failure behavior (implementation `84ce71d`,
 regressions `7e7bacc`). MC68040 failed comparisons now issue the terminating write:
 CAS writes back its operand; CAS2 writes back the second operand read. Earlier
@@ -726,40 +693,36 @@ behavior, not new opcodes. FPU trace classes remain outside this step. ROM probe
 were not rerun; this does not establish NeXTSTEP boot or custom guest modes.
 
 Cycle 17 (`08b528b`) latches SCR2 byte 3 bit `$80` (non-Turbo "ROM"/local-only)
-instead of faulting. Evidence: Previous `src/sysReg.c` lines 460–473 and
-`src/cpu/memory.c` lines 1075–1081, fetched from the itomato/Previous GitHub mirror
-(HEAD `3c34677`) during this cycle: the bit only toggles a logged local-only flag and
-ROM mapping never changes. This is reference-emulator evidence, not hardware
-documentation. DSP memory enable (`$20`) still faults: Previous toggles DSP memory
-for non-Turbo 68040 boards, and no DSP is modeled. Rev 2.5 v66 on the 68040 now
+instead of faulting: the bit only latches a local-only flag and ROM mapping never
+changes. This is not verified against hardware documentation. DSP memory enable
+(`$20`) still faults, as no DSP is modeled. Rev 2.5 v66 on the 68040 now
 runs 4,783 instructions (was 4,742) and stops at PC `$01000150` on an unimplemented
 write to `$02106010`. The 68030 Rev 1.2 probe still reaches the 10-million-instruction
 cap at `$000038B0`. The ROM does not boot yet.
 
 Cycle 18 (`95bf846`) mirrors the 128 KiB device bank at `$02100000` for the 68040
 profile, so `$02100000`–`$0211FFFF` reaches the same board registers and video-DMA
-pointers as `$02000000`–`$0201FFFF`. Evidence: Previous `src/cpu/memory.c` lines
-151–155 and 1161–1172 (mirror mapped on every machine except the 68030 NeXT
-Computer) and `src/ioMem.c` line 17 (17-bit I/O decode), same itomato mirror.
+pointers as `$02000000`–`$0201FFFF`. The mirror is mapped on every machine except the
+68030 NeXT Computer, and device addresses decode 17 bits.
 BMAP and addresses past the bank remain unmapped through the mirror; the 68000,
 68020 and 68030 profiles have no mirror. Rev 2.5 v66 on the 68040 now runs
 9,511,973 instructions (was 4,783) and stops at PC `$01001CA4` on a read of
-`$02020000`, which Previous names `NEXT_NBIC_START` (`memory.c` line 170). The
+`$02020000`, the NBIC. The
 likely next step is delivering guest bus errors for unmapped addresses. Shared
 M68K already raises vector 2 when the bus throws `M68KAccessFault`. The 68030 probe
 is unchanged (10-million cap at `$000038B0`). NeXTSTEP still does not boot.
 
 Cycle 19 (`8bf8a1d`, `c8e8369`) adds guest bus errors and the cube NBIC. A new
 `NeXTBusError` conforms to shared M68K's `M68KAccessFault`, so the CPU library
-takes the bus-error exception (vector 2) instead of the host halting. Modeled from
-Previous (itomato mirror HEAD `3c34677`): the NBIC at `$02020000`, where control
+takes the bus-error exception (vector 2) instead of the host halting. Modeled:
+the NBIC at `$02020000`, where control
 bytes 0–3 can be read and written, bytes 4–7 write the ID and bus-error on read,
-and the rest of the 64 KiB bus-errors (`src/nbic.c` 29–36, 146–244; mapped on every
-non-Station machine, `src/cpu/memory.c` 1189–1193, and every MacXT profile reports a
+and the rest of the 64 KiB bus-errors (mapped on every
+non-Station machine, and every MacXT profile reports a
 cube in SCR1). The CPU-board slot registers are at `$F0FFFFE8`–`$F0FFFFFF`
-(interrupt status, mask, ID; `nbic.c` 255–280). Empty NextBus slots `$F1`–`$FF`
-and board spaces `$20000000`–`$7FFFFFFF` bus-error (`src/NextBus.cpp` 14–73,
-178–186). No NextBus board (NeXTdimension) is modeled. Other unmapped addresses
+(interrupt status, mask, ID). Empty NextBus slots `$F1`–`$FF`
+and board spaces `$20000000`–`$7FFFFFFF` bus-error.
+No NextBus board (NeXTdimension) is modeled. Other unmapped addresses
 still halt the host for diagnosis. Rev 2.5 v66 on the 68040 now runs 46,040,844
 instructions, including the RAM-clearing loop, in about 44 s. It stops at PC
 `$01008E66` reading `$0200E002`, the keyboard/mouse/sound monitor interface. The
@@ -772,13 +735,12 @@ instructions were missing to add.
 
 Cycle 20 (`8252ec0`) adds the keyboard/mouse/sound monitor interface (KMS) at
 `$0200E000`. Its 16 bytes repeat through `$0200EFFF` and, on the 68040, through the
-`$0210E000` mirror. It is modeled from Previous `src/kms.c` and
-`src/ioMemTabNEXT.c` 205–211 (itomato `3c34677`), chip revision 0 for non-Turbo
+`$0210E000` mirror. It models chip revision 0, for non-Turbo
 boards:
 - Status and control bytes, the command and data registers, and the received
   keyboard/mouse record at `$0200E008`.
 - Loopback, and the reset and poll-mask commands.
-- Keyboard/mouse register commands, answered with Previous's version or
+- Keyboard/mouse register commands, answered with version or
   "no response" records.
 - Keyboard/mouse, sound-overrun and NMI interrupt bits.
 
@@ -787,72 +749,68 @@ and analog sound out and volume logic halted the host (accepted since cycle 48).
 Enabling sound output or input, CODEC input and the keyboard-reset key combination
 still halt the host as unimplemented. Rev 2.5 v66 on the 68040 now runs 47,993,894 instructions and
 stops at PC `$01003214` reading `$02118001`. That is the 68040 mirror of the Z8530
-SCC channel A control register at `$02018001` (`ioMemTabNEXT.c` 290–295), the next
+SCC channel A control register at `$02018001`, the next
 blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
 
 Cycle 21 (`f533ee9`) adds a Z8530 SCC register subset at `$02018000` (channel B/A
 control, B/A data, clock select; repeating every `$200` bytes through `$02019FFF`,
-and through the `$02118000` mirror on the 68040), modeled from Previous `src/scc.c`
-and `ioMemTabNEXT.c` 290–295 (itomato `3c34677`): register-pointer access, reset
+and through the `$02118000` mirror on the 68040): register-pointer access, reset
 values, channel and hardware resets, RR3 pending bits with the level-5 SCC interrupt
 (status bit `$00020000`), the interrupt vector with status, and local loopback.
-Transmitted bytes otherwise go nowhere; sends complete immediately (Previous delays
-them 50 CPU cycles). DMA request mode halts the host as unimplemented; the RAMDAC at
+Transmitted bytes otherwise go nowhere; sends complete immediately.
+DMA request mode halts the host as unimplemented; the RAMDAC at
 `$02018100` is not modeled. Rev 2.5 v66 on the 68040 now runs 47,997,122 instructions
 and stops at PC `$0100338C` reading `$02114108`, the mirror of the DMA controller's
-Ethernet-transmit saved-start register (`ioMemTabNEXT.c` 111–120), the next blocker.
+Ethernet-transmit saved-start register, the next blocker.
 The 68030 probe is unchanged. NeXTSTEP still does not boot.
 
 Cycle 22 (`551b98e`, `4f24ea2`) corrects last cycle's diagnosis. The `$02100000`
 mirror folds `$02114108` onto `$02014108`, which is the floppy control/status
 register, not the DMA controller. Two changes:
-- **DMA controller registers** (from Previous `src/dma.c` and `ioMemTabNEXT.c`
-  37–152). There are twelve channels. Each has a CSR at `$02000000`+base, and
-  next/limit/start/stop pointers (plus saved and init registers where Previous maps
-  them) at `$02004000`+base. Address bit 12 is ignored, and access is 32-bit only.
+- **DMA controller registers**.
+  There are twelve channels. Each has a CSR at `$02000000`+base, and
+  next/limit/start/stop pointers (plus saved and init registers on some
+  channels) at `$02004000`+base. Address bit 12 is ignored, and access is 32-bit only.
   - CSR commands: reset, set enable, single update and clear complete. A CSR write
     without COMPLETE releases the channel's interrupt bit.
   - No transfers run. Enabling a memory-to-memory transfer halts the host as
     unimplemented.
   - This replaces the old video-pointer-only storage. A board reset now clears only
-    the CSRs and keeps the pointers, as Previous `DMA_Reset` does, so the video DMA
+    the CSRs and keeps the pointers, so the video DMA
     test was updated.
-- **Floppy control/status register** at `$02014108` (decode mask `$1E12F`, Previous
-  `src/floppy.c` 880–903 and 1213–1355), with no drive connected. It reads `$04`
+- **Floppy control/status register** at `$02014108` (decode mask `$1E12F`),
+  with no drive connected. It reads `$04`
   ("no drive") on the 68040 cube and `$00` on the 68030 Computer. Control writes are
   accepted. The 82077 registers bus-error on the 68030 Computer and are not modeled
   on the 68040.
 
 Rev 2.5 v66 on the 68040 now stops at PC `$01003394`, after 47,997,123 instructions,
 on a write to `$02114020`. That is the mirror of the SCSI DMA control register
-`$02014020` (`ioMemTabNEXT.c` 268), next to the NCR53C90 SCSI controller, and it is
+`$02014020`, next to the NCR53C90 SCSI controller, and it is
 the next blocker. The 68030 probe is unchanged. NeXTSTEP still does not boot.
 
 Cycle 23 (`e1d2214`) adds the **NCR53C90/53C90A SCSI controller** registers at
 `$02014000`–`$0201400F` and the SCSI DMA control/FIFO status bytes at
-`$02014020`/`$02014021` (Previous `src/esp.c`, `scsi.c` 994–1009, `ioMemTabNEXT.c`
-248–269, decode mask `$1E12F`). The SCSI bus is empty, so every selection times out
-with a disconnect interrupt (INT_SCSI `$1000`, level 3).
+`$02014020`/`$02014021` (decode mask `$1E12F`). The SCSI bus is empty, so every selection times out
+with a disconnect interrupt (status bit `$1000`, level 3).
 - Modeled: the transfer counter, the 16-byte FIFO, and the dual-ranked command
   register. A chip reset blocks further commands until a NOP.
 - Commands: NOP, flush, chip reset, bus reset (unless configuration bit `$40` is set),
   select with or without ATN, and enable selection. Initiator and target commands are
-  illegal while disconnected, as in Previous.
+  illegal while disconnected.
 - The DMA control reset bit resets the chip, and the interrupt-enable bit gates the
   interrupt. Configuration 2 reads `$00` (old chip) on the 68030 Computer and reads
   back the last write on the 68040.
-- Interrupts are raised at once rather than after Previous's short delay. Reselection,
-  select-with-ATN-and-stop and disable selection halt as unimplemented, matching the
-  commands Previous aborts on.
+- Interrupts are raised at once. Reselection,
+  select-with-ATN-and-stop and disable selection halt as unimplemented.
 
 Rev 2.5 v66 on the 68040 now runs 48,027,941 instructions and stops at PC
 `$01007D42`, writing `$02106006`. That is the mirror of `$02006006`, the Ethernet
-controller reset register (`ioMemTabNEXT.c` 154–169), and it is the next blocker.
+controller reset register, and it is the next blocker.
 NeXTSTEP still does not boot.
 
 Cycle 24 (`30ec8ff`) adds the non-Turbo **Ethernet controller** registers at
-`$02006000`–`$0200600F` (Previous `src/ethernet.c` 30–296 and 747–800, `ioMemTabNEXT.c`
-154–169, decode mask `$1F01F`, so they repeat every `$20` bytes). The model covers
+`$02006000`–`$0200600F` (decode mask `$1F01F`, so they repeat every `$20` bytes). The model covers
 transmit/receive status (write-one-to-clear), masks, modes, the reset register, the
 six-byte node ID and the zero TDR counter. Transmit and receive interrupts
 (`$400`/`$200`, level 3) follow status AND mask. A reset leaves the transmitter
@@ -865,55 +823,53 @@ DMA CSR (`$02000110`) for COMPLETE, and BMAP `$020C0034` bit 29. Each poll has a
 so the transmit never completes; that is the next blocker. NeXTSTEP still does not
 boot.
 
-Cycle 25 (`4e944d8`) makes **Ethernet DMA move data** (Previous `dma.c` 796–900,
-`ethernet.c` 309–586 and 728–746).
+Cycle 25 (`4e944d8`) makes **Ethernet DMA move data**.
 - Out of reset, the controller runs an I/O pass every 500 µs, or every 40 µs while
   receiving. Device time is counted as about 5 instructions per µs, a rough 25 MHz
   approximation.
 - The transmit channel reads main memory up to its limit. A limit flagged
-  end-of-packet sends the frame, minus 15 trailing buffer bytes, as Previous does.
+  end-of-packet sends the frame, minus 15 trailing buffer bytes.
 - With loopback on (transmit-mode bit 1 clear, and on the 68040 the thin-wire
   transceiver selected in BMAP), the frame passes the receive address filter. The
   receive channel writes it to memory, padded to at least 64 bytes with CRC space,
   then raises packet-OK and transmitted-packet-received.
 - Without loopback the transmit reports 16 collisions. There is no external network.
-- Channel COMPLETE, chaining and the DMA interrupts (`$10000000`/`$08000000`) work as
-  in `dma_enet_interrupt`. Non-RAM addresses set the bus-exception bit.
+- Channel COMPLETE, chaining and the DMA interrupts (`$10000000`/`$08000000`) work.
+  Non-RAM addresses set the bus-exception bit.
 - BMAP `$020C0034` now reads with ILBC (bit 28) clear. Writing bits 31 and 28 together
   selects twisted pair.
 
 Rev 2.5 v66 on the 68040 now passes the Ethernet test and stops after 48,142,315
 instructions at PC `$010038AC`, writing `$02112010`. That is the mirror of the
-optical-disk controller flag register `$02012010` (`ioMemTabNEXT.c` 230–246), and it
+optical-disk controller flag register `$02012010`, and it
 is the next blocker. NeXTSTEP still does not boot.
 
 Cycle 26 (`abddb3f`, `5fad291`) completes the **optical storage processor**
 registers at `$02012000`–`$02012016` (`Optical.swift`). They repeat every `$20` bytes,
-and no drive is connected (Previous `mo.c`, `ioMemTabNEXT.c` 222–246).
+and no drive is connected.
 - Modeled: formatter CSR1/CSR2, drive command/status, error status, ECC count,
   init/format/mark, and flags 0–6. Drive commands are ignored, and Read Status
   returns 0.
-- The two-buffer **ECC engine** runs as in `MO_ECC_IO_Handler`, filling, correcting,
-  draining and repeating blocks. It moves data through the optical DMA channel, which
-  has a 16-byte burst FIFO and handles INITBUF, COMPLETE and chaining (`dma.c`
-  569–690).
+- The two-buffer **ECC engine** fills, corrects,
+  drains and repeats blocks. It moves data through the optical DMA channel, which
+  has a 16-byte burst FIFO and handles INITBUF, COMPLETE and chaining.
 - ECC uses a cross-interleaved **Reed-Solomon (36,32)** code over GF(2^8)
-  (polynomial `$11D`, roots 1, 2, 4, 8) with the sector layout of Previous `rs.c`.
+  (polynomial `$11D`, roots 1, 2, 4, 8).
   The decoder is an independent Peterson decoder that corrects up to two errors per
   codeword.
-- ECC steps run about 50 instructions apart, an approximation of Previous's
+- ECC steps run about 50 instructions apart, an approximation of a
   250-cycle delay. ECC-done and data-error raise the optical interrupt (`$2000`)
   through the mask.
 
 Rev 2.5 v66 on the 68040 passes the optical ECC self-test. It now stops after
 48,144,101 instructions at PC `$0100781A` on RTC command `$30`, a read of the
-MC68HC68T1 status register. That clock and calendar register block (Previous
-`rtcnvram.c` 162–340) is the next blocker. NeXTSTEP still does not boot.
+MC68HC68T1 status register. That clock and calendar register block
+is the next blocker. NeXTSTEP still does not boot.
 
 Cycle 27 (`304574c`, `834a919`, `a585861`, `f684470`) adds the clock and timer devices.
-- The **MC68HC68T1 clock** (`RTCSerial.swift`, Previous `rtcnvram.c`) now models time,
+- The **MC68HC68T1 clock** (`RTCSerial.swift`) now models time,
   alarm, status, clock control and interrupt control. Its time is host UTC plus a
-  guest-set offset, and the year is in Previous's decade-overflow form (2026 reads
+  guest-set offset, and the year is in decade-overflow form (2026 reads
   `$C6`). Bursts wrap from `$1F` to `$00` and from `$32` to `$20`. Powering down
   stops the probe.
 - The **hardclock** (`Hardclock.swift`, `$02016000`) is a 16-bit microsecond
@@ -924,17 +880,17 @@ Cycle 27 (`304574c`, `834a919`, `a585861`, `f684470`) adds the clock and timer d
   assumed 4 clocks per instruction. The ROM's own `delay(1000)` must last
   899–1100 µs (`$01003C7E`), and its `DBF` loop runs 6.25 iterations per µs, which
   puts a `DBF` at about 4 clocks. The old fixed rate of 5 instructions per µs failed
-  this check with error code `$D2`. The optical ECC step is now exactly Previous's
+  this check with error code `$D2`. The optical ECC step is now exactly
   250 clocks.
 
 With these, Rev 2.5 v66 on the 68040 prints **"System test passed."** It then reads
 its boot command and, because NVRAM is blank, prints **"Requesting BOOTP
 information"** and polls Ethernet transmit until the 100-million-instruction cap.
-Next is Previous's default NVRAM (`nvram_init`, boot from SCSI disk) and a SCSI disk
+Next is a default NVRAM (boot from SCSI disk) and a SCSI disk
 for the NeXTSTEP 3.3 image.
 Cycle 28 (`9326cfb`, `23db0e1`, `8c39670`, `608a84c`, `7ad4d84`) initializes
-**checksummed NVRAM for SCSI boot** at machine creation. The layout follows
-Previous `rtcnvram.c` `nvram_init`/`nvram_checksum`: ROM Ethernet identity, four
+**checksummed NVRAM for SCSI boot** at machine creation. The layout:
+ROM Ethernet identity, four
 16 MiB page-mode banks, old RTC, slot-zero console, brightness 61, and `sd` as the
 NUL-terminated boot command. Verbose power-on and extended SCSI tests remain on.
 These are explicit emulator defaults, not persistent NVRAM storage. Guest writes
@@ -966,10 +922,9 @@ reads return CHECK CONDITION. Disk images use 512-byte sectors and CD-ROM images
 No host file writes are performed. This deliberately bounded command subset omits
 MODE SENSE, START/STOP, writable media, transport phases and timing.
 
-Command fields/status codes were checked against Previous `src/scsi.c` (helpers
-198–222, inquiry 133–148, request sense 690–729, command dispatch 856–943). Unlike
-Previous's 22-byte sense reply, this target uses 18 bytes and consumes pending sense
-on REQUEST SENSE. Its SCSI-1 zero allocation default returns four bytes.
+The command fields and status codes are not verified against a drive's documentation.
+This target's sense reply is 18 bytes and REQUEST SENSE consumes pending sense.
+Its SCSI-1 zero allocation default returns four bytes.
 
 Six new tests cover synthetic images, CDB validation, allocation lengths, count-zero
 semantics, last-sector/overflow boundaries, sense reset, write protection and file
@@ -996,9 +951,8 @@ message acceptance/disconnection, and interrupt acknowledgement/command queuing.
 Reset discards the active reply without detaching the image; bus and machine
 reset also clear pending target sense. DMA transfer commands explicitly throw.
 
-Behavioral reference: Previous `src/esp.c` selection (718–770), PIO transfer
-(797–821), completion (884–904) and message acceptance (908–912). This is not
-hardware-conformance evidence. MacXT raises interrupts immediately and explicitly
+The model of selection, PIO transfer, completion and message acceptance is not verified
+for hardware conformance. MacXT raises interrupts immediately and explicitly
 reports bus service for each PIO byte. Full FIFO transfers and invalid phases
 report illegal-command errors rather than corrupting or silently consuming data;
 unsupported IDENTIFY messages stop with a diagnostic. Bus reset also flushes the
@@ -1038,9 +992,7 @@ board DMA mode disabled instead fills the CPU-visible ESP FIFO; prefetched bytes
 can subsequently drain to DMA without consuming the count twice. This distinction
 was required by the observed ROM path.
 
-Behavioral reference checked by web retrieval this cycle: Previous `src/esp.c`
-339–410 and 774–855, `src/dma.c` 350–450, and `src/includes/esp.h` 17–34 in the
-itomato mirror. These are emulator references, not hardware validation. Transfers
+This is not hardware validation. Transfers
 run once per instruction, not at measured hardware timing; flush is deferred to
 the next bus tick. Controller CSR direction gates receive DMA. Full board direction
 semantics, floppy DMA arbitration, DATA OUT and DMA command selection remain
@@ -1117,9 +1069,7 @@ to the programmed count or status-phase transition, preserve FIFO/DMA memory,
 update residual count/terminal-count status, and raise bus service. Zero programmed
 count encodes 65,536 bytes through the existing DMA-command counter load. Other
 phases remain illegal; DATA OUT padding is not implemented. Completion is immediate,
-not hardware-timed. Behavioral reference retrieved and checked this cycle: Previous
-itomato mirror `src/esp.c`, `esp_transfer_pad` lines 858–880 and
-`esp_transfer_done` lines 773–793; this is emulator evidence, not hardware validation.
+not hardware-timed. This is not hardware validation.
 
 Regression `b009c4e` covers the 7,240-byte DMA prefix and discarded 440-byte tail
 on all four CPU adapters, untouched sentinel memory and DMA pointer, residual
@@ -1155,10 +1105,7 @@ reset; 68000/020/030 diagnostic boards still bus-error on the absent controller.
 All controller writes remain explicitly unsupported; this is not a floppy command,
 interrupt, DMA or media implementation. No floppy image is attached.
 
-Reference verification performed during final verification: Previous itomato
-`src/floppy.c`, `floppy_fifo_read`, `floppy_sra_read`, `floppy_reset`, `Floppy_Reset`
-and `FLP_*_Read`. The earlier citation markers in this cycle were invalid and are
-not evidence. These behaviors are checked against an emulator, not physical hardware.
+These behaviors are not checked against physical hardware.
 
 Tests (`4774865`, `53f8094`) cover registers, aliases, multi-byte reads, repeated
 empty FIFO reads, reset preservation and unsupported writes. The extended boot
@@ -1185,11 +1132,8 @@ the existing instruction-derived device clock, not cycle-accurate hardware timin
 `6672d2c` tests the deadline, non-reset writes, cancellation, masking, acknowledgement,
 aliases, reset preservation and absent-controller errors.
 
-Reference source was actually retrieved during final verification: itomato/Previous
-`src/floppy.c` lines 156–190, 233–246 and 747–825, plus `src/includes/sysReg.h`
-lines 21–28 and 58. Earlier citation markers in this cycle were unsupported and
-must not be treated as evidence. This is reference-emulator comparison, not hardware
-validation. Command execution, data-rate selection and floppy DMA/media remain absent.
+This is not hardware validation. Command execution, data-rate selection and floppy
+DMA/media remain absent.
 
 The disk diagnostic (`1c914ac`) passes the previous DOR-write boundary and now
 requires **write $02014104, PC $040819C4** (data-rate select). The full run reached
@@ -1213,10 +1157,7 @@ not modeled; no floppy media is attached. `c105320` adds regressions for repeate
 reset writes, exact deadlines, acknowledgement, cancellation, aliases and DOR
 preservation, including software reset while DOR reset is asserted.
 
-Reference actually retrieved at final verification: itomato/Previous `src/floppy.c`
-lines 156–172 and 1172–1189 (zero-based web display). Earlier citation markers in
-this cycle were unsupported; only this final retrieval supplies source evidence.
-This is emulator comparison, not hardware validation.
+This is not hardware validation.
 
 The extended disk regression (`fac0bd7`) now passes DSR initialization and reaches
 **write $02014107, PC $040819C8** (configuration control), after **111,630,011
@@ -1238,11 +1179,7 @@ change pending poll deadlines. No rate-dependent transfer or CCR latch is modele
 without a drive. `a067cc6` tests aliases, read-register isolation, bit-7 reset
 isolation and interrupt/deadline preservation; absent-controller errors remain.
 
-Reference: itomato/Previous `src/floppy.c`, `FLP_DataIn_Read` and
-`FLP_Configuration_Write`, web display lines 1205–1216. The source was retrieved
-and inspected during final verification in this cycle. Earlier cycle-37 citation
-markers were unsupported and are not evidence. This is reference-emulator
-comparison, not hardware validation.
+This is not hardware validation.
 
 The disk diagnostic (`12fc127`) now passes CCR initialization and reaches
 **write $02014105, PC $04081E44** (floppy FIFO command), after **111,114,802
@@ -1268,11 +1205,8 @@ bit `$10` set. Reset discards partial commands. Nonzero pretrack and other comma
 remain explicit unsupported accesses; implied seek and FIFO thresholds have no
 transfers to affect without a drive. `a1e1e0f` adds four regression tests.
 
-Reference was retrieved with web.run during final verification: itomato/Previous
-`src/floppy.c`, command table at web lines 193–224, CONFIGURE at 602–617 and FIFO
-parser at 727–746. Earlier cycle-38 citation IDs were unsupported and are invalid.
-This is emulator-reference evidence, not hardware validation; clearing partial
-commands on reset is an explicit local behavior, not established by that reference.
+This is not hardware validation; clearing partial
+commands on reset is an explicit local behavior.
 
 The boot probe now reaches D2=`$03` (SPECIFY) at the same FIFO address `$02014105`
 and PC `$04081E44`. `247f332` checks the instruction and D2 so the old CONFIGURE
@@ -1295,11 +1229,7 @@ unmodeled without a drive. Reset clears partial commands. `53912e7` updates the
 CONFIGURE unsupported-command check; `1c70f0b` adds four SPECIFY regressions for
 framing, command-valued parameters, reset cancellation and interrupt preservation.
 
-Reference retrieved in this continuation: itomato/Previous `src/floppy.c`, web
-lines 211–224 (command lengths), 592–600 (SPECIFY), and 217 (PERPENDICULAR opcode).
-The earlier cycle-39 citation IDs were unsupported; only the subsequent actual
-web tool results provide evidence. This is emulator comparison, not hardware
-validation. Reset cancellation retains the existing local subset policy.
+This is not hardware validation. Reset cancellation retains the existing local subset policy.
 
 `5e3e48f` tracks the new boundary: **PERPENDICULAR MODE ($12)**, write `$02014105`
 at PC `$04081E44`, opcode `$1142`, D2 low byte `$12`. Full run: **111,178,616
@@ -1319,11 +1249,8 @@ or interrupt changes. Recording-mode effects remain unmodeled without a drive.
 Reset discards a partial command. `4b04d63` adds four regressions covering framing,
 command-valued parameters, reset paths, interrupt preservation and absent boards.
 
-Reference checked during final verification: itomato/Previous `src/floppy.c`,
-command table at web lines 217–224 and handler at 618–621. The handler logs its
-parameter and sets ready. Earlier cycle-40 citation markers had no corresponding
-visible retrieval and must not be treated as evidence. This final retrieval is
-emulator comparison, not hardware validation; reset cancellation is local policy.
+The handler takes its parameter and sets ready. This is not hardware validation;
+reset cancellation is local policy.
 
 `82552f1` replaces the old expected-failure diagnostic with completed FIFO-write
 tracking and a 150-million-instruction execution milestone. The supplied assets

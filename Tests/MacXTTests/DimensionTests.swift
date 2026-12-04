@@ -5,8 +5,7 @@ import Testing
 import Vision
 @testable import MacXT
 
-// Expected behaviour from Previous src/dimension (nd_mem.cpp, nd_devs.cpp, nd_rom.cpp,
-// nd_nbic.cpp) and src/NextBus.cpp.
+// Expected behaviour of the board's memory map, devices and slot registers.
 
 private func hostROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)

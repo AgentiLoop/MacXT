@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Previous src/cpu/memory.c 151–155 and 1161–1172: on every machine except the
+// On every machine except the
 // 68030 NeXT Computer, the 128 KiB device bank at $02000000 is mapped again at
-// $02100000. Its I/O table decodes only the low 17 bits (src/ioMem.c line 17).
+// $02100000. Only the low 17 address bits are decoded.
 private func mirrorROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])

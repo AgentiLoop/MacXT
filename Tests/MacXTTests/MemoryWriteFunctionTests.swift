@@ -16,8 +16,8 @@ private func mwfROM() -> Data {
     return Data(rom)
 }
 
-// Reference pixel truth tables, old pixel indexes rows and new pixel columns:
-// Previous src/cpu/memory.c lines 554–578. Independent of production arithmetic.
+// Pixel truth tables, old pixel indexes rows and new pixel columns.
+// Independent of production arithmetic.
 private let mwfTables: [[UInt8]] = [
     [0,0,0,0, 0,0,1,1, 0,1,1,2, 0,1,2,3],
     [0,1,2,3, 1,2,3,3, 2,3,3,3, 3,3,3,3],

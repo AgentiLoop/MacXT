@@ -1,21 +1,21 @@
 /// Startup register subset for non-turbo boards: monochrome, or color when `color` is set.
-/// Hardware layout reference: Previous src/bmap.c, src/sysReg.c and src/ioMemTabNEXT.c.
+/// The register layout is not verified against NeXT hardware documentation.
 /// BMAP storage is modeled here; DMA, Ethernet transport and memory timing are not.
 struct BoardRegisters {
     private let model: CPUModel
     private var bmap = [UInt8](repeating: 0, count: 64)
-    // Previous ioMemTabNEXT.c exposes five byte latches; no cycle timing is modeled.
+    // Five byte latches; no cycle timing is modeled.
     // Zero on reset is a deterministic emulator default, not a verified hardware value.
     private var memoryTiming = [UInt8](repeating: 0, count: 5)
-    // Previous ioMemTabNEXT.c: four-byte brightness storage, no display side effects.
+    // Four-byte brightness storage, no display side effects.
     // Zero on reset is an emulator default; physical brightness semantics are unverified.
     private var brightness = [UInt8](repeating: 0, count: 4)
     private var optical = OpticalController()
     private var hardclock = Hardclock()
     // Device time in microseconds, advanced by the bus.
     private var microseconds: UInt64 = 0
-    // Event counter at $0201A000, repeating every 4 bytes through $0201BFFF (Previous
-    // sysReg.c 690–700, ioMemTabNEXT.c 309–312): reading byte 0 latches the 20-bit
+    // Event counter at $0201A000, repeating every 4 bytes through $0201BFFF:
+    // reading byte 0 latches the 20-bit
     // microsecond count into all four bytes, writing byte 0 restarts the count, and
     // bytes 1–3 read back the latch or what was written to them.
     private var eventCounter = [UInt8](repeating: 0, count: 4)
@@ -30,7 +30,7 @@ struct BoardRegisters {
     private var ethernet = Ethernet()
     private var printer = Printer()
     private var videoRetraceDue: UInt64 = 1000
-    // Color boards only (Previous ioMemTabNEXT.c 297–306, sysReg.c 703–727): the RAMDAC
+    // Color boards only: the RAMDAC
     // and three bytes at $02018180, $02018190 and $02018198, decode mask $1E1FF. The
     // first is the color video command (bit 0 clears the retrace interrupt, bit 1 arms
     // it for one retrace, bit 2 unblanks); the other two are memory timing storage.
@@ -42,12 +42,11 @@ struct BoardRegisters {
     private var colorVideo = [UInt8](repeating: 0, count: 3)
     static let colorVideoInterrupt: UInt32 = 0x0000_2000
     // BMAP data register ($020C0034) bits 31 and 28 both set select the twisted-pair
-    // transceiver, both clear thin wire (Previous bmap.c 120–130). No twisted-pair
+    // transceiver, both clear thin wire. No twisted-pair
     // network is attached, so that selection disconnects Ethernet loopback.
     private var twistedPairSelected = false
     // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
-    // decode mask $1E12F (Previous src/floppy.c 880–903, 1213–1355, ioMemTabNEXT.c
-    // 272–282, itomato 3c34677). No floppy drive is connected. Bit $40 of a control
+    // decode mask $1E12F. No floppy drive is connected. Bit $40 of a control
     // write selects the 82077 instead of SCSI for DMA on non-68030 boards; no DMA
     // transfer runs, so the selection is not stored.
     private var floppyMainStatus: UInt8 = 0
@@ -75,14 +74,14 @@ struct BoardRegisters {
         }
     }
 
-    /// The NextBus slots' interrupt request (INT_REMOTE, level 5), as a board's NBIC
-    /// drives it (Previous nd_nbic.cpp nd_nbic_interrupt).
+    /// The NextBus slots' interrupt request (the remote interrupt, level 5), as a
+    /// board's NBIC drives it.
     var remoteInterrupt: Bool {
         get { interruptStatus & 0x0001_0000 != 0 }
         set { if newValue { interruptStatus |= 0x0001_0000 } else { interruptStatus &= ~0x0001_0000 } }
     }
 
-    // Previous sysReg.c/sysReg.h; NetBSD next68k/include/cpu.h interrupt layout.
+    // Interrupt layout: NetBSD next68k/include/cpu.h.
     var interruptLevel: Int {
         let pending = interruptStatus & interruptMask
         if pending & 0xC000_0000 != 0 { return 7 }
@@ -113,28 +112,25 @@ struct BoardRegisters {
         systemControl2 = systemControl2Reset
     }
 
-    // Turbo boards reset SCR2 with the 25 MHz video mode and local-only bits set
-    // (Previous sysReg.c 209–212).
+    // Turbo boards reset SCR2 with the 25 MHz video mode and local-only bits set.
     private var systemControl2Reset: [UInt8] { turbo ? [0, 0, 0x10, 0x80] : [0, 0, 0, 0] }
-    // Interrupt mask bits a turbo board always enables and reads back as zero
-    // (sysReg.c 590–608).
+    // Interrupt mask bits a turbo board always enables and reads back as zero.
     private static let turboMaskZeroBits: UInt32 = 0xC22E_7600
 
     private var systemControl1: UInt32 {
         // Turbo boards report system type 4 here, with the slot bits set on a station;
-        // the rest of their identity is in the TMC's register (sysReg.c 209–221).
+        // the rest of their identity is in the TMC's register.
         if turbo { return color ? 0xF000_4000 : 0x0000_4000 }
         // Slot 0, DMA revision 1, 25 MHz CPU, 100 ns memory/video.
         // Experimental 68000/68020 selections use the 68030 board identity.
-        // System type 2 is the cube, 3 the color station (Previous sysReg.c 140–163).
+        // System type 2 is the cube, 3 the color station.
         return model == .m68040 ? (color ? 0x0001_3052 : 0x0001_2052) : 0x0001_0152
     }
 
     private func tmcRegister(_ address: UInt32) -> UInt32? { turbo ? TMC.register(address) : nil }
 
     /// 0–3 for the RAMDAC and 4–6 for the color video bytes; nil elsewhere or on monochrome.
-    /// A turbo board has only the RAMDAC, every four bytes from $0201C000 through $0201DFFF
-    /// (Previous ioMemTabTurbo.c 228–231).
+    /// A turbo board has only the RAMDAC, every four bytes from $0201C000 through $0201DFFF.
     private func colorRegister(_ address: UInt32) -> Int? {
         guard color else { return nil }
         if turbo { return (0x0201_C000..<0x0201_E000).contains(address) ? Int(address & 3) : nil }
@@ -180,25 +176,24 @@ struct BoardRegisters {
         return (0x1_4100...0x1_4108).contains(decoded) ? decoded - 0x1_4100 : nil
     }
 
-    /// The 68030 board is Previous's NEXT_CUBE030; the others are 68040 cubes.
+    /// The 68030 board is the original NeXT Computer's; the others are 68040 cubes.
     private var isCube030: Bool { model != .m68040 }
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
         if let register = Self.floppyRegister(address) {
-            // floppy_stat_read: no media ID; the drive-ID bit reports "no drive" except
+            // Status: no media ID; the drive-ID bit reports "no drive" except
             // on the 68030 Computer, where the absent 82077 bus-errors instead.
             if register == 8 { return isCube030 ? 0 : 0x04 }
             if isCube030 { throw NeXTBusError(address: address, write: false) }
-            // Cold, disconnected non-turbo controller probe. Reference: Previous
-            // src/floppy.c floppy_sra_read and FLP_*_Read (retrieved this cycle).
+            // Cold, disconnected non-turbo controller probe.
             // Only disconnected CONFIGURE, SPECIFY and PERPENDICULAR are supported.
             switch register {
             case 0: return floppyInterrupt ? 0x82 : 0x02
             case 1: return 0xC0 // status B fixed high bits
             case 2: return floppyDOR & 0x0F // no connected motors
             case 7: return 0 // digital input
-            // Reserved-register identity (Previous floppy.c 1306–1330): turbo boards answer
+            // Reserved-register identity: turbo boards answer
             // by machine, the station with 3 (color) and $C0, the cube with 0 and $F0.
             case 3: return turbo ? (color ? 0x03 : 0) : 0x03
             case 4: return floppyMainStatus
@@ -213,9 +208,8 @@ struct BoardRegisters {
             }
         }
         if (0x0200_8000..<0x0200_A000).contains(address) {
-            // DSP56001 host port, eight bytes repeating (Previous ioMemTabNEXT.c 182–190,
-            // decode mask $1E007). No DSP is emulated: these are the values Previous
-            // src/dsp/dsp.c 920–1060 returns for DSP_TYPE_NONE (ICR, CVR, ISR, IVR, data).
+            // DSP56001 host port, eight bytes repeating (decode mask $1E007). No DSP is
+            // emulated: ICR, CVR, ISR and IVR read these fixed values and the data bytes zero.
             return [0x7F, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0][Int(address & 7)]
         }
         if let register = Printer.register(address) {
@@ -265,13 +259,12 @@ struct BoardRegisters {
             let shift = (3 - (address - 0x0200_C000)) * 8
             return UInt8(truncatingIfNeeded: systemControl1 >> shift)
         case 0x0200_C800..<0x0200_C804:
-            // Slot zero on non-turbo boards; a second copy of SCR1 on turbo boards
-            // (ioMemTabTurbo.c 113–114).
+            // Slot zero on non-turbo boards; a second copy of SCR1 on turbo boards.
             return turbo ? UInt8(truncatingIfNeeded: systemControl1 >> ((3 - (address & 3)) * 8)) : 0
         default:
             let offset = Int((address & 0x7FFF_FFFF) - 0x020C_0000)
             // DATA_RW: heartbeat (bit 29) high and ILBC (bit 28) low with no twisted-pair
-            // Ethernet connection (bmap.c bmap_get).
+            // Ethernet connection.
             return offset == 0x34 ? (bmap[offset] & ~0x30) | 0x20 : bmap[offset]
         }
     }
@@ -286,10 +279,10 @@ struct BoardRegisters {
             }
             if isCube030 { throw NeXTBusError(address: address, write: true) }
             if register == 5 {
-                // Previous floppy_fifo_write/configure: three parameters, no result.
+                // CONFIGURE: three parameters, no result.
                 // Implied seek and FIFO thresholds have no transfers to affect here.
                 if floppyPerpendicularPending {
-                    // Previous floppy_perpendicular: one parameter, no result/IRQ.
+                    // PERPENDICULAR MODE: one parameter, no result/IRQ.
                     // Recording-mode effects are unmodeled without a drive.
                     floppyPerpendicularPending = false
                 } else if floppySpecifyRemaining > 0 {
@@ -320,13 +313,13 @@ struct BoardRegisters {
                 return
             }
             if register == 7 {
-                // Previous FLP_Configuration_Write stores CCR independently of DIR.
+                // The CCR is stored independently of DIR.
                 // No rate-dependent transfers exist without a drive, so no latch is
                 // needed yet. Unlike DSR, bit 7 does not trigger software reset.
                 return
             }
             if register == 4 {
-                // Previous FLP_DataRate_Write: software reset restarts polling
+                // Data rate select: a software reset restarts polling
                 // on every write, without changing DOR. Reads still expose MSR.
                 // Rate/precompensation have no effect without media; power-down
                 // behavior is not modeled by this disconnected subset.
@@ -342,7 +335,7 @@ struct BoardRegisters {
                 return
             }
             if register == 2 {
-                // Previous floppy_dor_write/start/stop: only a RESET_N edge
+                // Digital output register: only a RESET_N edge
                 // starts or cancels the single delayed poll interrupt.
                 let changed = floppyDOR ^ value
                 floppyDOR = value
@@ -359,7 +352,7 @@ struct BoardRegisters {
             }
             throw MachineError.unmapped(address, write: true)
         }
-        // Host-port writes reach no DSP (Previous DSP_*_Write with DSP_TYPE_NONE).
+        // Host-port writes reach no DSP.
         if (0x0200_8000..<0x0200_A000).contains(address) { return }
         if let register = Printer.register(address) {
             try printer.writeByte(value, register: register, interrupts: &interruptStatus)
@@ -386,7 +379,7 @@ struct BoardRegisters {
             try optical.writeByte(value, register: register, interrupts: &interruptStatus)
             return
         }
-        // ADB registers take long writes only (Previous adb.c adb_bput/adb_wput).
+        // ADB registers take long writes only.
         if turbo && ADB.contains(address) { throw NeXTBusError(address: address, write: true) }
         if let offset = tmcRegister(address) {
             tmc.writeByte(value, offset: offset, interrupts: &interruptStatus)
@@ -427,8 +420,8 @@ struct BoardRegisters {
             let lane = Int(address - 0x0200_D000)
             // Unsupported device activation must not latch configuration.
             if lane == 0 {
-                // Bits $80–$08 start/reset the DSP and set its DMA modes (Previous
-                // sysReg.c 364–395). No DSP is emulated, so they are only latched.
+                // Bits $80–$08 start/reset the DSP and set its DMA modes.
+                // No DSP is emulated, so they are only latched.
                 if value & 0x04 != 0 { throw UnsupportedControl.remoteInterrupt }
                 let changed = UInt32((systemControl2[0] ^ value) & 3)
                 interruptStatus = (interruptStatus & ~changed) | (UInt32(value) & changed)
@@ -448,10 +441,9 @@ struct BoardRegisters {
                 return
             }
             if lane == 3 {
-                // Bit $80 (SCR2_ROM): Previous src/sysReg.c 460–473 (itomato mirror
-                // 3c34677) only latches the inverted non-Turbo "local only" state;
-                // its memory.c 1075–1081 ROM mapping never changes. Latched here too.
-                // Bits $40 (DSP interrupt level) and $20 (DSP memory, sysReg.c 475–505)
+                // Bit $80 (the ROM bit) only latches the inverted non-turbo "local only"
+                // state; the ROM mapping never changes. Latched here too.
+                // Bits $40 (DSP interrupt level) and $20 (DSP memory)
                 // act on the DSP only; with none emulated they are latched as well.
             }
             systemControl2[lane] = value
@@ -570,7 +562,7 @@ struct BoardRegisters {
     mutating func advanceMicrosecond() {
         microseconds += 1
         if microseconds % 1_000_000 == 0 { rtc.seconds += 1 }
-        // Vertical retrace at 68 Hz, first 1 ms after reset (Previous src/video.c).
+        // Vertical retrace at 68 Hz, first 1 ms after reset.
         if microseconds >= videoRetraceDue {
             videoRetraceDue += 1_000_000 / 68
             if turbo {
@@ -578,7 +570,7 @@ struct BoardRegisters {
             } else if !color {
                 dma.videoRetrace(interrupts: &interruptStatus)
             } else if colorVideo[0] & 2 != 0 {
-                // color_video_interrupt: one interrupt per arming.
+                // One interrupt per arming.
                 interruptStatus |= Self.colorVideoInterrupt
                 colorVideo[0] &= ~2
             }
@@ -594,14 +586,14 @@ struct BoardRegisters {
     }
 
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
-        // enet_state: loopback unless TXMODE_DIS_LOOP is set or, on BMAP boards, the
+        // Loopback unless the transmit mode disables it or, on BMAP boards, the
         // twisted-pair transceiver is selected; no external network exists.
         let loopback = !(model == .m68040 && twistedPairSelected)
         return try ethernet.io(loopback: loopback, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
     private mutating func resetFloppy() {
-        // Previous floppy_reset preserves MSR but clears DOR and cancels polling.
+        // A floppy reset preserves MSR but clears DOR and cancels polling.
         floppyDOR = 0
         floppyConfigure = nil
         floppySpecifyRemaining = 0

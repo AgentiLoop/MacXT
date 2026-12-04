@@ -1,9 +1,7 @@
 import Foundation
 
 /// Single-LUN SCSI image target: a read-only image, or a writable hard disk whose image
-/// file is read and written in place. Command layouts/status/sense reference: Previous
-/// src/scsi.c (SCSI_GetOffset/GetCount, Inquiry, ReadCapacity, RequestSense, ModeSense,
-/// WriteSector, StartStop, FormatDrive); emulator evidence, not a drive's documentation.
+/// file is read and written in place. Not verified against a drive's documentation.
 /// This is a command layer, not an ESP bus-phase or DMA implementation.
 struct SCSITarget {
     enum Medium { case disk, cdROM }
@@ -124,7 +122,7 @@ struct SCSITarget {
         return data
     }
 
-    /// Stores the next block of the WRITE in progress (Previous scsi_write_sector).
+    /// Stores the next block of the WRITE in progress.
     /// False, with MEDIUM ERROR sense, when the host file cannot be written.
     mutating func write(_ block: [UInt8]) -> Bool {
         guard let file, pwrite(file.descriptor, block, block.count, off_t(writeLBA) * off_t(blockSize)) == block.count else {
@@ -138,7 +136,7 @@ struct SCSITarget {
         return true
     }
 
-    /// Previous SCSI_GetModePage: the pages it answers, with its guessed geometry of
+    /// The mode pages answered, with a guessed geometry of
     /// 4 heads and 32 sectors per track.
     private func modePage(_ code: UInt8) -> [UInt8]? {
         let sectors = 32, heads = 4

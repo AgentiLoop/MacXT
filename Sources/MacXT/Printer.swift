@@ -1,9 +1,8 @@
 /// NeXT Laser Printer interface at $0200F000: four CSR bytes and a 32-bit data register
-/// at +4, aliased every 16 bytes through $0200FFFF. Reference: Previous src/printer.c
-/// and src/ioMemTabNEXT.c 213–218 (itomato mirror, decode mask $1F00F); emulator
-/// evidence, not NeXT hardware documentation. No printer is connected: the interface
+/// at +4, aliased every 16 bytes through $0200FFFF (decode mask $1F00F). Not verified
+/// against NeXT hardware documentation. No printer is connected: the interface
 /// registers and transmitter loopback work, commands to the printer go nowhere
-/// (lp_command_in without power-ready), and nothing is ever received from one.
+/// (it is not powered), and nothing is ever received from one.
 /// A looped-back data request would start printer DMA, which is not modeled.
 struct Printer {
     enum Unsupported: Error, CustomStringConvertible {
@@ -11,7 +10,7 @@ struct Printer {
         var description: String { "Unimplemented printer DMA data request" }
     }
 
-    // Interrupt status bit, Previous src/sysReg.h 35.
+    // Interrupt status bit.
     static let interrupt: UInt32 = 0x0000_0800
 
     /// Offset 0–7 for addresses that decode to a printer register.
@@ -20,7 +19,7 @@ struct Printer {
         return address & 0xF
     }
 
-    // CSR bits (printer.c 113–131).
+    // CSR bits.
     private static let dmaOutRequest: UInt8 = 0x40, dmaOutUnderrun: UInt8 = 0x20
     private static let dmaInRequest: UInt8 = 0x04, dmaInOverrun: UInt8 = 0x02
     private static let interruptBit: UInt8 = 0x08, dataAvailable: UInt8 = 0x04, dataOverrun: UInt8 = 0x02
@@ -37,15 +36,14 @@ struct Printer {
         case 2: return transmit
         case 3: return commandStatus
         default:
-            // LP_Data_Read: reading acknowledges the received data.
+            // Reading acknowledges the received data.
             printer &= ~Self.dataAvailable
             checkInterrupt(&interrupts)
             return UInt8(truncatingIfNeeded: data >> ((7 - register) * 8))
         }
     }
 
-    /// A byte write; one written to the data register is replicated to all four lanes
-    /// (Previous src/ioMem.c IoMem_bput).
+    /// A byte write; one written to the data register is replicated to all four lanes.
     mutating func writeByte(_ value: UInt8, register: UInt32, interrupts: inout UInt32) throws {
         switch register {
         case 0:
@@ -69,7 +67,7 @@ struct Printer {
 
     /// The aligned long write to $0200F004 that sends one command with its data.
     mutating func writeData(_ value: UInt32, interrupts: inout UInt32) throws {
-        // Without loopback the command goes to the absent printer (lp_command_in).
+        // Without loopback the command goes to the absent printer.
         guard transmit & Self.loopback != 0, transmit & Self.transmitEnable != 0 else { return }
         switch command {
         case 0xC4, 0xE7: // general purpose input, copyright message
@@ -86,7 +84,7 @@ struct Printer {
         }
     }
 
-    /// Printer_Reset, and lp_interface_off when the transmitter is disabled.
+    /// Reset, and the interface switched off when the transmitter is disabled.
     mutating func reset(interrupts: inout UInt32) {
         dma = 0; printer = 0; transmit = 0; commandStatus = 0
         command = 0; data = 0

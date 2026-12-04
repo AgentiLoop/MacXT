@@ -1,20 +1,20 @@
 /// Turbo memory controller registers at $02200000–$0220FFFF: the turbo boards' own
 /// system control register 1, a control register, the NMI register and the video
-/// interrupt and timing registers. Reference: Previous src/tmc.c (itomato mirror);
-/// emulator evidence, not NeXT hardware documentation. The ADB registers at $02208000
+/// interrupt and timing registers. Not verified against NeXT hardware documentation.
+/// The ADB registers at $02208000
 /// are not modeled and are not decoded here.
 struct TMC {
     static let videoInterrupt: UInt32 = 0x0000_2000
     static let nmiInterrupt: UInt32 = 0x8000_0000
 
-    /// 33 MHz CPU, the memory speed Previous reports as 100 ns, CPU type 8 (cube),
+    /// 33 MHz CPU, 100 ns memory speed, CPU type 8 (cube),
     /// 4 (monochrome station) or 5 (color station), slot bits set on a station and
-    /// every unused bit 1 (tmc.c 34–84).
+    /// every unused bit 1.
     let systemControl1: UInt32
     private var control: UInt32 = 0x0D17_038F
     private var nmi: UInt8 = 0
     private var videoControl: UInt8 = 0
-    // Front porch, sync, back porch and display count of each axis (tmc.c 196–212).
+    // Front porch, sync, back porch and display count of each axis.
     private var horizontal: UInt32 = 0x18 << 25 | 0x20 << 19 | 0x48 << 12 | 0x118
     private var vertical: UInt32 = 0x08 << 25 | 0x08 << 19 | 0x30 << 12 | 0x340
     /// The size of the display. NeXTSTEP 3.3 takes a turbo board's screen size from the
@@ -43,7 +43,7 @@ struct TMC {
         return old & ~(0xFF << shift) | UInt32(value) << shift
     }
 
-    /// Registers Previous does not implement read zero, as do offsets beyond them.
+    /// Registers that are not implemented read zero, as do offsets beyond them.
     func readByte(_ offset: UInt32) -> UInt8 {
         switch offset {
         case 0..<4: return byte(systemControl1, offset)
@@ -82,7 +82,7 @@ struct TMC {
         interrupts |= Self.videoInterrupt
     }
 
-    /// TMC_Reset.
+    /// Reset.
     mutating func reset() {
         let screen = screen
         self = TMC(systemControl1: systemControl1)

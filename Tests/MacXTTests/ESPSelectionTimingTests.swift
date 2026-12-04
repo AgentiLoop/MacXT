@@ -12,7 +12,7 @@ private func selectingBoard(timeout: UInt8 = 1, clock: UInt8 = 2) throws -> Boar
     return board
 }
 
-// Previous esp_select: timeout * 8192 * clockconv / 20 microseconds.
+// timeout * 8192 * clock conversion / 20 microseconds.
 @Test func espSelectionDeadline() throws {
     for (timeout, clock): (UInt8, UInt8) in [(1, 2), (2, 3), (1, 5)] {
         var board = try selectingBoard(timeout: timeout, clock: clock)

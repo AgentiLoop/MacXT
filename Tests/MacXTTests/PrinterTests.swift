@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour from Previous src/printer.c with no printer connected.
+// Expected behaviour with no printer connected.
 private func printerROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])

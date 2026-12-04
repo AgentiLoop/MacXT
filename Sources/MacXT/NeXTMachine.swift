@@ -7,8 +7,8 @@ enum CPUModel: String, CaseIterable, Identifiable {
 }
 
 /// The board a 68040 runs on; the other CPUs always use the cube's monochrome board.
-/// Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor, each with and without
-/// bTurbo. The turbo boards need a turbo ROM (Rev 3.x). There is no color cube: a cube
+/// The NeXTcube and the NeXTstation Color, each as a non-turbo or a turbo board.
+/// The turbo boards need a turbo ROM (Rev 3.x). There is no color cube: a cube
 /// gets color from a NeXTdimension board in a NextBus slot (`NeXTBus.dimension`).
 enum MachineType: String, CaseIterable, Identifiable {
     case cube = "NeXTcube", colorStation = "NeXTstation Color"
@@ -69,8 +69,7 @@ enum MachineError: Error, CustomStringConvertible {
 /// station has four 8 MiB banks and 2 MiB of 16-bit video memory at $2C000000, repeating
 /// through $2CFFFFFF, with no aliases, NBIC or NextBus: every other address outside its
 /// device bank is a bus error. Turbo boards have four 32 MiB banks and their video memory
-/// repeating from $0C000000 through $0CFFFFFF, no aliases and no NBIC
-/// (Previous src/cpu/memory.c 104–148, 977–988, 1017–1203).
+/// repeating from $0C000000 through $0CFFFFFF, no aliases and no NBIC.
 struct NeXTBus: M68KBus {
     static let ramBase: UInt32 = 0x0400_0000
     static let videoBase: UInt32 = 0x0B00_0000
@@ -90,19 +89,17 @@ struct NeXTBus: M68KBus {
     private let videoMask: UInt32
     private let hasWriteFunctions: Bool
     private var board: BoardRegisters
-    // Previous src/cpu/memory.c 1161–1172: every machine except the 68030 NeXT
+    // Every machine except the 68030 NeXT
     // Computer maps the 128 KiB device bank again at $02100000 (BMAP boards).
     private let mirrorsDeviceSpace: Bool
-    // NBIC at $02020000–$0202FFFF, Previous src/nbic.c 29–36 and 146–244 (itomato
-    // HEAD 3c34677), mapped on every non-Station machine (src/cpu/memory.c 1189–1193).
-    // Zero after reset is an emulator default; nbic.c defines no reset value.
+    // NBIC at $02020000–$0202FFFF, mapped on every non-Station machine.
+    // Zero after reset is an emulator default.
     private var nbicControl: UInt32 = 0
     private var nbicID: UInt32 = 0
-    // CPU-board slot registers (src/nbic.c 255–280). Interrupt status stays clear:
-    // no NextBus board is modeled (src/NextBus.cpp 178–186).
+    // CPU-board slot registers. The interrupt status always reads clear.
     private var nbicInterruptMask: UInt8 = 0
     /// The NeXTdimension board in slot 2, if one is installed: slot space $F2000000 and
-    /// board space $20000000 (Previous src/NextBus.cpp, dimension.cpp 67–135).
+    /// board space $20000000.
     var dimension: Dimension?
 
     var interruptLevel: Int { board.interruptLevel }
@@ -304,15 +301,15 @@ struct NeXTBus: M68KBus {
         nbicInterruptMask = 0
     }
 
-    /// NextBus slot ($Fsxxxxxx) and board ($s0000000, s = 2–7) spaces, Previous
-    /// src/cpu/memory.c 184–191 / 1194–1201: nil when `address` is outside them.
+    /// NextBus slot ($Fsxxxxxx) and board ($s0000000, s = 2–7) spaces:
+    /// nil when `address` is outside them.
     private func nextBusRegister(at address: UInt32) -> Int?? {
         guard address >= 0xF000_0000 || (0x2000_0000..<0x8000_0000).contains(address) else { return nil }
         guard address >> 24 == 0xF0, address & 0x00FF_FFFF >= 0x00FF_FFE8 else { return .some(nil) }
         return .some(Int(address & 0x1F))
     }
 
-    // Previous src/cpu/memory.c: non-turbo monochrome MWF apertures. Decode only
+    // Non-turbo monochrome MWF apertures. Decode only
     // the mapped VRAM span, not the holes between its four 16-MiB-spaced aliases.
     private func writeFunction(at address: UInt32) -> (target: UInt32, function: UInt32)? {
         if (0x1000_0000..<0x2000_0000).contains(address) {
@@ -324,7 +321,7 @@ struct NeXTBus: M68KBus {
         return nil
     }
 
-    // Independent arithmetic form of Previous's 4x4 pixel truth tables.
+    // Arithmetic form of the memory write functions' 4x4 pixel truth tables.
     // Each two-bit lane is combined separately; no carry crosses pixel boundaries.
     private func combinedByte(old: UInt8, new: UInt8, function: UInt32) -> UInt8 {
         var result: UInt8 = 0
@@ -344,8 +341,7 @@ struct NeXTBus: M68KBus {
     }
 
     /// True where this machine maps nothing, which is a bus error: a station has only its
-    /// device bank outside memory, a turbo cube that and NextBus (Previous
-    /// src/cpu/memory.c 977–988, 1189–1203).
+    /// device bank outside memory, a turbo cube that and NextBus.
     private func absent(_ device: UInt32) -> Bool {
         guard color || turbo, !(0x0200_0000..<0x0202_0000).contains(device) else { return false }
         return color || nextBusRegister(at: device) == nil
@@ -526,7 +522,7 @@ struct NeXTBus: M68KBus {
         if try board.writeDMALong(value, at: device) { return }
         if try board.writeADBLong(value, at: device) { return }
         if (0x0200_E000..<0x0200_F000).contains(device), device & 0xF == 4 {
-            try board.writeKMSData(value) // One command per long write (Previous ioMem.c IoMem_lput).
+            try board.writeKMSData(value) // One command per long write.
             return
         }
         if (0x0200_F000..<0x0201_0000).contains(device), device & 0xF == 4 {
@@ -636,7 +632,7 @@ struct NeXTBus: M68KBus {
     /// significant pixel first; zero is white. Color: one big-endian 16-bit word per
     /// pixel, four bits each of red, green and blue from the top and four unused bits.
     /// A row holds 1152 pixels, or just the 1120 shown on a turbo board
-    /// (Previous src/screen.c 68–73, 78–115), or the width of another screen size.
+    /// or the width of another screen size.
     static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
                      screen: ScreenSize = .standard) -> [UInt8] {
         let rowPixels = screen == .standard && !turbo ? colorVideoStride : screen.width

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour from Previous src/kms.c (itomato mirror HEAD 3c34677).
+// Expected behaviour of the keyboard/mouse/sound interface.
 private func kmsROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])
@@ -67,7 +67,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
     try command(&bus, 0xFF, 0xFFFF_FFFF)
     #expect(try bus.readByte(at: 0x0200_E001) == 0)
-    #expect(try bus.readByte(at: 0x0200_E002) == 0) // kms_reset clears transmit too
+    #expect(try bus.readByte(at: 0x0200_E002) == 0) // a reset clears transmit too
     try bus.writeByte(0x02, at: 0x0200_E002)
     try command(&bus, 0xC5, 0x0F00_0000)
     #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
@@ -99,7 +99,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC7, 0) } // looped-back CODEC in
 }
 
-// Previous src/snd.c 216–316: analog samples and volume control only affect host audio.
+// Analog samples and volume control only affect host audio.
 @Test func kmsAnalogOutAndVolumeControlAreAccepted() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x02, at: 0x0200_E002)
@@ -119,7 +119,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readByte(at: 0x0200_E002) == 0x02)
 }
 
-// Previous src/kms.c kms_keydown/kms_keyup/km_internal_poll.
+// Key down and up records and the internal poll.
 @Test func kmsHostKeyRecordsAndInterrupt() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeLong(.max, at: 0x0200_7800)
@@ -176,7 +176,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(throws: KMS.Unsupported.self) { try bus.key(0x25, modifiers: 0x28, down: true) }
 }
 
-// Previous src/kms.c kms_mouse_move/kms_mouse_button.
+// Mouse movement and button records.
 @Test func kmsMouseRecordsFollowThePollMask() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeLong(.max, at: 0x0200_7800)
@@ -243,7 +243,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     }
 }
 
-// Previous snd.c SND_Out_Handler, kms.c kms_sndout_request and dma.c dma_sndout_*: the
+// The sound
 // output loop without host audio. $1F is the command NeXTSTEP 3.3 starts a sound with.
 @Test func kmsSoundOutputDrainsItsDMAChannel() throws {
     var bus = try NeXTBus(rom: kmsROM())

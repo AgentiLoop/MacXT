@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour from Previous src/esp.c and scsi.c 994–1009 with no SCSI targets.
+// Expected behaviour with no SCSI targets.
 private func espROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])
@@ -25,7 +25,7 @@ private func espROM() -> Data {
 @Test func espSelectionTimesOutAndInterrupts() throws {
     var bus = try NeXTBus(rom: espROM(), model: .m68040)
     try bus.writeByte(0x20, at: 0x0201_4020)  // enable ESP interrupt
-    try bus.writeLong(0x0000_1000, at: 0x0200_7800) // unmask INT_SCSI
+    try bus.writeLong(0x0000_1000, at: 0x0200_7800) // unmask the SCSI interrupt
     try bus.writeByte(0x03, at: 0x0201_4004)  // target 3
     try bus.writeByte(0x12, at: 0x0201_4002)  // FIFO
     #expect(try bus.readByte(at: 0x0201_4007) == 1)

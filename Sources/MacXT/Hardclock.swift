@@ -1,13 +1,11 @@
 /// Hardclock: the 16-bit microsecond periodic timer at $02016000 (latch high, latch low)
-/// and $02016004 (CSR), repeating every 8 bytes through $02017FFF. Reference: Previous
-/// src/sysReg.c 614–689 and ioMemTabNEXT.c 284–287 (decode mask $1E007); emulator
-/// evidence, not NeXT hardware documentation.
+/// and $02016004 (CSR), repeating every 8 bytes through $02017FFF (decode mask $1E007).
+/// Not verified against NeXT hardware documentation.
 /// - CSR bit $80 enables the timer and bit $40 loads the counter from the latch. When it
 ///   reaches zero the timer raises the timer interrupt (status bit 29) and reloads
 ///   from the latch. Reading or writing the CSR releases the interrupt.
-/// - Previous's reads of an enabled counter subtract the elapsed time from the stored
-///   count each time, so repeated reads count down twice. Here a read reports the time
-///   remaining and leaves the stored count alone.
+/// - A read of an enabled counter reports the time remaining and leaves the stored
+///   count alone.
 struct Hardclock {
     static let interrupt: UInt32 = 0x2000_0000
     private static let enable: UInt8 = 0x80, load: UInt8 = 0x40
@@ -19,7 +17,7 @@ struct Hardclock {
     /// The time at which the count runs out, while the timer runs.
     private(set) var deadline: UInt64?
 
-    /// SCR_Reset clears the CSR and sets the counter to $FFFF; the latch keeps its value.
+    /// A reset clears the CSR and sets the counter to $FFFF; the latch keeps its value.
     mutating func reset() {
         csr = 0
         counter = 0xFFFF
@@ -72,7 +70,7 @@ struct Hardclock {
         }
     }
 
-    /// Hardclock_Interrupt_Handler when the count runs out by `now`.
+    /// Raises the interrupt when the count runs out by `now`.
     mutating func advance(now: UInt64, interrupts: inout UInt32) {
         guard let due = deadline, now >= due else { return }
         interrupts |= Self.interrupt

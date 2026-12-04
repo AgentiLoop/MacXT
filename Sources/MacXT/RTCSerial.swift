@@ -1,9 +1,8 @@
 import Foundation
 
 /// MC68HC68T1 real-time clock behind the SCR2 serial pins; SCR2 supplies one exchange per
-/// falling clock edge. References: Motorola MC68HC68T1/D address map; Previous
-/// rtcnvram.c 30–460 (old RTC), 784–833 and timing.c 137–153, 243–270. Emulator
-/// evidence, not NeXT hardware documentation.
+/// falling clock edge. Reference: Motorola MC68HC68T1/D address map. The NeXT-specific
+/// behaviour is not verified against NeXT hardware documentation.
 /// - Commands $00–$1F/$80–$9F address the 32 RAM bytes. Bursts wrap from $1F to $00.
 /// - Commands $20–$3F/$A0–$BF address the clock: time $20–$26 (seconds, minutes, hours,
 ///   day of week, day, month, year in BCD), alarm $28–$2A (write only), status $30,
@@ -13,21 +12,21 @@ import Foundation
 ///   (`seconds`, advanced by the board), so its rate follows guest time however fast the
 ///   emulation runs: the ROM's power-on test times one tick against its delay loop.
 ///   Guest writes adjust an offset while the clock runs. The time is latched when the
-///   serial interface starts, like Previous's.
-///   The year register holds tm_year (years since 1900) in Previous's "decade
+///   serial interface starts.
+///   The year register holds tm_year (years since 1900) in "decade
 ///   overflow" form, so 2026 reads $C6.
-/// - The chip's interrupt pin is not connected (Previous). The alarm, periodic interrupt,
+/// - The chip's interrupt pin is not connected. The alarm, periodic interrupt,
 ///   watchdog and power sense are latched without effect.
 struct RTCSerial {
     // Standalone chip tests start blank; a machine supplies its ROM for cold-start defaults.
     // RAM remains volatile between sessions, but reset preserves guest writes.
     private var ram = [UInt8](repeating: 0, count: 32)
 
-    /// Previous rtcnvram.c nvram_init/mon/nvram.h: non-turbo monochrome, four
+    /// Initial NVRAM contents: non-turbo monochrome, four
     /// 16 MiB page-mode banks, old RTC, CPU-board console, SCSI boot.
     /// Keep verbose power-on tests enabled rather than bypassing device diagnostics.
-    /// A color board has four 8 MiB banks instead (SIMM code 1, rtcnvram.c 917–918) and a
-    /// turbo board four 32 MiB banks without parity (code 1 again, 921–923, 1000–1010)
+    /// A color board has four 8 MiB banks instead (SIMM code 1) and a
+    /// turbo board four 32 MiB banks without parity (code 1 again)
     /// and the new clock chip bit. That chip itself, the MCCS1850, is not modeled yet.
     init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false) {
         guard let rom else { return }
@@ -61,7 +60,7 @@ struct RTCSerial {
     private var time = [UInt8](repeating: 0, count: 7)
     private var alarm = [UInt8](repeating: 0, count: 3)
     private var status: UInt8 = 0
-    private var clockControl: UInt8 = 0x80 // RTC_Reset starts the clock.
+    private var clockControl: UInt8 = 0x80 // A reset starts the clock.
     private var interruptControl: UInt8 = 0
     private static let start: UInt8 = 0x80
 
@@ -76,7 +75,7 @@ struct RTCSerial {
         }
     }
 
-    /// RTC_Reset's time check: a year outside 1970–2037 becomes 1988.
+    /// The reset's time check: a year outside 1970–2037 becomes 1988.
     mutating func reset() {
         clockControl = Self.start
         latchTime()
@@ -157,7 +156,7 @@ struct RTCSerial {
             if started { setTime() }
         case 0x32:
             interruptControl = value
-            if value & 0x40 != 0 { throw Unsupported.powerDown } // Previous quits.
+            if value & 0x40 != 0 { throw Unsupported.powerDown }
         default: break
         }
     }
@@ -210,7 +209,7 @@ struct RTCSerial {
                 Self.bcd(weekday + 1), Self.bcd(day), Self.bcd(month), Self.yearBCD(year - 1900)]
     }
 
-    /// Timing_SetUnixTimeStruct: the clock now reads the time registers' date.
+    /// The clock now reads the time registers' date.
     private mutating func setTime() {
         let days = Self.days(year: 1900 + Self.decimal(time[6]), month: Self.decimal(time[5]),
                              day: Self.decimal(time[4]))

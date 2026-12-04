@@ -31,7 +31,7 @@ private func boardTestROM() -> Data {
     for register in UInt32(0)..<16 {
         let address = 0x020C_0000 + register * 4
         let status: UInt32 = register == 13 ? 0x2000_0000 : 0
-        // DATA_RW reads heartbeat set and ILBC (bit 28) clear (Previous bmap.c bmap_get).
+        // DATA_RW reads heartbeat set and ILBC (bit 28) clear.
         let visible = { (value: UInt32) in register == 13 ? value & ~0x3000_0000 | status : value }
         #expect(try bus.readLong(at: address) == status)
         try bus.writeLong(0x1234_5678, at: address)
@@ -124,7 +124,7 @@ private func boardTestROM() -> Data {
     }
 }
 
-// Previous sysReg.c 460–473: non-Turbo SCR2_ROM latches without remapping ROM.
+// The non-turbo ROM bit of SCR2 latches without remapping ROM.
 @Test func scr2ROMBitLatchesWithoutRemapping() throws {
     let rom = boardTestROM()
     var bus = try NeXTBus(rom: rom)
@@ -302,7 +302,7 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     }
 }
 
-// Previous sysReg.c 614–689: latch, load + enable, periodic timer interrupt, CSR releases it.
+// Latch, load + enable, periodic timer interrupt, CSR releases it.
 @Test func hardclockCountsMicrosecondsAndInterrupts() throws {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
@@ -328,7 +328,7 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     #expect(throws: (any Error).self) { try bus.readByte(at: 0x0201_6002) }
 }
 
-// Previous sysReg.c 690–700: a 20-bit microsecond count latched by reading byte 0.
+// A 20-bit microsecond count latched by reading byte 0.
 @Test func eventCounterCountsMicroseconds() throws {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])

@@ -1,7 +1,6 @@
 /// Keyboard/mouse/sound monitor interface at $0200E000 (16 bytes, aliased through
-/// $0200EFFF). Reference: Previous src/kms.c and src/ioMemTabNEXT.c 205–211 (itomato
-/// mirror HEAD 3c34677); this is emulator evidence, not NeXT hardware documentation.
-/// Non-turbo chip revision 0. Keyboard/mouse register commands answer with Previous's
+/// $0200EFFF). Not verified against NeXT hardware documentation.
+/// Non-turbo chip revision 0. Keyboard/mouse register commands answer with
 /// "no response" or version records. Host key presses arrive through `key` and mouse
 /// movement and buttons through `mouse`.
 /// Sound output runs its DMA channel at the playback rate and discards the samples: no
@@ -20,7 +19,7 @@ struct KMS {
         }
     }
 
-    // Interrupt status bits, Previous src/sysReg.h 27–55.
+    // Interrupt status bits.
     static let keyMouseInterrupt: UInt32 = 0x0000_0008
     static let monitorInterrupt: UInt32 = 0x0000_0010
     static let soundOverrunInterrupt: UInt32 = 0x0000_0100
@@ -30,10 +29,10 @@ struct KMS {
     private var command: UInt8 = 0
     private var data: UInt32 = 0
     private var keyMouseData: UInt32 = 0
-    private var scratch: UInt32 = 0 // $0200E00C: plain storage in Previous.
+    private var scratch: UInt32 = 0 // $0200E00C: plain storage.
     private var deviceAddress: UInt32 = 0
-    /// Chip revision: 0 on non-turbo boards, 1 on turbo boards (Previous kms.c 176–178,
-    /// 730). Revision 1 keeps device address 0 and reports itself in version records.
+    /// Chip revision: 0 on non-turbo boards, 1 on turbo boards.
+    /// Revision 1 keeps device address 0 and reports itself in version records.
     var revision: UInt8 = 0
     private var pollMask: UInt32 = 0
     private var deviceData = [UInt32](repeating: 0, count: 16)
@@ -50,7 +49,7 @@ struct KMS {
         case 3: return commandStatus
         case let lane where lane < 8: return byte(of: data, lane: lane)
         case let lane where lane < 12:
-            // KMS_KM_Data_Read: reading acknowledges keyboard/mouse data.
+            // Reading acknowledges keyboard/mouse data.
             keyMouse &= ~0xC0
             interrupts &= ~Self.keyMouseInterrupt
             return byte(of: keyMouseData, lane: lane)
@@ -58,13 +57,12 @@ struct KMS {
         }
     }
 
-    /// A byte write; a byte written to the data register is replicated to all four lanes
-    /// (Previous src/ioMem.c IoMem_bput).
+    /// A byte write; a byte written to the data register is replicated to all four lanes.
     mutating func writeByte(_ value: UInt8, at offset: UInt32, interrupts: inout UInt32) throws {
         switch offset & 0xF {
         case 0:
             sound = sound & ~0x88 | value & 0x88
-            // KMS_Ctrl_Snd_Write: the underrun clears only while sound output is stopped.
+            // The underrun clears only while sound output is stopped.
             // Sound input is never active, so its overrun clear always applies.
             if value & 0x20 != 0 && !soundOutActive { sound &= ~0x60; interrupts &= ~Self.soundOverrunInterrupt }
             if value & 0x02 != 0 { sound &= ~0x06; interrupts &= ~Self.soundOverrunInterrupt }
@@ -94,7 +92,7 @@ struct KMS {
         }
     }
 
-    /// Board reset: Previous KMS_Reset with revision 0 (non-turbo).
+    /// Board reset.
     mutating func reset() {
         var ignored: UInt32 = 0
         reset(interrupts: &ignored)
@@ -113,7 +111,7 @@ struct KMS {
         interrupts &= ~(Self.keyMouseInterrupt | Self.soundOverrunInterrupt | Self.monitorInterrupt | Self.nmiInterrupt)
     }
 
-    /// Commands from the CPU to the interface (kms_command_in).
+    /// Commands from the CPU to the interface.
     private mutating func commandIn(_ command: UInt8, _ value: UInt32, interrupts: inout UInt32) throws {
         guard transmit & 2 != 0 else { return }
         switch command {
@@ -122,14 +120,14 @@ struct KMS {
         case 0xC5: keyMouseAccess(value, interrupts: &interrupts)
         case 0xC7, 0xC4:
             // Analog sound out and the volume control logic (speaker enable, low-pass
-            // filter, serially loaded attenuation; Previous src/snd.c 216–316) act on the
+            // filter, serially loaded attenuation) act on the
             // host's audio output only. No sound is played, so both are accepted and dropped.
             break
         default:
             let kind = command & 0xC7
             if kind == 0x07 {
                 if command & 0x08 != 0 {
-                    // snd_start_output: the output loop starts (or restarts) 1 µs later.
+                    // The output loop starts (or restarts) 1 µs later.
                     // Bits $10/$20 select 22.05 kHz samples doubled by repetition or zeros.
                     soundOutActive = true
                     soundOutDoubles = command & 0x10 != 0
@@ -143,11 +141,11 @@ struct KMS {
                 // Disabling sound input, which never started, only clears its status bits.
                 sound &= ~0x06
             }
-            // Unknown commands are logged and ignored by Previous; 0xC2 is one on rev 0.
+            // Unknown commands are ignored; 0xC2 is one on rev 0.
         }
     }
 
-    /// Commands from the interface to the CPU (kms_command_out), reached through loopback.
+    /// Commands from the interface to the CPU, reached through loopback.
     private mutating func commandOut(_ command: UInt8, _ value: UInt32, interrupts: inout UInt32) throws {
         guard transmit & 2 != 0 else { return }
         switch command {
@@ -175,15 +173,15 @@ struct KMS {
         interrupts |= Self.keyMouseInterrupt
     }
 
-    /// One microsecond of the sound output loop (Previous snd.c SND_Out_Handler without
-    /// host audio): request the next DMA buffer, let it "play" for 23 µs a sample frame,
+    /// One microsecond of the sound output loop, without host audio:
+    /// request the next DMA buffer, let it "play" for 23 µs a sample frame,
     /// and report an underrun every 100 µs while the channel has nothing to send.
     mutating func soundOutMicrosecond(dma: inout DMAController, ram: [UInt8], interrupts: inout UInt32) {
         guard soundOutActive else { return }
         soundOutWait -= 1
         guard soundOutWait <= 0 else { return }
         soundOutWait = 100
-        // kms_command_out: nothing reaches the CPU while the interface is in reset.
+        // Nothing reaches the CPU while the interface is in reset.
         guard transmit & 2 != 0 else { return }
         commandStatus = 0x07 // sound out request
         sound |= 0x40
@@ -197,25 +195,25 @@ struct KMS {
         }
     }
 
-    /// A host key press or release (kms_keydown/kms_keyup): `keycode` is the 7-bit NeXT
+    /// A host key press or release: `keycode` is the 7-bit NeXT
     /// key code and `modifiers` the seven modifier bits of a keyboard record (control,
     /// left/right shift, left/right command, left/right alternate from bit 0 up). The
     /// record is delivered only while the guest polls the keyboard's address
-    /// (km_internal_poll); a second record before the guest reads the first overruns it,
-    /// as on Previous. The power key ($58) drives the RTC power circuit, which is not
+    /// a second record before the guest reads the first overruns it.
+    /// The power key ($58) drives the RTC power circuit, which is not
     /// modeled, and is ignored.
     mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool, interrupts: inout UInt32) throws {
         guard keycode != 0x58 else { return }
         let device = Int(deviceAddress & 0x0E)
         deviceData[device] = 0x8000 | UInt32(modifiers & 0x7F) << 8 | (down ? 0 : 0x80) | UInt32(keycode & 0x7F)
-        // Previous compares the six address nibbles in bits 31–8 of the poll mask.
+        // The six address nibbles in bits 31–8 of the poll mask are compared.
         guard transmit & 2 != 0,
               stride(from: 28, to: 4, by: -4).contains(where: { (pollMask >> $0) & 0x0F == UInt32(device) }) else { return }
         // Address byte: master device, internal poll.
         try receive(deviceData[device] | UInt32(0x10 | device) << 24, interrupts: &interrupts)
     }
 
-    /// Host mouse movement and button state (kms_mouse_move/kms_mouse_button). `dx` and `dy`
+    /// Host mouse movement and button state. `dx` and `dy`
     /// are host pixels, right and down positive, limited to 63 per record; the mouse
     /// reports them negated as 7-bit two's complement. Like a key record it is delivered
     /// only while the guest polls the mouse's address, the keyboard's address with bit 0 set.
@@ -233,7 +231,7 @@ struct KMS {
     /// True while the guest has not yet read the last keyboard or mouse record.
     var recordPending: Bool { keyMouse & 0x40 != 0 }
 
-    /// Keyboard/mouse register access (km_access); every path ends in a response record.
+    /// Keyboard/mouse register access; every path ends in a response record.
     private mutating func keyMouseAccess(_ value: UInt32, interrupts: inout UInt32) {
         let request = UInt8(value >> 24), argument = UInt8(truncatingIfNeeded: value >> 16)
         let device = request & 0x0F
@@ -243,8 +241,8 @@ struct KMS {
         } else if request == 0xEF {
             deviceAddress = revision == 0 ? UInt32(argument & 0x0E) : 0 // Only revision 0 keeps the address.
         } else if request & 0x10 != 0 {
-            // Records carry address byte $20 (user poll; km_user_poll/km_version clear
-            // the device bits). The magic-key check cannot match them, so try? never drops.
+            // Records carry address byte $20 (user poll; the device bits are
+            // clear). The magic-key check cannot match them, so try? never drops.
             switch (request & 0xE0) >> 5 {
             case 0: // User poll of the device's latest record, then a no-response record.
                 try? receive(deviceData[Int(device)] | 0x2000_0000, interrupts: &interrupts)
@@ -254,7 +252,7 @@ struct KMS {
             default: break
             }
         }
-        // km_no_response: user poll, no response, invalid.
+        // User poll, no response, invalid.
         try? receive(UInt32(0x70) << 24, interrupts: &interrupts)
     }
 }
