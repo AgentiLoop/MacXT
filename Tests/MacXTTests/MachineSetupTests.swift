@@ -105,6 +105,8 @@ private let noOptions = ["MacXT"]
         session.screenSizeChoice = .hd
         session.model = .m68030
         #expect(session.machineName == "68030 NeXTcube" && !MachinePreset.all.contains(where: session.isSelected))
+        // Another screen than NeXT's needs a 68040; the choice is kept for one.
+        #expect(session.screenSizeAtStart == .standard && session.takes(.standard) && !session.takes(.hd))
         for preset in MachinePreset.all {
             session.select(preset)
             #expect(session.isSelected(preset) && session.machineName == preset.name)
@@ -114,9 +116,8 @@ private let noOptions = ["MacXT"]
             #expect(session.dimensionURL == (preset.dimension ? board : nil))
             // Disks and the screen size are not the machine's to change.
             #expect(session.hardDiskURL == disk && session.screenSizeChoice == .hd)
-            // Only a turbo board and a NeXTdimension board have the bigger screen; the choice is kept for one.
-            #expect(session.screenSizeAtStart == (preset.machine.isTurbo || preset.dimension ? .hd : .standard))
-            #expect(preset.machine.takes(.standard) && preset.machine.takes(.hd) == preset.machine.isTurbo)
+            // Every one of them can have the bigger screen.
+            #expect(session.screenSizeAtStart == .hd && session.takes(.standard) && session.takes(.hd))
         }
     }
 }

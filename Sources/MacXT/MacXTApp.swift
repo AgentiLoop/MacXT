@@ -104,7 +104,7 @@ struct MacXTApp: App {
 /// `--no-network` leaves the Ethernet connector empty;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
-/// `--screen 1920x1080` gives a turbo machine that screen, or with `--dimension` the
+/// `--screen 1920x1080` gives the machine that screen, or with `--dimension` the
 /// board (Machine > Screen Size).
 /// `--dimension PATH` installs a NeXTdimension board with that EEPROM image in a NeXTcube.
 ///
@@ -131,8 +131,8 @@ final class EmulatorSession: ObservableObject {
     @Published var running = false
     @Published var limitsSpeed = false { didSet { emulator?.limitsSpeed = limitsSpeed; remember() } }
     /// Machine > Screen Size: the next machine started has a screen of that size, if it
-    /// is a turbo machine, and so has its NeXTdimension board, if it has one; any other
-    /// screen is 1120 by 832 (`ScreenSize`).
+    /// has a 68040; with a NeXTdimension board that is the board's screen, and the
+    /// MegaPixel Display keeps 1120 by 832 (`ScreenSize`).
     @Published var screenSizeChoice = ScreenSize.standard { didSet { remember() } }
     /// The ROM of the machine chosen. One chosen by hand is from then on the ROM of every
     /// machine with that kind of board (`roms`).
@@ -300,8 +300,9 @@ final class EmulatorSession: ObservableObject {
     /// The size the next machine started has: the one chosen, if its board can have it.
     var screenSizeAtStart: ScreenSize { takes(screenSizeChoice) ? screenSizeChoice : .standard }
 
-    /// Whether the machine chosen has a screen that can be of that size.
-    func takes(_ size: ScreenSize) -> Bool { machine.takes(size, dimension: dimensionURL != nil) }
+    /// Whether the machine chosen has a screen that can be of that size: the boards' own,
+    /// or with a 68040 any.
+    func takes(_ size: ScreenSize) -> Bool { size == .standard || model == .m68040 }
 
     /// A file's name for the toolbar, which says so when the file is no longer there.
     func name(of url: URL?) -> String? {
@@ -452,7 +453,7 @@ final class EmulatorSession: ObservableObject {
             let machine = try NeXTMachine(rom: Data(contentsOf: romURL), model: model, machine: self.machine,
                                           // With a NeXTdimension board the size is that of the board's
                                           // screen, and the MegaPixel Display keeps its own.
-                                          screen: self.machine.isTurbo && dimensionURL == nil ? screenSizeAtStart : .standard,
+                                          screen: dimensionURL == nil ? screenSizeAtStart : .standard,
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
                                           dimensionScreen: screenSizeAtStart,
@@ -568,7 +569,7 @@ struct MenuCommands: Commands {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
-            // A size the machine chosen cannot have is off: only the turbo boards take another.
+            // A size the machine chosen cannot have is off: another than NeXT's needs a 68040.
             Menu("Screen Size") {
                 ForEach(ScreenSize.all, id: \.self) { size in
                     Toggle(size.name, isOn: Binding(get: { session?.screenSizeAtStart == size },

@@ -8,14 +8,15 @@ import Foundation
 //    counts of the turbo memory controller, the low 12 bits of the timing registers
 //    $02200088 (width in units of four pixels) and $0220008C (height). `TMC.screen`
 //    answers there (TMC.swift). The non-turbo boards have no such registers: their
-//    kernel has 1120 by 832 built in.
+//    kernel has 1120 by 832 built in, in the instructions that describe the screen.
+//    `extendKernelVideoMemory` changes those while the kernel is being loaded.
 // 2. The ROM describes the display itself, with built-in sizes. `describingScreen`
 //    changes that in the machine's copy of the ROM and brings its checksum up to date.
 // 3. Video memory has to hold the bigger picture: `videoMemoryBytes`.
 // 4. The kernel has the extent of video memory built in. `extendKernelVideoMemory`
 //    gives the two instructions the real extent while the kernel is being loaded, and
 //    the two functions that draw the pointer on a monochrome board the length of a row.
-// 5. On a monochrome turbo board the ROM starts out of the top of 256 KiB of video
+// 5. On a monochrome board the ROM starts out of the top of 256 KiB of video
 //    memory, which a bigger picture covers. `movingEarlyGlobals` moves that to the top
 //    of the bigger video memory.
 //
@@ -33,13 +34,13 @@ import Foundation
 //    memory when the i860 starts the kernel (`Dimension.run`).
 
 /// The guest screen in pixels. The boards' own is 1120 by 832. Any other size is something
-/// no NeXT had. Of the CPU boards only the turbo boards can be given one: NeXTSTEP reads
-/// their screen size from the display counts of the turbo memory controller
-/// (`TMC.screen`). The ROM's
-/// own description of the display is changed in the machine's copy of the ROM
+/// no NeXT had. The 68040 boards can be given one: NeXTSTEP reads a turbo board's screen
+/// size from the display counts of the turbo memory controller (`TMC.screen`), and has
+/// a non-turbo board's built into its kernel, where it is changed. The ROM's own
+/// description of the display is changed in the machine's copy of the ROM
 /// (`NeXTBus.describingScreen`), video memory grows to hold the picture, and the kernel
 /// is told of that as it is loaded (`NeXTBus.extendKernelVideoMemory`). A NeXTdimension
-/// board can be given one in any cube (`DimensionBoard.screen`).
+/// board can be given one too (`DimensionBoard.screen`).
 struct ScreenSize: Hashable, Codable, Sendable {
     let width: Int
     let height: Int
@@ -54,27 +55,22 @@ struct ScreenSize: Hashable, Codable, Sendable {
     var option: String { "\(width)x\(height)" }
 }
 
-extension MachineType {
-    /// Whether this machine can be given a screen of that size: the boards' own; on a
-    /// turbo board any; and with a NeXTdimension board any, on the board's screen.
-    func takes(_ size: ScreenSize, dimension: Bool = false) -> Bool { size == .standard || isTurbo || dimension }
-}
-
 extension NeXTBus {
     private static func rowBytes(_ screen: ScreenSize, color: Bool) -> Int { color ? screen.width * 2 : screen.width / 4 }
     // Rows of video memory the ROM describes after the picture: to line 910, or 936 on turbo boards.
     private static func spareRows(turbo: Bool) -> Int { turbo ? 104 : 78 }
 
-    // What a turbo ROM keeps at the top of a monochrome board's video memory while it
-    // starts: its globals, exception vectors and first messages (`movingEarlyGlobals`).
-    private static let earlyGlobalsBytes = 0x800
+    // What a ROM keeps at the top of a monochrome board's video memory while it starts
+    // (`movingEarlyGlobals`): its globals and exception vectors, 2 KiB, and before them
+    // its stack; the Rev 2.5 ROM's first messages are 22 KiB below the top.
+    private static func earlyGlobalsBytes(turbo: Bool) -> Int { turbo ? 0x800 : 0x5800 }
 
     /// Bytes of video memory a machine with that screen has: the picture and the rows
-    /// the ROM keeps after it, and on a monochrome turbo board what the ROM keeps at the
-    /// top, in a power of two.
+    /// the ROM keeps after it, and on a monochrome board what the ROM keeps at the top,
+    /// in a power of two.
     static func videoMemoryBytes(_ screen: ScreenSize, color: Bool, turbo: Bool) -> Int {
         let needed = rowBytes(screen, color: color) * (screen.height + spareRows(turbo: turbo))
-            + (turbo && !color ? earlyGlobalsBytes : 0)
+            + (color ? 0 : earlyGlobalsBytes(turbo: turbo))
         return 1 << (Int.bitWidth - (needed - 1).leadingZeroBitCount)
     }
 
@@ -92,8 +88,8 @@ extension NeXTBus {
     static func describingScreen(_ screen: ScreenSize, rom image: [UInt8], turbo: Bool, color: Bool = false) throws -> [UInt8] {
         func bytes(_ value: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> (24 - $0 * 8)) } }
         var rom = image
-        if turbo && !color {
-            rom = movingEarlyGlobals(in: rom, to: videoMemoryBytes(screen, color: false, turbo: true))
+        if !color {
+            rom = movingEarlyGlobals(in: rom, to: videoMemoryBytes(screen, color: false, turbo: turbo))
         }
         var free = 0x1_F000
         let widthStore: [UInt8] = [0x21, 0x7C, 0x00, 0x00, 0x04, 0x60, 0x03, 0x2C] // MOVE.L #1120,812(A0)
@@ -143,31 +139,40 @@ extension NeXTBus {
         return rom
     }
 
-    /// A copy of a turbo `rom` that keeps its early globals at the top of `videoBytes` of
-    /// video memory instead of the top of 256 KiB.
+    /// A copy of `rom` that keeps its early globals at the top of `videoBytes` of video
+    /// memory instead of the top of 256 KiB.
     ///
-    /// Until it has sized main memory, the ROM of a monochrome turbo board works out of
-    /// video memory: its stack ends and its globals begin $3F800 bytes in, with the
-    /// exception vectors $400 after that and a buffer for its first messages at $3FE00
-    /// (Rev 3.3 v74: `ADDA.L #$3F800,SP` at $010004D0, `ADDI.L #$3FE00,D4` at $01001020
-    /// and $01001170, and `ADDI.L #$40000,D0; MOVE.L D0,232(A3)` at $01001052 and
-    /// $010011A6). That is behind the 832 rows of NeXT's own picture, which end at
-    /// $38E00, but inside a bigger one: the ROM then erased its own stack when it
-    /// cleared the screen. The color boards start in main memory instead.
+    /// Until it has sized main memory, the ROM of a monochrome board works out of video
+    /// memory: its stack ends and its globals begin $3F800 bytes in, with the exception
+    /// vectors $400 after that. That is behind the 832 rows of NeXT's own picture but
+    /// inside a bigger one: the ROM then erased its own stack when it cleared the
+    /// screen. The color boards start in main memory instead. Each address in these
+    /// instructions is moved up by what video memory has grown:
+    ///
+    /// - Rev 3.3 v74 (turbo): `ADDA.L #$3F800,SP` at $010004D0; the buffer for its first
+    ///   messages, `ADDI.L #$3FE00,D4` at $01001020 and $01001170, and that buffer's end,
+    ///   `ADDI.L #$40000,D0; MOVE.L D0,232(A3)` at $01001052 and $010011A6.
+    /// - Rev 2.5 v66: `LEA ($0B03F800,A5),SP` at $01000216; the buffer, `MOVE.L
+    ///   #$0B03A800,D5; TST.L 16(A6)` at $01000CFC, and its end, `MOVE.L
+    ///   #$0B03AC00,232(A3)` and `...,236(A3)` at $01000D16 and $01000D1E.
     ///
     /// Found by those instructions; in a ROM without them nothing is changed.
     static func movingEarlyGlobals(in image: [UInt8], to videoBytes: Int) -> [UInt8] {
-        let instructions: [(pattern: [UInt8], offset: Int)] = [
-            ([0xDF, 0xFC, 0x00, 0x03, 0xF8, 0x00], 0x800),                        // ADDA.L #$3F800,SP
-            ([0x06, 0x84, 0x00, 0x03, 0xFE, 0x00], 0x200),                        // ADDI.L #$3FE00,D4
-            ([0x06, 0x80, 0x00, 0x04, 0x00, 0x00, 0x27, 0x40, 0x00, 0xE8], 0),    // ADDI.L #$40000,D0; MOVE.L D0,232(A3)
+        let instructions: [(pattern: [UInt8], at: Int)] = [
+            ([0xDF, 0xFC, 0x00, 0x03, 0xF8, 0x00], 2),
+            ([0x06, 0x84, 0x00, 0x03, 0xFE, 0x00], 2),
+            ([0x06, 0x80, 0x00, 0x04, 0x00, 0x00, 0x27, 0x40, 0x00, 0xE8], 2),
+            ([0x4F, 0xF5, 0x01, 0x70, 0x0B, 0x03, 0xF8, 0x00], 4),
+            ([0x2A, 0x3C, 0x0B, 0x03, 0xA8, 0x00, 0x4A, 0xAE, 0x00, 0x10], 2),
+            ([0x27, 0x7C, 0x0B, 0x03, 0xAC, 0x00, 0x00, 0xE8], 2),
+            ([0x27, 0x7C, 0x0B, 0x03, 0xAC, 0x00, 0x00, 0xEC], 2),
         ]
         var rom = image
-        for (pattern, offset) in instructions {
+        for (pattern, at) in instructions {
             for start in stride(from: 0, through: image.count - pattern.count, by: 2)
             where image[start..<start + pattern.count].elementsEqual(pattern) {
-                let value = videoBytes - offset
-                for index in 0..<4 { rom[start + 2 + index] = UInt8(truncatingIfNeeded: value >> (24 - index * 8)) }
+                let value = image[start + at..<start + at + 4].reduce(0) { $0 << 8 | Int($1) } + videoBytes - 0x4_0000
+                rom.replaceSubrange(start + at..<start + at + 4, with: longBytes(value))
             }
         }
         return rom
@@ -186,9 +191,21 @@ extension NeXTBus {
     /// $040978AA and $04097A44). With rows of another length the pointer was drawn in
     /// sixteen pieces across the screen. They are given this screen's, if that is a
     /// number `MOVEQ` can hold: a width of 2032 pixels at most.
+    ///
+    /// For the non-turbo boards the kernel has the whole description of the screen built
+    /// in, where it reads a turbo board's from registers:
+    ///
+    /// - monochrome ($0409762E): `MOVE.L #1120,D3; MOVE.L #1152,D2; MOVE.L #832,D4`, the
+    ///   910 rows of video memory (`MOVE.L #910,D0; SUB.L D4,D0` at $0409770C) and 72
+    ///   longs in a row of the pointer's (`MOVEQ #72,D5`, $040978B8 and $04097A54);
+    /// - color ($04097DA2): 2304 bytes in a row, 1120 pixels shown of 1152, 832 rows,
+    ///   the picture's $1D4000 bytes (three times) and, worked out from 78 rows, the
+    ///   bytes after it, in place of which a `MOVE.L` of this screen's is put.
+    ///
     /// `NeXTMachine` calls it regularly while a kernel may be loading.
     mutating func extendKernelVideoMemory() {
         let rowLongs = screen.width / 16
+        if !turbo { return describeScreenToKernel() }
         var instructions: [(pattern: [UInt8], at: Int, value: [UInt8])] = [
             // MOVE.L #$200000,D5; SUB.L 72(A1),D5
             ([0x2A, 0x3C, 0x00, 0x20, 0x00, 0x00, 0x9A, 0xA9, 0x00, 0x48], 2, Self.longBytes(video.count)),
@@ -200,8 +217,46 @@ extension NeXTBus {
             // ...#313...; MOVEQ #70,D5; MOVE.L D5,-n(A6)
             instructions.append(([0x01, 0x39, 0x7A, 0x46, 0x2D, 0x45, 0xFF], 3, [UInt8(rowLongs)]))
         }
+        replace(instructions)
+    }
+
+    // The same for a non-turbo board; see `extendKernelVideoMemory`.
+    private mutating func describeScreenToKernel() {
+        let long = Self.longBytes
+        let row = Self.rowBytes(screen, color: true), shown = long(row * screen.height)
+        var instructions: [(pattern: [UInt8], at: Int, value: [UInt8])] = [
+            // Monochrome. MOVE.L #1120,D3; MOVE.L #1152,D2; MOVE.L #832,D4
+            ([0x26, 0x3C, 0x00, 0x00, 0x04, 0x60, 0x24, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x28, 0x3C, 0x00, 0x00, 0x03, 0x40], 0,
+             [0x26, 0x3C] + long(screen.width) + [0x24, 0x3C] + long(screen.width) + [0x28, 0x3C] + long(screen.height)),
+            // BNE.S; MOVE.L #910,D0; SUB.L D4,D0
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x03, 0x8E, 0x90, 0x84], 4, long(screen.height + Self.spareRows(turbo: false))),
+            // Color. BNE.S; MOVE.L #2304,D0; MOVE.L D0,4(A0)
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x09, 0x00, 0x21, 0x40, 0x00, 0x04], 4, long(row)),
+            // MOVE.L #1120,8(A0)
+            ([0x21, 0x7C, 0x00, 0x00, 0x04, 0x60, 0x00, 0x08], 2, long(screen.width)),
+            // BNE.S; MOVE.L #1152,D0; MOVE.L D0,12(A0)
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x21, 0x40, 0x00, 0x0C], 4, long(screen.width)),
+            // MOVE.L #832,16(A0)
+            ([0x21, 0x7C, 0x00, 0x00, 0x03, 0x40, 0x00, 0x10], 2, long(screen.height)),
+            // BNE.S; MOVE.L #$1D4000,D0; MOVE.L D0,72(A0)
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x1D, 0x40, 0x00, 0x21, 0x40, 0x00, 0x48], 4, shown),
+            // BNE.S; ORI.L #$1D4000,D0; BRA.S (twice)
+            ([0x66, 0x08, 0x00, 0x80, 0x00, 0x1D, 0x40, 0x00, 0x60, 0x06], 4, shown),
+            // BNE.S; MOVEA.L D0,A1; LEA (A1,D0.L*8),A1; MOVE.L A1,D0; ASL.L #8,D0; BRA.S: 78 times 2304.
+            // Instead: MOVE.L #bytes,D0; BRA.S to where the BRA.S went.
+            ([0x66, 0x0C, 0x22, 0x40, 0x43, 0xF1, 0x0E, 0x00, 0x20, 0x09, 0xE1, 0x80, 0x60, 0x08], 0,
+             [0x20, 0x3C] + long(row * Self.spareRows(turbo: false)) + [0x60, 0x0E]),
+        ]
+        if screen.width / 16 <= 127 {
+            // BNE.S; MOVEQ #72,D5; MOVE.L D5,-n(A6)
+            instructions.append(([0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF], 3, [UInt8(screen.width / 16)]))
+        }
+        replace(instructions)
+    }
+
+    // Each of them wherever it is in the first 2 MiB of main memory.
+    private mutating func replace(_ instructions: [(pattern: [UInt8], at: Int, value: [UInt8])]) {
         for (pattern, at, value) in instructions {
-            // Each wherever it is: the pointer's is there twice.
             var from = 0
             while true {
                 let found: Int? = ram.withUnsafeBytes { ram in

@@ -43,7 +43,7 @@ enum MachineError: Error, CustomStringConvertible {
         switch self {
         case .invalidROM(let size): return "Expected a 64 or 128 KiB ROM; received \(size) bytes."
         case .needs68040: return "Color and turbo machines need the 68040."
-        case .screenUnsupported: return "Another screen size needs a Turbo machine and its Rev 3.x ROM."
+        case .screenUnsupported: return "Another screen size needs a 68040 and a ROM that describes the screen as Rev 2.5 v66 and Rev 3.3 v74 do."
         case .needsCube: return "A NeXTdimension board needs a NeXTcube with a 68040."
         case .dimensionScreenUnsupported:
             return "The NeXTdimension board's software is not NeXTSTEP 3.3's: another screen size cannot be given to it."
@@ -259,7 +259,8 @@ struct NeXTBus: M68KBus {
         self.turbo = turbo
         self.screen = screen
         ram = [UInt8](repeating: 0, count: (turbo ? 128 : color ? 32 : 64) * 1024 * 1024)
-        guard screen == .standard || turbo else { throw MachineError.screenUnsupported }
+        // What is changed for another screen was read from the 68040 boards' ROMs.
+        guard screen == .standard || model == .m68040 else { throw MachineError.screenUnsupported }
         if screen == .standard {
             self.rom = image
             video = [UInt8](repeating: 0, count: color ? 2 * 1024 * 1024 : 256 * 1024)

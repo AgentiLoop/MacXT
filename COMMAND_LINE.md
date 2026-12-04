@@ -43,7 +43,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--no-network` | Leave the Ethernet connector empty. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
-| `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832: on a turbo machine, or with `--dimension` on the NeXTdimension board's screen in any NeXTcube. |
+| `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With `--dimension` it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832. |
 | `--dimension PATH` | NeXTdimension board (32-bit color) with this 128 KiB EEPROM image. NeXTcube only. |
 
 In the window, click the guest screen to give it the keyboard and capture the mouse;
@@ -71,7 +71,7 @@ toolbar, and Start says which one it is.
 
 Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 (otherwise it runs as fast as it can while it has work to do); **Machine > Screen
-Size** is the menu form of `--screen` (a size the machine chosen cannot have is off), and **Machine > Show Display** chooses which
+Size** is the menu form of `--screen` (another size than 1120 by 832 needs a 68040, and is off without one), and **Machine > Show Display** chooses which
 screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
 **Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, and **Machine
 > Network** that of `--no-network`, for the next machine started; **Debug >
@@ -143,6 +143,9 @@ $MacXT --rom Rev_2.5_v66.BIN --hd hd.img
 
 # NeXTstation Turbo Color with a 1920 by 1080 screen
 $MacXT --rom Rev_3.3_v74.BIN --hd hd.img --turbo --color --screen 1920x1080
+
+# NeXTstation Color (non-turbo) with a 1920 by 1080 screen
+$MacXT --rom Rev_2.5_v66.BIN --hd hd.img --color --screen 1920x1080
 
 # NeXTcube with a NeXTdimension board
 $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin

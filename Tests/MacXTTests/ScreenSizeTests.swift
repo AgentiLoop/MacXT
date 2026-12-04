@@ -56,7 +56,121 @@ private func long(_ bytes: [UInt8], _ offset: Int) -> UInt32 { bytes[offset..<of
     var plain = [UInt8](repeating: 0, count: 128 * 1024)
     plain.replaceSubrange(0..<8, with: [4, 1, 0, 0, 1, 0, 0, 0x1E])
     #expect(throws: MachineError.self) { try NeXTBus.describingScreen(.hd, rom: plain, turbo: true) }
-    #expect(throws: MachineError.self) { try NeXTBus(rom: Data(original), machine: .colorStation, screen: .hd) }
+    #expect(throws: MachineError.self) { try NeXTBus(rom: Data(original), model: .m68030, screen: .hd) }
+
+    // The non-turbo boards: color at $2C000000 and grey at $0B000000, with 78 rows after the picture.
+    let station = try NeXTBus.describingScreen(.hd, rom: original, turbo: false, color: true)
+    #expect(long(station, 0x1F002) == 3840 && long(station, 0x1F02A) == 0x2C00_0000 + 3840 * 1080 && long(station, 0x1F03A) == 3840 * 78)
+    let cube = try NeXTBus.describingScreen(.hd, rom: screenROM(pixelsPerWord: 16), turbo: false)
+    #expect(long(cube, 0x1F002) == 480 && long(cube, 0x1F02A) == 0x0B00_0000 + 480 * 1080 && long(cube, 0x1F03A) == 480 * 78)
+}
+
+// The same in the Rev 2.5 ROM of the non-turbo boards: LEA ($0B03F800,A5),SP; MOVE.L
+// #$0B03A800,D5 with TST.L 16(A6); MOVE.L #$0B03AC00,232(A3) and 236(A3).
+private let earlyGlobals25: [(offset: Int, bytes: [UInt8], at: Int, moved: UInt32)] = [
+    (0x216, [0x4F, 0xF5, 0x01, 0x70, 0x0B, 0x03, 0xF8, 0x00], 4, 0x0B0F_F800),
+    (0xCFC, [0x2A, 0x3C, 0x0B, 0x03, 0xA8, 0x00, 0x4A, 0xAE, 0x00, 0x10], 2, 0x0B0F_A800),
+    (0xD16, [0x27, 0x7C, 0x0B, 0x03, 0xAC, 0x00, 0x00, 0xE8], 2, 0x0B0F_AC00),
+    (0xD1E, [0x27, 0x7C, 0x0B, 0x03, 0xAC, 0x00, 0x00, 0xEC], 2, 0x0B0F_AC00),
+]
+
+@Test func monochromeROMOfANonTurboBoardKeepsItsEarlyGlobalsBehindABiggerPicture() throws {
+    var original = screenROM(pixelsPerWord: 16)
+    for entry in earlyGlobals25 { original.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
+    // The picture's end as the display's description has it is not one of them.
+    original.replaceSubrange(0x2000..<0x2008, with: [0x21, 0x7C, 0x0B, 0x03, 0xA8, 0x00, 0x03, 0x74])
+    original.replaceSubrange(26..<30, with: checksum(original))
+
+    // The picture, 78 rows after it and the ROM's 22 KiB at the top: 1 MiB.
+    #expect(NeXTBus.videoMemoryBytes(.hd, color: false, turbo: false) == 1 << 20)
+    #expect(NeXTBus.videoMemoryBytes(.hd, color: true, turbo: false) == 8 << 20)
+    let rom = try NeXTBus.describingScreen(.hd, rom: original, turbo: false)
+    for entry in earlyGlobals25 {
+        #expect(long(rom, entry.offset + entry.at) == entry.moved)
+        #expect(Array(rom[entry.offset..<entry.offset + entry.at]) == Array(entry.bytes[..<entry.at]))
+        #expect(Array(rom[(entry.offset + entry.at + 4)...].prefix(entry.bytes.count - entry.at - 4)) == Array(entry.bytes[(entry.at + 4)...]))
+    }
+    #expect(long(rom, 0x2002) == 0x0B03_A800 && Array(rom[26..<30]) == checksum(rom))
+    let color = try NeXTBus.describingScreen(.hd, rom: original, turbo: false, color: true)
+    for entry in earlyGlobals25 { #expect(Array(color[entry.offset..<entry.offset + entry.bytes.count]) == entry.bytes) }
+
+    // The cube's video memory holds what they point to, at $0B000000.
+    var bus = try NeXTBus(rom: Data(original), machine: .cube, screen: .hd)
+    #expect(try bus.readLong(at: 0x0100_021A) == 0x0B0F_F800 && bus.video.count == 1 << 20)
+    try bus.writeLong(0x1234_5678, at: 0x0B0F_F7FC)
+    #expect(try bus.readLong(at: 0x0B0F_F7FC) == 0x1234_5678 && long(bus.video, 0xFF7FC) == 0x1234_5678)
+}
+
+@Test(arguments: [MachineType.colorStation, .cube]) func nonTurboMachineWithAnHDScreen(machine: MachineType) throws {
+    var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
+    let standard = try NeXTBus(rom: Data(screenROM()), machine: machine)
+    #expect(bus.screen == .hd && bus.rowPixels == 1920 && standard.rowPixels == 1152)
+    #expect(bus.video.count == (machine.isColor ? 8 : 1) << 20 && standard.video.count == (machine.isColor ? 2 << 20 : 256 << 10))
+    let frame: [UInt8]
+    if machine.isColor {
+        try bus.writeWord(0x0F00, at: 0x2C00_0000 + UInt32(3840 * 1080 - 2))
+        frame = bus.rgbaFrame()
+        #expect(Array(frame.suffix(4)) == [0, 255, 0, 255])
+    } else {
+        try bus.writeByte(0x03, at: 0x0B00_0000 + UInt32(480 * 1080 - 1))
+        frame = bus.rgbaFrame()
+        #expect(Array(frame.suffix(8)) == [255, 255, 255, 255, 0, 0, 0, 255])
+    }
+    #expect(frame.count == 1920 * 1080 * 4 && standard.rgbaFrame().count == 1120 * 832 * 4)
+}
+
+// The kernel's description of a non-turbo board's screen (mk-171.9), with the address it
+// compares for the kind of board, $040C4358.
+private let greyRecord: [UInt8] = [0x26, 0x3C, 0x00, 0x00, 0x04, 0x60, 0x24, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x28, 0x3C, 0x00, 0x00, 0x03, 0x40]
+private let greyRows: [UInt8] = [0x0C, 0x79, 0x01, 0x39, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x03, 0x8E, 0x90, 0x84]
+private let greyPointer: [UInt8] = [0xBC, 0x79, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8]
+private let colorRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
+    (0x97DC0, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x09, 0x00, 0x21, 0x40, 0x00, 0x04],
+     [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x0F, 0x00, 0x21, 0x40, 0x00, 0x04]),               // 3840 bytes in a row
+    (0x97DCC, [0x21, 0x7C, 0x00, 0x00, 0x04, 0x60, 0x00, 0x08], [0x21, 0x7C, 0x00, 0x00, 0x07, 0x80, 0x00, 0x08]),
+    (0x97DE0, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x21, 0x40, 0x00, 0x0C],
+     [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x21, 0x40, 0x00, 0x0C]),
+    (0x97DEC, [0x21, 0x7C, 0x00, 0x00, 0x03, 0x40, 0x00, 0x10], [0x21, 0x7C, 0x00, 0x00, 0x04, 0x38, 0x00, 0x10]),
+    (0x97E52, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x1D, 0x40, 0x00, 0x21, 0x40, 0x00, 0x48],
+     [0x66, 0x06, 0x20, 0x3C, 0x00, 0x3F, 0x48, 0x00, 0x21, 0x40, 0x00, 0x48]),               // 3840 times 1080
+    (0x97E78, [0x66, 0x08, 0x00, 0x80, 0x00, 0x1D, 0x40, 0x00, 0x60, 0x06], [0x66, 0x08, 0x00, 0x80, 0x00, 0x3F, 0x48, 0x00, 0x60, 0x06]),
+    (0x97EAA, [0x66, 0x08, 0x00, 0x80, 0x00, 0x1D, 0x40, 0x00, 0x60, 0x06], [0x66, 0x08, 0x00, 0x80, 0x00, 0x3F, 0x48, 0x00, 0x60, 0x06]),
+    // MOVEQ #78,D0; CMP.W ...,D1; then 78 times 2304 by LEA and ASL, which becomes MOVE.L #78 * 3840,D0; BRA.S.
+    (0x97ECC, [0x70, 0x4E, 0xB2, 0x79, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x0C, 0x22, 0x40, 0x43, 0xF1, 0x0E, 0x00, 0x20, 0x09, 0xE1, 0x80, 0x60, 0x08],
+     [0x70, 0x4E, 0xB2, 0x79, 0x04, 0x0C, 0x43, 0x58, 0x20, 0x3C, 0x00, 0x04, 0x92, 0x00, 0x60, 0x0E, 0x20, 0x09, 0xE1, 0x80, 0x60, 0x08]),
+]
+
+@Test func kernelIsGivenTheScreenOfANonTurboBoard() throws {
+    for machine in [MachineType.cube, .colorStation] {
+        var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
+        bus.ram.replaceSubrange(0x9762E..<0x9762E + greyRecord.count, with: greyRecord)
+        bus.ram.replaceSubrange(0x97702..<0x97702 + greyRows.count, with: greyRows)
+        bus.ram.replaceSubrange(0x978B0..<0x978B0 + greyPointer.count, with: greyPointer)
+        bus.ram.replaceSubrange(0x97A4C..<0x97A4C + greyPointer.count, with: greyPointer)
+        for entry in colorRecord { bus.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
+        // A turbo board's own instructions are not this machine's to change, nor is anything past the kernel.
+        let turbo: [UInt8] = [0x2A, 0x3C, 0x00, 0x20, 0x00, 0x00, 0x9A, 0xA9, 0x00, 0x48]
+        bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + turbo.count, with: turbo)
+        bus.ram.replaceSubrange(0x30_0000..<0x30_0000 + greyRecord.count, with: greyRecord)
+        bus.extendKernelVideoMemory()
+        #expect(Array(bus.ram[0x9762E..<0x9762E + greyRecord.count])
+                == [0x26, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x24, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x28, 0x3C, 0x00, 0x00, 0x04, 0x38])
+        // 1080 rows and 78 after them; 120 longs in a row.
+        #expect(Array(bus.ram[0x97702..<0x97702 + greyRows.count]) == Array(greyRows[..<12]) + [0x00, 0x00, 0x04, 0x86, 0x90, 0x84])
+        for offset in [0x978B0, 0x97A4C] {
+            #expect(Array(bus.ram[offset..<offset + greyPointer.count]) == Array(greyPointer[..<9]) + [120] + Array(greyPointer[10...]))
+        }
+        for entry in colorRecord { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
+        #expect(Array(bus.ram[0x97FC6..<0x97FC6 + turbo.count]) == turbo)
+        #expect(Array(bus.ram[0x30_0000..<0x30_0000 + greyRecord.count]) == greyRecord)
+    }
+    // A turbo board's kernel reads the size from registers: these stay.
+    var turbo = try NeXTBus(rom: Data(screenROM()), machine: .colorStationTurbo, screen: .hd)
+    turbo.ram.replaceSubrange(0x9762E..<0x9762E + greyRecord.count, with: greyRecord)
+    for entry in colorRecord { turbo.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
+    turbo.extendKernelVideoMemory()
+    #expect(Array(turbo.ram[0x9762E..<0x9762E + greyRecord.count]) == greyRecord)
+    for entry in colorRecord { #expect(Array(turbo.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.bytes) }
 }
 
 // What a turbo ROM does with the top of a monochrome board's 256 KiB of video memory
@@ -78,6 +192,7 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     original.replaceSubrange(26..<30, with: checksum(original))
 
     // 1920 by 1080 in two-bit grey takes 1 MiB of video memory, with the ROM's 2 KiB at its top.
+    // (Each address moves up by the 768 KiB that video memory has grown.)
     #expect(NeXTBus.videoMemoryBytes(.hd, color: false, turbo: true) == 1 << 20)
     let rom = try NeXTBus.describingScreen(.hd, rom: original, turbo: true)
     for entry in earlyGlobals {

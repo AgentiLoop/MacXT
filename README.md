@@ -36,7 +36,7 @@ Quadra 700).
   was tested).
 - **Color.** 12-bit color on the color stations, and 32-bit color on a NeXTcube with a
   NeXTdimension board; the board has its own section below.
-- **A 1920 by 1080 screen** on the turbo machines and on the NeXTdimension board; how
+- **A 1920 by 1080 screen** on all four machines and on the NeXTdimension board; how
   that came about is told below.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
   disk drive. Discs and floppy disks can be changed while the machine runs.
@@ -134,9 +134,9 @@ gives them the real extent.
 
 With all of that in place, a NeXTstation Turbo Color with the Rev 3.3 v74 ROM draws the
 ROM monitor and the kernel console on the wide screen, and NeXTSTEP comes up to the
-Workspace with the desktop filling 1920 x 1080. The non-turbo machines stay at
-1120 x 832 on their own display, because their kernel has that size built in and never
-asks.
+Workspace with the desktop filling 1920 x 1080. The non-turbo machines, the NeXTcube and
+the NeXTstation Color, are another matter: their kernel has 1120 x 832 built in and
+never asks. They come last in this story.
 
 The monochrome NeXTcube Turbo held out longer: on the big screen it died in the ROM
 before it drew anything. Until it has sized main memory, that ROM keeps its stack and its
@@ -160,9 +160,25 @@ memory to map (4 MiB), how many bytes a row of the screen is (4608), and how man
 a row is where it draws the pointer (1152). They sit in five instructions, and MacXT
 changes those in the board's memory at the moment the i860 starts the kernel. The board
 itself gets 8 MiB of video memory instead of 4, in rows of 1920 pixels, and all four of
-its memory banks filled (64 MiB). With that a plain NeXTcube, which can't have the big
-screen on its own display, shows the Workspace in 32-bit color at 1920 x 1080 on the
-board's.
+its memory banks filled (64 MiB). With that a NeXTcube shows the Workspace in 32-bit
+color at 1920 x 1080 on the board's screen.
+
+That left the two machines we had written off, the plain NeXTcube and the NeXTstation
+Color. Nothing in their hardware says how big the screen is, so there is nothing for
+MacXT to answer. But "the kernel has it built in" only means that the numbers are in
+the kernel, and a kernel is something MacXT sees go by as it is loaded. The same
+function that reads a turbo board's registers has a second branch for the other
+boards, and that branch is all constants. For the cube: 1120 pixels shown, 1152 to a
+row, 832 rows, 910 rows of video memory, and 72 longs to a row where the pointer is
+drawn. For the color station: 2304 bytes to a row, 1120 of 1152 pixels, 832 rows, the
+picture's size three times over, and the bytes after the picture, worked out from 78
+rows with a shift and an add that we replaced by the plain number. MacXT writes this
+screen's numbers over them while the kernel loads, as it already did for the turbo
+boards' two. The Rev 2.5 ROM needed the cube's early stack moved out of the picture
+just like the turbo ROM, in four instructions of its own, and video memory grows the
+same way. The Window Server never needed a change; it believes the kernel. So now
+every 68040 machine comes up at 1920 x 1080: the cube in four greys, the color station
+in its 4096 colors.
 
 The code for all of this is in one file, [`Sources/MacXT/ScreenSize.swift`](Sources/MacXT/ScreenSize.swift).
 

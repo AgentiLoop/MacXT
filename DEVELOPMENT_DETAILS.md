@@ -5,6 +5,60 @@ development log that used to be in [README.md](README.md), unchanged: the newest
 first, and each section describes the state at its cycle, so an older section can say
 that something is missing which a newer one adds.
 
+### The NeXTcube and the NeXTstation Color at 1920 by 1080 (cycle 65)
+
+The two non-turbo machines take the 1920 by 1080 screen on their own display now. Their
+board has no register that says how big the screen is, and NeXTSTEP 3.3's kernel has
+the size built in; MacXT changes it there while the kernel is being loaded
+(`NeXTBus.extendKernelVideoMemory`, which goes on to `describeScreenToKernel` for a
+non-turbo board). All of it is in `Sources/MacXT/ScreenSize.swift`. Addresses are those
+of kernel mk-171.9, read from a dump of main memory; each instruction is found by its
+bytes and occurs once in the kernel, except where two are named.
+
+- **The cube's screen** is described at `$0409762E`, the branch of the monochrome
+  function that a turbo board does not take: `MOVE.L #1120,D3; MOVE.L #1152,D2; MOVE.L
+  #832,D4` (pixels shown, pixels in a row, rows). The rows of video memory are `MOVE.L
+  #910,D0; SUB.L D4,D0` at `$0409770C`, now the screen's height and 78. The pointer's
+  two functions have `MOVEQ #72,D5` for this board at `$040978B8` and `$04097A54` (70
+  for a turbo board, cycle 64), now 120.
+- **The color station's screen** is a function of its own, `$04097DA2`: `MOVE.L
+  #2304,D0` (bytes in a row), `MOVE.L #1120,8(A0)`, `MOVE.L #1152,D0`, `MOVE.L
+  #832,16(A0)`, the picture's bytes `$1D4000` as `MOVE.L` once and `ORI.L` twice, and
+  the bytes after the picture, which the kernel works out as 78 times 2304 with `LEA
+  (A1,D0.L*8),A1` and `ASL.L #8,D0`. In place of that sum there is now `MOVE.L
+  #299520,D0` and a branch to where the sum's own branch went. The pointer was drawn
+  right on the color station without a change.
+- **The ROM.** The Rev 2.5 v66 ROM starts a monochrome board out of video memory as the
+  turbo ROM does: `LEA ($0B03F800,A5),SP` at `$01000216`, and a buffer for its first
+  messages at `$0B03A800` to `$0B03AC00`, straight after NeXT's picture (`$01000CFC`,
+  `$01000D16`, `$01000D1E`). `movingEarlyGlobals` moves all four addresses up by what
+  video memory has grown, as it does the turbo ROM's five, and `videoMemoryBytes`
+  counts the 22 KiB. Without this the ROM stopped at once with a read at `$AAAAAE4A`.
+  The color station's ROM starts in main memory. The display's description in the ROM
+  was already found in this ROM too (`describingScreen`).
+- **Video memory.** The cube: 1 MiB at `$0B000000` instead of 256 KiB, in rows of 480
+  bytes. The color station: 8 MiB at `$2C000000` instead of 2, in rows of 3840 bytes.
+  The kernel maps 16 MiB there in any case. The Window Server takes the screen from
+  the kernel and needed no change.
+- **Which machines.** Another size than NeXT's is refused without a 68040
+  (`MachineError.screenUnsupported`): the 68030 board's ROM (Rev 1.2) has no display
+  description of the shape `describingScreen` looks for. Machine > Screen Size is off
+  for those, and on for every 68040 machine.
+
+Measured in the test harness on copies of the installed hard disk, Rev 2.5 v66 ROM, each
+machine at 1920 by 1080: the kernel's console is drawn in the middle of the wide
+screen; the Workspace fills it with the dock at the right edge (four greys on the cube,
+color on the station); the pointer went to the bottom right corner and back by (200,
+100), drawn in one piece; the File Viewer, dragged by its title bar, was drawn with its
+contents at its new place. Run again after the change: both machines at 1120 by 832,
+and the NeXTcube Turbo and NeXTstation Turbo Color at 1920 by 1080, all as before. The
+window application, started with `--screen 1920x1080` and with `--color --screen
+1920x1080`, showed each Workspace in a window 1920 wide (from captures of the windows);
+mouse and keyboard were not tried in them by hand. No application was run.
+
+Not done: other versions of NeXTSTEP, whose kernel would have to have the same
+instructions (what one without them does was not tried); the 68030 board.
+
 ### The monochrome NeXTcube Turbo at 1920 by 1080 (cycle 64)
 
 A NeXTcube Turbo without a NeXTdimension board, given the 1920 by 1080 screen, halted
