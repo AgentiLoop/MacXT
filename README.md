@@ -35,8 +35,7 @@ Quadra 700).
   The non-turbo machines use the Rev 2.5 v66 ROM, the turbo machines a Rev 3.x ROM (v74
   was tested).
 - **Color.** 12-bit color on the color stations, and 32-bit color on a NeXTcube with a
-  NeXTdimension board: NeXTSTEP 3.3 finds the board, loads its i860 kernel onto it and
-  puts the Workspace on the board's screen.
+  NeXTdimension board; the board has its own section below.
 - **A 1920 by 1080 screen** on the turbo machines and on the NeXTdimension board; how
   that came about is told below.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
@@ -54,6 +53,60 @@ Quadra 700).
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to NeXTSTEP except Command-Q, and Option is the NeXT Alternate
 key.
+
+### The NeXTdimension board
+
+The NeXTdimension was NeXT's 32-bit color board for the cube: a NextBus card with its own
+Intel i860 processor, its own memory and its own screen. MacXT has one. Put it in a
+NeXTcube and NeXTSTEP 3.3 finds it in slot 2, loads NeXT's i860 kernel onto it and moves
+the Workspace to the board's screen, in full color: 1013 distinct colors on the desktop,
+where the 12-bit color station shows 602.
+
+In the window, pick **NeXTcube with NeXTdimension** from the toolbar's machine menu; it
+asks once for the board's 128 KiB EEPROM image. On the command line:
+
+```sh
+MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin
+```
+
+A cube with the board has two screens and MacXT has one window, so the window follows
+whichever screen was drawn on last: the boot console on the MegaPixel Display first, then
+the board's. Machine > Show Display pins it to one of them.
+
+Getting there took two pieces. The processor is a Swift package of its own,
+[I860](https://github.com/AgentiLoop/I860), an Intel i860 XR. Around it MacXT models the
+board (`Sources/MacXT/Dimension.swift`): 32 MiB of main memory in two of its four banks,
+4 MiB of video memory at 32 bits a pixel, the EEPROM with its flash commands, the memory
+controller with its interrupts and retrace flags, the data path registers, the Bt463
+RAMDAC and the board's NBIC registers. The 68040 reaches all that in slot space at
+`$F2000000` and board space at `$20000000`, and the board interrupts it at level 5. We
+had no NeXT hardware documentation to check this against. What we had was NeXT's own
+software, and it is a strict judge: the board's ROM passes its self-test, and NeXTSTEP
+reports "NeXTdimension Board in Slot 2: ROM Version 43, Memory Controller step 1, i860
+step C.1, 32 Mbytes of DRAM installed" and then "NeXTdimension server running".
+
+The bug that cost the most was a tidy-minded one. A floating-point load or store with
+auto-increment has to update its base register before the access, even when the access
+faults, because the trap handler in NeXT's kernel takes the fault address from that
+register and undoes the increment itself. We had made the instruction restartable
+instead, which looked more correct, and got "NeXTdimension Trap: Memory Access" and a
+board that was reset over and over.
+
+The two processors share one thread. The i860 gets 33 instructions for every microsecond
+the 68040's instructions take, and catches up after 512 host instructions at most. Idle
+loops on either side are passed over instead of executed, and while the i860 idles the
+68040 runs on to the board's next retrace in one go. That, and keeping the board's
+memory in two blocks that are addressed directly, took the test that boots to the
+Workspace from 73 seconds to 53.
+
+The board's screen can be 1920 x 1080 as well (Machine > Screen Size, or
+`--screen 1920x1080` with `--dimension`); how is the last part of the next section. A
+NeXTcube Turbo takes the board too.
+
+Not modelled: video in and out, JPEG, video DMA, and more than one board. On the board's
+screen the Workspace, the pointer and a dragged window were exercised; no application has
+been run there yet. [DEVELOPMENT_DETAILS.md](DEVELOPMENT_DETAILS.md) has the measurements
+(cycles 57 and 63).
 
 ### How NeXTSTEP 3.3 got past NeXT's screen size
 
