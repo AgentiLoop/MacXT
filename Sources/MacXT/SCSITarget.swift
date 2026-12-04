@@ -1,7 +1,8 @@
 import Foundation
 
-/// Single-LUN SCSI image target: a read-only image, or a writable hard disk whose image
-/// file is read and written in place. Not verified against a drive's documentation.
+/// Single-LUN SCSI image target: a read-only image, a writable hard disk whose image
+/// file is read and written in place, or a CD-ROM drive whose disc can be changed. Not
+/// verified against a drive's documentation.
 /// This is a command layer, not an ESP bus-phase or DMA implementation.
 struct SCSITarget {
     enum Medium { case disk, cdROM }
@@ -15,23 +16,16 @@ struct SCSITarget {
         var message: UInt8 { 0 }
     }
 
-    /// An image file open for reading and writing, closed with the last copy of its target.
-    private final class File {
-        let descriptor: Int32
-        init?(path: String) {
-            descriptor = open(path, O_RDWR)
-            if descriptor < 0 { return nil }
-        }
-        deinit { close(descriptor) }
-    }
-
-    private let image: Data // empty for a writable disk
-    private let file: File?
-    private let byteCount: Int
+    private var media: Media?
+    private var byteCount: Int { media?.byteCount ?? 0 }
     let medium: Medium
     let blockSize: Int
+    /// A drive whose medium can be taken out and another put in: `init(cdROMDrive:)`.
+    let isRemovable: Bool
     var blockCount: Int { byteCount / blockSize }
-    var writable: Bool { file != nil }
+    var writable: Bool { medium == .disk && media?.isWritable == true }
+    /// False for a drive with nothing in it.
+    var hasMedia: Bool { media != nil }
     private var writeLBA: UInt32 = 0
     private var senseKey: UInt8 = 0
     private var senseCode: UInt8 = 0
@@ -45,32 +39,51 @@ struct SCSITarget {
         let size = medium == .cdROM ? 2048 : 512
         guard !image.isEmpty, image.count % size == 0,
               UInt64(image.count / size) <= UInt64(UInt32.max) else { throw ImageError.invalidSize }
-        self.image = Data(image) // normalize indices even if caller passed a Data slice
-        file = nil
-        byteCount = image.count
+        media = Media(data: Data(image)) // normalize indices even if caller passed a Data slice
         self.medium = medium
         blockSize = size
+        isRemovable = false
     }
 
     /// A hard disk with 512-byte blocks backed by the existing file at `url`. Guest writes
     /// go straight to that file, so it must never be one of the user's original media.
     init(writableDisk url: URL) throws {
-        guard let file = File(path: url.path) else { throw ImageError.cannotOpen(url.path) }
-        let size = Int(lseek(file.descriptor, 0, SEEK_END))
-        guard size > 0, size % 512 == 0, UInt64(size / 512) <= UInt64(UInt32.max) else { throw ImageError.invalidSize }
-        image = Data()
-        self.file = file
-        byteCount = size
+        guard let media = try? Media(url: url, writable: true), media.isWritable else { throw ImageError.cannotOpen(url.path) }
+        guard media.byteCount > 0, media.byteCount % 512 == 0,
+              UInt64(media.byteCount / 512) <= UInt64(UInt32.max) else { throw ImageError.invalidSize }
+        self.media = media
         medium = .disk
         blockSize = 512
+        isRemovable = false
     }
 
-    private func stored(_ range: Range<Int>) -> Data? {
-        guard let file else { return image.subdata(in: range) }
-        var data = Data(count: range.count)
-        let count = data.withUnsafeMutableBytes { pread(file.descriptor, $0.baseAddress, range.count, off_t(range.lowerBound)) }
-        return count == range.count ? data : nil
+    /// A CD-ROM drive with 2048-byte blocks, identifying itself as the Sony CDU-541 that
+    /// NeXT sold, with `media` in it or empty. A disc can be inserted and ejected while
+    /// the machine runs; the guest ejects it with START STOP UNIT.
+    init(cdROMDrive media: Media?) throws {
+        medium = .cdROM
+        blockSize = 2048
+        isRemovable = true
+        if let media { try insert(media) }
     }
+
+    /// Puts a disc in the drive, in place of any that is there.
+    mutating func insert(_ media: Media) throws {
+        guard isRemovable else { return }
+        guard media.byteCount >= blockSize, UInt64(media.byteCount / blockSize) <= UInt64(UInt32.max) else { throw ImageError.invalidSize }
+        self.media = media
+        rootSuperblock = nil
+        reset()
+    }
+
+    /// Takes the disc out of the drive.
+    mutating func eject() {
+        guard isRemovable else { return }
+        media = nil
+        rootSuperblock = nil
+    }
+
+    private func stored(_ range: Range<Int>) -> Data? { media?.read(range) }
 
     /// The host's time in seconds since 1970, for a guest whose clock chip shows it.
     ///
@@ -125,7 +138,7 @@ struct SCSITarget {
     /// Stores the next block of the WRITE in progress.
     /// False, with MEDIUM ERROR sense, when the host file cannot be written.
     mutating func write(_ block: [UInt8]) -> Bool {
-        guard let file, pwrite(file.descriptor, block, block.count, off_t(writeLBA) * off_t(blockSize)) == block.count else {
+        guard writable, let media, media.write(block, at: Int(writeLBA) * blockSize) else {
             senseKey = 3
             senseCode = 0x03
             senseLBA = writeLBA
@@ -175,7 +188,7 @@ struct SCSITarget {
 
     /// Exact six/ten-byte CDBs only. Unsupported operations fail rather than silently
     /// succeeding. LUN is encoded in byte 1; an ESP IDENTIFY message must be checked
-    /// by the transport too. No linked commands, VPD pages, MODE SELECT or eject yet.
+    /// by the transport too. No linked commands, VPD pages or MODE SELECT.
     mutating func execute(_ cdb: [UInt8]) -> Reply {
         guard let opcode = cdb.first else { return fail(5, 0x24) }
         let length: Int
@@ -188,9 +201,9 @@ struct SCSITarget {
         let lun = cdb[1] >> 5
         if lun != 0 && opcode != 0x12 && opcode != 0x03 { return fail(5, 0x25) }
         switch opcode {
-        case 0x00: // TEST UNIT READY: an attached, validated image is ready.
+        case 0x00: // TEST UNIT READY: ready with an image, NOT READY as an empty drive.
             guard cdb[1...4].allSatisfy({ $0 == 0 }) else { return fail(5, 0x24) }
-            return Reply(status: 0, data: Data())
+            return hasMedia ? Reply(status: 0, data: Data()) : fail(2, 0x04)
         case 0x12: // INQUIRY, standard page only, no unsupported feature claims.
             guard cdb[1] & 0x1F == 0, cdb[2] == 0, cdb[3] == 0 else { return fail(5, 0x24) }
             var data = [UInt8](repeating: 0, count: 36)
@@ -199,9 +212,9 @@ struct SCSITarget {
             data[2] = 1
             data[3] = 1
             data[4] = 31
-            data.replaceSubrange(8..<16, with: Array("MacXT   ".utf8))
-            data.replaceSubrange(16..<32, with: Array((writable ? "HARD DISK       " : "READ ONLY IMAGE ").utf8))
-            data.replaceSubrange(32..<36, with: Array("0001".utf8))
+            data.replaceSubrange(8..<16, with: Array((isRemovable ? "SONY    " : "MacXT   ").utf8))
+            data.replaceSubrange(16..<32, with: Array((isRemovable ? "CD-ROM CDU-541  " : writable ? "HARD DISK       " : "READ ONLY IMAGE ").utf8))
+            data.replaceSubrange(32..<36, with: Array((isRemovable ? "2.6a" : "0001").utf8))
             return Reply(status: 0, data: Data(data.prefix(Int(cdb[4]))))
         case 0x03: // Fixed-format REQUEST SENSE; SCSI-1 zero allocation requests four bytes.
             guard cdb[1] & 0x1F == 0, cdb[2] == 0, cdb[3] == 0 else { return fail(5, 0x24) }
@@ -215,17 +228,20 @@ struct SCSITarget {
             return Reply(status: 0, data: Data(data.prefix(cdb[4] == 0 ? 4 : Int(cdb[4]))))
         case 0x25: // READ CAPACITY(10), PMI=0 only.
             guard cdb[1...8].allSatisfy({ $0 == 0 }) else { return fail(5, 0x24) }
+            guard hasMedia else { return fail(2, 0x04) }
             return Reply(status: 0, data: Data(Self.bytes(UInt32(blockCount - 1)) + Self.bytes(UInt32(blockSize))))
         case 0x04: // FORMAT UNIT without a defect list: nothing to do for an image.
             guard cdb[1] & 0x1F == 0 else { return fail(5, 0x24) }
             return writable ? Reply(status: 0, data: Data()) : fail(7, 0x27)
-        case 0x1B: // START STOP UNIT (immediate or not). Eject is not modeled.
-            guard cdb[1] & 0x1E == 0, cdb[2] == 0, cdb[3] == 0, cdb[4] & 0xFE == 0 else { return fail(5, 0x24) }
+        case 0x1B: // START STOP UNIT (immediate or not). A removable drive ejects on 2.
+            guard cdb[1] & 0x1E == 0, cdb[2] == 0, cdb[3] == 0, cdb[4] & (isRemovable ? 0xFC : 0xFE) == 0 else { return fail(5, 0x24) }
+            if cdb[4] & 3 == 2 { eject() }
             return Reply(status: 0, data: Data())
         case 0x1A: // MODE SENSE(6): header, block descriptor, then current or default pages.
             guard cdb[1] & 0x17 == 0, cdb[3] == 0 else { return fail(5, 0x24) }
             if cdb[2] >> 6 == 1 { return fail(5, 0x24) } // changeable values
             if cdb[2] >> 6 == 3 { return fail(5, 0x39) } // saved values
+            guard hasMedia else { return fail(2, 0x04) }
             let descriptor = cdb[1] & 0x08 == 0
             var data: [UInt8] = [0, 0, writable ? 0 : 0x80, descriptor ? 8 : 0]
             if descriptor {
@@ -240,6 +256,7 @@ struct SCSITarget {
             return Reply(status: 0, data: Data(data.prefix(Int(cdb[4]))))
         default: // READ(6)/READ(10) and WRITE(6)/WRITE(10)
             let write = opcode & 0x0F == 0x0A
+            guard hasMedia else { return fail(2, 0x04) }
             if write && !writable { return fail(7, 0x27) } // DATA PROTECT / write protected
             let lba: UInt32
             let count: Int

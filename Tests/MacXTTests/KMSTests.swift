@@ -243,8 +243,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     }
 }
 
-// The sound
-// output loop without host audio. $1F is the command NeXTSTEP 3.3 starts a sound with.
+// The sound output loop's requests. $1F is the command NeXTSTEP 3.3 starts a sound with.
 @Test func kmsSoundOutputDrainsItsDMAChannel() throws {
     var bus = try NeXTBus(rom: kmsROM())
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
@@ -261,10 +260,10 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readLong(at: 0x0200_E000) == 0x4000_0207) // request pending, command 7
     #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_1800)
     #expect(try bus.readLong(at: 0x0200_7000) == 0)
-    // 512 frames doubled, 23 µs each: the next request comes 23,552 µs later.
-    try advance(&bus, microseconds: 23_540)
+    // 512 frames doubled, at 44.1 kHz: the next request comes 23,219 µs later.
+    try advance(&bus, microseconds: 23_200)
     #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_1800)
-    try advance(&bus, microseconds: 20)
+    try advance(&bus, microseconds: 30)
     #expect(try bus.readLong(at: 0x0200_4040) == 0x0400_2000)
     #expect(try bus.readLong(at: 0x0200_0040) == 0x0100_0000) // still enabled, not complete
     // The third request finds the channel at its limit: DMA interrupt, then underrun.
@@ -303,4 +302,107 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     try advance(&bus, microseconds: 30_000)
     #expect(try bus.readLong(at: 0x0200_0040) == 0x0100_0000)
     #expect(try bus.readLong(at: 0x0200_7000) == 0)
+}
+
+/// Loads 11 bits into the volume control logic: clock each in, then strobe.
+private func setVolume(_ bus: inout NeXTBus, bits: UInt16, control: UInt8 = 0) throws {
+    for bit in (0..<11).reversed() {
+        let data: UInt8 = bits >> UInt16(bit) & 1 != 0 ? 0x02 : 0
+        try command(&bus, 0xC4, UInt32(control | data) << 24)
+        try command(&bus, 0xC4, UInt32(control | data | 0x04) << 24)
+    }
+    try command(&bus, 0xC4, UInt32(control | 0x01) << 24)
+    try command(&bus, 0xC4, UInt32(control) << 24)
+}
+
+@Test func kmsSoundOutputReachesTheSinkAsItWouldSound() throws {
+    var bus = try NeXTBus(rom: kmsROM())
+    let sink = SoundBuffer()
+    bus.soundSink = sink
+    func play(_ frames: [(Int16, Int16)], command code: UInt8) throws -> [Int16] {
+        for (index, frame) in frames.enumerated() {
+            try bus.writeLong(UInt32(UInt16(bitPattern: frame.0)) << 16 | UInt32(UInt16(bitPattern: frame.1)),
+                              at: 0x0400_1000 + UInt32(index * 4))
+        }
+        try bus.writeByte(0x02, at: 0x0200_E002)
+        try bus.writeLong(0x0400_1000, at: 0x0200_4040)
+        try bus.writeLong(0x0400_1000 + UInt32(frames.count * 4), at: 0x0200_4044)
+        try bus.writeLong(0x0019_0000, at: 0x0200_0040)
+        try command(&bus, code, 0)
+        for _ in 0..<NeXTBus.instructions(forMicroseconds: 5) { try bus.tick() }
+        try command(&bus, 0x07, 0)
+        return sink.take(frames: 100)
+    }
+    let frames: [(Int16, Int16)] = [(10_000, -10_000), (-32_768, 32_767)]
+    // 44.1 kHz frames as they are; 22.05 kHz ones twice, or with a silent frame after each.
+    #expect(try play(frames, command: 0x0F) == [10_000, -10_000, -32_768, 32_767])
+    #expect(try play(frames, command: 0x1F) == [10_000, -10_000, 10_000, -10_000, -32_768, 32_767, -32_768, 32_767])
+    #expect(try play(frames, command: 0x3F) == [10_000, -10_000, 0, 0, -32_768, 32_767, 0, 0])
+    // Left channel 20 dB down (attenuation 10), then the right one silent (43).
+    try setVolume(&bus, bits: 0b111_01_001010)
+    #expect(try play(frames, command: 0x0F) == [1_000, -10_000, -3_277, 32_767])
+    try setVolume(&bus, bits: 0b111_10_101011)
+    #expect(try play(frames, command: 0x0F) == [1_000, 0, -3_277, 0])
+    // Fewer than 11 bits, or no start bits, change nothing; attenuation 0 on both restores.
+    try setVolume(&bus, bits: 0b000_11_000000)
+    #expect(try play(frames, command: 0x0F) == [1_000, 0, -3_277, 0])
+    try setVolume(&bus, bits: 0b111_11_000000)
+    #expect(try play(frames, command: 0x0F) == [10_000, -10_000, -32_768, 32_767])
+    // Bit $10 of the control logic mutes.
+    try command(&bus, 0xC4, 0x1000_0000)
+    #expect(try play(frames, command: 0x0F) == [0, 0, 0, 0])
+    try command(&bus, 0xC4, 0)
+    // A single analog sample is a frame of its own, while output is on.
+    try command(&bus, 0x0F, 0)
+    try command(&bus, 0xC7, 0x1234_F000)
+    try command(&bus, 0x07, 0)
+    try command(&bus, 0xC7, 0x1234_F000)
+    #expect(sink.take(frames: 100) == [0x1234, -4096])
+}
+
+@Test func soundBufferPlaysAfterALeadAndKeepsTheLatestSecond() {
+    let buffer = SoundBuffer()
+    var left = [Float](repeating: 1, count: 8), right = [Float](repeating: 1, count: 8)
+    // A little that is still being added to waits; once the guest stops adding, it plays.
+    buffer.append([16_384, -16_384, 8_192, -8_192])
+    buffer.render(left: &left, right: &right, frames: 8)
+    #expect(left == [Float](repeating: 0, count: 8) && buffer.pendingFrames == 2)
+    buffer.render(left: &left, right: &right, frames: 8)
+    #expect(Array(left[0..<3]) == [0.5, 0.25, 0] && Array(right[0..<3]) == [-0.5, -0.25, 0])
+    #expect(buffer.pendingFrames == 0)
+    // Enough for the lead plays at once; one output channel gets the two mixed.
+    buffer.append([Int16](repeating: 16_384, count: SoundBuffer.rate / 10))
+    buffer.render(left: &left, right: nil, frames: 8)
+    #expect(left == [Float](repeating: 0.5, count: 8))
+    buffer.isMuted = true
+    buffer.render(left: &left, right: &right, frames: 8)
+    #expect(left == [Float](repeating: 0, count: 8))
+    // More than a second waiting: the oldest frames go.
+    _ = buffer.take(frames: .max / 4)
+    buffer.append((0..<SoundBuffer.rate * 2 + 4).map { Int16(truncatingIfNeeded: $0 / 2) })
+    #expect(buffer.pendingFrames == SoundBuffer.rate)
+    #expect(buffer.take(frames: 1) == [2, 2])
+}
+
+@MainActor @Test func soundPlayerRunsOnlyWhileThereIsSomethingToPlay() throws {
+    let buffer = SoundBuffer()
+    let player = SoundPlayer(buffer: buffer)
+    player.service(now: 0)
+    #expect(!player.isRunning)
+    buffer.append([Int16](repeating: 0, count: SoundBuffer.rate / 5 * 2)) // 0.2 s of silence
+    player.service(now: 1)
+    // A host without an audio output cannot play; nothing else is to be expected of it.
+    guard player.failure == nil else { return }
+    #expect(player.isRunning)
+    let deadline = Date().addingTimeInterval(5)
+    while buffer.pendingFrames > 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+    #expect(buffer.pendingFrames == 0)
+    // Three seconds with nothing to play, and the engine is paused again.
+    player.service(now: 10)
+    #expect(player.isRunning)
+    player.service(now: 12)
+    #expect(player.isRunning)
+    player.service(now: 13.5)
+    #expect(!player.isRunning)
+    player.stop()
 }

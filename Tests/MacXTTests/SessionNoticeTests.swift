@@ -65,3 +65,24 @@ private func temporaryFile(_ data: Data) throws -> URL {
     session.start()
     #expect(session.hasMachine && session.notice == nil)
 }
+
+@MainActor @Test func sessionInsertsAndEjectsDiscs() throws {
+    let rom = try temporaryFile(powerDownROM())
+    let iso = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-\(UUID().uuidString).iso")
+    try Data(count: 4096).write(to: iso)
+    defer { try? FileManager.default.removeItem(at: rom); try? FileManager.default.removeItem(at: iso) }
+    let session = EmulatorSession()
+    // Before a machine is started the disc is what the next one starts with.
+    session.insert(iso, in: .cdROM)
+    #expect(session.cdURL == iso && session.url(in: .cdROM) == iso && session.notice == nil)
+    // What no drive could take is refused and says why; the drive keeps what it had.
+    session.insert(rom.appendingPathExtension("missing"), in: .cdROM)
+    #expect(session.cdURL == iso && session.notice?.hasPrefix("Could not insert") == true)
+    session.romURL = rom
+    session.start()
+    #expect(session.hasMachine && session.notice == nil && session.cdURL == iso)
+    session.insert(nil, in: .cdROM)
+    #expect(session.cdURL == nil)
+    session.insert(iso, in: .cdROM)
+    #expect(session.cdURL == iso)
+}

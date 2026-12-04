@@ -528,7 +528,19 @@ struct BoardRegisters {
         esp.dmaServiceComplete(filledBurst: filled, interrupts: &interruptStatus)
     }
 
+    /// The device at a SCSI ID; see `ESP[target:]`.
+    subscript(scsiTarget id: Int) -> SCSITarget? {
+        get { esp[target: id] }
+        set { esp[target: id] = newValue }
+    }
+
     var soundOutputActive: Bool { kms.soundOutActive }
+
+    /// Receives the sound the guest plays.
+    var soundSink: SoundBuffer? {
+        get { kms.sink }
+        set { kms.sink = newValue }
+    }
 
     /// The sound output loop's share of one microsecond; it reads DMA memory.
     mutating func soundMicrosecond(ram: [UInt8]) {
@@ -542,10 +554,10 @@ struct BoardRegisters {
 
     /// Which of the coming `advanceMicrosecond` calls is the first to do more than count
     /// (1 is the next one): the vertical retrace, a timer or timeout running out, the
-    /// clock's next second, or every one of them while sound plays.
+    /// clock's next second, or the sound output's next request.
     var quietMicroseconds: Int {
-        if kms.soundOutActive { return 1 }
         var next = min(videoRetraceDue, microseconds + (1_000_000 - microseconds % 1_000_000))
+        if kms.soundOutActive { next = min(next, microseconds + UInt64(kms.soundOutQuietMicroseconds)) }
         if let deadline = floppyPollDeadline { next = min(next, deadline) }
         if let deadline = hardclock.deadline { next = min(next, deadline) }
         if esp.selectionRemaining > 0 { next = min(next, microseconds + UInt64(esp.selectionRemaining)) }
@@ -556,6 +568,7 @@ struct BoardRegisters {
     mutating func pass(quietMicroseconds count: Int) {
         microseconds += UInt64(count)
         esp.pass(quietMicroseconds: count)
+        kms.passSoundOut(quietMicroseconds: count)
     }
 
     /// One microsecond of device time.

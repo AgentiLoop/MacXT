@@ -1,11 +1,13 @@
+import Foundation
+
 /// Keyboard/mouse/sound monitor interface at $0200E000 (16 bytes, aliased through
 /// $0200EFFF). Not verified against NeXT hardware documentation.
 /// Non-turbo chip revision 0. Keyboard/mouse register commands answer with
 /// "no response" or version records. Host key presses arrive through `key` and mouse
 /// movement and buttons through `mouse`.
-/// Sound output runs its DMA channel at the playback rate and discards the samples: no
-/// sound is played. Sound input and CODEC DMA are not modeled and throw `Unsupported`;
-/// single analog samples and volume control are accepted without effect.
+/// Sound output runs its DMA channel at the playback rate and hands the samples, with
+/// the volume control applied, to `sink` for the host to play. Sound input and CODEC
+/// DMA are not modeled and throw `Unsupported`.
 struct KMS {
     enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8, UInt32), keyboardReset
@@ -37,8 +39,27 @@ struct KMS {
     private var pollMask: UInt32 = 0
     private var deviceData = [UInt32](repeating: 0, count: 16)
     private(set) var soundOutActive = false
-    private var soundOutDoubles = false
+    // Bits $10 and $20 of the enable command: 22.05 kHz samples, each played twice or
+    // followed by a zero sample.
+    private var soundOutMode: UInt8 = 0
     private var soundOutWait = 0
+    // The part of a microsecond, in 44,100ths, that the frames played so far ran over.
+    private var soundOutRemainder = 0
+    /// Receives what the guest plays: stereo frames at 44.1 kHz.
+    var sink: SoundBuffer?
+    // Volume control logic: bit $10 mutes the output, bit $08 switches the de-emphasis
+    // filter in, and bits 2-0 (clock, data, strobe) load 11 bits serially: three ones,
+    // the channels (bit 7 right, bit 6 left) and an attenuation in steps of 2 dB, 43
+    // being silence.
+    private var muted = false
+    private var deemphasis = false
+    private var attenuation: [UInt8] = [0, 0]
+    private var gain: [Double] = [1, 1]
+    private var volumeShift: UInt16 = 0
+    private var volumeBits = 0
+    private var volumeControl: UInt8 = 0
+    private var filterIn: [Double] = [0, 0]
+    private var filterOut: [Double] = [0, 0]
 
     /// Reads one byte; `interrupts` is the board's interrupt status register.
     mutating func readByte(at offset: UInt32, interrupts: inout UInt32) -> UInt8 {
@@ -118,20 +139,28 @@ struct KMS {
         case 0xFF: if value == 0xFFFF_FFFF { reset(interrupts: &interrupts) }
         case 0xC6: pollMask = value
         case 0xC5: keyMouseAccess(value, interrupts: &interrupts)
-        case 0xC7, 0xC4:
-            // Analog sound out and the volume control logic (speaker enable, low-pass
-            // filter, serially loaded attenuation) act on the
-            // host's audio output only. No sound is played, so both are accepted and dropped.
-            break
+        case 0xC7:
+            // Analog sound out: one frame, while output is on.
+            if soundOutActive { play([UInt8(truncatingIfNeeded: value >> 24), UInt8(truncatingIfNeeded: value >> 16),
+                                      UInt8(truncatingIfNeeded: value >> 8), UInt8(truncatingIfNeeded: value)]) }
+        case 0xC4: volumeControlAccess(UInt8(value >> 24))
+        case 0xC2 where revision > 0:
+            // The whole attenuation byte at once.
+            volumeShift = 0x700 | UInt16(value >> 24)
+            volumeBits = 11
+            storeVolume()
+            volumeShift = 0; volumeBits = 0
         default:
             let kind = command & 0xC7
             if kind == 0x07 {
                 if command & 0x08 != 0 {
                     // The output loop starts (or restarts) 1 µs later.
                     // Bits $10/$20 select 22.05 kHz samples doubled by repetition or zeros.
+                    if !soundOutActive { filterIn = [0, 0]; filterOut = [0, 0] }
                     soundOutActive = true
-                    soundOutDoubles = command & 0x10 != 0
+                    soundOutMode = command & 0x30
                     soundOutWait = 1
+                    soundOutRemainder = 0
                 } else {
                     sound &= ~0x60
                     soundOutActive = false
@@ -173,9 +202,17 @@ struct KMS {
         interrupts |= Self.keyMouseInterrupt
     }
 
-    /// One microsecond of the sound output loop, without host audio:
-    /// request the next DMA buffer, let it "play" for 23 µs a sample frame,
-    /// and report an underrun every 100 µs while the channel has nothing to send.
+    /// The first of the coming `soundOutMicrosecond` calls to do more than count.
+    var soundOutQuietMicroseconds: Int { max(1, soundOutWait) }
+
+    /// `count` microseconds of the sound output loop, fewer than `soundOutQuietMicroseconds`.
+    mutating func passSoundOut(quietMicroseconds count: Int) {
+        if soundOutActive { soundOutWait -= count }
+    }
+
+    /// One microsecond of the sound output loop: request the next DMA buffer, play it
+    /// for as long as its frames last at 44.1 kHz, and report an underrun every 100 µs
+    /// while the channel has nothing to send.
     mutating func soundOutMicrosecond(dma: inout DMAController, ram: [UInt8], interrupts: inout UInt32) {
         guard soundOutActive else { return }
         soundOutWait -= 1
@@ -185,14 +222,72 @@ struct KMS {
         guard transmit & 2 != 0 else { return }
         commandStatus = 0x07 // sound out request
         sound |= 0x40
-        let bytes = dma.soundOut(ram: ram, interrupts: &interrupts)
-        if bytes > 0 {
-            soundOutWait = bytes / 4 * (soundOutDoubles ? 2 : 1) * 23
+        let range = dma.soundOut(ram: ram, interrupts: &interrupts)
+        if !range.isEmpty {
+            let frames = range.count / 4 * (soundOutMode & 0x10 != 0 ? 2 : 1)
+            soundOutRemainder += frames * 1_000_000
+            soundOutWait = soundOutRemainder / SoundBuffer.rate
+            soundOutRemainder %= SoundBuffer.rate
+            play(ram[range])
         } else {
             commandStatus = 0x0F // sound out underrun
             sound |= 0x20
             interrupts |= Self.soundOverrunInterrupt
         }
+    }
+
+    private mutating func volumeControlAccess(_ value: UInt8) {
+        muted = value & 0x10 != 0
+        deemphasis = value & 0x08 != 0
+        if value & 0x01 != 0 {
+            storeVolume()
+        } else if volumeControl & 0x01 != 0 {
+            volumeShift = 0; volumeBits = 0
+        } else if value & 0x04 != 0 && volumeControl & 0x04 == 0 {
+            volumeShift = volumeShift << 1 | (value & 0x02 != 0 ? 1 : 0)
+            volumeBits += 1
+        }
+        volumeControl = value
+    }
+
+    private mutating func storeVolume() {
+        guard volumeBits == 11, volumeShift >> 8 & 7 == 7 else { return }
+        let level = min(UInt8(volumeShift & 0x3F), 43)
+        for channel in 0..<2 where volumeShift & (0x40 << UInt16(channel)) != 0 {
+            attenuation[channel] = level
+            gain[channel] = level == 0 ? 1 : level == 43 ? 0 : pow(10, Double(level) * -0.1)
+        }
+    }
+
+    /// Hands big-endian 16-bit stereo frames to the sink as they would sound.
+    private mutating func play<Bytes: RandomAccessCollection>(_ bytes: Bytes) where Bytes.Element == UInt8, Bytes.Index == Int {
+        guard let sink else { return }
+        let doubles = soundOutMode & 0x10 != 0, zeroFills = soundOutMode & 0x20 != 0
+        var samples: [Int16] = []
+        samples.reserveCapacity(bytes.count * (doubles ? 2 : 1) / 2)
+        var index = bytes.startIndex
+        while index + 4 <= bytes.endIndex {
+            let frame = [Int16(bitPattern: UInt16(bytes[index]) << 8 | UInt16(bytes[index + 1])),
+                         Int16(bitPattern: UInt16(bytes[index + 2]) << 8 | UInt16(bytes[index + 3]))]
+            index += 4
+            for copy in 0..<(doubles ? 2 : 1) {
+                for channel in 0..<2 {
+                    var sample = copy == 1 && zeroFills ? 0 : Double(frame[channel])
+                    if deemphasis {
+                        // First-order de-emphasis of pre-emphasized 44.1 kHz audio
+                        // (time constants 50 and 15 µs).
+                        let output = sample * 0.45995451989513153057 + filterIn[channel] * -0.08782333709141937339
+                            + filterOut[channel] * 0.62786881719628784282
+                        filterIn[channel] = sample
+                        filterOut[channel] = output
+                        sample = output
+                    }
+                    sample = muted ? 0 : (sample * gain[channel]).rounded()
+                    samples.append(Int16(max(-32768, min(32767, sample))))
+                }
+            }
+        }
+        sink.append(samples)
     }
 
     /// A host key press or release: `keycode` is the 7-bit NeXT

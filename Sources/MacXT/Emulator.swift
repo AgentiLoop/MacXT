@@ -23,11 +23,14 @@ final class Emulator: @unchecked Sendable {
         var instructions = 0
         var programCounter: UInt32 = 0
         var failure: String?
+        /// How often the guest has ejected each drive's medium.
+        var ejections: [NeXTMachine.Drive: Int] = [:]
     }
 
     private let machine: NeXTMachine
     private let lock = NSLock()
     private var inputs: [Input] = []
+    private var mediaChanges: [(NeXTMachine.Drive, Media?)] = []
     private var snapshot: Snapshot
     private var paused = false
     private var stopped = false
@@ -49,8 +52,14 @@ final class Emulator: @unchecked Sendable {
     private static let drawingPiece = 1000
     private static let settled = 10_000
 
+    /// The sound the guest plays, for a `SoundPlayer`. While a sound plays the guest runs
+    /// at the speed of a real machine whatever `limitsSpeed` says, so that it supplies
+    /// the samples as fast as the host plays them.
+    let sound = SoundBuffer()
+
     init(machine: NeXTMachine) {
         self.machine = machine
+        machine.bus.soundSink = sound
         snapshot = Snapshot(video: machine.bus.video, programCounter: machine.cpu.programCounter)
         published = machine.bus.video
         publishedWrites = machine.bus.videoWrites
@@ -74,6 +83,9 @@ final class Emulator: @unchecked Sendable {
     }
 
     func send(_ input: Input) { lock.withLock { inputs.append(input) } }
+    /// Puts `media` in `drive` in place of what is there, or with nil takes that out. The
+    /// drive must be able to take it; see `SCSITarget.insert` and `Floppy.insert`.
+    func insert(_ media: Media?, in drive: NeXTMachine.Drive) { lock.withLock { mediaChanges.append((drive, media)) } }
     func latest() -> Snapshot { lock.withLock { snapshot } }
     func stop() { lock.withLock { stopped = true } }
     func reset() { lock.withLock { resetRequested = true } }
@@ -110,17 +122,27 @@ final class Emulator: @unchecked Sendable {
         var lastWrite = 0
         var seenWrites = pictureWrites
         var statusAt = 0.0
+        // Which drives hold a medium: one that is gone without the host's doing was
+        // ejected by the guest.
+        var loaded: [NeXTMachine.Drive: Bool] = [:]
+        for drive in NeXTMachine.Drive.allCases { loaded[drive] = machine.hasMedia(in: drive) }
         while true {
             lock.lock()
             if stopped { lock.unlock(); return }
             let pending = inputs
             inputs.removeAll(keepingCapacity: true)
+            let changes = mediaChanges
+            mediaChanges.removeAll()
             let reset = resetRequested
             resetRequested = false
             let idle = paused
-            let limited = realTime
+            let limited = realTime || machine.bus.soundOutputActive
             lock.unlock()
 
+            for (drive, media) in changes {
+                try? machine.insert(media, in: drive)
+                loaded[drive] = machine.hasMedia(in: drive)
+            }
             if reset {
                 do { try machine.reset(); failure = nil } catch { failure = String(describing: error) }
                 lastWrite = 0
@@ -185,6 +207,10 @@ final class Emulator: @unchecked Sendable {
                     publish(nil, picture: true)
                     drawing = false
                 }
+            }
+            for drive in NeXTMachine.Drive.allCases where loaded[drive] == true && machine.hasMedia(in: drive) == false {
+                loaded[drive] = false
+                lock.withLock { snapshot.ejections[drive, default: 0] += 1 }
             }
             if !limited {
                 // Unpaced, the time the guest spent waiting still passes at its real rate.

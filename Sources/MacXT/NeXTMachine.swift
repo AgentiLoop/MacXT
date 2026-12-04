@@ -289,6 +289,22 @@ struct NeXTBus: M68KBus {
     /// True while the guest has not yet read the last keyboard or mouse record.
     var keyboardMouseRecordPending: Bool { board.keyboardMouseRecordPending }
 
+    /// The device at a SCSI ID. Reading it tells whether a drive holds a disc; inserting
+    /// or ejecting one is done on a copy that is then stored back.
+    subscript(scsiTarget id: Int) -> SCSITarget? {
+        get { board[scsiTarget: id] }
+        set { board[scsiTarget: id] = newValue }
+    }
+
+    /// Receives the sound the guest plays; nil discards it.
+    var soundSink: SoundBuffer? {
+        get { board.soundSink }
+        set { board.soundSink = newValue }
+    }
+
+    /// True while the guest's sound output is running.
+    var soundOutputActive: Bool { board.soundOutputActive }
+
     mutating func resetDevices() {
         if !deviceTimeExact {
             resetDeferred = true
@@ -835,9 +851,33 @@ final class NeXTMachine {
         }
     }
 
+    /// A drive whose medium can be changed while the machine runs.
+    enum Drive: Sendable, Hashable, CaseIterable { case cdROM }
+
+    // The SCSI ID of the CD-ROM drive, if the machine has one.
+    private let cdROMID: Int?
+
+    /// Whether `drive` holds a medium; nil when the machine has no such drive.
+    func hasMedia(in drive: Drive) -> Bool? {
+        switch drive {
+        case .cdROM: cdROMID.flatMap { bus[scsiTarget: $0]?.hasMedia }
+        }
+    }
+
+    /// Puts `media` in `drive` in place of what is there, or with nil takes that out.
+    func insert(_ media: Media?, in drive: Drive) throws {
+        switch drive {
+        case .cdROM:
+            guard let cdROMID, var target = bus[scsiTarget: cdROMID] else { return }
+            if let media { try target.insert(media) } else { target.eject() }
+            bus[scsiTarget: cdROMID] = target
+        }
+    }
+
     init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil) throws {
         self.model = model
+        cdROMID = scsiTargets.keys.sorted().first { scsiTargets[$0]!.isRemovable }
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM)
         hasDimension = bus.dimension != nil

@@ -95,9 +95,10 @@ struct MacXTApp: App {
     }
 }
 
-/// The window's machine: its ROM and disk images, the emulation thread and the picture.
-/// `--rom PATH`, `--hd PATH` (writable hard disk image, SCSI ID 0) and `--cd PATH`
-/// (read-only image, the next ID) on the command line choose the files and start at once;
+/// The window's machine: its ROM and disk images, the emulation thread, the picture and
+/// the sound. `--rom PATH`, `--hd PATH` (writable hard disk image, SCSI ID 0) and
+/// `--cd PATH` (the disc in the CD-ROM drive at the next ID: an image, or a host drive's
+/// device) on the command line choose the files and start at once;
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
 /// `--screen 1920x1080` gives a turbo machine that screen (Machine > 1920 × 1080 Screen).
@@ -120,7 +121,11 @@ final class EmulatorSession: ObservableObject {
     @Published var wideScreen = false
     @Published var romURL: URL?
     @Published var hardDiskURL: URL?
-    @Published var cdURL: URL?
+    /// The disc in the CD-ROM drive: an image file, or the device of a disc in one of the
+    /// host's drives. Change it with `insert(_:in:)`.
+    @Published private(set) var cdURL: URL?
+    /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
+    @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn } }
     /// The EEPROM image of a NeXTdimension board; with it the board is in slot 2.
     @Published var dimensionURL: URL?
     @Published var screen: Screen = .automatic
@@ -137,6 +142,9 @@ final class EmulatorSession: ObservableObject {
     private static let poweredDown = String(describing: RTCSerial.Unsupported.powerDown)
     let renderer: MetalDisplay?
     private var emulator: Emulator?
+    private var player: SoundPlayer?
+    private var seenEjections: [NeXTMachine.Drive: Int] = [:]
+    private var mediaNotice: String?
     private var shownFrame = -1
     private var shownDimension = false
     private var color = false
@@ -169,11 +177,13 @@ final class EmulatorSession: ObservableObject {
         romURL = path(after: "--rom")
         hardDiskURL = path(after: "--hd")
         cdURL = path(after: "--cd")
+        soundOn = !arguments.contains("--no-sound")
         dimensionURL = path(after: "--dimension")
         machine = MachineType(color: arguments.contains("--color"), turbo: arguments.contains("--turbo"))
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
             wideScreen = arguments[index + 1] == "1920x1080"
         }
+        watchHostDiscs()
         if romURL != nil { start() }
     }
 
@@ -202,19 +212,65 @@ final class EmulatorSession: ObservableObject {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    /// The medium in one of the removable drives.
+    func url(in drive: NeXTMachine.Drive) -> URL? {
+        switch drive {
+        case .cdROM: cdURL
+        }
+    }
+
+    /// Puts the image or device at `url` in `drive`, or with nil ejects what is there. A
+    /// running machine sees the change at once; otherwise it is what the next one starts with.
+    func insert(_ url: URL?, in drive: NeXTMachine.Drive) {
+        do {
+            let media = try url.map { try Self.media(at: $0, for: drive) }
+            switch drive {
+            case .cdROM: cdURL = url
+            }
+            emulator?.insert(media, in: drive)
+            mediaNotice = nil
+        } catch {
+            mediaNotice = "Could not insert \(url?.lastPathComponent ?? ""): \(error)"
+        }
+        if emulator == nil || mediaNotice != nil { notice = mediaNotice }
+    }
+
+    /// Opens what `drive` is to hold and checks that the drive takes it.
+    private static func media(at url: URL, for drive: NeXTMachine.Drive) throws -> Media {
+        let media = try Media(url: url)
+        switch drive {
+        case .cdROM: _ = try SCSITarget(cdROMDrive: media)
+        }
+        return media
+    }
+
+    /// The discs in this Mac's CD-ROM drives, looked up every few seconds for the Disk menu.
+    @Published private(set) var hostDiscs = HostDisc.inserted()
+    private var discTimer: Timer?
+
+    private func watchHostDiscs() {
+        discTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            let discs = HostDisc.inserted()
+            Task { @MainActor in if self?.hostDiscs != discs { self?.hostDiscs = discs } }
+        }
+    }
+
     /// Builds the machine from the chosen files and starts it. The hard disk takes SCSI
-    /// ID 0 and the read-only image the next ID, so an installed hard disk is the startup disk.
+    /// ID 0 and the CD-ROM drive the next ID, so an installed hard disk is the startup disk.
     func start() {
         guard let romURL else { return }
         emulator?.stop()
         emulator = nil
+        player?.stop()
+        player = nil
         running = false
         hasMachine = false
         notice = nil
+        mediaNotice = nil
         do {
             var targets: [Int: SCSITarget] = [:]
             if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
-            if let cdURL { targets[targets.count] = try SCSITarget(url: cdURL, medium: .disk) }
+            targets[targets.count] = try SCSITarget(cdROMDrive: cdURL.map { try Self.media(at: $0, for: .cdROM) })
             // The clock chip starts at the host's time; see `SCSITarget.clockTime`.
             let now = Int(Date().timeIntervalSince1970)
             for id in targets.keys { targets[id]?.clockTime = now }
@@ -229,8 +285,11 @@ final class EmulatorSession: ObservableObject {
             shownFrame = -1
             let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
+            emulator.sound.isMuted = !soundOn
             emulator.start()
             self.emulator = emulator
+            player = SoundPlayer(buffer: emulator.sound)
+            seenEjections = [:]
             running = true
             hasMachine = true
             report("Started \(romURL.lastPathComponent)")
@@ -265,7 +324,15 @@ final class EmulatorSession: ObservableObject {
                                  screen: screenSize)
             }
         }
-        let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" }
+        player?.service()
+        // A medium the guest ejected is no longer in its drive.
+        for (drive, count) in snapshot.ejections where count != seenEjections[drive, default: 0] {
+            seenEjections[drive] = count
+            switch drive {
+            case .cdROM: cdURL = nil
+            }
+        }
+        let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" } ?? mediaNotice
         if stopped != notice { notice = stopped }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - reportedAt >= 1 else { return }
@@ -311,6 +378,11 @@ struct MenuCommands: Commands {
                 ForEach(EmulatorSession.Screen.allCases) { screen in Text(screen.rawValue).tag(screen) }
             }
             .disabled(session?.dimensionURL == nil)
+            Toggle("Sound", isOn: Binding(get: { session?.soundOn ?? true }, set: { session?.soundOn = $0 }))
+                .disabled(session == nil)
+        }
+        CommandMenu("Disk") {
+            if let session { DriveItems(session: session, drive: .cdROM) }
         }
         CommandMenu("Debug") {
             Toggle("Log Status", isOn: Binding(get: { session?.logsStatus ?? false },
@@ -325,6 +397,33 @@ struct MenuCommands: Commands {
                                                          set: { _ in session?.setWindowScale(percent) }))
                     .disabled(!(session?.windowFits(percent) ?? false))
             }
+        }
+    }
+}
+
+/// What can be done with one of the removable drives: the items of the Disk menu and of
+/// the drive's menu in the toolbar.
+struct DriveItems: View {
+    @ObservedObject var session: EmulatorSession
+    let drive: NeXTMachine.Drive
+
+    var body: some View {
+        switch drive {
+        case .cdROM:
+            Button("Insert CD-ROM Image…") {
+                if let url = session.choose("Choose a CD-ROM image, such as an .iso file (read only)", in: "Downloads") {
+                    session.insert(url, in: .cdROM)
+                }
+            }
+            // A disc in one of the Mac's own drives, read through its device.
+            let discs = session.hostDiscs
+            Menu("Use CD-ROM Drive") {
+                ForEach(discs) { disc in
+                    Button(disc.name) { session.insert(disc.url, in: .cdROM) }
+                }
+                if discs.isEmpty { Text("No Disc in a Drive of This Mac") }
+            }
+            Button("Eject CD-ROM") { session.insert(nil, in: .cdROM) }.disabled(session.cdURL == nil)
         }
     }
 }
@@ -362,9 +461,9 @@ struct EmulatorView: View {
                     Button(session.hardDiskURL?.lastPathComponent ?? "Hard Disk…") {
                         if let url = session.choose("Choose a hard disk image (it will be written to)", in: "Documents") { session.hardDiskURL = url }
                     }
-                    Button(session.cdURL?.lastPathComponent ?? "CD Image…") {
-                        if let url = session.choose("Choose an installation image (read only)", in: "Downloads") { session.cdURL = url }
-                    }
+                    Menu(session.cdURL?.lastPathComponent ?? "CD-ROM…") {
+                        DriveItems(session: session, drive: .cdROM)
+                    }.help("CD-ROM drive: an image file or a disc in one of this Mac's drives")
                     Menu(session.dimensionURL == nil ? "NeXTdimension…" : "NeXTdimension") {
                         Button("Choose EEPROM Image…") {
                             if let url = session.choose("Choose the NeXTdimension board's 128 KiB EEPROM image", in: "Downloads") { session.dimensionURL = url }

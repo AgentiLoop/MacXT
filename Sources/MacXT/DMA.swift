@@ -381,27 +381,27 @@ struct DMAController {
     }
 
     /// One sound-out request: first the interrupt for the buffer handed over last
-    /// time, then up to 2048 bytes from next toward limit. Returns the number of bytes taken; the
-    /// samples themselves are dropped, as no sound is played.
-    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Int {
+    /// time, then up to 2048 bytes from next toward limit. Returns where in `ram` the
+    /// bytes taken are; an empty range when there were none.
+    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
         let channel = Self.soundOut
         if soundOutSent {
             soundOutSent = false
             if channels[channel].csr & Self.enable != 0 { limitInterrupt(channel, interrupts: &interrupts) }
         }
-        guard channels[channel].csr & Self.enable != 0 else { return 0 }
+        guard channels[channel].csr & Self.enable != 0 else { return 0..<0 }
         channels[channel].current[0] &= ~3
         channels[channel].current[1] &= ~3
         let next = channels[channel].current[0], limit = channels[channel].current[1]
-        guard next < limit else { return 0 }
+        guard next < limit else { return 0..<0 }
         let count = min(limit - next, 2048)
-        guard Self.ramIndex(next, ram: ram) != nil, Self.ramIndex(next + count - 1, ram: ram) != nil else {
+        guard let start = Self.ramIndex(next, ram: ram), Self.ramIndex(next + count - 1, ram: ram) != nil else {
             channels[channel].csr = (channels[channel].csr & ~Self.enable) | Self.complete | Self.busException
-            return 0
+            return 0..<0
         }
         channels[channel].current[0] = next + count
         soundOutSent = true
-        return Int(count)
+        return start..<start + Int(count)
     }
 
     /// The vertical retrace interrupt of monochrome boards. The guest

@@ -42,6 +42,13 @@ struct ESP {
         get { targets[selected] }
         set { targets[selected] = newValue }
     }
+    /// The device at SCSI ID `id`. Set it to change the disc in a drive: a command already
+    /// under way keeps the data it was answered with.
+    subscript(target id: Int) -> SCSITarget? {
+        get { targets.indices.contains(id) ? targets[id] : nil }
+        set { if (0..<7).contains(id) { targets[id] = newValue } }
+    }
+
     private var reply: SCSITarget.Reply?
     private var dataOffset = 0
     // DATA OUT: the block being assembled and the bytes the target still expects.
