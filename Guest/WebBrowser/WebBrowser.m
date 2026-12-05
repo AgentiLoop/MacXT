@@ -768,6 +768,7 @@ static void socketReady(int fd, void *userData)
     [[window contentView] addSubview:statusField];
     pageView = [[PageView alloc] initFrame:&r browser:self];
     [[window contentView] addSubview:pageView];
+    NXSetRect(&r, 0, STATUSBAR, NX_SCROLLERWIDTH, 600);
     scroller = [[Scroller alloc] initFrame:&r];
     [scroller setTarget:self];
     [scroller setAction:@selector(scroll:)];
