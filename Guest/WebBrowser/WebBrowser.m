@@ -683,14 +683,16 @@ static void socketReady(int fd, void *userData)
 }
 
 /* Places the views for the window's content size: NeXT's scroller on the left, then the
- * page, whose width is whole tiles. */
+ * page, which takes the rest of the width. */
 - layout
 {
     NXRect content, r;
     float x;
 
     [[window contentView] getBounds:&content];
-    pageWidth = (((int)content.size.width - (int)NX_SCROLLERWIDTH - 1) / TILE) * TILE;
+    pageWidth = (int)content.size.width - (int)NX_SCROLLERWIDTH - 1;
+    /* Two-bit gray comes in bytes of four pixels. */
+    if (!color) pageWidth &= ~3;
     pageHeight = content.size.height - TOOLBAR - STATUSBAR;
     NXSetRect(&r, 0, STATUSBAR, NX_SCROLLERWIDTH, pageHeight);
     [scroller setFrame:&r];
