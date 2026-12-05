@@ -103,11 +103,9 @@ Bundle/make-app.sh        # .build/MacXT.app
 MacXT is created by Todd Bruss. Its code is based on reading Motorola's processor
 manuals and NeXT's hardware manuals.
 
-MacXT was inspired by, and owes a great deal to,
-[Previous](http://previous.alternative-system.com), the NeXT emulator written by Andreas
-Grabher, Simon Schubiger and Gilles Fétis.
-
-Two parts of MacXT are ports of Previous's code to Swift, under its license:
+Two components of MacXT are ports to Swift of code from
+[Previous](http://previous.alternative-system.com), a NeXT emulator by Andreas Grabher,
+Simon Schubiger and Gilles Fétis, and are distributed under its license:
 
 - **The DSP56001** (`Sources/MacXT/DSP56001.swift`), from its `dsp_cpu.c` and
   `dsp_core.c`, which are the ARAnyM developer team's DSP emulation.
@@ -120,13 +118,12 @@ part of the DSP port and has no code of Previous in it: it was written from NeXT
 decoder source (SoundKit, in Apple's Darwin 0.1 release) and from the sound data as
 MacXT's DMA carries it to the DSP.
 
-The rest is MacXT's own code; a comparison of the two sources found no lines of
-Previous in it. Where the NeXT manuals left gaps in how the hardware behaves, the
-source of Previous was our reference, in parts of: the memory map and the board's
-registers, the clock chip, the keyboard, mouse and sound interface, the serial and
-printer ports, SCSI and its DMA, the floppy and optical drives, Ethernet, the turbo
-boards' controllers and the NeXTdimension board's memory and devices. Without
-that work MacXT would not exist in this form. [NOTICE](NOTICE) lists it file by file.
+The remainder of MacXT was written for MacXT and is not a port. Where Motorola's and
+NeXT's documentation does not specify a particular of the hardware interface (a
+register address, a bit assignment, a reset value or a device's response to a command),
+the published source of Previous was consulted as a technical reference for that
+particular. [NOTICE](NOTICE) identifies the files concerned. No reliance on Previous
+beyond the foregoing is acknowledged or to be implied.
 
 ### License
 

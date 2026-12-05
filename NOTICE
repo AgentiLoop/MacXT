@@ -4,10 +4,11 @@ Copyright (C) 2026 AgentiLoop.ai, a Logos InkPen LLC company.
 MacXT is distributed under the GNU General Public License, version 2 or, at your
 option, any later version (see LICENSE).
 
-MacXT owes a great deal to Previous, the NeXT emulator written by Andreas Grabher,
-Simon Schubiger and Gilles Fétis (http://previous.alternative-system.com). Previous is
-distributed under the GNU General Public License, version 2 or, at your option, any
-later version. What MacXT has from it is of two kinds.
+This notice identifies the material in MacXT that originates in, or was written with
+reference to, Previous, a NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles
+Fétis (http://previous.alternative-system.com). Previous is distributed under the GNU
+General Public License, version 2 or, at your option, any later version. That material
+falls into the two categories set out below.
 
 
 1. Code ported from Previous
@@ -39,12 +40,16 @@ emulator, with changes for Previous by Simon Schubiger and Andreas Grabher. The
 package's own NOTICE has his copyright notice and its terms.
 
 
-2. Written from the manuals, with the source of Previous where they left gaps
+2. Technical reference
 
-The rest of MacXT is its own code: a comparison of the two programs' sources found no
-lines of Previous in it. It is based on reading Motorola's processor manuals and NeXT's
-hardware manuals. Where the NeXT manuals left gaps in how the hardware behaves, the
-source of Previous was the reference. That is so for parts of:
+The remaining source files of MacXT were written for MacXT in Swift, from Motorola's
+processor manuals and NeXT's hardware manuals, and are not ports of source files of
+Previous.
+
+Where that documentation does not specify a particular of the hardware interface (a
+register address, a bit assignment, a reset value, or the response of a device to a
+command), the published source code of Previous was consulted as a technical reference
+for that particular. The files in which this occurred, in part, are:
 
   - the memory map, the decoding of device addresses, the memory write functions, the
     system control and interrupt registers, BMAP and the NBIC
@@ -62,12 +67,10 @@ source of Previous was the reference. That is so for parts of:
     controller (Bt463.swift, TMC.swift, ADB.swift);
   - the NeXTdimension board's memory, devices, ROM and NBIC (Dimension.swift).
 
-Its network code (src/slirp) was looked at while MacXT's own user-mode network and
-NetInfo server were written (UserNetwork.swift, NetInfo.swift).
+The network code of Previous (src/slirp) was likewise consulted while MacXT's own
+user-mode network and NetInfo server were written (UserNetwork.swift, NetInfo.swift).
 
 The source files do not repeat this: their comments describe the behaviour itself, and
 say "Not verified against NeXT hardware documentation" where that is the case.
 
-
-Thanks to the authors of Previous, and to those they thank: without their work MacXT
-would not exist in this form.
+No reliance on Previous beyond the foregoing is acknowledged or to be implied.
