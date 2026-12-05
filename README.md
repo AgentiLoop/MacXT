@@ -28,9 +28,7 @@ Quadra 700).
 - **The command line alone.** `swift build -c release` makes `.build/release/MacXT`
   without a bundle.
 
-[COMMAND_LINE.md](COMMAND_LINE.md) has each of the three step by step. Release 0.0.3 is
-older than the OPENSTEP 4.2 patch, the DSP and the ATC Sound Fix; until the next release
-they are in a build from source.
+[COMMAND_LINE.md](COMMAND_LINE.md) has each of the three step by step.
 
 ### Supported systems
 

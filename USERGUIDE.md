@@ -187,9 +187,6 @@ Speed** holds it to the speed of a 25 MHz machine.
   installations above.
 - There is no sound input.
 - On the NeXTdimension board: no video in or out, no JPEG, and one board only.
-- Release 0.0.3 is older than the OPENSTEP 4.2 patch, OPENSTEP 4.2 at 1920 by 1080,
-  Network Speed, the DSP and the ATC Sound Fix. Until the next release they are in a
-  build from source.
 
 ## More
 

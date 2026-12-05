@@ -37,9 +37,6 @@ Intel), signed with a Developer ID and notarized by Apple, for macOS 14 or later
 `spctl --assess --verbose=2 --type execute /Applications/MacXT.app` answers "accepted"
 and "source=Notarized Developer ID" for it.
 
-Release 0.0.3 is older than the DSP and the ATC Sound Fix: it has neither, and does not
-know `--no-atc-fix`. Until the next release they are in a build from source.
-
 ### Compile on the command line
 
 Requirements: macOS 14 or later, a Swift 6 toolchain, and Metal.
