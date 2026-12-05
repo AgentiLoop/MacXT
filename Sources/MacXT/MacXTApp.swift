@@ -197,7 +197,7 @@ final class EmulatorSession: ObservableObject {
     @Published var logsStatus = false { didSet { if logsStatus && !oldValue { record(status) } } }
     /// Shown at the right end of the toolbar while the machine is not running: "Safe to quit
     /// MacXT" once the guest has powered itself down, otherwise what halted it or kept it
-    /// from starting.
+    /// from starting. While the machine runs, why its picture cannot be drawn, if it cannot.
     @Published private(set) var notice: String?
     /// True while the window has the mouse captured: the toolbar then says at its right
     /// end how to get it back.
@@ -222,6 +222,10 @@ final class EmulatorSession: ObservableObject {
     private weak var view: GuestView?
     private var status = "Choose a machine and disk images, then Start."
     private var reportedAt = 0.0
+    private var loggedStalls = 0
+    // Held while there is a machine, so that App Nap does not slow it down while the
+    // window is covered or unused.
+    private var activity: (any NSObjectProtocol)?
     private var log: FileHandle?
     private let stamp: DateFormatter = {
         let formatter = DateFormatter()
@@ -503,6 +507,8 @@ final class EmulatorSession: ObservableObject {
         guard let romURL else { return }
         emulator?.stop()
         emulator = nil
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         player?.stop()
         player = nil
         network?.stop()
@@ -558,6 +564,8 @@ final class EmulatorSession: ObservableObject {
             emulator.sound.isMuted = !soundOn
             emulator.start()
             self.emulator = emulator
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                             reason: "A NeXT machine is running")
             hasCDDrive = machine.hasMedia(in: .cdROM) != nil
             player = SoundPlayer(buffer: emulator.sound)
             seenEjections = [:]
@@ -608,7 +616,14 @@ final class EmulatorSession: ObservableObject {
             }
         }
         let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" } ?? mediaNotice
+            ?? renderer?.failure.map { "The picture cannot be drawn: \($0)" }
         if stopped != notice { notice = stopped }
+        // Written whether or not Log Status is on: it tells a picture that stood still
+        // from a machine that did.
+        if let stalls = renderer?.stalledFrames, stalls != loggedStalls {
+            loggedStalls = stalls
+            record("Display: \(stalls) frame(s) not reported finished within a second; drawing goes on without them")
+        }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - reportedAt >= 1 else { return }
         reportedAt = now
