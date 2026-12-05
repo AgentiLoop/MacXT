@@ -38,12 +38,12 @@ private final class GuestDriver {
     let machine: NeXTMachine
     private(set) var failure: String?
 
-    /// The v66 ROM with NeXTSTEP 3.3 user.iso as a read-only disk at SCSI ID 0, the way
-    /// the ROM boots it, and a writable hard disk image at ID 1.
+    /// Keep the destination at SCSI ID 0, as it will be when booted alone. The v66
+    /// monitor is told explicitly to boot the read-only installation disk at ID 1.
     init(rom: String, media: String, hardDisk: URL, speed: MachineSpeed = .normal) throws {
         let source = try SCSITarget(url: URL(fileURLWithPath: media).appendingPathComponent("user.iso"), medium: .disk)
         machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
-                                  scsiTargets: [0: source, 1: SCSITarget(writableDisk: hardDisk)], speed: speed)
+                                  scsiTargets: [0: SCSITarget(writableDisk: hardDisk), 1: source], speed: speed)
     }
 
     // Counts are normal-speed instruction budgets; scaling keeps device time, including
@@ -78,21 +78,33 @@ private final class GuestDriver {
     }
 
     /// Answers the installer's questions up to "Ready to install NEXTSTEP" on the hard
-    /// disk at target 1. Key $4A is "1" and $4B is "2".
+    /// disk at target 0. Key $4A is "1" and $4B is "2".
     func chooseHardDisk() throws {
-        // The language prompt appeared after about 200 million instructions when this was written.
-        #expect(try reaches("Type 1 to use the English language", within: 400_000_000))
+        try #require(try reaches("NeXT>", within: 400_000_000))
+        // bsd(1,0,0)sdmach rootdev=sd1: both loader and kernel use the installation disk.
+        for (key, modifiers): (UInt8, UInt8) in [
+            (0x35, 0), (0x3A, 0), (0x3B, 0), (0x1F, 0x02), (0x4A, 0),
+            (0x2E, 0), (0x20, 0), (0x2E, 0), (0x20, 0), (0x20, 0x02),
+            (0x3A, 0), (0x3B, 0), (0x36, 0), (0x39, 0), (0x33, 0), (0x40, 0),
+            (0x38, 0), (0x45, 0), (0x07, 0), (0x07, 0), (0x48, 0), (0x3B, 0),
+            (0x44, 0), (0x34, 0), (0x1C, 0), (0x3A, 0), (0x3B, 0), (0x4A, 0), (0x2A, 0),
+        ] {
+            try machine.bus.key(key, modifiers: modifiers, down: true)
+            advance(500_000)
+            try machine.bus.key(key, modifiers: modifiers, down: false)
+            advance(500_000)
+        }
+        try #require(try reaches("Type 1 to use the English language", within: 400_000_000))
         let log = guestKernelLog(machine)
-        #expect(log.contains("root on sd0") && !log.contains("errno"))
-        #expect(log.contains("MacXT   HARD DISK Rev 0001 as sd1 at sc0 target 1 lun 0"))
-        // English. The installer then proposes the startup disk, which is the installation
-        // image itself, so take the advanced options and pick the second disk in its list.
+        #expect(log.contains("root on sd1") && !log.contains("errno"))
+        #expect(log.contains("MacXT   HARD DISK Rev 0001 as sd0 at sc0 target 0 lun 0"))
+        // English, then explicitly choose the first disk rather than the startup medium.
         try enter(0x4A)
-        #expect(try reaches("Type 1 to install NEXTSTEP on this disk", within: 100_000_000))
+        try #require(try reaches("Type 1 to install NEXTSTEP on this disk", within: 100_000_000))
         try enter(0x4B)
-        #expect(try reaches("Type the number for the disk on which you want to install", within: 100_000_000))
-        try enter(0x4B)
-        #expect(try reaches("Ready to install NEXTSTEP", within: 100_000_000))
+        try #require(try reaches("Type the number for the disk on which you want to install", within: 100_000_000))
+        try enter(0x4A)
+        try #require(try reaches("Ready to install NEXTSTEP", within: 100_000_000))
     }
 
     func report(_ label: String, screen path: String?) {
