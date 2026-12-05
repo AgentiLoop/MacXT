@@ -47,10 +47,10 @@ final class Emulator: @unchecked Sendable {
     /// often, in guest seconds, until it does pause. Set before `start`.
     var drawingInterval = 0.1
 
-    // 4 clocks per instruction at 25 MHz: 6.25 million instructions a second.
-    private static let rate = Double(NeXTBus.clocksPerMicrosecond) * 1e6 / Double(NeXTBus.clocksPerInstruction)
+    // The instruction budget per second at the selected virtual CPU/memory speed.
+    private let rate: Double
     // One millisecond of guest time: the unit the thread runs or sleeps in.
-    private static let slice = NeXTBus.instructions(forMicroseconds: 1000)
+    private let slice: Int
     // While the guest draws, the slice runs in pieces of this many instructions, and the
     // guest has finished drawing when it has not written video memory for `settled` of
     // them. Measured with NeXTSTEP 3.3 moving a window, on both machines: the pauses
@@ -66,6 +66,8 @@ final class Emulator: @unchecked Sendable {
 
     init(machine: NeXTMachine) {
         self.machine = machine
+        rate = Double(NeXTBus.clocksPerMicrosecond) * 1e6 / Double(machine.bus.speed.deviceClocksPerInstruction)
+        slice = NeXTBus.instructions(forMicroseconds: 1000, speed: machine.bus.speed)
         machine.bus.soundSink = sound
         snapshot = Snapshot(video: machine.bus.video, programCounter: machine.cpu.programCounter)
         published = machine.bus.video
@@ -102,7 +104,7 @@ final class Emulator: @unchecked Sendable {
         get { lock.withLock { paused } }
         set { lock.withLock { paused = newValue } }
     }
-    /// When set, the guest runs no faster than a 25 MHz machine. Otherwise it runs as fast
+    /// When set, the guest runs no faster than its selected virtual speed. Otherwise it runs as fast
     /// as it can while it has work to do, and its time passes at the real rate while it waits.
     var limitsSpeed: Bool {
         get { lock.withLock { realTime } }
@@ -178,7 +180,7 @@ final class Emulator: @unchecked Sendable {
                 }
             }
             let now = ProcessInfo.processInfo.systemUptime
-            if drawing && Double(machine.instructions - drawingSince) / Self.rate >= drawingLimit {
+            if drawing && Double(machine.instructions - drawingSince) / rate >= drawingLimit {
                 publish(nil, picture: true)
                 drawing = false
                 drawingLimit = drawingInterval
@@ -193,18 +195,18 @@ final class Emulator: @unchecked Sendable {
                 guestOrigin = position
                 wasUnpaced = !limited
             }
-            var target = guestOrigin + Int(max(0, now - hostOrigin) * Self.rate)
+            var target = guestOrigin + Int(max(0, now - hostOrigin) * rate)
             // Do not run unbounded catch-up work after the host or the thread was held up.
-            let ahead = Int(Self.rate * 0.03)
+            let ahead = Int(rate * 0.03)
             if target > position + ahead {
                 target = position + ahead
                 guestOrigin = target
                 hostOrigin = now
             }
             // Whole slices only.
-            let count = Self.slice
+            let count = slice
             if limited && position + count > target {
-                Thread.sleep(forTimeInterval: min(0.002, Double(position + count - target) / Self.rate))
+                Thread.sleep(forTimeInterval: min(0.002, Double(position + count - target) / rate))
                 continue
             }
             let restBefore = machine.restInstructions
@@ -233,7 +235,7 @@ final class Emulator: @unchecked Sendable {
                 // A sleep that ran late is made up for, by a few milliseconds at most.
                 // (What the processor waited through while a NeXTdimension's i860 worked
                 // is not such time: that work is done as fast as it can be, too.)
-                idleUntil = max(idleUntil, now - 0.005) + Double(machine.restInstructions - restBefore) / Self.rate
+                idleUntil = max(idleUntil, now - 0.005) + Double(machine.restInstructions - restBefore) / rate
                 let wait = idleUntil - ProcessInfo.processInfo.systemUptime
                 if wait > 0.001 { Thread.sleep(forTimeInterval: wait) }
             }
