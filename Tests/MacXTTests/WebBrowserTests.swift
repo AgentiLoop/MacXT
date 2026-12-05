@@ -174,6 +174,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     func word(_ offset: Int) -> Int { Int(image[offset]) << 8 | Int(image[offset + 1]) }
     func long(_ offset: Int) -> Int { word(offset) << 16 | word(offset + 2) }
     try #require(long(superblock + 1372) == 0x011954)
+    #expect(image[superblock + 209] == 1, "Tools floppy must be cleanly unmounted before packaging for read-only use")
     let blockSize = long(superblock + 48), fragmentSize = long(superblock + 52)
     let inodesPerGroup = long(superblock + 184), fragmentsPerGroup = long(superblock + 188)
     func contents(_ inode: Int) throws -> [UInt8] {
