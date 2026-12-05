@@ -741,10 +741,14 @@ struct MenuCommands: Commands {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
-            Picker("SUPER Turbo", selection: Binding(get: { session?.superTurbo ?? .normal }, set: { session?.superTurbo = $0 })) {
-                ForEach(MachineSpeed.allCases, id: \.self) { speed in
-                    Text(speed == .normal ? "Off" : "\(speed.rawValue)×").tag(speed)
+            Menu("SUPER Turbo") {
+                Text("Applies on Next Start (Not Reset)")
+                Picker("Speed", selection: Binding(get: { session?.superTurbo ?? .normal }, set: { session?.superTurbo = $0 })) {
+                    ForEach(MachineSpeed.allCases, id: \.self) { speed in
+                        Text(speed == .normal ? "Off" : "\(speed.rawValue)×").tag(speed)
+                    }
                 }
+                .pickerStyle(.inline)
             }
             .disabled(session == nil)
             // A size the machine chosen cannot have is off: another than NeXT's needs a 68040.
