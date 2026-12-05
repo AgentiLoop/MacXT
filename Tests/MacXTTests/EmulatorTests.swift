@@ -51,15 +51,17 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
 private func fillROM() -> Data {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    let delay: [UInt8] = Array(repeating: [UInt8(0x4E), UInt8(0x71)], count: 8).flatMap { $0 }
     let program: [UInt8] = [
         0x41, 0xF9, 0x0B, 0, 0, 0,      // LEA $0B000000,A0
         0x52, 0x00,                     // ADDQ.B #1,D0
         0x32, 0x3C, 0x3F, 0xFF,         // MOVE.W #$3FFF,D1
         0x10, 0xC0,                     // MOVE.B D0,(A0)+
-        0x51, 0xC9, 0xFF, 0xFC,         // DBF D1 to the MOVE.B
+    ] + delay + [
+        0x51, 0xC9, 0xFF, 0xEC,         // DBF D1 to the MOVE.B
         0x32, 0x3C, 0x4E, 0x1F,         // MOVE.W #19999,D1
         0x51, 0xC9, 0xFF, 0xFE,         // DBF D1 to itself
-        0x60, 0xE4,                     // BRA.S to the start
+        0x60, 0xD4,                     // BRA.S to the start
     ]
     rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
     return rom
@@ -68,7 +70,7 @@ private func fillROM() -> Data {
 @Test(arguments: [false, true]) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool) throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040))
     emulator.limitsSpeed = realSpeed
-    emulator.longestDrawing = 60 // a slow host must not cut a fill short
+    // Exercise the production deadline, including slow hosts, rather than hiding it with 60 seconds.
     emulator.start()
     defer { emulator.stop() }
     var frames = Set<Int>(), unfinished = 0

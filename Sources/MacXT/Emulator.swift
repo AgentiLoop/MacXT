@@ -37,7 +37,8 @@ final class Emulator: @unchecked Sendable {
     private var realTime = false
     private var resetRequested = false
     /// The longest the guest may draw without a pause before a picture is taken anyway,
-    /// in seconds. Set before `start`.
+    /// in guest seconds. Host scheduling delays must not expose an unfinished drawing.
+    /// Set before `start`.
     var longestDrawing = 0.1
 
     // 4 clocks per instruction at 25 MHz: 6.25 million instructions a second.
@@ -117,10 +118,10 @@ final class Emulator: @unchecked Sendable {
         var guestOrigin = machine.instructions
         var wasUnpaced = false
         var idleUntil = 0.0
-        // Video memory was written since the last picture: when the first write was seen,
-        // and the instruction count after the latest.
+        // Video memory was written since the last picture: guest instruction counts at
+        // the first and latest writes. Host delays do not advance the drawing deadline.
         var drawing = false
-        var drawingSince = 0.0
+        var drawingSince = 0
         var lastWrite = 0
         var seenWrites = pictureWrites
         var statusAt = 0.0
@@ -148,6 +149,8 @@ final class Emulator: @unchecked Sendable {
             if reset {
                 do { try machine.reset(); failure = nil } catch { failure = String(describing: error) }
                 lastWrite = 0
+                drawing = false
+                seenWrites = pictureWrites
             }
             if idle || failure != nil {
                 // Stopped where it is: what video memory holds now is all there is to show.
@@ -166,7 +169,7 @@ final class Emulator: @unchecked Sendable {
                 }
             }
             let now = ProcessInfo.processInfo.systemUptime
-            if drawing && now - drawingSince >= longestDrawing {
+            if drawing && Double(machine.instructions - drawingSince) / Self.rate >= longestDrawing {
                 publish(nil, picture: true)
                 drawing = false
             } else if now - statusAt >= 1.0 / 60 {
@@ -204,7 +207,7 @@ final class Emulator: @unchecked Sendable {
                 if writes != seenWrites {
                     seenWrites = writes
                     lastWrite = machine.instructions
-                    if !drawing { drawing = true; drawingSince = now }
+                    if !drawing { drawing = true; drawingSince = before }
                 } else if drawing && machine.instructions - lastWrite >= Self.settled {
                     publish(nil, picture: true)
                     drawing = false
