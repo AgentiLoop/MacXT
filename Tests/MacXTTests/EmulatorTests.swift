@@ -14,8 +14,8 @@ private func loopROM(drawing: Bool) -> Data {
 
 /// Waits until the emulator has run `frames` more guest video frames (68 a second of
 /// guest time) and returns the snapshots before and after.
-private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
-    let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68)
+private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
+    let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68, speed: speed)
     let deadline = Date().addingTimeInterval(30)
     while emulator.latest().instructions < perFrame, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let first = emulator.latest()
@@ -27,15 +27,15 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     return (first, last)
 }
 
-@Test(arguments: [false, true]) func emulatorPublishesAPictureOnlyWhenItChanged(realSpeed: Bool) throws {
-    let still = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040))
+@Test(arguments: [false, true], MachineSpeed.allCases) func emulatorPublishesAPictureOnlyWhenItChanged(realSpeed: Bool, speed: MachineSpeed) throws {
+    let still = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, speed: speed))
     still.limitsSpeed = realSpeed
     still.start()
     defer { still.stop() }
-    let idle = try run(still, frames: 3)
+    let idle = try run(still, frames: 3, speed: speed)
     #expect(idle.last.frame == idle.first.frame && idle.last.video == idle.first.video)
 
-    let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
+    let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040, speed: speed))
     drawing.limitsSpeed = realSpeed
     drawing.longestDrawing = 0.05
     drawing.start()
@@ -94,8 +94,8 @@ private func fillROM() -> Data {
     #expect(seen[4].frame - seen[0].frame == Int(seen[4].video[0] &- seen[0].video[0]))
 }
 
-@Test(arguments: [false, true]) func emulatorShowsAGuestThatDrawsAllTheTime(realSpeed: Bool) throws {
-    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
+@Test(arguments: [false, true], MachineSpeed.allCases) func emulatorShowsAGuestThatDrawsAllTheTime(realSpeed: Bool, speed: MachineSpeed) throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040, speed: speed))
     emulator.limitsSpeed = realSpeed
     emulator.longestDrawing = 0.05
     emulator.drawingInterval = 0.01
@@ -107,7 +107,7 @@ private func fillROM() -> Data {
     while emulator.latest().frame < 1, Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
     let first = emulator.latest()
     try #require(first.frame >= 1)
-    let second = NeXTBus.instructions(forMicroseconds: 1_000_000)
+    let second = NeXTBus.instructions(forMicroseconds: 1_000_000, speed: speed)
     while emulator.latest().instructions < first.instructions + second / 5, Date() < deadline {
         Thread.sleep(forTimeInterval: 0.002)
     }
