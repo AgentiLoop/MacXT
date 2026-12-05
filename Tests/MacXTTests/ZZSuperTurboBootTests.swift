@@ -62,7 +62,7 @@ func exploreSuperTurboBoot() throws {
                      (machine.instructions - machine.idleInstructions) / 1_000_000, machine.instructions / 1_000_000,
                      machine.cpu.programCounter))
         print("ST \(speed.rawValue)x in the ROM at \(inROM) s")
-        print("ST \(speed.rawValue)x TEXT " + text.prefix(16).joined(separator: " | "))
+        print("ST \(speed.rawValue)x TEXT " + text.joined(separator: " | "))
     }
     #expect(firstFileViewer != nil, "File Viewer did not appear within \(seconds) device seconds")
     let ram = machine.bus.ram
