@@ -41,6 +41,7 @@ private let noOptions = ["MacXT"]
         first.soundOn = false
         first.atcSoundFix = false
         first.networkSpeed = 1000
+        first.superTurbo = .double
         first.screen = .main
         #expect(first.notice == nil)
 
@@ -49,7 +50,7 @@ private let noOptions = ["MacXT"]
         #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
         #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
-        #expect(!second.atcSoundFix && second.networkSpeed == 1000)
+        #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.superTurbo == .double)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
 
@@ -194,6 +195,10 @@ private let noOptions = ["MacXT"]
         #expect(scripted.networkSpeed == 10)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "2500"]).networkSpeed == 2500)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "55"]).networkSpeed == 10)
+        #expect(scripted.superTurbo == .normal)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "2"]).superTurbo == .double)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "4"]).superTurbo == .quadruple)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "3"]).superTurbo == .normal)
         #expect(scripted.hardDiskURL?.path == disk.path && scripted.savedName == nil)
         // The ROM files and the saved machines are there to pick from all the same.
         #expect(scripted.roms == [.turbo: turbo] && scripted.machines.map(\.name) == ["Mine"])
@@ -253,5 +258,43 @@ private let noOptions = ["MacXT"]
         #expect(store.last?.setup.machine == .cubeTurbo)
         #expect(EmulatorSession(store: store, arguments: noOptions).atcSoundFix)
         #expect(EmulatorSession(store: store, arguments: noOptions).networkSpeed == 10)
+        // So does one saved before Machine > SUPER Turbo, with it off; and a speed that is
+        // not offered is off.
+        #expect(setup["superTurbo"] == nil && EmulatorSession(store: store, arguments: noOptions).superTurbo == .normal)
+        setup["superTurbo"] = 3
+        older["setup"] = setup
+        store.defaults.set(older, forKey: "LastMachine")
+        #expect(store.last?.setup.superTurbo == 3)
+        #expect(EmulatorSession(store: store, arguments: noOptions).superTurbo == .normal)
+        setup["superTurbo"] = 4
+        older["setup"] = setup
+        store.defaults.set(older, forKey: "LastMachine")
+        #expect(EmulatorSession(store: store, arguments: noOptions).superTurbo == .quadruple)
+    }
+}
+
+@MainActor @Test(arguments: MachineSpeed.allCases) func superTurboIsTheSpeedOfTheNextMachineStarted(speed: MachineSpeed) throws {
+    try withStore { store, folder in
+        // A ROM whose program is BRA.S to itself.
+        var rom = Data(repeating: 0, count: 64 * 1024)
+        rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+        rom.replaceSubrange(0x100..<0x102, with: [0x60, 0xFE])
+        let url = folder.appendingPathComponent("loop.rom")
+        try rom.write(to: url)
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        session.romURL = url
+        session.cdDrive = false
+        session.networkOn = false
+        session.soundOn = false
+        session.superTurbo = speed
+        #expect(session.setup.superTurbo == (speed == .normal ? nil : speed.rawValue))
+        session.start()
+        #expect(session.hasMachine && session.notice == nil && session.machineSuperTurbo == speed)
+        // The machine that runs keeps the speed it was started with.
+        let other: MachineSpeed = speed == .double ? .quadruple : .double
+        session.superTurbo = other
+        #expect(session.machineSuperTurbo == speed && store.last?.setup.superTurbo == other.rawValue)
+        session.start()
+        #expect(session.machineSuperTurbo == other)
     }
 }

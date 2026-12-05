@@ -104,6 +104,7 @@ struct MacXTApp: App {
 /// with `--floppy-locked`) on the command line choose the files and start at once;
 /// `--no-network` leaves the Ethernet connector empty and `--network-speed 100` (1000,
 /// 2500) makes the link faster than 10 Mb (Machine > Network Speed);
+/// `--super-turbo 2` (4) is Machine > SUPER Turbo;
 /// `--no-atc-fix` turns off Machine > ATC Sound Fix (`ATCFrameCounts`);
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
@@ -164,6 +165,12 @@ final class EmulatorSession: ObservableObject {
     /// Machine > Network Speed: the speed of the next machine's Ethernet link in megabits
     /// a second, one of `Ethernet.speeds`.
     @Published var networkSpeed = 10 { didSet { remember() } }
+    /// Machine > SUPER Turbo: the next machine started does two or four times the processor
+    /// and memory work in the same time of its devices, whatever machine it is
+    /// (`MachineSpeed`). Not the turbo boards, which are other machines.
+    @Published var superTurbo = MachineSpeed.normal { didSet { remember() } }
+    /// The SUPER Turbo setting the machine that runs was started with.
+    private(set) var machineSuperTurbo = MachineSpeed.normal
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn; remember() } }
     /// Machine > ATC Sound Fix. On, the next machine started passes ATC sounds whose frames
@@ -274,6 +281,10 @@ final class EmulatorSession: ObservableObject {
            let speed = Int(arguments[index + 1]), Ethernet.speeds.contains(speed) {
             networkSpeed = speed
         }
+        if let index = arguments.firstIndex(of: "--super-turbo"), arguments.indices.contains(index + 1),
+           let speed = Int(arguments[index + 1]).flatMap(MachineSpeed.init(rawValue:)) {
+            superTurbo = speed
+        }
         dimensionURL = path(after: "--dimension")
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
             screenSizeChoice = ScreenSize.all.first { $0.option == arguments[index + 1] } ?? .standard
@@ -290,7 +301,8 @@ final class EmulatorSession: ObservableObject {
                          screen: screenSizeChoice, hardDisk: hardDiskURL?.path, cd: cdURL?.path,
                          floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen, atcSoundFix: atcSoundFix ? nil : false,
-                         networkSpeed: networkSpeed == 10 ? nil : networkSpeed)
+                         networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
+                         superTurbo: superTurbo == .normal ? nil : superTurbo.rawValue)
         }
         set {
             func url(_ path: String?) -> URL? { path.map { URL(fileURLWithPath: $0) } }
@@ -310,6 +322,7 @@ final class EmulatorSession: ObservableObject {
             soundOn = newValue.sound
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
+            superTurbo = newValue.superTurbo.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
             screen = newValue.display
             restoring = false
             remember()
@@ -551,7 +564,8 @@ final class EmulatorSession: ObservableObject {
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
                                           dimensionScreen: screenSizeAtStart,
-                                          floppyDrive: true)
+                                          floppyDrive: true, speed: superTurbo)
+            machineSuperTurbo = machine.bus.speed
             if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
             machine.bus.atcFrameCountsEnabled = atcSoundFix
             if networkOn {
@@ -727,6 +741,12 @@ struct MenuCommands: Commands {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
+            Picker("SUPER Turbo", selection: Binding(get: { session?.superTurbo ?? .normal }, set: { session?.superTurbo = $0 })) {
+                ForEach(MachineSpeed.allCases, id: \.self) { speed in
+                    Text(speed == .normal ? "Off" : "\(speed.rawValue)×").tag(speed)
+                }
+            }
+            .disabled(session == nil)
             // A size the machine chosen cannot have is off: another than NeXT's needs a 68040.
             Menu("Screen Size") {
                 ForEach(ScreenSize.all, id: \.self) { size in
