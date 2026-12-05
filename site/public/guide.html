@@ -26,6 +26,7 @@
 <div class="eyebrow">For MacXT 0.0.4</div>
 <h1>MacXT user guide</h1>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. How it works inside is in <a href="https://github.com/AgentiLoop/MacXT/blob/main/DEVELOPMENT_DETAILS.md">DEVELOPMENT_DETAILS.md</a>, and the command-line options are in <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a>.</p>
+<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with a web browser for NeXTSTEP on the MacXT Tools disk. <a href="#sound">Sound</a>, <a href="#network">Network</a> and <a href="#browser">The web browser</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
 <li><a href="#systems">Supported systems</a></li>
 <li><a href="#need">What you need</a></li>
@@ -131,7 +132,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 </ul>
 
 <h2 id="sound">Sound</h2>
-<p>What the system plays is heard on the Mac; <strong>Machine &gt; Sound</strong> turns it off. There is no sound input.</p>
+<p><strong>Sound output works:</strong> what the system plays is heard on the Mac, and <strong>Machine &gt; Sound</strong> turns it off. Only sound input, for recording, is missing.</p>
 <p><strong>Machine &gt; ATC Sound Fix</strong> is on unless you turn it off. Some sounds that NeXT shipped, those of the DarkForest demo among them, are silent on NeXT's own decoder, and with the fix they play. <a href="https://github.com/AgentiLoop/MacXT/blob/main/DSP_EMULATION.md">DSP_EMULATION.md</a> has the details.</p>
 
 <h2 id="network">Network</h2>
@@ -153,7 +154,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <ul>
 <li><strong>Known bug:</strong> MacXT can stop working after the machine has sat idle for hours. The cause is not known yet. Until it is fixed, shut the system down when you are done rather than leaving it running.</li>
 <li>A blank hard disk needs a boot command typed at the ROM monitor, as in the two installations above.</li>
-<li>There is no sound input.</li>
+<li>Sound input, for recording. Sound output works.</li>
 <li>On the NeXTdimension board: no video in or out, no JPEG, and one board only.</li>
 </ul>
 

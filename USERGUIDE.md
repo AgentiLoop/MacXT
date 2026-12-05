@@ -5,6 +5,10 @@ start a machine, how to install a system, and what each menu does. How it works 
 is in [DEVELOPMENT_DETAILS.md](DEVELOPMENT_DETAILS.md), and the command-line options are
 in [COMMAND_LINE.md](COMMAND_LINE.md).
 
+The machine plays its sound on the Mac, is on a network through the Mac, and comes with
+a web browser for NeXTSTEP on the MacXT Tools disk. [Sound](#sound), [Network](#network)
+and [The web browser](#the-web-browser) below have each.
+
 ## Supported systems
 
 MacXT officially supports two systems:
@@ -146,8 +150,8 @@ whichever screen was drawn on last. **Machine > Show Display** pins it to one of
 
 ## Sound
 
-What the system plays is heard on the Mac; **Machine > Sound** turns it off. There is no
-sound input.
+**Sound output works:** what the system plays is heard on the Mac, and **Machine >
+Sound** turns it off. Only sound input, for recording, is missing.
 
 **Machine > ATC Sound Fix** is on unless you turn it off. Some sounds that NeXT shipped,
 those of the DarkForest demo among them, are silent on NeXT's own decoder, and with the
@@ -188,7 +192,7 @@ Speed** holds it to the speed of a 25 MHz machine.
   rather than leaving it running.
 - A blank hard disk needs a boot command typed at the ROM monitor, as in the two
   installations above.
-- There is no sound input.
+- Sound input, for recording. Sound output works.
 - On the NeXTdimension board: no video in or out, no JPEG, and one board only.
 
 ## More
