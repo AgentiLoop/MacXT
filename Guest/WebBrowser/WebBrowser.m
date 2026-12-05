@@ -38,6 +38,29 @@
 - initFrame:(const NXRect *)frameRect browser:aBrowser;
 @end
 
+Scroller : Scroller
+{
+    BOOL tracking;
+}
+- (BOOL)isTracking;
+@end
+
+@implementation BrowserScroller
+
+- (BOOL)isTracking { return tracking; }
+
+- mouseDown:(NXEvent *)event
+{
+    tracking = YES;
+    [super mouseDown:event];
+    tracking = NO;
+    return self;
+}
+
+@end
+
+@interface Browser
+
 @interface Browser : Object
 {
     id window, pageView, addressField, statusField;
@@ -368,6 +391,8 @@ static void socketReady(int fd, void *userData)
 /* Where the page is: the scroller's knob, or no knob when all of it is in view. */
 - scrollTop:(long)top height:(long)height view:(long)view
 {
+    /* The pointer owns the knob while tracking; host positions arrive later. */
+    if ([scroller isTracking]) return self;
     if (height > view && view > 0) {
         [scroller setEnabled:YES];
         [scroller setFloatValue:(float)top / (height - view) :(float)view / height];
@@ -769,7 +794,7 @@ static void socketReady(int fd, void *userData)
     pageView = [[PageView alloc] initFrame:&r browser:self];
     [[window contentView] addSubview:pageView];
     NXSetRect(&r, 0, STATUSBAR, NX_SCROLLERWIDTH, 600);
-    scroller = [[Scroller alloc] initFrame:&r];
+    scroller = [[BrowserScroller alloc] initFrame:&r];
     [scroller setTarget:self];
     [scroller setAction:@selector(scroll:)];
     [scroller setEnabled:NO];
