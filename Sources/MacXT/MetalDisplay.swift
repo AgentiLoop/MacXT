@@ -35,6 +35,10 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
         self.texture = texture
         super.init()
         upload([UInt8](repeating: 255, count: NeXTBus.videoWidth * NeXTBus.videoHeight * 4))
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displaysChanged),
+            name: NSWorkspace.screensDidWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     private static func texture(for screen: ScreenSize, device: any MTLDevice) -> (any MTLTexture)? {
@@ -48,8 +52,12 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
     /// Called at every display refresh before the picture is drawn, to `upload` a new one.
     var onRefresh: (() -> Void)?
     private var needsRedraw = true
-    // Held while a frame is on the GPU. The texture is replaced only while it is free.
-    private let gpuIdle = DispatchSemaphore(value: 1)
+    // Closed while a frame is on the GPU. The texture is replaced only while it is open.
+    private let gate = FrameGate()
+    /// Why the last frame could not be drawn; nil once one was.
+    private(set) var failure: String?
+    /// How many frames Metal did not report finished within a second (`FrameGate`).
+    var stalledFrames: Int { gate.stalledFrames }
 
     /// Shows the RGBA picture of a screen of the given size.
     func upload(_ pixels: [UInt8], screen: ScreenSize = .standard) {
@@ -68,32 +76,42 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { needsRedraw = true }
 
+    // What a display shows after it was off or was changed need not be the last picture.
+    @objc private func displaysChanged(_ notification: Notification) { needsRedraw = true }
+
     /// Runs at the display's refresh rate and presents on its vertical sync, but only a
     /// picture that changed. It never waits for the GPU: while the last frame is still
     /// being drawn the refresh is skipped and the picture goes out at the next one.
+    /// A frame that cannot be drawn is tried again at the next refresh.
     func draw(in view: MTKView) {
-        guard gpuIdle.wait(timeout: .now()) == .success else { return }
-        var committed = false
-        defer { if !committed { gpuIdle.signal() } }
+        guard gate.isOpen(now: ProcessInfo.processInfo.systemUptime) else { return }
         onRefresh?()
-        guard needsRedraw, let drawable = view.currentDrawable,
-              let pass = view.currentRenderPassDescriptor else { return }
+        guard needsRedraw else { return }
+        let asked = ProcessInfo.processInfo.systemUptime
+        guard let drawable = view.currentDrawable else {
+            // With all of its drawables in use the layer waits a second for one.
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - asked > 0.5 { gate.starved(now: now) }
+            return
+        }
+        guard let pass = view.currentRenderPassDescriptor else { return }
         do {
             let command = try encode(pass: pass, width: drawable.texture.width, height: drawable.texture.height)
             command.present(drawable)
-            command.addCompletedHandler(Self.signalling(gpuIdle))
+            command.addCompletedHandler(Self.completing(gate.committed(now: asked), gate))
             command.commit()
-            committed = true
             needsRedraw = false
+            failure = nil
         } catch {
-            view.isPaused = true
+            failure = String(describing: error)
         }
     }
 
     /// Metal calls the handler on its own thread, so it must not be bound to the main actor.
-    private nonisolated static func signalling(_ semaphore: DispatchSemaphore) -> MTLCommandBufferHandler {
-        { _ in semaphore.signal() }
+    private nonisolated static func completing(_ frame: Int, _ gate: FrameGate) -> MTLCommandBufferHandler {
+        { _ in gate.completed(frame) }
     }
+
 
     private func encode(pass: MTLRenderPassDescriptor, width: Int, height: Int) throws -> any MTLCommandBuffer {
         guard let command = queue.makeCommandBuffer(), let encoder = command.makeRenderCommandEncoder(descriptor: pass)
@@ -137,6 +155,65 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
 
 enum DisplayError: Error {
     case resource(String)
+}
+
+/// Says whether the next frame may be drawn: not while the last one is on the GPU. Metal
+/// reports the end of a frame on a thread of its own. A frame whose end is not reported
+/// within a second is no longer waited for, so that it cannot keep every later picture
+/// from being shown.
+final class FrameGate: @unchecked Sendable {
+    private let lock = NSLock()
+    // The number of the last frame committed, the last one no longer waited for, and how
+    // many are waited for.
+    private var frame = 0
+    private var forgotten = 0
+    private var waiting = 0
+    private var since = 0.0
+    private var closedUntil = 0.0
+    private var holdOff = 1.0
+    private var stalled = 0
+
+    /// How many frames were given up waiting for.
+    var stalledFrames: Int { lock.withLock { stalled } }
+
+    func isOpen(now: Double) -> Bool {
+        lock.withLock {
+            if now < closedUntil { return false }
+            if waiting == 0 { return true }
+            if now - since < 1 { return false }
+            stalled += waiting
+            forgotten = frame
+            waiting = 0
+            return true
+        }
+    }
+
+    /// A frame went to the GPU; the result is its number for `completed`.
+    func committed(now: Double) -> Int {
+        lock.withLock {
+            frame += 1
+            waiting += 1
+            since = now
+            return frame
+        }
+    }
+
+    func completed(_ number: Int) {
+        lock.withLock {
+            if number > forgotten { waiting -= 1 }
+            holdOff = 1
+        }
+    }
+
+    /// The layer had no drawable to give within its second: frames given up for still
+    /// hold them all. Asking again blocks the main thread as long, so the gate stays
+    /// closed for a while, longer each time (32 seconds at most) until a frame ends.
+    func starved(now: Double) {
+        lock.withLock {
+            closedUntil = now + holdOff
+            holdOff = min(holdOff * 2, 32)
+        }
+    }
 }
 
 extension ScreenSize {
