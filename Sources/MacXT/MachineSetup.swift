@@ -63,6 +63,9 @@ struct MachineSetup: Codable, Equatable {
     /// Machine > ATC Sound Fix (`ATCFrameCounts`). Optional so that setups saved before it
     /// still read back; nil is on.
     var atcSoundFix: Bool?
+    /// Machine > Network Speed in megabits a second (`Ethernet.speeds`). Optional like
+    /// the last; nil is 10.
+    var networkSpeed: Int?
 }
 
 /// A setup under the name the user gave it.

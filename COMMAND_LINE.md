@@ -100,6 +100,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--floppy-locked` | Write-protect the floppy disk. |
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-network` | Leave the Ethernet connector empty. |
+| `--network-speed N` | The speed of the Ethernet link in megabits a second: `10` (the real boards', and the default), `100`, `1000` or `2500`. See "The network" below. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
@@ -134,7 +135,8 @@ Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 Size** is the menu form of `--screen` (another size than 1120 by 832 needs a 68040, and is off without one), and **Machine > Show Display** chooses which
 screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
 **Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, **Machine
-> Network** that of `--no-network` and **Machine > ATC Sound Fix** that of
+> Network** that of `--no-network`, **Machine > Network Speed** that of
+`--network-speed` and **Machine > ATC Sound Fix** that of
 `--no-atc-fix`, for the next machine started; **Debug >
 Log Status** writes the machine's state, and the reason if it halts, to
 `~/Library/Logs/MacXT/`.
@@ -194,6 +196,33 @@ no privileges: NeXTSTEP 3.3 with its factory settings configures itself when it 
 
 TCP connections, UDP and `ping` work from the machine outward. Nothing outside can
 connect to the machine, and other machines on the Mac's own network do not see it.
+
+#### The link's speed
+
+The Ethernet of the real boards is 10 Mb. **Machine > Network Speed** (`--network-speed`)
+makes the link 100 Mb, 1 Gb or 2.5 Gb for the next machine started, on all the machines.
+Nothing changes in the guest: the boards' Ethernet controller has no setting for a speed,
+and NeXTSTEP's own driver is used as it is. What changes is how closely frames follow
+one another. At 10 Mb the controller moves a frame every 500 microseconds; at the higher
+speeds it moves one 50, 5 or 2 microseconds after the last, and takes a frame from the
+network as soon as NeXTSTEP's driver is ready for it.
+
+How much faster that is was measured with NeXTSTEP 3.3 on a NeXTstation Turbo Color (an
+Apple M4 Mac, Real Speed off): 8 MiB over one TCP connection between a program in the
+machine and one on the Mac, in megabits a second by the machine's own clock and, in
+parentheses, by the Mac's.
+
+| Link | To the machine | From the machine | To it, 32 KiB socket buffers | From it, 32 KiB socket buffers |
+| --- | --- | --- | --- | --- |
+| 10 Mb | 8.2 (39) | 6.8 (27) | 11.4 (52) | 7.1 (29) |
+| 100 Mb | 11.3 (50) | 7.1 (28) | 13.8 (68) | 7.1 (29) |
+| 1 Gb | 11.5 (52) | 7.1 (28) | 14.0 (70) | 7.3 (30) |
+| 2.5 Gb | 11.5 (53) | 7.1 (29) | 14.0 (70) | 7.3 (30) |
+
+At 10 Mb the link is what holds a transfer to the machine back; from 100 Mb on it is the
+machine's 25 MHz processor, which is busy all the time with NeXTSTEP's TCP/IP, so 1 Gb
+and 2.5 Gb bring next to nothing over 100 Mb. By its own clock a NeXTcube
+measured the same within a few percent at 10, 100 and 2500.
 
 ### The web browser
 

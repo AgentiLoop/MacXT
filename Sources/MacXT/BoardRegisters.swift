@@ -735,10 +735,26 @@ struct BoardRegisters {
         set { ethernet.network = newValue }
     }
 
+    /// The Ethernet link's speed; see `Ethernet.megabitsPerSecond`.
+    var networkSpeed: Int {
+        get { ethernet.megabitsPerSecond }
+        set { ethernet.megabitsPerSecond = newValue }
+    }
+
+    /// Above 10 Mb, once after the guest has written an Ethernet mode register or the
+    /// control register of one of its DMA channels: microseconds until the pass that is
+    /// to follow.
+    mutating func ethernetPassWanted() -> Int? {
+        guard dma.ethernetStarted || ethernet.modeWritten else { return nil }
+        dma.ethernetStarted = false
+        ethernet.modeWritten = false
+        return ethernet.megabitsPerSecond > 10 ? ethernet.pace : nil
+    }
+
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
         // Only the BMAP boards have a twisted-pair transceiver to select.
         let link = ethernet.link(twistedPair: twistedPairSelected, thinWireOnly: model != .m68040)
-        return try ethernet.io(link: link, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
     private mutating func resetFloppy() {

@@ -190,6 +190,7 @@ struct NeXTBus: M68KBus {
         if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
             opticalDue = clocks + OpticalController.eccStepClocks
         }
+        if let soon = board.ethernetPassWanted() { ethernetDue = min(ethernetDue, clocks + soon * Self.clocksPerMicrosecond) }
         guard clocks >= ethernetDue else { return }
         ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * Self.clocksPerMicrosecond
     }
@@ -308,6 +309,12 @@ struct NeXTBus: M68KBus {
     var network: (any NetworkAttachment)? {
         get { board.network }
         set { board.network = newValue }
+    }
+
+    /// The Ethernet link's speed in megabits a second (`Ethernet.speeds`); 10 unless set.
+    var networkSpeed: Int {
+        get { board.networkSpeed }
+        set { board.networkSpeed = newValue }
     }
 
     /// Whether the floppy drive holds a disk; nil without a drive.

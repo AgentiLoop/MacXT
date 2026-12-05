@@ -278,6 +278,13 @@ struct DMAController {
     /// Turbo boards: the last received frame's end modulo 16 (Ethernet register 7), and
     /// the receive channel's saved limit, which they read at $02004050.
     private(set) var ethernetSavedNibble: UInt8 = 0
+    /// Set when the guest writes the CSR of an Ethernet channel: there may be a buffer
+    /// to fill or a frame to send. Cleared by whoever acts on it.
+    var ethernetStarted = false
+    /// The receive channel is enabled and has the buffer after the current one too.
+    var ethernetReceiveArmed: Bool {
+        channels[Self.ethernetReceive].csr & (Self.enable | Self.singleUpdate) == Self.enable | Self.singleUpdate
+    }
     var ethernetSavedLimit: UInt32 { channels[Self.ethernetReceive].saved[1] }
 
     /// Transmit: appends next..limit (without its flag bits) to `buffer`,
@@ -519,6 +526,7 @@ struct DMAController {
         }
         if value & 0x0008_0000 != 0 && (turbo || csr & 0x0100_0000 != 0) { csr &= ~0x0800_0000 } // clear complete
         channels[channel].csr = csr
+        if channel == Self.ethernetTransmit || channel == Self.ethernetReceive { ethernetStarted = true }
         if csr & 0x0800_0000 == 0 { interrupts &= ~Self.layout[channel].interrupt }
         if value & 0x0001_0000 != 0 && memoryToMemory
             && channels[Self.r2m].csr & channels[Self.m2r].csr & 0x0100_0000 != 0 {

@@ -101,7 +101,8 @@ struct MacXTApp: App {
 /// `--cd PATH` (the disc in the CD-ROM drive at the next ID: an image, or a host drive's
 /// device) and `--floppy PATH` (the disk in the floppy drive, written in place; read-only
 /// with `--floppy-locked`) on the command line choose the files and start at once;
-/// `--no-network` leaves the Ethernet connector empty;
+/// `--no-network` leaves the Ethernet connector empty and `--network-speed 100` (1000,
+/// 2500) makes the link faster than 10 Mb (Machine > Network Speed);
 /// `--no-atc-fix` turns off Machine > ATC Sound Fix (`ATCFrameCounts`);
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
@@ -159,6 +160,9 @@ final class EmulatorSession: ObservableObject {
     /// Machine > Network. On, the next machine started has its Ethernet connector on a
     /// private network whose gateway is this Mac (`UserNetwork`).
     @Published var networkOn = true { didSet { remember() } }
+    /// Machine > Network Speed: the speed of the next machine's Ethernet link in megabits
+    /// a second, one of `Ethernet.speeds`.
+    @Published var networkSpeed = 10 { didSet { remember() } }
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn; remember() } }
     /// Machine > ATC Sound Fix. On, the next machine started passes ATC sounds whose frames
@@ -257,6 +261,10 @@ final class EmulatorSession: ObservableObject {
         soundOn = !arguments.contains("--no-sound")
         atcSoundFix = !arguments.contains("--no-atc-fix")
         networkOn = !arguments.contains("--no-network")
+        if let index = arguments.firstIndex(of: "--network-speed"), arguments.indices.contains(index + 1),
+           let speed = Int(arguments[index + 1]), Ethernet.speeds.contains(speed) {
+            networkSpeed = speed
+        }
         dimensionURL = path(after: "--dimension")
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
             screenSizeChoice = ScreenSize.all.first { $0.option == arguments[index + 1] } ?? .standard
@@ -272,7 +280,8 @@ final class EmulatorSession: ObservableObject {
             MachineSetup(model: model, machine: machine, rom: romURL?.path, dimension: dimensionURL?.path,
                          screen: screenSizeChoice, hardDisk: hardDiskURL?.path, cd: cdURL?.path,
                          floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
-                         cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen, atcSoundFix: atcSoundFix ? nil : false)
+                         cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen, atcSoundFix: atcSoundFix ? nil : false,
+                         networkSpeed: networkSpeed == 10 ? nil : networkSpeed)
         }
         set {
             func url(_ path: String?) -> URL? { path.map { URL(fileURLWithPath: $0) } }
@@ -291,6 +300,7 @@ final class EmulatorSession: ObservableObject {
             networkOn = newValue.network
             soundOn = newValue.sound
             atcSoundFix = newValue.atcSoundFix ?? true
+            networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
             screen = newValue.display
             restoring = false
             remember()
@@ -472,6 +482,7 @@ final class EmulatorSession: ObservableObject {
                 network.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
                 self.network = network
                 machine.bus.network = network
+                machine.bus.networkSpeed = networkSpeed
             }
             color = machine.bus.color
             turbo = machine.bus.turbo
@@ -594,6 +605,12 @@ struct MenuCommands: Commands {
                 .disabled(session == nil)
             Toggle("Network", isOn: Binding(get: { session?.networkOn ?? true }, set: { session?.networkOn = $0 }))
                 .disabled(session == nil)
+            Picker("Network Speed", selection: Binding(get: { session?.networkSpeed ?? 10 }, set: { session?.networkSpeed = $0 })) {
+                ForEach(Ethernet.speeds, id: \.self) { speed in
+                    Text(speed < 1000 ? "\(speed) Mb" : speed == 1000 ? "1 Gb" : "2.5 Gb").tag(speed)
+                }
+            }
+            .disabled(session == nil || !(session?.networkOn ?? true))
             Toggle("Sound", isOn: Binding(get: { session?.soundOn ?? true }, set: { session?.soundOn = $0 }))
                 .disabled(session == nil)
             Toggle("ATC Sound Fix", isOn: Binding(get: { session?.atcSoundFix ?? true }, set: { session?.atcSoundFix = $0 }))

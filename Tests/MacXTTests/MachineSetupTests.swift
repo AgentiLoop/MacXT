@@ -40,6 +40,7 @@ private let noOptions = ["MacXT"]
         first.networkOn = false
         first.soundOn = false
         first.atcSoundFix = false
+        first.networkSpeed = 1000
         first.screen = .main
         #expect(first.notice == nil)
 
@@ -48,7 +49,7 @@ private let noOptions = ["MacXT"]
         #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
         #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
-        #expect(!second.atcSoundFix)
+        #expect(!second.atcSoundFix && second.networkSpeed == 1000)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
 
@@ -190,6 +191,9 @@ private let noOptions = ["MacXT"]
         #expect(scripted.machine == .cube && scripted.romURL == nil && scripted.soundOn && !scripted.networkOn)
         #expect(scripted.atcSoundFix)
         #expect(!EmulatorSession(store: store, arguments: ["MacXT", "--no-atc-fix"]).atcSoundFix)
+        #expect(scripted.networkSpeed == 10)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "2500"]).networkSpeed == 2500)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "55"]).networkSpeed == 10)
         #expect(scripted.hardDiskURL?.path == disk.path && scripted.savedName == nil)
         // The ROM files and the saved machines are there to pick from all the same.
         #expect(scripted.roms == [.turbo: turbo] && scripted.machines.map(\.name) == ["Mine"])
@@ -248,5 +252,6 @@ private let noOptions = ["MacXT"]
         store.defaults.set(older, forKey: "LastMachine")
         #expect(store.last?.setup.machine == .cubeTurbo)
         #expect(EmulatorSession(store: store, arguments: noOptions).atcSoundFix)
+        #expect(EmulatorSession(store: store, arguments: noOptions).networkSpeed == 10)
     }
 }

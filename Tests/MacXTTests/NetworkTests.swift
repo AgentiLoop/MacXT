@@ -491,8 +491,9 @@ private func ethernetROM() -> Data {
     return rom
 }
 
-@Test(arguments: [false, true]) func ethernetExchangesFramesWithItsNetwork(turbo: Bool) throws {
+@Test(arguments: [false, true], [10, 2500]) func ethernetExchangesFramesWithItsNetwork(turbo: Bool, speed: Int) throws {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68040, turbo: turbo)
+    bus.networkSpeed = speed
     let network = RecordingNetwork()
     // Without a network the board reports no twisted-pair link, with one it does.
     if !turbo { #expect(try bus.readByte(at: 0x020C_0034) & 0x30 == 0x20) }
@@ -560,4 +561,52 @@ private func ethernetROM() -> Data {
     #expect(try bus.readByte(at: 0x0200_6000) & 0x02 == 0)
     #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)
     for (index, byte) in frame.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
+}
+
+/// Above 10 Mb the next frame comes as soon as the guest has made the receive channel
+/// ready for it, and no sooner unless the guest leaves it for as long as a pass at 10 Mb.
+@Test func ethernetAboveTenMegabitsBringsAFrameWhenTheGuestIsReadyForIt() throws {
+    var bus = try NeXTBus(rom: ethernetROM(), model: .m68040, turbo: true)
+    let network = RecordingNetwork()
+    bus.network = network
+    bus.networkSpeed = 100
+    func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
+        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds) { try bus.tick() }
+    }
+    func holds(_ bus: inout NeXTBus, _ frame: [UInt8], at address: UInt32) throws -> Bool {
+        try frame.enumerated().allSatisfy { try bus.readByte(at: address + UInt32($0.offset)) == $0.element }
+    }
+    for (index, byte) in guestMAC.enumerated() { try bus.writeByte(byte, at: 0x0200_6008 + UInt32(index)) }
+    try bus.writeByte(0x84, at: 0x0200_6004)                 // transmitter on, twisted pair
+    try bus.writeByte(0x82, at: 0x0200_6005)                 // receiver on, own address and broadcast
+    try bus.writeByte(0x00, at: 0x0200_6006)                 // leave reset
+    // A buffer and the one after it, as NeXTSTEP's driver gives them to the channel.
+    try bus.writeLong(0x0400_2000, at: 0x0200_4150)          // RX next
+    try bus.writeLong(0x0400_2800, at: 0x0200_4154)          // RX limit
+    try bus.writeLong(0x0400_3000, at: 0x0200_4158)          // RX start
+    try bus.writeLong(0x0400_3800, at: 0x0200_415C)          // RX stop
+    try bus.writeLong(0x0003_0000, at: 0x0200_0150)          // RX enable, with the buffer after
+    let frames = (1...3).map { guestMAC + UserNetwork.gatewayMAC + [UInt8](repeating: UInt8($0), count: 80) }
+    network.waiting = frames
+    try advance(&bus, microseconds: 60)
+    #expect(network.waiting.count == 2)
+    #expect(try holds(&bus, frames[0], at: 0x0400_2000))
+    // The channel has gone on to its second buffer and has none after it: the next frame
+    // waits on the network.
+    try advance(&bus, microseconds: 300)
+    #expect(network.waiting.count == 2)
+    // The guest gives the channel another buffer and has the frame 50 µs later.
+    try bus.writeLong(0x0400_4000, at: 0x0200_4158)
+    try bus.writeLong(0x0400_4800, at: 0x0200_415C)
+    try bus.writeLong(0x000A_0000, at: 0x0200_0150)          // clear complete, with the buffer after
+    try advance(&bus, microseconds: 60)
+    #expect(network.waiting.count == 1)
+    #expect(try holds(&bus, frames[1], at: 0x0400_3000))
+    // Left as it is, the channel gets the third frame after the 500 µs of a pass at 10 Mb.
+    try advance(&bus, microseconds: 400)
+    #expect(network.waiting.count == 1)
+    try advance(&bus, microseconds: 200)
+    #expect(network.waiting.isEmpty)
+    #expect(try holds(&bus, frames[2], at: 0x0400_4000))
+    #expect(try bus.readByte(at: 0x0200_6002) & 0x01 == 0)                  // no overflow
 }

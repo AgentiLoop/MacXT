@@ -48,7 +48,8 @@ from source.
   which NeXTSTEP uses to decompress sounds, and the ATC Sound Fix (below) for the ones
   NeXT's own decoder leaves silent.
 - **Network.** The machine is on a private network whose gateway is the Mac, with
-  nothing to set up: NeXTSTEP 3.3 configures itself on it.
+  nothing to set up: NeXTSTEP 3.3 configures itself on it. Machine > Network Speed makes
+  the Ethernet link 100 Mb, 1 Gb or 2.5 Gb instead of the 10 Mb of the real boards.
 - **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
   the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive. Written by
   Todd Bruss.

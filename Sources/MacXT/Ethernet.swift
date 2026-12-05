@@ -44,6 +44,31 @@ struct Ethernet {
     /// status is a bus error.
     var turbo = false
 
+    /// The link's speed in megabits a second: 10, 100, 1000 or 2500. The controller has
+    /// no register for it and the guest's driver nothing to set: it is how closely frames
+    /// follow one another. At 10 a pass of `io` comes every 500 µs (40 while a frame is
+    /// being received) and moves one frame each way. Above 10 a pass follows `pace`
+    /// microseconds (50, 5 and 2) after a frame has moved and after the guest has written
+    /// a mode register or the control register of one of the DMA channels; with nothing
+    /// moving the passes thin out to every 500 µs again.
+    ///
+    /// Above 10 a frame is also not taken from the network before the guest has made the
+    /// receive channel ready for it and for the frame after it (`ethernetReceiveArmed`), for up
+    /// to the 500 µs that a pass at 10 lasts: it waits where it is, as in a switch.
+    /// NeXTSTEP's driver gives the channel one buffer ahead after each frame, and when
+    /// frames come faster than it does that the channel runs out of buffers and the
+    /// driver does not start it again.
+    var megabitsPerSecond = 10
+    static let speeds = [10, 100, 1000, 2500]
+    /// Microseconds from one pass to the next while frames move.
+    var pace: Int { max(1, 5000 / megabitsPerSecond) }
+    /// The guest has written a mode register: something may be ready to move.
+    var modeWritten = false
+    // Above 10 Mb: microseconds to the next pass when nothing moves, and since when
+    // the network's next frame has been waiting for the receive channel.
+    private var lull = 500
+    private var heldSince: UInt64?
+
     private var transmitStatus: UInt8 = 0
     private var transmitMask: UInt8 = 0
     private var transmitMode: UInt8 = 0
@@ -74,6 +99,7 @@ struct Ethernet {
         receivePacket = []
         receivePosition = 0
         receiving = false
+        heldSince = nil
         transmitStatus = turbo ? 0 : 0x80
         checkInterrupts(&interrupts)
     }
@@ -112,8 +138,8 @@ struct Ethernet {
         case 0x1: transmitMask = value & (turbo ? 0xBE : 0xAF)
         case 0x2: receiveStatus &= ~(value & (turbo ? 0xDF : 0x8F))
         case 0x3: receiveMask = value & (turbo ? 0xDF : 0x9F)
-        case 0x4: transmitMode = value
-        case 0x5: receiveMode = value
+        case 0x4: transmitMode = value; modeWritten = true
+        case 0x5: receiveMode = value; modeWritten = true
         case 0x6:
             latched[0] = value
             // Entering reset makes the transmitter ready; leaving it starts io.
@@ -140,15 +166,26 @@ struct Ethernet {
         return thinWireOnly && network != nil ? .thinWire : .disconnected
     }
 
-    /// One pass of frame I/O over `link`. Returns microseconds until the next pass (500,
-    /// or 40 while receiving), or nil while the controller is held in reset.
-    mutating func io(link: Link, dma: inout DMAController, ram: inout [UInt8],
+    /// One pass of frame I/O over `link`. Returns microseconds until the next pass (at
+    /// 10 Mb 500, or 40 while receiving; see `megabitsPerSecond`), or nil while the
+    /// controller is held in reset.
+    mutating func io(link: Link, now: UInt64, dma: inout DMAController, ram: inout [UInt8],
                      interrupts: inout UInt32) throws -> Int? {
         guard !inReset else { return nil }
         let loopback = link == .loopback
+        // A frame or part of one went in or out in this pass.
+        var moved = false
         // The next frame from the network, once the last has been dealt with.
         if receivePacket.isEmpty, link == .thinWire || link == .twistedPair {
-            while receivePacket.isEmpty, let frame = network?.receive() { receive(frame) }
+            if megabitsPerSecond > 10 && !dma.ethernetReceiveArmed && now &- (heldSince ?? now) < 500 {
+                heldSince = heldSince ?? now
+            } else {
+                heldSince = nil
+            }
+            while heldSince == nil, receivePacket.isEmpty, let frame = network?.receive() {
+                receive(frame)
+                moved = true
+            }
         }
         if receivePosition < receivePacket.count {
             if !receiving {
@@ -171,11 +208,13 @@ struct Ethernet {
                     dropReceivedPacket()
                 } else if receivePosition < receivePacket.count {
                     receiveChain = true
+                    moved = true
                 } else {
                     receiveChain = false
                     receiveStatus |= 0x80 // packet OK
                     if loopback { transmitStatus |= 0x20 } // transmitted packet received
                     dropReceivedPacket()
+                    moved = true
                 }
             }
         }
@@ -187,11 +226,13 @@ struct Ethernet {
                     if link == .disconnected { transmitStatus |= 0x02 } else { send(transmitBuffer, link: link) } // 16 collisions
                     transmitBuffer = []
                     transmitStatus |= 0x80
+                    moved = true
                 }
             }
         } else if transmitStatus & 0x80 != 0 && transmitStatus & 0x40 == 0 {
             let before = transmitBuffer.count
             var done = dma.ethernetTransmit(into: &transmitBuffer, ram: ram, interrupts: &interrupts) ?? false
+            if transmitBuffer.count != before { moved = true }
             if !transmitBuffer.isEmpty {
                 transmitStatus &= ~0x30
                 if transmitBuffer.count == before && !done {
@@ -216,7 +257,13 @@ struct Ethernet {
             }
         }
         checkInterrupts(&interrupts)
-        return receiving ? 40 : 500
+        guard megabitsPerSecond > 10 else { return receiving ? 40 : 500 }
+        if receiving { return max(1, 400 / megabitsPerSecond) }
+        lull = moved ? pace : min(500, lull * 2)
+        // A frame that is held back is taken when the guest writes a control register,
+        // which brings a pass, or when its time is up.
+        if let heldSince { return max(lull, 500 - Int(now - heldSince)) }
+        return lull
     }
 
     private mutating func send(_ frame: [UInt8], link: Link) {
