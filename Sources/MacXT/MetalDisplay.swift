@@ -269,6 +269,8 @@ final class GuestView: MTKView {
     private(set) var captured = false
     private var remainder = CGPoint.zero
     private var modifiers: UInt8 = 0
+    // The keys the machine was told are down, by their NeXT codes.
+    private var keysDown: Set<UInt8> = []
     private var tracking: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { true }
@@ -286,9 +288,15 @@ final class GuestView: MTKView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSMenu.didBeginTrackingNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
         if let window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey),
                                                    name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardTaken),
+                                                   name: NSMenu.didBeginTrackingNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardTaken),
+                                                   name: NSApplication.didResignActiveNotification, object: nil)
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in // TEMP
                 FileHandle.standardError.write(Data(("WINDOW CLOSING event=\(String(describing: NSApp.currentEvent))\n" + Thread.callStackSymbols.prefix(30).joined(separator: "\n") + "\n").utf8)) } // TEMP
             // Once the window has its toolbar. SwiftUI lets the content reach under the
@@ -345,7 +353,10 @@ final class GuestView: MTKView {
         reportScale()
     }
 
-    @objc private func windowResignedKey(_ notification: Notification) { releaseInput() }
+    @objc private func windowResignedKey(_ notification: Notification) { releaseInput(); releaseKeys() }
+    // A menu was opened, or another application came to the front.
+    @objc private func keyboardTaken(_ notification: Notification) { releaseKeys() }
+
 
     /// NeXT key codes by macOS virtual key code (codes as in Previous's keymap.c).
     private static let keyCodes: [UInt16: UInt8] = [
@@ -375,12 +386,16 @@ final class GuestView: MTKView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 && captured { releaseInput(); return }
         guard !event.isARepeat, let code = Self.keyCodes[event.keyCode] else { return }
-        onInput?(.key(code, modifiers: Self.guestModifiers(event.modifierFlags), down: true))
+        keysDown.insert(code)
+        modifiers = Self.guestModifiers(event.modifierFlags)
+        onInput?(.key(code, modifiers: modifiers, down: true))
     }
 
     override func keyUp(with event: NSEvent) {
         guard let code = Self.keyCodes[event.keyCode] else { return }
-        onInput?(.key(code, modifiers: Self.guestModifiers(event.modifierFlags), down: false))
+        keysDown.remove(code)
+        modifiers = Self.guestModifiers(event.modifierFlags)
+        onInput?(.key(code, modifiers: modifiers, down: false))
     }
 
     override func flagsChanged(with event: NSEvent) {
@@ -442,9 +457,19 @@ final class GuestView: MTKView {
         NSCursor.unhide()
         onInput?(.button(left: true, down: false))
         onInput?(.button(left: false, down: false))
+        releaseKeys()
+        onCaptureChange?(false)
+    }
+
+    /// Releases in the machine every key and modifier it was told is down. The Mac does
+    /// not report a release to the view once a menu is open, another window has the
+    /// keyboard or another application is in front, and the machine repeats a key that
+    /// is never released for as long as it runs.
+    private func releaseKeys() {
+        for code in keysDown.sorted() { onInput?(.key(code, modifiers: modifiers, down: false)) }
+        keysDown.removeAll()
         if modifiers != 0 { onInput?(.key(0, modifiers: 0, down: false)) }
         modifiers = 0
-        onCaptureChange?(false)
     }
 }
 

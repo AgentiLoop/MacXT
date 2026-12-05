@@ -269,6 +269,17 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         override var occlusionState: NSWindow.OcclusionState { .visible }
     }
 
+    // WebKit hands a key the page has no use for back to the application ([NSApp
+    // sendEvent:]), which looks through every menu of the Mac for its shortcut, chooses
+    // the item that has it, and passes the key on to a window. The machine's keys are for
+    // the page alone: an event for a page's window ends here. The Mac's own keyboard
+    // never has such a window.
+    private static var windowNumbers: Set<Int> = []
+    private static let returnedKeys: Any? = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+        let number = event.windowNumber
+        return MainActor.assumeIsolated { windowNumbers.contains(number) } ? nil : event
+    }
+
     private let window: NSWindow
     let view: WKWebView
     private(set) var size: (width: Int, height: Int)
@@ -433,6 +444,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         window.contentView = view
         window.orderFrontRegardless()
         window.makeFirstResponder(view)
+        _ = Self.returnedKeys
+        Self.windowNumbers.insert(window.windowNumber)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -452,6 +465,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+        Self.windowNumbers.remove(window.windowNumber)
         window.orderOut(nil)
         window.contentView = nil
     }
