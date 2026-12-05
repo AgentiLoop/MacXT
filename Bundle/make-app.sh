@@ -11,6 +11,7 @@ if [[ "$release" == "--release" && ( -z "$sign_id" || "$sign_id" == "-" ) ]]; th
     exit 1
 fi
 
+swift test --filter webToolsImageMatchesGuestSource
 swift build -c release --product MacXT --arch arm64 --arch x86_64
 bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/MacXT"
 app=.build/MacXT.app

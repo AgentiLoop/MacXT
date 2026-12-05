@@ -166,6 +166,59 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     // Anything else is not a browser talking.
     #expect(length("z") == 0 && length("G", [69, 84]) == 0)
 }
+@Test func webToolsImageMatchesGuestSource() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let image = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/MacXTTools.img")))
+    // The tools disk's NeXT UFS partition starts at sector 96 (1024-byte sectors).
+    let partition = 98_304, superblock = 98_304 + 8192
+    func word(_ offset: Int) -> Int { Int(image[offset]) << 8 | Int(image[offset + 1]) }
+    func long(_ offset: Int) -> Int { word(offset) << 16 | word(offset + 2) }
+    try #require(long(superblock + 1372) == 0x011954)
+    let blockSize = long(superblock + 48), fragmentSize = long(superblock + 52)
+    let inodesPerGroup = long(superblock + 184), fragmentsPerGroup = long(superblock + 188)
+    func contents(_ inode: Int) throws -> [UInt8] {
+        let group = inode / inodesPerGroup
+        let start = fragmentsPerGroup * group + long(superblock + 24) * (group & ~long(superblock + 28))
+        let offset = partition + (start + long(superblock + 16)) * fragmentSize + (inode % inodesPerGroup) * 128
+        let size = long(offset + 12)
+        try #require(size <= 12 * blockSize)
+        var bytes: [UInt8] = []
+        for index in 0..<((size + blockSize - 1) / blockSize) {
+            let address = partition + long(offset + 40 + index * 4) * fragmentSize
+            let count = min(blockSize, size - bytes.count)
+            try #require(address + count <= image.count)
+            bytes += image[address..<address + count]
+        }
+        return bytes
+    }
+    func file(_ path: String) throws -> [UInt8] {
+        var inode = 2
+        for component in path.split(separator: "/") {
+            let directory = try contents(inode)
+            var offset = 0, found: Int?
+            while offset + 8 <= directory.count {
+                let record = Int(directory[offset + 4]) << 8 | Int(directory[offset + 5])
+                let length = Int(directory[offset + 6]) << 8 | Int(directory[offset + 7])
+                try #require(record >= 8 && offset + record <= directory.count && length <= record - 8)
+                if String(decoding: directory[offset + 8..<offset + 8 + length], as: UTF8.self) == component {
+                    found = directory[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+                    break
+                }
+                offset += record
+            }
+            inode = try #require(found)
+        }
+        return try contents(inode)
+    }
+    let source = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/WebBrowser.m")))
+    #expect(try file("Source/WebBrowser.m") == source)
+    let executable = String(decoding: try file("WebBrowser.app/WebBrowser"), as: UTF8.self)
+    // These selectors identify the guest that handles the host's scroll metrics/copy messages.
+    #expect(executable.contains("scrollTop:height:view:"))
+    #expect(executable.contains("shiftBy:"))
+}
+
+
 
 @Test func webAddressesComeFromWhatIsTyped() {
     #expect(WebPage.address("example.com")?.absoluteString == "https://example.com")
