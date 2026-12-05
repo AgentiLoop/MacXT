@@ -273,7 +273,8 @@ private let noOptions = ["MacXT"]
     }
 }
 
-@MainActor @Test(arguments: MachineSpeed.allCases) func superTurboIsTheSpeedOfTheNextMachineStarted(speed: MachineSpeed) throws {
+@MainActor @Test(arguments: MachineSpeed.allCases, MachineSpeed.allCases)
+func superTurboIsTheSpeedOfTheNextMachineStarted(speed: MachineSpeed, next: MachineSpeed) throws {
     try withStore { store, folder in
         // A ROM whose program is BRA.S to itself.
         var rom = Data(repeating: 0, count: 64 * 1024)
@@ -290,11 +291,17 @@ private let noOptions = ["MacXT"]
         #expect(session.setup.superTurbo == (speed == .normal ? nil : speed.rawValue))
         session.start()
         #expect(session.hasMachine && session.notice == nil && session.machineSuperTurbo == speed)
-        // The machine that runs keeps the speed it was started with.
-        let other: MachineSpeed = speed == .double ? .quadruple : .double
-        session.superTurbo = other
-        #expect(session.machineSuperTurbo == speed && store.last?.setup.superTurbo == other.rawValue)
+        // Selection and Reset leave the current machine's speed alone, including when
+        // switching back to Off. The saved selection belongs to the next Start.
+        session.superTurbo = next
+        let savedSpeed = next == .normal ? nil : next.rawValue
+        #expect(session.machineSuperTurbo == speed && store.last?.setup.superTurbo == savedSpeed)
+        session.reset()
+        #expect(session.hasMachine && session.machineSuperTurbo == speed)
+        #expect(session.superTurbo == next && store.last?.setup.superTurbo == savedSpeed)
+        let restored = EmulatorSession(store: store, arguments: noOptions)
+        #expect(!restored.hasMachine && restored.superTurbo == next)
         session.start()
-        #expect(session.machineSuperTurbo == other)
+        #expect(session.hasMachine && session.notice == nil && session.machineSuperTurbo == next)
     }
 }
