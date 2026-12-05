@@ -1,5 +1,3 @@
-## Early alpha
-
 # MacXT
 
 Native macOS NeXT emulator under construction. **MacXT now officially supports NeXTSTEP
