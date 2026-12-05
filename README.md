@@ -1,5 +1,7 @@
 # MacXT
 
+<img width="1986" height="1201" alt="image" src="https://github.com/user-attachments/assets/bf96749d-34d0-498e-9c05-b56f486ab263" />
+
 Native macOS NeXT emulator under construction. **MacXT now officially supports NeXTSTEP
 3.3 and OPENSTEP 4.2**, and has a user patch for OPENSTEP 4.2 so that it boots on the 68k
 machines. The machine runs at full speed with the Mac's keyboard and mouse, plays its
