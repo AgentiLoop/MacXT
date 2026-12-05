@@ -6,6 +6,15 @@ enum CPUModel: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Virtual CPU and memory throughput relative to the existing instruction-time model,
+/// not a claim about physical bus cycles. Peripheral clocks keep their original rate.
+enum MachineSpeed: Int, CaseIterable, Sendable {
+    case normal = 1, double = 2, quadruple = 4
+
+    var deviceClocksPerInstruction: Int { NeXTBus.clocksPerInstruction / rawValue }
+    var nanosecondsPerInstruction: Int { deviceClocksPerInstruction * 1000 / NeXTBus.clocksPerMicrosecond }
+}
+
 /// The board a 68040 runs on; the other CPUs always use the cube's monochrome board.
 /// Reference: Previous NEXT_CUBE040 and NEXT_STATION with bColor, each with and without
 /// bTurbo. The turbo boards need a turbo ROM (Rev 3.x). There is no color cube: a cube
@@ -72,6 +81,7 @@ struct NeXTBus: M68KBus {
     let rom: [UInt8]
     let color: Bool
     let turbo: Bool
+    let speed: MachineSpeed
     let screen: ScreenSize
     var ram: [UInt8]
     var video: [UInt8]
@@ -175,14 +185,15 @@ struct NeXTBus: M68KBus {
     private var microsecondDue = 0
 
     /// The instructions that span `microseconds` of device time, rounded up.
-    static func instructions(forMicroseconds microseconds: Int) -> Int {
-        (microseconds * clocksPerMicrosecond + clocksPerInstruction - 1) / clocksPerInstruction
+    static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal) -> Int {
+        let clocks = speed.deviceClocksPerInstruction
+        return (microseconds * clocksPerMicrosecond + clocks - 1) / clocks
     }
 
     /// Advances device time by one instruction and runs device events that fall due.
     mutating func tick() throws {
         try board.scsiIO(ram: &ram)
-        clocks += Self.clocksPerInstruction
+        clocks += speed.deviceClocksPerInstruction
         while clocks >= microsecondDue {
             microsecondDue += Self.clocksPerMicrosecond
             board.advanceMicrosecond()
@@ -206,7 +217,8 @@ struct NeXTBus: M68KBus {
         var due = min(ethernetDue, microsecondDue + (board.quietMicroseconds - 1) * Self.clocksPerMicrosecond)
         if board.opticalECCPending { due = min(due, opticalDue) }
         // The first tick to reach `due` runs the event.
-        return max(1, (due - clocks + Self.clocksPerInstruction - 1) / Self.clocksPerInstruction) - 1
+        let perInstruction = speed.deviceClocksPerInstruction
+        return max(1, (due - clocks + perInstruction - 1) / perInstruction) - 1
     }
 
     /// Advances device time by `count` instructions, exactly as that many `tick` calls.
@@ -215,7 +227,7 @@ struct NeXTBus: M68KBus {
         while left > 0 {
             let quiet = min(left, quietInstructions)
             if quiet > 0 {
-                clocks += quiet * Self.clocksPerInstruction
+                clocks += quiet * speed.deviceClocksPerInstruction
                 if clocks >= microsecondDue {
                     let crossed = (clocks - microsecondDue) / Self.clocksPerMicrosecond + 1
                     microsecondDue += crossed * Self.clocksPerMicrosecond
@@ -246,8 +258,9 @@ struct NeXTBus: M68KBus {
     /// `floppyDrive` connects a floppy disk drive (68040 boards only).
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
         let turbo = requested || machine.isTurbo
+        self.speed = speed
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
         var scsiTargets = scsiTargets
@@ -799,7 +812,7 @@ final class NeXTMachine {
             }
         } else {
             guard instructions >= motionDue else { return }
-            motionDue = instructions + Self.motionInterval
+            motionDue = instructions + Self.motionInterval * bus.speed.rawValue
             let (dx, dy, factor) = Self.mouseStep(toward: motion.dx, motion.dy)
             motion.dx -= dx * factor
             motion.dy -= dy * factor
@@ -834,12 +847,12 @@ final class NeXTMachine {
 
     init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
         self.model = model
         cdROMID = scsiTargets.keys.sorted().first { scsiTargets[$0]!.isRemovable }
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
-                          floppyDrive: floppyDrive)
+                          floppyDrive: floppyDrive, speed: speed)
         hasDimension = bus.dimension != nil
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
@@ -869,14 +882,13 @@ final class NeXTMachine {
     private static let dimensionBatch = 512
     // Instructions of an idle loop passed over since the board last caught up.
     private var skippedSinceSync = 0
-    private static let nanosecondsPerInstruction = NeXTBus.clocksPerInstruction * 1000 / NeXTBus.clocksPerMicrosecond
 
     /// Lets the board catch up with the instructions run since the last call, and its
     /// interrupt request reach the host.
     private func syncDimension() throws {
         let elapsed = instructions - dimensionSynced
         if elapsed > 0 {
-            let worked = bus.dimension!.advance(nanoseconds: elapsed * Self.nanosecondsPerInstruction)
+            let worked = bus.dimension!.advance(nanoseconds: elapsed * bus.speed.nanosecondsPerInstruction)
             if bus.dimension!.kernelRefusesScreen { throw MachineError.dimensionScreenUnsupported }
             dimensionSynced = instructions
             // The host waited and the board had nothing to do either: the machine rested.
@@ -891,8 +903,9 @@ final class NeXTMachine {
     /// while its i860 works, so that the two keep step; while it idles, up to its next
     /// retrace signal, as nothing else can wake it but a write that ends the batch.
     private func dimensionBatchLimit() -> Int {
-        guard bus.dimensionIdle else { return Self.dimensionBatch }
-        return max(Self.dimensionBatch, bus.dimension!.nanosecondsToRetrace / Self.nanosecondsPerInstruction)
+        let batch = Self.dimensionBatch * bus.speed.rawValue
+        guard bus.dimensionIdle else { return batch }
+        return max(batch, bus.dimension!.nanosecondsToRetrace / bus.speed.nanosecondsPerInstruction)
     }
 
     /// Instructions counted in `instructions` that were passed over instead of executed,
