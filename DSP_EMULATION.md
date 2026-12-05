@@ -44,7 +44,8 @@ count is its end-of-stream marker. The installed decoder does the same at P:$014
 unmodified disk gave 17,780 output samples, all zero, at 1366 million CPU instructions
 with `failure=none`.
 
-**Machine > ATC Sound Fix** (on by default; `--no-atc-fix` turns it off) is a
+**Machine > ATC Sound Fix** (on by default; `--no-atc-fix` turns it off) is by Todd
+Bruss and is MacXT's own work. It is a
 compatibility filter, not hardware, in `Sources/MacXT/ATCFrameCounts.swift`. On the
 DSP's DMA channel from memory, in 16-bit word mode, it watches for a stream that begins
 after a DSP start or reset with a mono ATC sound header (format 19, method 2). Inside
@@ -103,6 +104,11 @@ is recorded through the SSI.
 
 `DSP56001.swift` is a port to Swift of the DSP emulation in Previous, and the board's
 side follows the same source.
+
+The ATC Sound Fix (`ATCFrameCounts.swift`) is not from that source. It is by Todd Bruss,
+has no code of Previous in it, and was written from NeXT's decoder source (SoundKit
+`atd_dsp`, in Apple's Darwin 0.1 release) and from the sound data as MacXT's DMA carries
+it to the DSP.
 
 Reference repository: `https://github.com/itomato/Previous`
 Pinned revision: `3c34677e95daecf4d7bfbbfc016d0e19717988ea`

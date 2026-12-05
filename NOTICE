@@ -28,6 +28,10 @@ The way the board starts the DSP and moves its host port's bytes by DMA
 (C) 2001-2008 ARAnyM developer team, adaption to Hatari (C) 2008 by Thomas Huth, under
 the same terms. DSP_EMULATION.md names the revision of Previous that was used.
 
+The ATC Sound Fix on that DMA path (Sources/MacXT/ATCFrameCounts.swift) is not from
+Previous and has no code of it. It is by Todd Bruss, written from NeXT's own decoder
+source (SoundKit, in Apple's Darwin 0.1 release).
+
 The Intel i860 XR of the NeXTdimension board is a separate package, I860
 (https://github.com/AgentiLoop/I860), a port to Swift of the i860 core of Previous
 (src/dimension/i860.cpp, i860.hpp and i860dec.cpp). That core is Jason Eckhardt's i860

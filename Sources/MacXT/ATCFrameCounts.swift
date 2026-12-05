@@ -1,3 +1,5 @@
+/// The ATC Sound Fix, by Todd Bruss.
+///
 /// A compatibility filter, not hardware: it can change bytes that DMA carries from
 /// memory to the DSP, which the real board passes through unchanged.
 ///

@@ -6,21 +6,80 @@ Started from a terminal with options,
 the same executable opens that window with the machine already set up and running, or
 runs a ROM without any window.
 
-There are two ways to get it on the command line:
+No ROM, operating system or disk image comes with MacXT. Supply images you have the
+right to use.
+
+## Getting MacXT
+
+There are three ways. Each gives the same executable, with the options below.
+
+### Download the signed app
+
+The release on GitHub is **MacXT.app** in a zip file: Universal (Apple silicon and
+Intel), signed with a Developer ID and notarized by Apple, for macOS 14 or later.
+
+1. Download `MacXT-<version>-universal.zip` from
+   [Releases](https://github.com/AgentiLoop/MacXT/releases/latest), and `SHA256SUMS.txt`
+   beside it if you want to check the file. With GitHub's `gh` tool:
+
+   ```sh
+   gh release download --repo AgentiLoop/MacXT --pattern '*.zip' --pattern SHA256SUMS.txt
+   shasum -a 256 -c SHA256SUMS.txt       # MacXT-<version>-universal.zip: OK
+   ```
+
+2. Open the zip file and move **MacXT.app** to Applications.
+3. Double-click it, or use the executable inside it on the command line:
+
+   ```sh
+   /Applications/MacXT.app/Contents/MacOS/MacXT --rom ~/NeXT/Rev_2.5_v66.BIN --hd ~/NeXT/hd.img
+   ```
+
+`spctl --assess --verbose=2 --type execute /Applications/MacXT.app` answers "accepted"
+and "source=Notarized Developer ID" for it.
+
+Release 0.0.3 is older than the DSP and the ATC Sound Fix: it has neither, and does not
+know `--no-atc-fix`. Until the next release they are in a build from source.
+
+### Compile on the command line
+
+Requirements: macOS 14 or later, a Swift 6 toolchain, and Metal.
 
 ```sh
-# From the app bundle (downloaded, or built with Bundle/make-app.sh)
-/Applications/MacXT.app/Contents/MacOS/MacXT --rom ~/NeXT/Rev_2.5_v66.BIN --hd ~/NeXT/hd.img
-
-# Built from source, no bundle
-swift build -c release
+git clone https://github.com/AgentiLoop/MacXT.git
+cd MacXT
+swift build -c release                # makes .build/release/MacXT
+swift test                            # optional: the tests
 .build/release/MacXT --rom ~/NeXT/Rev_2.5_v66.BIN --hd ~/NeXT/hd.img
 ```
 
 Use a release build: a debug build is many times slower.
 
-No ROM, operating system or disk image comes with MacXT. Supply images you have the
-right to use.
+Swift Package Manager fetches the two CPU cores,
+[M68K](https://github.com/AgentiLoop/M68K) and [I860](https://github.com/AgentiLoop/I860),
+at the versions that `Package.resolved` records. `swift package update` moves them to
+the newest release of each.
+
+### Build the app
+
+In the same folder:
+
+```sh
+Bundle/make-app.sh                # makes .build/MacXT.app
+open .build/MacXT.app             # or move it to Applications first
+```
+
+`make-app.sh` compiles for Apple silicon and Intel, draws the icon, and puts the
+executable, the MacXT Tools floppy disk and the licenses in the bundle. It signs with
+the first Developer ID Application identity in the keychain (`SIGN_ID` names another)
+and falls back to an ad-hoc signature without one.
+
+```sh
+Bundle/make-app.sh --release      # also notarized, stapled and zipped
+```
+
+`--release` is how the download is made. It needs that identity and a notarytool
+keychain profile, `App Store Connect Profile` unless `NOTARY_PROFILE` names another,
+and leaves `.build/MacXT-<version>-universal.zip` and `.build/SHA256SUMS.txt`.
 
 ## Window options
 
@@ -41,7 +100,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--floppy-locked` | Write-protect the floppy disk. |
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-network` | Leave the Ethernet connector empty. |
-| `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See [DSP_EMULATION.md](DSP_EMULATION.md). |
+| `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
 | `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With `--dimension` it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832. |
@@ -74,8 +133,9 @@ Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
 (otherwise it runs as fast as it can while it has work to do); **Machine > Screen
 Size** is the menu form of `--screen` (another size than 1120 by 832 needs a 68040, and is off without one), and **Machine > Show Display** chooses which
 screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
-**Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, and **Machine
-> Network** that of `--no-network`, and **Machine > ATC Sound Fix** that of `--no-atc-fix`, for the next machine started; **Debug >
+**Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, **Machine
+> Network** that of `--no-network` and **Machine > ATC Sound Fix** that of
+`--no-atc-fix`, for the next machine started; **Debug >
 Log Status** writes the machine's state, and the reason if it halts, to
 `~/Library/Logs/MacXT/`.
 
@@ -96,6 +156,29 @@ A machine started without the CD-ROM drive gets a disc chosen later at its next 
 The right end of the toolbar says why a machine is not running: **Safe to quit MacXT**
 once the guest has shut down and powered itself off, otherwise why it halted or could
 not start. Pause and Reset are available once a machine has been started.
+
+### The ATC Sound Fix
+
+The ATC Sound Fix is by Todd Bruss. It is MacXT's own work.
+
+Some sounds that NeXT shipped, the three of the DarkForest demo among them, are
+compressed in NeXT's ATC format with a zero where each frame's byte count belongs.
+NeXT's DSP decoder takes a zero count for the end of the sound and plays nothing. With
+the fix on, MacXT gives such a frame a count as the sound is carried to the DSP, and the
+sound plays. The disk image and the machine's memory are not changed, and a sound whose
+counts are there passes through as it is.
+
+- **Menu:** **Machine > ATC Sound Fix**, on unless you turn it off. It applies to the
+  next machine started and is remembered with the machine.
+- **Command line:** on as well. `--no-atc-fix` turns it off:
+
+  ```sh
+  $MacXT --rom Rev_3.3_v74.BIN --hd hd.img --turbo --color --no-atc-fix
+  ```
+
+It was checked in the test harness, which records the machine's sound output, and not
+yet by ear. It handles mono sounds in the format DarkForest uses.
+[DSP_EMULATION.md](DSP_EMULATION.md) has what was measured and the limits.
 
 ### The network
 
@@ -196,20 +279,3 @@ It is a diagnostic for emulator development.
 The report has the final program counter, the last 16 instruction addresses, D0–D7,
 A0–A7 and SR. Exit status: 0 when the CPU executed STOP, 1 for an option or file error,
 2 when execution failed, 3 when the instruction limit was reached.
-
-## Building
-
-```sh
-swift build -c release            # the executable alone: .build/release/MacXT
-Bundle/make-app.sh                # .build/MacXT.app, Universal, signed
-Bundle/make-app.sh --release      # also notarized, stapled and zipped
-```
-
-`make-app.sh` signs with the first Developer ID Application identity in the keychain
-(`SIGN_ID` overrides it) and falls back to an ad-hoc signature without one. `--release`
-needs that identity and a notarytool keychain profile, `App Store Connect Profile`
-unless `NOTARY_PROFILE` names another.
-
-Requirements: macOS 14 or later, a Swift 6 toolchain, and Metal. Swift Package Manager
-fetches the two CPU cores, [M68K](https://github.com/AgentiLoop/M68K) and
-[I860](https://github.com/AgentiLoop/I860).

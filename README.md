@@ -8,9 +8,9 @@ Mac's keyboard and mouse. The graphical installation completes, and the installe
 starts up to NeXTSTEP's first-run "Welcome" language and keyboard panel. The machine
 plays its sound, has a CD-ROM drive and a floppy disk drive whose disks can be changed
 while it runs, is on a network through the Mac, and comes with a web browser for NeXTSTEP
-whose pages WebKit renders on the Mac. **Still open:** a blank hard disk
-needs a boot command typed at the ROM monitor, there is no DSP (sounds that NeXTSTEP has
-the DSP decompress stay silent) and no sound input.
+whose pages WebKit renders on the Mac. It has its DSP, and with the ATC Sound Fix
+DarkForest's sounds play. **Still open:** a blank hard disk needs a boot command typed at
+the ROM monitor, and there is no sound input.
 
 Website: [macxt.xcf.ai](https://macxt.xcf.ai). Sister projects:
 [Sid64](https://sid64.xcf.ai) (Commodore 64 and 128), [MacMiga](https://macmiga.xcf.ai)
@@ -29,6 +29,10 @@ Quadra 700).
 - **The command line alone.** `swift build -c release` makes `.build/release/MacXT`
   without a bundle.
 
+[COMMAND_LINE.md](COMMAND_LINE.md) has each of the three step by step. Release 0.0.3 is
+older than the DSP and the ATC Sound Fix; until the next release they are in a build
+from source.
+
 ### What works
 
 - **Machines.** NeXTcube, NeXTstation Color, NeXTcube Turbo and NeXTstation Turbo Color.
@@ -40,7 +44,9 @@ Quadra 700).
   that came about is told below.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
   disk drive. Discs and floppy disks can be changed while the machine runs.
-- **Sound.** What NeXTSTEP plays is heard on the Mac.
+- **Sound.** What NeXTSTEP plays is heard on the Mac. The machine has its DSP56001,
+  which NeXTSTEP uses to decompress sounds, and the ATC Sound Fix (below) for the ones
+  NeXT's own decoder leaves silent.
 - **Network.** The machine is on a private network whose gateway is the Mac, with
   nothing to set up: NeXTSTEP 3.3 configures itself on it.
 - **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
@@ -54,6 +60,41 @@ Quadra 700).
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to NeXTSTEP except Command-Q, and Option is the NeXT Alternate
 key.
+
+### The ATC Sound Fix
+
+The ATC Sound Fix is by Todd Bruss. It is MacXT's own work.
+
+DarkForest, one of NeXTSTEP 3.3's demos, was silent in MacXT. Its three sounds are
+compressed in NeXT's ATC format, which the machine's DSP decompresses, and every frame
+in them has a zero where its byte count belongs. The installation CD has the same
+bytes. NeXT's DSP decoder takes a zero count for the end of the sound, so it played
+nothing, and MacXT's DSP ran that decoder as it is written.
+
+With the fix on, MacXT gives a frame whose count is zero a count as the sound is carried
+to the DSP. The decoder only tests the count for zero and reads the frame by its other
+fields, so the sound plays. The disk image and the machine's memory are not changed, a
+sound whose counts are there passes through as it is, and so do the zeros that end
+every sound. It is a compatibility filter and not a model of NeXT hardware, which is
+why it has a switch.
+
+- **Menu:** **Machine > ATC Sound Fix**. It is on unless you turn it off, it applies to
+  the next machine started, and it is remembered with the machine.
+- **Command line:** on as well; `--no-atc-fix` turns it off:
+
+  ```sh
+  MacXT --rom Rev_3.3_v74.BIN --hd hd.img --turbo --color --no-atc-fix
+  ```
+
+With it off the DSP gets the bytes as they are on the disk, and those sounds stay
+silent.
+
+So far it was checked in the test harness, which records the machine's sound output,
+and not by ear. From an untouched copy of an installed disk, DarkForest's three sounds
+came out as 968,052 samples with none clipped; without the fix, starting DarkForest had
+given 17,780 samples that were all zero. A sound with proper counts (Grab's) gave the
+same figures with the fix as without it. The fix handles mono sounds in the format
+DarkForest uses. [DSP_EMULATION.md](DSP_EMULATION.md) has the figures and the limits.
 
 ### The NeXTdimension board
 
@@ -236,8 +277,12 @@ Bundle/make-app.sh        # .build/MacXT.app
 
 ### More
 
-- [COMMAND_LINE.md](COMMAND_LINE.md): the options, and the steps to install NeXTSTEP 3.3
-  on a new hard disk image. No ROM, operating system or disk image is included.
+- [COMMAND_LINE.md](COMMAND_LINE.md): downloading the signed app, compiling on the
+  command line and building the app; the options and the menus; and the steps to
+  install NeXTSTEP 3.3 on a new hard disk image. No ROM, operating system or disk image
+  is included.
+- [DSP_EMULATION.md](DSP_EMULATION.md): the DSP56001 and the ATC Sound Fix, with what
+  was measured.
 - [DEVELOPMENT_DETAILS.md](DEVELOPMENT_DETAILS.md): how each part works, what was
   measured and what is not done, the hardware reference, and the development log cycle
   by cycle.
@@ -258,6 +303,11 @@ Two parts of MacXT are ports of Previous's code to Swift, under its license:
 - **The Intel i860** of the NeXTdimension board, the
   [I860](https://github.com/AgentiLoop/I860) package, from its i860 core, which is Jason
   Eckhardt's i860 emulator with changes by Simon Schubiger and Andreas Grabher.
+
+The **ATC Sound Fix** (`Sources/MacXT/ATCFrameCounts.swift`) is by Todd Bruss. It is not
+part of the DSP port and has no code of Previous in it: it was written from NeXT's own
+decoder source (SoundKit, in Apple's Darwin 0.1 release) and from the sound data as
+MacXT's DMA carries it to the DSP.
 
 The rest is MacXT's own code; a comparison of the two sources found no lines of
 Previous in it. Where the NeXT manuals left gaps in how the hardware behaves, the
