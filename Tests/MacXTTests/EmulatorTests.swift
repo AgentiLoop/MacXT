@@ -189,12 +189,14 @@ func superTurboScalesRAMWorkWithoutAcceleratingDeviceTime(board: MachineType, sp
     // ADDQ.L #1,$04000200; BRA.S back: two instructions per RAM update.
     rom.replaceSubrange(0x100..<0x108, with: [0x52, 0xB9, 4, 0, 2, 0, 0x60, 0xF8])
     let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
+    machine.bus.clockSeconds = 1_000_000
     let count = NeXTBus.instructions(forMicroseconds: 32_000, speed: speed)
     #expect(count == 200_000 * speed.rawValue)
     try machine.run(instructions: count, skippingIdle: true)
     #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(count / 2))
     #expect(machine.idleInstructions == 0)
     let baseline = try NeXTMachine(rom: rom, model: .m68040, machine: board)
+    baseline.bus.clockSeconds = 1_000_000
     try baseline.run(instructions: 200_000)
     #expect(try machine.bus.readLong(at: 0x0201_A000) == baseline.bus.readLong(at: 0x0201_A000))
     #expect(try machine.bus.readLong(at: 0x0200_7000) == baseline.bus.readLong(at: 0x0200_7000))
