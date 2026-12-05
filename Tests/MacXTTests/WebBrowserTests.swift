@@ -351,6 +351,86 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(Array(pixels[center..<center + 3]) == [0, 255, 0])
 }
 
+/// A pop-up menu of the page (a `select`) opens in the page, where the machine sees it and
+/// clicks in it. WebKit's own is a menu of the Mac, at the edge of the Mac's screen.
+@MainActor @Test func webSelectMenusOpenInThePage() async throws {
+    guard !NSScreen.screens.isEmpty else { return }
+    let page = WebPage(width: 320, height: 240)
+    defer { page.close() }
+    let html = """
+        <body style="margin:0;background:white">
+        <select style="position:absolute;left:10px;top:10px;width:140px;height:24px" onchange="document.title='chose '+this.value">
+        <option value="all">All Regions</option><option value="ar">Argentina</option><option value="no" disabled>Nowhere</option><option value="be">Belgium</option>
+        </select>
+        <select id="long" style="position:absolute;left:170px;top:10px;width:120px;height:24px"></select>
+        <script>for (let i = 0; i < 40; i++) document.getElementById('long').add(new Option('Row ' + i))</script>
+        </body>
+        """
+    page.go(to: "data:text/html," + html.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)
+    for _ in 0..<100 {
+        try await Task.sleep(for: .milliseconds(50))
+        if !page.view.isLoading { break }
+    }
+    func click(_ x: Double, _ y: Double) {
+        for kind in 0...2 { page.mouse(kind: kind, x: Int(x), y: Int(y), clicks: 1) }
+    }
+    /// A point in each row of the menu that is open in the page: x and y in turn.
+    func rows() async throws -> [Double] {
+        try await page.view.evaluateJavaScript("Array.from(document.querySelectorAll('macxt-option')).flatMap(row => { const box = row.getBoundingClientRect(); return [box.x + 4, box.y + box.height / 2] })") as? [Double] ?? []
+    }
+    func waitForRows(_ count: Int) async throws -> [Double] {
+        var points = try await rows()
+        for _ in 0..<60 where points.count != count * 2 {
+            try await Task.sleep(for: .milliseconds(50))
+            points = try await rows()
+        }
+        return points
+    }
+    func waitForTitle(_ title: String) async throws {
+        for _ in 0..<60 where page.view.title != title { try await Task.sleep(for: .milliseconds(50)) }
+    }
+    click(80, 22)
+    var points = try await waitForRows(4)
+    try #require(points.count == 8)
+    // It is in the picture the machine gets: the row of what is chosen now is dark, the next one white.
+    try await Task.sleep(for: .milliseconds(200))
+    let pixels = try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+    func pixel(_ x: Double, _ y: Double) -> [UInt8] { Array(pixels[(Int(y) * 320 + Int(x)) * 4..<(Int(y) * 320 + Int(x)) * 4 + 3]) }
+    #expect(pixel(points[0], points[1])[0] < 128)
+    #expect(pixel(points[2], points[3]) == [255, 255, 255])
+    // A click on a row chooses it and closes the menu.
+    click(points[6], points[7])
+    try await waitForTitle("chose be")
+    #expect(page.view.title == "chose be")
+    #expect(try await waitForRows(0).isEmpty)
+    // A row that cannot be chosen is not.
+    click(80, 22)
+    points = try await waitForRows(4)
+    try #require(points.count == 8)
+    click(points[4], points[5])
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(page.view.title == "chose be")
+    // The up arrow goes to the row before, past the one that cannot be chosen; Escape closes the menu.
+    page.key(down: true, set: 1, character: 0xAD, flags: 0)
+    try await waitForTitle("chose ar")
+    #expect(page.view.title == "chose ar")
+    page.key(down: true, set: 0, character: 27, flags: 0)
+    #expect(try await waitForRows(0).isEmpty)
+    // A menu longer than its room: the machine's scroller scrolls it, and it stays open.
+    click(230, 22)
+    try #require(try await waitForRows(40).count == 80)
+    let metrics = try #require(await withCheckedContinuation { continuation in page.scrollMetrics { continuation.resume(returning: $0) } })
+    #expect(metrics.top == 0 && metrics.height > metrics.view && metrics.view < 240)
+    page.scroll(kind: 1, value: 1)
+    var top = 0
+    for _ in 0..<60 where top == 0 {
+        try await Task.sleep(for: .milliseconds(50))
+        top = await withCheckedContinuation { continuation in page.scrollMetrics { continuation.resume(returning: $0?.top ?? 0) } }
+    }
+    #expect(top > 0)
+    #expect(try await rows().count == 80)
+}
+
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_GITHUB_CHECK"] != nil))
 func webGitHubMenuCheck() async throws {
     let page = WebPage(width: 800, height: 600)
