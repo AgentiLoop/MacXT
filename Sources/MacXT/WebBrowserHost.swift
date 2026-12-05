@@ -598,6 +598,12 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
     @MainActor private var lastInput = Date.distantPast
     @MainActor private var lastLarge = Date.distantPast
     private static let large = 8192
+    // While the scroller's knob is dragged the machine gets, after each picture, as long
+    // again as the picture took it (0.2 seconds at most) before the next one: its one
+    // processor has the network, the drawing and the knob to do.
+    @MainActor private var lastKnob = Date.distantPast
+    @MainActor private var sent = Date.distantPast
+    @MainActor private var notBefore = Date.distantPast
 
     init() {}
 
@@ -696,6 +702,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
     @MainActor private func frame() {
         guard let page, !inFlight, !taking else { return }
         let now = Date()
+        if now < notBefore, now.timeIntervalSince(lastKnob) < 0.3 { return }
         // A page that has not changed for a second is looked at ten times a second.
         if quietFrames > 60, quietFrames % 6 != 0 { quietFrames += 1; return }
         // A large picture held back is not looked for again before it may go.
@@ -721,14 +728,21 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
                 }
                 self.encoder = encoder
                 self.shownTop = metrics?.top
+                // The scroller's place goes with the picture it belongs to, in one piece.
+                var place: [UInt8] = []
                 if let metrics, [metrics.top, metrics.height, metrics.view] != self.toldMetrics {
                     self.toldMetrics = [metrics.top, metrics.height, metrics.view]
-                    self.transmit("v", self.toldMetrics.flatMap { value in (0..<4).map { UInt8(truncatingIfNeeded: value >> (24 - $0 * 8)) } })
+                    place = [UInt8(ascii: "v")] + self.toldMetrics.flatMap { value in (0..<4).map { UInt8(truncatingIfNeeded: value >> (24 - $0 * 8)) } }
                 }
-                guard !update.isEmpty else { self.quietFrames += 1; return }
+                guard !update.isEmpty else {
+                    if !place.isEmpty { self.send?(Data(place)) }
+                    self.quietFrames += 1
+                    return
+                }
                 self.quietFrames = 0
                 self.inFlight = true
-                self.send?(Data(update))
+                self.sent = Date()
+                self.send?(Data(place + update))
             }
         }
     }
@@ -736,6 +750,8 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
     @MainActor private func handle(_ message: [UInt8]) {
         if message[0] == UInt8(ascii: "A") {
             inFlight = false
+            let now = Date()
+            notBefore = now.addingTimeInterval(min(now.timeIntervalSince(sent), 0.2))
             return
         }
         quietFrames = 0
@@ -761,7 +777,9 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             pointer = (Self.word(message, 2), Self.word(message, 4))
             page?.mouse(kind: Int(message[1]), x: pointer.x, y: pointer.y, clicks: Int(message[6]))
         case UInt8(ascii: "W"): page?.scroll(dx: Self.signed(message, 1), dy: Self.signed(message, 3), x: pointer.x, y: pointer.y)
-        case UInt8(ascii: "V"): page?.scroll(kind: Int(message[1]), value: message[1] == 2 ? Self.word(message, 2) : Self.signed(message, 2))
+        case UInt8(ascii: "V"):
+            if message[1] == 2 { lastKnob = Date() }
+            page?.scroll(kind: Int(message[1]), value: message[1] == 2 ? Self.word(message, 2) : Self.signed(message, 2))
         case UInt8(ascii: "K"): page?.key(down: message[1] != 0, set: Int(message[2]), character: Self.word(message, 3), flags: Self.word(message, 5))
         case UInt8(ascii: "P"):
             let name = Self.word(message, 1)

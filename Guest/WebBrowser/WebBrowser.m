@@ -38,7 +38,7 @@
 - initFrame:(const NXRect *)frameRect browser:aBrowser;
 @end
 
-Scroller : Scroller
+@interface BrowserScroller : Scroller
 {
     BOOL tracking;
 }
@@ -59,17 +59,15 @@ Scroller : Scroller
 
 @end
 
-@interface Browser
-
 @interface Browser : Object
 {
     id window, pageView, addressField, statusField;
     id backButton, forwardButton, reloadButton, upButton, downButton, scroller;
     int sock;
-    BOOL drawing;               /* a picture is arriving: the window is not flushed until its end */
+    BOOL drawing;               /* a picture is arriving */
+    BOOL stale;                 /* something beside the picture was drawn and is not flushed yet */
     BOOL color;
     int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
-    BOOL deep;                  /* eight bits a color component (NeXTdimension) */
     int pageWidth, pageHeight;
     unsigned char *input;
     int inputLength, inputCapacity;
@@ -178,6 +176,7 @@ static void socketReady(int fd, void *userData)
 - status:(const char *)text
 {
     [statusField setStringValue:text];
+    stale = YES;
     return self;
 }
 
@@ -210,7 +209,8 @@ static void socketReady(int fd, void *userData)
     m[0] = letter;
     word(m + 1, pageWidth);
     word(m + 3, pageHeight);
-    m[5] = deep ? 24 : color ? 12 : 2;
+    /* Twelve-bit color on a deeper screen too: half the bytes of 32 bits a pixel. */
+    m[5] = color ? 12 : 2;
     return [self sendBytes:m length:letter == 'H' ? 6 : 5];
 }
 
@@ -351,22 +351,16 @@ static void socketReady(int fd, void *userData)
     return self;
 }
 
-/* A picture begins: nothing of it reaches the screen before all of it has arrived. */
+/* Track frame completion without stopping the scroller from flushing its knob. */
 - beginPicture
 {
-    if (!drawing) {
-        [window disableFlushWindow];
-        drawing = YES;
-    }
+    drawing = YES;
     return self;
 }
 
 - endPicture
 {
-    if (drawing) {
-        [window reenableFlushWindow];
-        drawing = NO;
-    }
+    drawing = NO;
     return self;
 }
 
@@ -393,6 +387,7 @@ static void socketReady(int fd, void *userData)
 {
     /* The pointer owns the knob while tracking; host positions arrive later. */
     if ([scroller isTracking]) return self;
+    stale = YES;
     if (height > view && view > 0) {
         [scroller setEnabled:YES];
         [scroller setFloatValue:(float)top / (height - view) :(float)view / height];
@@ -406,8 +401,8 @@ static void socketReady(int fd, void *userData)
 - drawRectX:(int)x y:(int)y width:(int)width height:(int)height packed:(int)packed
        data:(const unsigned char *)data length:(int)length
 {
-    int pixelBytes = deep ? 4 : 2, rowBytes = color ? width * pixelBytes : (width + 3) / 4;
-    int unit = !color ? 1 : packed == 2 ? 4 * pixelBytes : pixelBytes, need = rowBytes * height;
+    int rowBytes = color ? width * 2 : (width + 3) / 4;
+    int unit = !color ? 1 : packed == 2 ? 8 : 2, need = rowBytes * height;
     const unsigned char *planes[5];
     NXRect rect;
 
@@ -455,9 +450,7 @@ static void socketReady(int fd, void *userData)
     planes[1] = planes[2] = planes[3] = planes[4] = 0;
     NXSetRect(&rect, x, pageHeight - y - height, width, height);
     [pageView lockFocus];
-    if (deep)
-        NXDrawBitmap(&rect, width, height, 8, 4, 32, rowBytes, NO, YES, NX_RGBColorSpace, planes);
-    else if (color)
+    if (color)
         NXDrawBitmap(&rect, width, height, 4, 4, 16, rowBytes, NO, YES, NX_RGBColorSpace, planes);
     else
         NXDrawBitmap(&rect, width, height, 2, 1, 2, rowBytes, NO, NO, NX_OneIsWhiteColorSpace, planes);
@@ -544,6 +537,7 @@ static void socketReady(int fd, void *userData)
         [self endPicture];
         [window flushWindow];
         NXPing();
+        stale = NO;
         [self sendLetter:'A'];
         return 1;
     case 't': case 'u': case 's':
@@ -557,17 +551,20 @@ static void socketReady(int fd, void *userData)
             bcopy(m + 3, text, count);
             text[count] = 0;
             [self text:m[0] :text];
+            stale = YES;
         }
         return 3 + length;
     case 'p':
         if (n < 2) return 0;
         loading = m[1] < 100;
         [reloadButton setTitle:loading ? "Stop" : "Reload"];
+        stale = YES;
         return 2;
     case 'n':
         if (n < 3) return 0;
         [backButton setEnabled:m[1] != 0];
         [forwardButton setEnabled:m[2] != 0];
+        stale = YES;
         return 3;
     case 'f':
         /* After this message is out of the way: the panel runs its own event loop. */
@@ -601,7 +598,10 @@ static void socketReady(int fd, void *userData)
         inputCapacity += 65536;
         input = (unsigned char *)(input ? realloc(input, inputCapacity) : malloc(inputCapacity));
     }
-    count = read(sock, input + inputLength, inputCapacity - inputLength);
+    /* While the scroller's knob is dragged, a little at a time: the knob moves between the readings. */
+    count = inputCapacity - inputLength;
+    if ([scroller isTracking] && count > 8192) count = 8192;
+    count = read(sock, input + inputLength, count);
     if (count <= 0) {
         if (count < 0 && errno == EINTR) return self;
         DPSRemoveFD(sock);
@@ -641,9 +641,10 @@ static void socketReady(int fd, void *userData)
         bcopy(input + used, input, inputLength - used);
         inputLength -= used;
     }
-    if (!drawing) {
+    /* A picture is flushed where it ends; this is for what else was drawn. */
+    if (stale && !drawing) {
         [window flushWindow];
-        NXPing();
+        stale = NO;
     }
     return self;
 }
@@ -764,7 +765,6 @@ static void socketReady(int fd, void *userData)
     file = -1;
     smoothing = 100;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
-    deep = color && NXBPSFromDepth(screen->depth) >= 8;
     [self makeMenu];
     window = [[Window alloc] initContent:&content style:NX_RESIZEBARSTYLE backing:NX_BUFFERED
                               buttonMask:NX_CLOSEBUTTONMASK | NX_MINIATURIZEBUTTONMASK defer:NO];
