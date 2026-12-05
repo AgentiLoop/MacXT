@@ -75,9 +75,8 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
 
 // DSP-to-memory DMA in 2-byte mode: the program sends three words, DMA packs their low
 // 16 bits into memory, and the channel completes with its interrupt.
-@Test func dspDMAToMemory() throws {
-    var bus = try NeXTBus(rom: dspROM(), model: .m68040)
-    try bus.writeLong(.max, at: 0x0200_7800)
+@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
+func dspDMAToMemory(speed: MachineSpeed, board: MachineType) throws {
     let program: [UInt32] = [
         0x56F400, 0x001234, // move #$001234,a
         0x0AA981, 0x000002, // jclr #1,x:$ffe9,$2
@@ -85,13 +84,31 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
         0x200032,           // asl a (next word doubled)
         0x0C0002,           // jmp $2
     ]
-    try bootDSP(program, on: &bus)
     let buffer = NeXTBus.ramBase + 0x1000
-    try bus.writeLong(buffer, at: 0x0200_40D0)      // next
-    try bus.writeLong(buffer + 6, at: 0x0200_40D4)  // limit
-    try bus.writeLong(0x0001_0000, at: 0x0200_00D0) // enable
-    try bus.writeByte(0x41, at: 0x0200_8000)        // 2-byte DMA, RREQ
-    try bus.advance(instructions: 2000)
+    func preparedBus(speed: MachineSpeed) throws -> NeXTBus {
+        var bus = try NeXTBus(rom: dspROM(), model: .m68040, machine: board, speed: speed)
+        try bus.writeLong(.max, at: 0x0200_7800)
+        try bootDSP(program, on: &bus)
+        try bus.writeLong(buffer, at: 0x0200_40D0)      // next
+        try bus.writeLong(buffer + 6, at: 0x0200_40D4)  // limit
+        try bus.writeLong(0x0001_0000, at: 0x0200_00D0) // enable
+        try bus.writeByte(0x41, at: 0x0200_8000)        // 2-byte DMA, RREQ
+        return bus
+    }
+    var bus = try preparedBus(speed: speed)
+    var reference = try preparedBus(speed: .normal)
+    // Four microseconds is exactly 25 baseline instructions, with no rounding.
+    // Compare batched accelerated execution against individual normal-speed ticks
+    // throughout the transfer, not just the completed buffer after a long wait.
+    for _ in 0..<80 {
+        for _ in 0..<25 { try reference.tick() }
+        try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 4, speed: speed))
+        for address: UInt32 in [0x0200_40D0, 0x0200_00D0, 0x0200_7000, 0x0200_8000, buffer] {
+            #expect(try bus.readLong(at: address) == reference.readLong(at: address))
+        }
+        #expect(try bus.readWord(at: buffer + 4) == reference.readWord(at: buffer + 4))
+        #expect(bus.interruptLevel == reference.interruptLevel)
+    }
     #expect(try bus.readLong(at: buffer) == 0x1234_2468)
     #expect(try bus.readWord(at: buffer + 4) == 0x48D0)
     #expect(try bus.readLong(at: 0x0200_00D0) & 0x0900_0000 == 0x0800_0000) // complete, disabled
