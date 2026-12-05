@@ -1,13 +1,13 @@
 {
-  "originHash" : "bcbcdfb13cadb18a2cecae5dceca13878147b34478cbda96c625f63c6a8fdfd6",
+  "originHash" : "1f53fd5af438e1bc174cb478a15440b8625ed0d8e9bd298f623692ca2c6284cd",
   "pins" : [
     {
       "identity" : "i860",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/I860.git",
       "state" : {
-        "revision" : "583f24aca51241ce35b785256000293f399075d4",
-        "version" : "1.0.0"
+        "revision" : "b59f0f55d5be53432c4877b3afd84116111ce73a",
+        "version" : "1.0.1"
       }
     },
     {
