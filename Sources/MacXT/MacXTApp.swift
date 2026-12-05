@@ -199,6 +199,9 @@ final class EmulatorSession: ObservableObject {
     /// MacXT" once the guest has powered itself down, otherwise what halted it or kept it
     /// from starting.
     @Published private(set) var notice: String?
+    /// True while the window has the mouse captured: the toolbar then says at its right
+    /// end how to get it back.
+    @Published private(set) var mouseCaptured = false
     /// True once a machine was started: Pause and Reset have one to act on.
     @Published private(set) var hasMachine = false
     private static let poweredDown = String(describing: RTCSerial.Unsupported.powerDown)
@@ -327,6 +330,7 @@ final class EmulatorSession: ObservableObject {
 
     func attach(_ view: GuestView) {
         view.onInput = { [weak self] input in self?.emulator?.send(input) }
+        view.onCaptureChange = { [weak self] captured in self?.mouseCaptured = captured }
         // Told while the window is laid out, so the menu hears of it afterwards.
         view.onScaleChange = { [weak self] scale in
             DispatchQueue.main.async { if self?.windowScale != scale { self?.windowScale = scale } }
@@ -788,10 +792,17 @@ struct EmulatorView: View {
                 }
                 .controlSize(.small)
             }
-            if let notice = session.notice {
+            if session.notice != nil || session.mouseCaptured {
                 ToolbarItem { Spacer() }
+            }
+            if let notice = session.notice {
                 ToolbarItem {
                     Text(notice).font(.callout).lineLimit(1).help(notice)
+                }
+            }
+            if session.mouseCaptured {
+                ToolbarItem {
+                    Text("(esc)ape key exits mouse").font(.callout).lineLimit(1)
                 }
             }
         }

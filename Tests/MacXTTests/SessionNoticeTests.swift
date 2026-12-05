@@ -139,3 +139,16 @@ private func temporaryFile(_ data: Data) throws -> URL {
     session.start()
     #expect(session.hasMachine && !session.hasNetwork)
 }
+
+/// The toolbar's "(esc)ape key exits mouse" is shown while the session says the mouse is
+/// captured, which it hears from the view.
+@MainActor @Test func sessionKnowsWhileTheMouseIsCaptured() {
+    let session = EmulatorSession()
+    let view = GuestView(frame: .zero, device: nil)
+    #expect(!session.mouseCaptured)
+    session.attach(view)
+    view.onCaptureChange?(true)
+    #expect(session.mouseCaptured)
+    view.onCaptureChange?(false)
+    #expect(!session.mouseCaptured)
+}
