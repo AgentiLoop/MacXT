@@ -183,6 +183,9 @@ Speed** holds it to the speed of a 25 MHz machine.
 
 ## Not there yet
 
+- **Known bug:** MacXT can stop working after the machine has sat idle for hours. The
+  cause is not known yet. Until it is fixed, shut the system down when you are done
+  rather than leaving it running.
 - A blank hard disk needs a boot command typed at the ROM monitor, as in the two
   installations above.
 - There is no sound input.

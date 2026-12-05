@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacXT user guide</title>
+<meta name="description" content="How to use MacXT, the NeXT emulator for the Mac: what you need, starting a machine, installing NeXTSTEP 3.3 and OPENSTEP 4.2, and what each menu does.">
+<link rel="canonical" href="https://macxt.xcf.ai/guide">
+<link rel="icon" href="/icon.png" type="image/png">
+<meta property="og:title" content="MacXT user guide">
+<meta property="og:description" content="What you need, starting a machine, installing NeXTSTEP 3.3 and OPENSTEP 4.2, and what each menu does.">
+<meta property="og:url" content="https://macxt.xcf.ai/guide">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="MacXT">
+<meta property="og:image" content="https://macxt.xcf.ai/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{color-scheme:dark;--bg:#10121b;--panel:#1b1f2d;--text:#f4f4fa;--muted:#b5bdcf;--accent:#a9caff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 system-ui,-apple-system,BlinkMacSystemFont,sans-serif}a{color:var(--accent);text-underline-offset:4px}a:focus-visible{outline:3px solid #ffda69;outline-offset:5px}.wrap{max-width:1100px;margin:auto;padding:0 28px}.rainbow{height:7px;background:linear-gradient(90deg,#f34b62 0 20%,#ff9b45 20% 40%,#ffe568 40% 60%,#5fce93 60% 80%,#5c9eff 80%)}header{display:flex;justify-content:space-between;align-items:center;padding:24px 0;gap:20px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:12px;font-weight:750;color:var(--text);text-decoration:none}.brand img{width:44px;height:44px}header nav{display:flex;flex-wrap:wrap;gap:24px;font-size:15px}header nav a{text-decoration:none}.eyebrow{color:#ffda69;font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}.guide{max-width:780px;padding:40px 0 56px;color:#d9deea}h1{font-size:clamp(36px,5vw,54px);line-height:1.06;letter-spacing:-.045em;margin:14px 0 20px;color:var(--text)}h2{font-size:26px;line-height:1.2;letter-spacing:-.025em;margin:52px 0 14px;color:var(--text);scroll-margin-top:16px}strong{color:var(--text)}.guide li{margin:6px 0}.toc{columns:2;column-gap:36px;margin:26px 0 0;padding:18px 22px;border:1px solid #30364b;border-radius:14px;background:var(--panel);font-size:15px}.toc ol{margin:0;padding-left:24px}.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}.tablewrap{overflow-x:auto;margin:18px 0}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;vertical-align:top;padding:10px 14px;border:1px solid #30364b}th{background:var(--panel);color:var(--text)}code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#242a3c;padding:2px 6px;border-radius:5px;color:var(--text);overflow-wrap:anywhere}pre{background:var(--panel);border:1px solid #30364b;border-radius:10px;padding:14px 18px;overflow-x:auto}pre code{background:none;padding:0}footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 24px;padding:22px 0 40px;color:var(--muted);font-size:13px;border-top:1px solid #30364b}footer a{text-decoration:none}footer a:hover{text-decoration:underline}@media(max-width:800px){.wrap{padding:0 20px}header nav{gap:16px}.toc{columns:1}}
+</style>
+</head>
+<body>
+<div class="rainbow" aria-hidden="true"></div>
+<div class="wrap">
+<header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="https://github.com/AgentiLoop/MacXT/releases/latest">Download</a><a href="https://github.com/AgentiLoop/MacXT">Source</a></nav></header>
+<main class="guide">
+<div class="eyebrow">For MacXT 0.0.4</div>
+<h1>MacXT user guide</h1>
+<p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. How it works inside is in <a href="https://github.com/AgentiLoop/MacXT/blob/main/DEVELOPMENT_DETAILS.md">DEVELOPMENT_DETAILS.md</a>, and the command-line options are in <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a>.</p>
+<nav class="toc" aria-label="Contents"><ol>
+<li><a href="#systems">Supported systems</a></li>
+<li><a href="#need">What you need</a></li>
+<li><a href="#get">Get MacXT</a></li>
+<li><a href="#start">Start a machine</a></li>
+<li><a href="#machines">The machines</a></li>
+<li><a href="#nextstep">Install NeXTSTEP 3.3</a></li>
+<li><a href="#openstep">Install OPENSTEP 4.2</a></li>
+<li><a href="#screen">A 1920 by 1080 screen</a></li>
+<li><a href="#dimension">The NeXTdimension board</a></li>
+<li><a href="#disks">Disks while the machine runs</a></li>
+<li><a href="#sound">Sound</a></li>
+<li><a href="#network">Network</a></li>
+<li><a href="#browser">The web browser</a></li>
+<li><a href="#speed">Speed</a></li>
+<li><a href="#open">Not there yet</a></li>
+<li><a href="#more">More</a></li>
+</ol></nav>
+
+<h2 id="systems">Supported systems</h2>
+<p>MacXT officially supports two systems:</p>
+<div class="tablewrap"><table>
+<tr><th>System</th><th>How it gets onto a hard disk image</th></tr>
+<tr><td><strong>NeXTSTEP 3.3</strong></td><td>From its installation CD image, with the boot floppy disk that came with the CD.</td></tr>
+<tr><td><strong>OPENSTEP 4.2</strong></td><td>From its User CD image, after MacXT's user patch has made a copy of it that boots on the 68k machines.</td></tr>
+</table></div>
+<p>An installed disk of either system starts up to the Workspace on every machine in the table below. That was checked with the 1920 by 1080 screen, and <a href="https://github.com/AgentiLoop/MacXT/blob/main/DEVELOPMENT_DETAILS.md">DEVELOPMENT_DETAILS.md</a> has the results machine by machine.</p>
+
+<h2 id="need">What you need</h2>
+<ul>
+<li>A Mac with macOS 14 or later.</li>
+<li><strong>A NeXT ROM image.</strong> Rev 2.5 v66 for the NeXTcube and the NeXTstation Color, a Rev 3.x ROM for the turbo machines (v74 was tested).</li>
+<li><strong>System media you have the right to use.</strong> For NeXTSTEP 3.3 the installation CD image and its 1.44 MB boot floppy disk image; for OPENSTEP 4.2 the User CD image.</li>
+<li>For a NeXTdimension board, the board's 128 KiB EEPROM image.</li>
+</ul>
+<p>No ROM, operating system or disk image comes with MacXT.</p>
+
+<h2 id="get">Get MacXT</h2>
+<p>Download the signed and notarized <strong>MacXT.app</strong> from <a href="https://github.com/AgentiLoop/MacXT/releases/latest">Releases</a> and move it to Applications, or build it from source. <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a> has both, step by step.</p>
+
+<h2 id="start">Start a machine</h2>
+<ol>
+<li>Open MacXT. The window opens the way you left it and waits.</li>
+<li>Choose the machine from the first menu in the toolbar. A machine whose ROM file was never chosen asks for it once.</li>
+<li>Choose the hard disk image next to it. <strong>The image is written in place</strong>, so work on a copy of anything you want to keep.</li>
+<li>Put a disc or a floppy disk in from the CD-ROM and Floppy menus if you need one.</li>
+<li>Press <strong>Start</strong>. <strong>Pause</strong> and <strong>Reset</strong> are beside it.</li>
+</ol>
+<p>Click the screen to give it the keyboard and capture the mouse. <strong>Escape releases the mouse.</strong> Command keys go to the NeXT system, except Command-Q, and Option is the NeXT Alternate key.</p>
+<p>Shut the system down from its Workspace before you quit. The right end of the toolbar says <strong>Safe to quit MacXT</strong> once it has powered itself off; otherwise it says why the machine halted or could not start.</p>
+
+<h2 id="machines">The machines</h2>
+<div class="tablewrap"><table>
+<tr><th>Machine</th><th>ROM</th><th>Picture</th></tr>
+<tr><td>NeXTcube</td><td>Rev 2.5 v66</td><td>four grays</td></tr>
+<tr><td>NeXTstation Color</td><td>Rev 2.5 v66</td><td>12-bit color</td></tr>
+<tr><td>NeXTcube Turbo</td><td>Rev 3.x (v74 tested)</td><td>four grays</td></tr>
+<tr><td>NeXTstation Turbo Color</td><td>Rev 3.x (v74 tested)</td><td>12-bit color</td></tr>
+<tr><td>NeXTcube with NeXTdimension</td><td>Rev 2.5 v66, and the board's EEPROM</td><td>32-bit color on the board's screen</td></tr>
+</table></div>
+<p><strong>My Machines</strong> in the same menu keeps machines you saved under a name with their ROM, disks, screen size and settings (<strong>Save Current as…</strong>, <strong>Manage Machines…</strong>). <strong>ROM Files</strong> shows and changes the three ROM files.</p>
+
+<h2 id="nextstep">Install NeXTSTEP 3.3</h2>
+<ol>
+<li><strong>Disk &gt; New Blank Hard Disk Image…</strong> makes an empty image, 16 to 2048 MiB. It never replaces an existing file. Answer <strong>Use for Next Start</strong>.</li>
+<li>Put the installation CD image in the CD-ROM drive (<strong>Disk &gt; Insert CD-ROM Image…</strong>) and the boot floppy disk image in the floppy drive (<strong>Disk &gt; Insert Floppy Disk Image Write-Protected…</strong>).</li>
+<li>Choose the NeXTcube and press Start. The ROM finds no system on the empty disk and stops at its <code>NeXT&gt;</code> prompt. Type <code>bfd</code> and Return.</li>
+<li>Answer the installer's questions in the console (1 for English, 1 to install on the hard disk, 1 to begin) and press Return when it asks to restart.</li>
+<li>The machine starts from the hard disk into the graphical installer. Choose the packages, click Install, and click Restart when it has finished.</li>
+</ol>
+<p>A turbo machine needs no floppy disk: at <code>NeXT&gt;</code> type <code>bsd(1,0,0)sdmach rootdev=sd1</code>. <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a> has the same steps from the command line, and how far they were checked.</p>
+
+<h2 id="openstep">Install OPENSTEP 4.2: the user patch for 68k booting</h2>
+<p>MacXT has a user patch that makes the OPENSTEP 4.2 User CD boot on the 68k machines. It never changes your CD image: it makes a patched copy.</p>
+<ol>
+<li><strong>Disk &gt; New Blank Hard Disk Image…</strong>, and answer <strong>Use for Next Start</strong>. OPENSTEP's installer must initialize the new disk.</li>
+<li><strong>Disk &gt; Create Bootable OPENSTEP CD Copy…</strong> Choose your OPENSTEP 4.2 User CD image, then where to save the copy; MacXT suggests the image's name with <code>-m68k-boot.iso</code>. Answer <strong>Insert Copy</strong> to put it in the CD-ROM drive.</li>
+<li>Choose a turbo machine and press Start. At the ROM's <code>NeXT&gt;</code> prompt type
+<pre><code>bsd(1,0,0)sdmach rootdev=sd1</code></pre>
+and Return. That starts OPENSTEP from the patched CD; install onto the hard disk from there.</li>
+</ol>
+<p>What the patch does: the copy gets a NeXT disk label at its very start, made from the backup label that is already on the CD, which names the CD's m68k boot loader and the kernel <code>sdmach</code>. Only the first 7,680 bytes of the copy differ from your image.</p>
+<p>The patch takes one image only, the OPENSTEP 4.2 User CD of 512,180,224 bytes with that backup label and that boot loader. Anything else is refused with "Unsupported CD image" and no file is written. It does not replace an existing file either.</p>
+
+<h2 id="screen">A 1920 by 1080 screen</h2>
+<p><strong>Machine &gt; Screen Size &gt; 1920 × 1080</strong> gives the next machine started a 1920 by 1080 screen instead of NeXT's 1120 by 832, under NeXTSTEP 3.3 and OPENSTEP 4.2. Neither your disk image nor your ROM file is changed for it.</p>
+<ul>
+<li>It needs a 68040, which all the machines in the table have.</li>
+<li>With a NeXTdimension board the big screen is the board's; the MegaPixel Display beside it keeps 1120 by 832.</li>
+<li>The <strong>Window</strong> menu sets the window's size in percent. 100% is one point of the Mac's display for each pixel of the NeXT screen.</li>
+</ul>
+
+<h2 id="dimension">The NeXTdimension board</h2>
+<p>Choose <strong>NeXTcube with NeXTdimension</strong>; it asks once for the board's EEPROM image. The system finds the board, and the Workspace moves to the board's screen in 32-bit color.</p>
+<p>A cube with the board has two screens and MacXT has one window, so the window follows whichever screen was drawn on last. <strong>Machine &gt; Show Display</strong> pins it to one of them.</p>
+
+<h2 id="disks">Disks while the machine runs</h2>
+<ul>
+<li><strong>Insert CD-ROM Image…</strong> puts an image in the CD-ROM drive, <strong>Use CD-ROM Drive</strong> the disc in one of the Mac's own drives, and <strong>Eject CD-ROM</strong> takes it out.</li>
+<li><strong>Insert Floppy Disk Image…</strong> puts in a floppy disk the system can write to, <strong>Insert Floppy Disk Image Write-Protected…</strong> one it cannot. <strong>New Blank Floppy Disk</strong> makes an empty one of 720 KB, 1.44 MB or 2.88 MB. <strong>Eject Floppy Disk</strong> takes the disk out.</li>
+<li>Ejecting a disk in the Workspace empties the drive in MacXT too.</li>
+<li><strong>Machine &gt; CD-ROM Drive</strong> leaves the drive out of the next machine started. NeXTSTEP waits about 15 seconds for an empty drive while it starts up.</li>
+</ul>
+
+<h2 id="sound">Sound</h2>
+<p>What the system plays is heard on the Mac; <strong>Machine &gt; Sound</strong> turns it off. There is no sound input.</p>
+<p><strong>Machine &gt; ATC Sound Fix</strong> is on unless you turn it off. Some sounds that NeXT shipped, those of the DarkForest demo among them, are silent on NeXT's own decoder, and with the fix they play. <a href="https://github.com/AgentiLoop/MacXT/blob/main/DSP_EMULATION.md">DSP_EMULATION.md</a> has the details.</p>
+
+<h2 id="network">Network</h2>
+<p>The machine is on a private network whose gateway is the Mac, and through it reaches whatever the Mac reaches. NeXTSTEP 3.3 with its factory settings configures itself on it. Nothing outside can connect to the machine.</p>
+<ul>
+<li><strong>Machine &gt; Network</strong> leaves the Ethernet connector empty when it is off.</li>
+<li><strong>Machine &gt; Network Speed</strong> makes the link 100 Mb, 1 Gb or 2.5 Gb instead of the 10 Mb of the real boards, for the next machine started.</li>
+</ul>
+<p><a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a> has the addresses and what the speeds measured.</p>
+
+<h2 id="browser">The web browser</h2>
+<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a floppy disk in the drive that holds <strong>WebBrowser.app</strong> for NeXTSTEP. Start it from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
+<p>Type an address, or words to search for, and press Return. Click, drag and type in the page as in any window. A file that a page downloads is saved in <code>Downloads</code> in your home folder on the NeXT side.</p>
+
+<h2 id="speed">Speed</h2>
+<p>The machine runs as fast as the Mac lets it while it has work to do. <strong>Machine &gt; Real Speed</strong> holds it to the speed of a 25 MHz machine.</p>
+
+<h2 id="open">Not there yet</h2>
+<ul>
+<li><strong>Known bug:</strong> MacXT can stop working after the machine has sat idle for hours. The cause is not known yet. Until it is fixed, shut the system down when you are done rather than leaving it running.</li>
+<li>A blank hard disk needs a boot command typed at the ROM monitor, as in the two installations above.</li>
+<li>There is no sound input.</li>
+<li>On the NeXTdimension board: no video in or out, no JPEG, and one board only.</li>
+</ul>
+
+<h2 id="more">More</h2>
+<ul>
+<li><a href="https://github.com/AgentiLoop/MacXT/blob/main/README.md">README.md</a>: what MacXT is, in short, with the credits and the license.</li>
+<li><a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a>: getting and building MacXT, every option, the network and the web browser in full.</li>
+<li><a href="https://github.com/AgentiLoop/MacXT/blob/main/DSP_EMULATION.md">DSP_EMULATION.md</a>: the DSP and the ATC Sound Fix.</li>
+<li><a href="https://github.com/AgentiLoop/MacXT/blob/main/DEVELOPMENT_DETAILS.md">DEVELOPMENT_DETAILS.md</a>: how each part works and what was measured, including how the 1920 by 1080 screen came about.</li>
+</ul>
+</main>
+<footer><span>Created by Todd Bruss · Created using <a href="https://agentiloop.ai">AgentiLoop.ai</a></span><span><a href="/">MacXT home</a> · <a href="https://github.com/AgentiLoop/MacXT/issues">Report an issue</a> · <a href="https://github.com/AgentiLoop/MacXT/blob/main/NOTICE">Credits</a> · <a href="https://github.com/AgentiLoop/MacXT/blob/main/LICENSE">GPL v2 or later</a></span></footer>
+</div>
+</body>
+</html>
