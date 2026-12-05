@@ -361,7 +361,7 @@ for the full text.
 The CPU cores are two separate Swift packages, fetched by Swift Package Manager:
 
 - [M68K](https://github.com/AgentiLoop/M68K): the Motorola 68000, 68020, 68030 and
-  68040 (MIT).
+  68040 (MIT) by Todd Bruss.
 - [I860](https://github.com/AgentiLoop/I860): the Intel i860 XR of the NeXTdimension
   board (GPL version 2 or later).
 
