@@ -325,3 +325,55 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     print("WEB SMOOTHING gray pixels at 100, 50, 0 percent: \(counts)")
     #expect(counts[0] > 100 && counts[1] < counts[0] && counts[2] * 10 < counts[0])
 }
+
+@MainActor @Test func webOffscreenMenuAnimatesAndRenders() async throws {
+    guard !NSScreen.screens.isEmpty else { return }
+    let page = WebPage(width: 320, height: 200)
+    defer { page.close() }
+    let html = """
+        <body style="margin:0;background:white">
+        <button style="width:100px;height:50px" onclick="requestAnimationFrame(()=>{document.querySelector('div').style.display='block';document.title='opened'})">Menu</button>
+        <div style="display:none;position:absolute;left:0;top:60px;width:320px;height:140px;background:#00ff00"></div>
+        </body>
+        """
+    page.go(to: "data:text/html," + html.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)
+    for _ in 0..<100 {
+        try await Task.sleep(for: .milliseconds(50))
+        if !page.view.isLoading { break }
+    }
+    #expect(try await page.view.evaluateJavaScript("document.visibilityState") as? String == "visible")
+    page.mouse(kind: 1, x: 50, y: 25, clicks: 1)
+    page.mouse(kind: 2, x: 50, y: 25, clicks: 1)
+    for _ in 0..<100 where page.view.title != "opened" { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(page.view.title == "opened")
+    let pixels = try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+    let center = (130 * 320 + 160) * 4
+    #expect(Array(pixels[center..<center + 3]) == [0, 255, 0])
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_GITHUB_CHECK"] != nil))
+func webGitHubMenuCheck() async throws {
+    let page = WebPage(width: 800, height: 600)
+    defer { page.close() }
+    page.go(to: "https://github.com")
+    for _ in 0..<100 {
+        try await Task.sleep(for: .milliseconds(200))
+        if !page.view.isLoading, page.view.url?.host == "github.com" { break }
+    }
+    try await Task.sleep(for: .seconds(3))
+    let selector = "document.querySelector('[aria-label=\"Toggle navigation\"]')"
+    let point = try #require(try await page.view.evaluateJavaScript("(()=>{const r=\(selector).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()") as? [Double])
+    for expanded in ["true", "false"] {
+        page.mouse(kind: 0, x: Int(point[0]), y: Int(point[1]), clicks: 1)
+        page.mouse(kind: 1, x: Int(point[0]), y: Int(point[1]), clicks: 1)
+        page.mouse(kind: 2, x: Int(point[0]), y: Int(point[1]), clicks: 1)
+        try await Task.sleep(for: .seconds(2))
+        #expect(try await page.view.evaluateJavaScript("\(selector).getAttribute('aria-expanded')") as? String == expanded)
+        let pixels = try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 800, pixelsHigh: 600, bitsPerSample: 8,
+                                                  samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 3200, bitsPerPixel: 32))
+        pixels.withUnsafeBytes { bytes in bitmap.bitmapData!.update(from: bytes.baseAddress!.assumingMemoryBound(to: UInt8.self), count: pixels.count) }
+        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/macxt-github-menu-\(expanded).png"))
+        print("GITHUB MENU expanded=\(expanded) snapshot=/tmp/macxt-github-menu-\(expanded).png")
+    }
+}
