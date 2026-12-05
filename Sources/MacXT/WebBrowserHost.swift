@@ -266,6 +266,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         override var canBecomeMain: Bool { false }
         override var isKeyWindow: Bool { true }
         override var isMainWindow: Bool { true }
+        override var occlusionState: NSWindow.OcclusionState { .visible }
     }
 
     private let window: NSWindow
