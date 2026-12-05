@@ -54,7 +54,7 @@ enum DiskImageTools {
             label[offset..<offset + 4].reduce(0) { ($0 << 8) | UInt32($1) }
         }
         guard label.prefix(4) == Data("dlV3".utf8), word(4) == 4,
-              label[12..<36] == Data("OPENSTEP_4.2".utf8) + Data(repeating: 0, count: 13),
+              label[12..<36] == Data("OPENSTEP_4.2".utf8) + Data(repeating: 0, count: 12),
               word(0x5c) == 2048, word(0x7c) == 0x10, word(0x80) == 0x30,
               label[0x84..<0x94] == Data("mach_kernel".utf8) + Data(repeating: 0, count: 5) else {
             throw ImageError.unsupported
