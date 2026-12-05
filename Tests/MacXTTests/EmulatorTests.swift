@@ -70,8 +70,8 @@ private func fillROM() -> Data {
     return rom
 }
 
-@Test(arguments: [false, true]) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool) throws {
-    let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040))
+@Test(arguments: [false, true], MachineSpeed.allCases) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool, speed: MachineSpeed) throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040, speed: speed))
     emulator.limitsSpeed = realSpeed
     // With the limits as the window app has them: a slow host must not cut a fill short,
     // and neither must the time a fill takes.
