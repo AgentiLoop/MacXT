@@ -49,8 +49,11 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
 }
 
 // Programmed I/O through the bus, with HREQ as the level 3 interrupt (level 4 with SCR2 bit $40).
-@Test(arguments: [CPUModel.m68030, .m68040]) func dspRunsOnTheBus(model: CPUModel) throws {
-    var bus = try NeXTBus(rom: dspROM(), model: model)
+@Test(arguments: [CPUModel.m68030, .m68040], MachineSpeed.allCases)
+func dspRunsOnTheBus(model: CPUModel, speed: MachineSpeed) throws {
+    var bus = try NeXTBus(rom: dspROM(), model: model, speed: speed)
+    // The DSP gets the same 32 microseconds for each reply, independent of CPU speed.
+    let replyBudget = NeXTBus.instructions(forMicroseconds: 32, speed: speed)
     try bus.writeLong(.max, at: 0x0200_7800)
     try bootDSP(echoProgram, on: &bus)
     try bus.writeByte(0x01, at: 0x0200_8000) // RREQ: interrupt when a word is ready
@@ -59,7 +62,7 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
             try bus.writeByte(UInt8(truncatingIfNeeded: word >> UInt32(shift)), at: 0x0200_8005 + UInt32(i))
         }
         #expect(bus.interruptLevel == 0)
-        try bus.advance(instructions: 200)
+        try bus.advance(instructions: replyBudget)
         #expect(bus.interruptLevel == 3)
         #expect(try bus.readByte(at: 0x0200_8002) & 0x81 == 0x81)
         let back = try bus.readLong(at: 0x0200_8004) & 0xFF_FFFF
@@ -69,8 +72,10 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
     try bus.writeByte(0x40, at: 0x0200_D003)
     if model == .m68040 { try bus.writeByte(0x20, at: 0x020C_000C) } // BMAP HREQ enable
     for (i, byte) in [UInt8(0), 0, 1].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
-    try bus.advance(instructions: 200)
+    try bus.advance(instructions: replyBudget)
     #expect(bus.interruptLevel == 4)
+    #expect(try bus.readLong(at: 0x0200_8004) & 0xFF_FFFF == 2)
+    #expect(bus.interruptLevel == 0)
 }
 
 // DSP-to-memory DMA in 2-byte mode: the program sends three words, DMA packs their low
