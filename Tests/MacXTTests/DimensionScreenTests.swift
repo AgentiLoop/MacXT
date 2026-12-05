@@ -144,8 +144,12 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     var image = Data(repeating: 0x4E, count: 4096)
     image.replaceSubrange(0x67C..<0x67C + registration.count, with: registration)
     image.replaceSubrange(0x900..<0x908, with: registration.prefix(8)) // the two sizes without what follows
+    // OPENSTEP 4.2's driver: ...; CLR.L -(SP); MOVEA.W D2,A1; MOVE.L A1,-(SP); MOVE.L A2,-(SP)
+    let openStep: [UInt8] = registration.prefix(10) + [0x32, 0x42, 0x2F, 0x09, 0x2F, 0x0A]
+    image.replaceSubrange(0xA00..<0xA00 + openStep.count, with: openStep)
     var expected = image
     expected.replaceSubrange(0x67C..<0x684, with: [0x48, 0x78, 0x04, 0x38, 0x48, 0x78, 0x07, 0x80])
+    expected.replaceSubrange(0xA00..<0xA08, with: [0x48, 0x78, 0x04, 0x38, 0x48, 0x78, 0x07, 0x80])
 
     var data = image
     DimensionBoard.describingScreen(.hd, inDriver: &data)

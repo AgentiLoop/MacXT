@@ -6,8 +6,8 @@ import Foundation
 //
 // 1. The size itself. NeXTSTEP 3.3 takes a turbo board's screen size from the display
 //    counts of the turbo memory controller, the low 12 bits of the timing registers
-//    $02200088 (width in units of four pixels) and $0220008C (height). `TMC.screen`
-//    answers there (TMC.swift). The non-turbo boards have no such registers: their
+//    $02200088 (width in units of four pixels) and $0220008C (height), and so does
+//    OPENSTEP 4.2. `TMC.screen` answers there (TMC.swift). The non-turbo boards have no such registers: their
 //    kernel has 1120 by 832 built in, in the instructions that describe the screen.
 //    `extendKernelVideoMemory` changes those while the kernel is being loaded.
 // 2. The ROM describes the display itself, with built-in sizes. `describingScreen`
@@ -202,6 +202,20 @@ extension NeXTBus {
     ///   the picture's $1D4000 bytes (three times) and, worked out from 78 rows, the
     ///   bytes after it, in place of which a `MOVE.L` of this screen's is put.
     ///
+    /// OPENSTEP 4.2's kernel has the same things built in, in other instructions (read from
+    /// a memory dump; the functions are at $04089D5A, monochrome, $0408A4F6, color, and
+    /// $0408A642, color on a turbo board):
+    ///
+    /// - a turbo color board's 2 MiB as `MOVEQ #32,D5; SWAP D5; SUB.L 72(A2),D5; MOVE.L
+    ///   D5,84(A2)` ($0408A712), in place of which a `MOVE.L` of what this machine has
+    ///   after the picture is put; a monochrome one's 936 rows as in NeXTSTEP 3.3;
+    /// - the pointer's rows for both kinds of board one after the other: `MOVEQ #70,D5;
+    ///   MOVE.L D5,-8(A6); CMPI.W #313,D6; BNE.S; MOVEQ #72,D5` ($0408A014) and `MOVEQ
+    ///   #70,D7; MOVE.W #313,D5; CMP.W A2,D5; BNE.S; MOVEQ #72,D7` ($0408A1AA);
+    /// - a non-turbo board's description with the registers D2, D1 and D3 (monochrome,
+    ///   $04089D9E) and through A1 (color, $0408A516 on), the bytes after the picture as
+    ///   `MOVEA.W #78,A0; BNE.S; LEA (A0,A0.L*8),A0; MOVE.L A0,D0; ASL.L #8,D0`.
+    ///
     /// `NeXTMachine` calls it regularly while a kernel may be loading.
     mutating func extendKernelVideoMemory() {
         let rowLongs = screen.width / 16
@@ -213,9 +227,17 @@ extension NeXTBus {
             ([0x20, 0x3C, 0x00, 0x00, 0x03, 0xA8, 0x0C, 0x79, 0x01, 0x39], 2,
              Self.longBytes(screen.height + Self.spareRows(turbo: true))),
         ]
+        if color {
+            // OPENSTEP 4.2. MOVEQ #32,D5; SWAP D5; SUB.L 72(A2),D5; MOVE.L D5,84(A2).
+            // Instead: MOVE.L #bytes,84(A2); NOP; NOP.
+            instructions.append(([0x7A, 0x20, 0x48, 0x45, 0x9A, 0xAA, 0x00, 0x48, 0x25, 0x45, 0x00, 0x54], 0,
+                                 [0x25, 0x7C] + Self.longBytes(video.count - Self.rowBytes(screen, color: true) * screen.height)
+                                 + [0x00, 0x54, 0x4E, 0x71, 0x4E, 0x71]))
+        }
         if rowLongs <= 127 {
             // ...#313...; MOVEQ #70,D5; MOVE.L D5,-n(A6)
             instructions.append(([0x01, 0x39, 0x7A, 0x46, 0x2D, 0x45, 0xFF], 3, [UInt8(rowLongs)]))
+            instructions += Self.openStepPointerRows(rowLongs, turbo: true)
         }
         replace(instructions)
     }
@@ -247,11 +269,49 @@ extension NeXTBus {
             ([0x66, 0x0C, 0x22, 0x40, 0x43, 0xF1, 0x0E, 0x00, 0x20, 0x09, 0xE1, 0x80, 0x60, 0x08], 0,
              [0x20, 0x3C] + long(row * Self.spareRows(turbo: false)) + [0x60, 0x0E]),
         ]
+        // OPENSTEP 4.2: the same instructions with other registers.
+        instructions += [
+            // Monochrome. MOVE.L #1120,D2; MOVE.L #1152,D1; MOVE.L #832,D3
+            ([0x24, 0x3C, 0x00, 0x00, 0x04, 0x60, 0x22, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x26, 0x3C, 0x00, 0x00, 0x03, 0x40], 0,
+             [0x24, 0x3C] + long(screen.width) + [0x22, 0x3C] + long(screen.width) + [0x26, 0x3C] + long(screen.height)),
+            // BNE.S; MOVE.L #910,D0; SUB.L D3,D0
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x03, 0x8E, 0x90, 0x83], 4, long(screen.height + Self.spareRows(turbo: false))),
+            // Color. BNE.S; MOVE.L #2304,D0; MOVE.L D0,4(A1)
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x09, 0x00, 0x23, 0x40, 0x00, 0x04], 4, long(row)),
+            // MOVE.L #1120,8(A1)
+            ([0x23, 0x7C, 0x00, 0x00, 0x04, 0x60, 0x00, 0x08], 2, long(screen.width)),
+            // BNE.S; MOVE.L #1152,D0; MOVE.L D0,12(A1)
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x23, 0x40, 0x00, 0x0C], 4, long(screen.width)),
+            // MOVE.L #832,16(A1)
+            ([0x23, 0x7C, 0x00, 0x00, 0x03, 0x40, 0x00, 0x10], 2, long(screen.height)),
+            // BNE.S; MOVE.L #$1D4000,D0; MOVE.L D0,72(A1)
+            ([0x66, 0x06, 0x20, 0x3C, 0x00, 0x1D, 0x40, 0x00, 0x23, 0x40, 0x00, 0x48], 4, shown),
+            // BNE.S; ADDI.L #$1D4000,D0; BRA.S (twice)
+            ([0x66, 0x08, 0x06, 0x80, 0x00, 0x1D, 0x40, 0x00, 0x60, 0x06], 4, shown),
+            // MOVEA.W #78,A0; BNE.S; LEA (A0,A0.L*8),A0; MOVE.L A0,D0; ASL.L #8,D0; BRA.S: 78 times 2304.
+            // Instead: MOVE.L #bytes,D0; BRA.S to where the BRA.S went.
+            ([0x30, 0x7C, 0x00, 0x4E, 0x66, 0x0A, 0x41, 0xF0, 0x8E, 0x00, 0x20, 0x08, 0xE1, 0x80, 0x60, 0x0C], 0,
+             [0x20, 0x3C] + long(row * Self.spareRows(turbo: false)) + [0x60, 0x14]),
+        ]
         if screen.width / 16 <= 127 {
             // BNE.S; MOVEQ #72,D5; MOVE.L D5,-n(A6)
             instructions.append(([0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF], 3, [UInt8(screen.width / 16)]))
+            instructions += Self.openStepPointerRows(screen.width / 16, turbo: false)
         }
         replace(instructions)
+    }
+
+    // OPENSTEP 4.2's two functions that draw the pointer on a monochrome board have the
+    // longs in a row of both kinds of board one after the other: 70 for a turbo board,
+    // then 72 in its place for the others.
+    private static func openStepPointerRows(_ longs: Int, turbo: Bool) -> [(pattern: [UInt8], at: Int, value: [UInt8])] {
+        [
+            // MOVEQ #70,D5; MOVE.L D5,-8(A6); CMPI.W #313,D6; BNE.S; MOVEQ #72,D5; MOVE.L D5,-8(A6)
+            ([0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0x0C, 0x46, 0x01, 0x39, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8],
+             turbo ? 1 : 13, [UInt8(longs)]),
+            // MOVEQ #70,D7; MOVE.W #313,D5; CMP.W A2,D5; BNE.S; MOVEQ #72,D7
+            ([0x7E, 0x46, 0x3A, 0x3C, 0x01, 0x39, 0xBA, 0x4A, 0x66, 0x02, 0x7E, 0x48], turbo ? 1 : 11, [UInt8(longs)]),
+        ]
     }
 
     // Each of them wherever it is in the first 2 MiB of main memory.
@@ -335,20 +395,23 @@ extension DimensionBoard {
 
     /// NeXTSTEP's driver for the board in the Window Server (NeXTdimension.psdrvr/reloc)
     /// registers each board's screen with the size built in: `PEA 832; PEA 1120;
-    /// CLR.L -(SP); MOVE.L D2,-(SP); MOVE.L A2,-(SP)`, the arguments of
-    /// `NXRegisterScreen`. This puts `screen` there in what was read from a disk, if the
-    /// instructions are in it. The Window Server and the i860's kernel take the size
-    /// from that.
+    /// CLR.L -(SP)`, then the slot and the driver, the arguments of `NXRegisterScreen`:
+    /// `MOVE.L D2,-(SP); MOVE.L A2,-(SP)` in NeXTSTEP 3.3's driver and `MOVEA.W D2,A1;
+    /// MOVE.L A1,-(SP); MOVE.L A2,-(SP)` in OPENSTEP 4.2's. This puts `screen` there in
+    /// what was read from a disk, if the instructions are in it. The Window Server and
+    /// the i860's kernel take the size from that.
     static func describingScreen(_ screen: ScreenSize, inDriver data: inout Data) {
-        let registration: [UInt8] = [0x48, 0x78, 0x03, 0x40, 0x48, 0x78, 0x04, 0x60, 0x42, 0xA7, 0x2F, 0x02, 0x2F, 0x0A]
+        let sizes: [UInt8] = [0x48, 0x78, 0x03, 0x40, 0x48, 0x78, 0x04, 0x60, 0x42, 0xA7]
+        let registrations: [[UInt8]] = [sizes + [0x2F, 0x02, 0x2F, 0x0A], sizes + [0x32, 0x42, 0x2F, 0x09, 0x2F, 0x0A]]
         guard screen.width < 0x8000, screen.height < 0x8000 else { return }
         var from = data.startIndex
-        while let range = data.range(of: Data(registration), in: from..<data.endIndex) {
+        while let range = data.range(of: Data(sizes), in: from..<data.endIndex) {
+            from = range.upperBound
+            guard registrations.contains(where: { data[range.lowerBound...].starts(with: $0) }) else { continue }
             data[range.lowerBound + 2] = UInt8(screen.height >> 8)
             data[range.lowerBound + 3] = UInt8(screen.height & 0xFF)
             data[range.lowerBound + 6] = UInt8(screen.width >> 8)
             data[range.lowerBound + 7] = UInt8(screen.width & 0xFF)
-            from = range.upperBound
         }
     }
 }

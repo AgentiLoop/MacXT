@@ -40,8 +40,8 @@ from source.
   was tested).
 - **Color.** 12-bit color on the color stations, and 32-bit color on a NeXTcube with a
   NeXTdimension board; the board has its own section below.
-- **A 1920 by 1080 screen** on all four machines and on the NeXTdimension board; how
-  that came about is told below.
+- **A 1920 by 1080 screen** on all four machines and on the NeXTdimension board, under
+  NeXTSTEP 3.3 and OPENSTEP 4.2; how that came about is told below.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
   disk drive. Discs and floppy disks can be changed while the machine runs.
 - **Sound.** What NeXTSTEP plays is heard on the Mac. The machine has its DSP56001,
@@ -230,6 +230,21 @@ NeXTSTEP itself on a copy of its disk, the same constants in the same kernel. Ma
 changes them in memory instead, so the disk image and the ROM file stay exactly as
 they were.
 
+OPENSTEP 4.2 came last. It has a later kernel, compiled differently, and almost none of
+the instructions MacXT looked for are in it the way NeXTSTEP 3.3 has them: at
+1920 x 1080 a NeXTstation Turbo Color halted on a fault while starting, just as it once
+did with NeXTSTEP 3.3. The design had not changed, though. A turbo board's size is still
+read from the same two registers, the other boards' sizes are still constants in the
+second branch of the same functions, and the monochrome pointer is still drawn with the
+longs of a row built in. Only the instructions differ. The color turbo board's 2 MiB is
+a `MOVEQ #32` and a `SWAP` where there was one long constant, the non-turbo constants go
+through other registers, and each of the two pointer functions carries the turbo count
+and the non-turbo count one after the other. MacXT now knows both kernels' instructions
+and changes whichever it finds in memory. The NeXTdimension driver was the same story in
+small: OPENSTEP's hands over the slot number through an address register, so different
+bytes follow the two `PEA`s, and MacXT accepts either. The i860's kernel needed nothing
+new; its five instructions are in OPENSTEP's as they are in NeXTSTEP's.
+
 Where it stands, each machine started from a copy of an installed NeXTSTEP 3.3 disk at
 1920 x 1080:
 
@@ -250,12 +265,26 @@ window application each of the five was seen to open 1920 wide with the Workspac
 a capture of the window. Nobody has sat down and used the mouse and keyboard in them
 yet, and no application has been run on the big screen.
 
+The same five, started from a copy of an installed OPENSTEP 4.2 disk at 1920 x 1080:
+
+| Machine | ROM | Checked |
+| --- | --- | --- |
+| NeXTcube | Rev 2.5 v66 | Workspace, pointer |
+| NeXTstation Color | Rev 2.5 v66 | Workspace, pointer |
+| NeXTcube Turbo | Rev 3.3 v74 | Workspace, pointer |
+| NeXTstation Turbo Color | Rev 3.3 v74 | Workspace, pointer, and again after a reset |
+| NeXTcube with NeXTdimension | Rev 2.5 v66 | Workspace, pointer |
+
+That is from the test harness too; in the window application the NeXTstation Turbo Color
+and the NeXTcube with the board were seen to open 1920 wide with the Workspace. The five
+NeXTSTEP 3.3 machines were started again afterwards and came up as before.
+
 The limits are worth knowing:
 
-- All of it is matched to NeXTSTEP 3.3 (kernel mk-171.9) and to the Rev 2.5 v66 and
-  Rev 3.3 v74 ROMs. Every change is found by the instruction's own bytes, not by its
-  address, so another version either has the same instructions or is left alone; none
-  was tried. A NeXTdimension kernel without them stops the machine with a message.
+- All of it is matched to NeXTSTEP 3.3 (kernel mk-171.9), to OPENSTEP 4.2 and to the
+  Rev 2.5 v66 and Rev 3.3 v74 ROMs. Every change is found by the instruction's own
+  bytes, not by its address, so another version either has the same instructions or is
+  left alone; no other was tried. A NeXTdimension kernel without them stops the machine with a message.
 - It needs a 68040. A 68030 cube stays at 1120 x 832, and Machine > Screen Size is off
   for it.
 - With a NeXTdimension board the big screen is the board's; the MegaPixel Display

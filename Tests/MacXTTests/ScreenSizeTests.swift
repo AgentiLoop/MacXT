@@ -173,6 +173,95 @@ private let colorRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
     for entry in colorRecord { #expect(Array(turbo.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.bytes) }
 }
 
+// OPENSTEP 4.2's kernel, where it is in memory: the description of a non-turbo board's
+// screen (monochrome at $04089D9E, color from $0408A516), and the two functions that
+// draw the pointer on a monochrome board ($0408A014, $0408A1AA) with the longs in a row
+// of a turbo board first and of the others after.
+private let openStepRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
+    (0x89D9E, [0x24, 0x3C, 0x00, 0x00, 0x04, 0x60, 0x22, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x26, 0x3C, 0x00, 0x00, 0x03, 0x40],
+     [0x24, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x22, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x26, 0x3C, 0x00, 0x00, 0x04, 0x38]),
+    // MOVE.L #936,D0; CMPI.W #313,...; BNE.S; MOVE.L #910,D0; SUB.L D3,D0: 1080 rows and 78 after them
+    (0x89E6C, [0x20, 0x3C, 0x00, 0x00, 0x03, 0xA8, 0x0C, 0x79, 0x01, 0x39, 0x04, 0x0C, 0x32, 0xD0, 0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x03, 0x8E, 0x90, 0x83],
+     [0x20, 0x3C, 0x00, 0x00, 0x03, 0xA8, 0x0C, 0x79, 0x01, 0x39, 0x04, 0x0C, 0x32, 0xD0, 0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x04, 0x86, 0x90, 0x83]),
+    (0x8A516, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x09, 0x00, 0x23, 0x40, 0x00, 0x04],
+     [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x0F, 0x00, 0x23, 0x40, 0x00, 0x04]),
+    (0x8A522, [0x23, 0x7C, 0x00, 0x00, 0x04, 0x60, 0x00, 0x08], [0x23, 0x7C, 0x00, 0x00, 0x07, 0x80, 0x00, 0x08]),
+    (0x8A534, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x23, 0x40, 0x00, 0x0C],
+     [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x23, 0x40, 0x00, 0x0C]),
+    (0x8A540, [0x23, 0x7C, 0x00, 0x00, 0x03, 0x40, 0x00, 0x10], [0x23, 0x7C, 0x00, 0x00, 0x04, 0x38, 0x00, 0x10]),
+    (0x8A5A0, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x1D, 0x40, 0x00, 0x23, 0x40, 0x00, 0x48],
+     [0x66, 0x06, 0x20, 0x3C, 0x00, 0x3F, 0x48, 0x00, 0x23, 0x40, 0x00, 0x48]),
+    (0x8A5C2, [0x66, 0x08, 0x06, 0x80, 0x00, 0x1D, 0x40, 0x00, 0x60, 0x06], [0x66, 0x08, 0x06, 0x80, 0x00, 0x3F, 0x48, 0x00, 0x60, 0x06]),
+    (0x8A5F2, [0x66, 0x08, 0x06, 0x80, 0x00, 0x1D, 0x40, 0x00, 0x60, 0x06], [0x66, 0x08, 0x06, 0x80, 0x00, 0x3F, 0x48, 0x00, 0x60, 0x06]),
+    // 78 times 2304 by LEA and ASL, which becomes MOVE.L #78 * 3840,D0; BRA.S to the same place.
+    (0x8A616, [0x30, 0x7C, 0x00, 0x4E, 0x66, 0x0A, 0x41, 0xF0, 0x8E, 0x00, 0x20, 0x08, 0xE1, 0x80, 0x60, 0x0C],
+     [0x20, 0x3C, 0x00, 0x04, 0x92, 0x00, 0x60, 0x14, 0x8E, 0x00, 0x20, 0x08, 0xE1, 0x80, 0x60, 0x0C]),
+]
+private let openStepPointer: [(offset: Int, bytes: [UInt8], turbo: Int, other: Int)] = [
+    (0x8A014, [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0x0C, 0x46, 0x01, 0x39, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8], 1, 13),
+    (0x8A1AA, [0x7E, 0x46, 0x3A, 0x3C, 0x01, 0x39, 0xBA, 0x4A, 0x66, 0x02, 0x7E, 0x48], 1, 11),
+]
+// A turbo color board's 2 MiB of video memory less the picture: MOVEQ #32,D5; SWAP D5;
+// SUB.L 72(A2),D5; MOVE.L D5,84(A2) at $0408A712.
+private let openStepTurboRest: [UInt8] = [0x7A, 0x20, 0x48, 0x45, 0x9A, 0xAA, 0x00, 0x48, 0x25, 0x45, 0x00, 0x54]
+
+@Test func openStepKernelIsGivenTheScreen() throws {
+    func load(_ bus: inout NeXTBus) {
+        for entry in openStepRecord { bus.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
+        for entry in openStepPointer { bus.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
+        bus.ram.replaceSubrange(0x8A712..<0x8A712 + openStepTurboRest.count, with: openStepTurboRest)
+        bus.ram.replaceSubrange(0x30_0000..<0x30_0000 + openStepTurboRest.count, with: openStepTurboRest) // not where a kernel is
+    }
+    func pointer(_ bus: NeXTBus, _ entry: (offset: Int, bytes: [UInt8], turbo: Int, other: Int), changedAt: Int) -> Bool {
+        var expected = entry.bytes
+        expected[changedAt] = 120 // 1920 pixels at two bits each are 120 longs
+        return Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == expected
+    }
+    // The non-turbo boards: the whole description, and the second count of the pointer's rows.
+    for machine in [MachineType.cube, .colorStation] {
+        var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
+        load(&bus)
+        bus.extendKernelVideoMemory()
+        for entry in openStepRecord { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
+        for entry in openStepPointer { #expect(pointer(bus, entry, changedAt: entry.other)) }
+        #expect(Array(bus.ram[0x8A712..<0x8A712 + openStepTurboRest.count]) == openStepTurboRest)
+    }
+    // The turbo boards read the size from registers: the rows after the picture and the
+    // first count of the pointer's rows are all there is to change.
+    for machine in [MachineType.cubeTurbo, .colorStationTurbo] {
+        var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
+        load(&bus)
+        bus.extendKernelVideoMemory()
+        for entry in openStepRecord where entry.offset != 0x89E6C {
+            #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.bytes)
+        }
+        // 1080 rows and 104 after them on a monochrome board.
+        #expect(long(bus.ram, 0x89E6E) == 1080 + 104 && long(bus.ram, 0x89E7E) == 910)
+        for entry in openStepPointer { #expect(pointer(bus, entry, changedAt: entry.turbo)) }
+        if machine.isColor {
+            // MOVE.L #8 MiB - 3840 * 1080,84(A2); NOP; NOP
+            #expect(Array(bus.ram[0x8A712..<0x8A712 + openStepTurboRest.count])
+                    == [0x25, 0x7C, 0x00, 0x40, 0xB8, 0x00, 0x00, 0x54, 0x4E, 0x71, 0x4E, 0x71])
+        } else {
+            #expect(Array(bus.ram[0x8A712..<0x8A712 + openStepTurboRest.count]) == openStepTurboRest)
+        }
+        #expect(Array(bus.ram[0x30_0000..<0x30_0000 + openStepTurboRest.count]) == openStepTurboRest)
+    }
+}
+
+/// After a reset the machine looks for a kernel being loaded again, from the start.
+@Test func resetMachineAdjustsTheNextKernel() throws {
+    var rom = screenROM()
+    rom.replaceSubrange(0x1E..<0x20, with: [0x60, 0xFE]) // BRA.S to itself, in the ROM
+    rom.replaceSubrange(26..<30, with: checksum(rom))
+    let machine = try NeXTMachine(rom: Data(rom), model: .m68040, machine: .colorStationTurbo, screen: .hd)
+    try machine.run(instructions: 3_500_000)
+    try machine.reset()
+    machine.bus.ram.replaceSubrange(0x8A712..<0x8A712 + openStepTurboRest.count, with: openStepTurboRest)
+    try machine.run(instructions: 1_500_000)
+    #expect(Array(machine.bus.ram[0x8A712..<0x8A714]) == [0x25, 0x7C])
+}
+
 // What a turbo ROM does with the top of a monochrome board's 256 KiB of video memory
 // while it starts: ADDA.L #$3F800,SP; ADDI.L #$3FE00,D4 (twice); and ADDI.L #$40000,D0
 // with MOVE.L D0,232(A3) (twice).

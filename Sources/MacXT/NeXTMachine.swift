@@ -844,6 +844,8 @@ final class NeXTMachine {
     func reset() throws {
         cpu = Processor(model)
         instructions = 0
+        kernelCheckDue = 0
+        kernelChecksEnd = 0
         previousInterruptLevel = 0
         inputQueue.removeAll()
         motion = (0, 0)
