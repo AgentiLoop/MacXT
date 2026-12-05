@@ -245,10 +245,11 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
 
 // Previous snd.c SND_Out_Handler, kms.c kms_sndout_request and dma.c dma_sndout_*: the
 // output loop's requests. $1F is the command NeXTSTEP 3.3 starts a sound with.
-@Test func kmsSoundOutputDrainsItsDMAChannel() throws {
-    var bus = try NeXTBus(rom: kmsROM())
+@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
+func kmsSoundOutputDrainsItsDMAChannel(speed: MachineSpeed, board: MachineType) throws {
+    var bus = try NeXTBus(rom: kmsROM(), machine: board, speed: speed)
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
-        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds) { try bus.tick() }
+        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds, speed: speed) { try bus.tick() }
     }
     try bus.writeLong(.max, at: 0x0200_7800)
     try bus.writeByte(0x02, at: 0x0200_E002)
@@ -316,8 +317,9 @@ private func setVolume(_ bus: inout NeXTBus, bits: UInt16, control: UInt8 = 0) t
     try command(&bus, 0xC4, UInt32(control) << 24)
 }
 
-@Test func kmsSoundOutputReachesTheSinkAsItWouldSound() throws {
-    var bus = try NeXTBus(rom: kmsROM())
+@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
+func kmsSoundOutputReachesTheSinkAsItWouldSound(speed: MachineSpeed, board: MachineType) throws {
+    var bus = try NeXTBus(rom: kmsROM(), machine: board, speed: speed)
     let sink = SoundBuffer()
     bus.soundSink = sink
     func play(_ frames: [(Int16, Int16)], command code: UInt8) throws -> [Int16] {
@@ -330,7 +332,7 @@ private func setVolume(_ bus: inout NeXTBus, bits: UInt16, control: UInt8 = 0) t
         try bus.writeLong(0x0400_1000 + UInt32(frames.count * 4), at: 0x0200_4044)
         try bus.writeLong(0x0019_0000, at: 0x0200_0040)
         try command(&bus, code, 0)
-        for _ in 0..<NeXTBus.instructions(forMicroseconds: 5) { try bus.tick() }
+        try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 5, speed: speed))
         try command(&bus, 0x07, 0)
         return sink.take(frames: 100)
     }
