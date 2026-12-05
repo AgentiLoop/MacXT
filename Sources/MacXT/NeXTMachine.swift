@@ -907,7 +907,9 @@ final class NeXTMachine {
     // Instructions run since the last memory write, device access or mode change, and how
     // many of them it takes before the machine looks for an idle loop.
     // While the screen is not the boards' own: when to look next for a kernel being loaded,
-    // and until when. A kernel is loaded after the ROM has run.
+    // and until when. A kernel is loaded after the ROM has run. The ROM runs in supervisor
+    // mode: the guest's own programs run at the same low addresses, in user mode, and are
+    // no sign of a kernel to come.
     private var kernelCheckDue = 0
     private var kernelChecksEnd = 0
     private static let kernelCheckInterval = 1_000_000, kernelLoadTime = 500_000_000
@@ -932,7 +934,7 @@ final class NeXTMachine {
             if instructions >= kernelCheckDue && bus.screen != .standard {
                 kernelCheckDue = instructions + Self.kernelCheckInterval
                 let pc = cpu.programCounter
-                if pc < 0x0002_0000 || (0x0100_0000..<0x0102_0000).contains(pc) {
+                if (pc < 0x0002_0000 || (0x0100_0000..<0x0102_0000).contains(pc)) && cpu.registerSnapshot.status & 0x2000 != 0 {
                     kernelChecksEnd = instructions + Self.kernelLoadTime
                 }
                 if instructions < kernelChecksEnd { bus.extendKernelVideoMemory() }

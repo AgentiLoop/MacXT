@@ -379,6 +379,26 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     #expect(long(standard.bus.ram, 0x97FC8) == 0x0020_0000)
 }
 
+/// The guest's own programs run at the addresses of the ROM, in user mode: they do not
+/// keep the search for a kernel going once the time for one to be loaded has passed.
+@Test func kernelSearchEndsWhileTheGuestsProgramsRun() throws {
+    var rom = screenROM()
+    rom.replaceSubrange(0x1E..<0x24, with: [0x46, 0xFC, 0x07, 0x00, 0x60, 0xFE]) // MOVE.W #$0700,SR (user mode); BRA.S to itself
+    rom.replaceSubrange(26..<30, with: checksum(rom))
+    let machine = try NeXTMachine(rom: Data(rom), model: .m68040, machine: .colorStationTurbo, screen: .hd)
+    let color: [UInt8] = [0x2A, 0x3C, 0x00, 0x20, 0x00, 0x00, 0x9A, 0xA9, 0x00, 0x48]
+    // Within that time a kernel is adjusted.
+    try machine.run(instructions: 1_500_000, skippingIdle: true)
+    machine.bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
+    try machine.run(instructions: 1_500_000, skippingIdle: true)
+    #expect(long(machine.bus.ram, 0x97FC8) == 8 << 20)
+    // After it, memory is left alone.
+    try machine.run(instructions: 500_000_000, skippingIdle: true)
+    machine.bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
+    try machine.run(instructions: 3_000_000, skippingIdle: true)
+    #expect(long(machine.bus.ram, 0x97FC8) == 0x0020_0000)
+}
+
 @Test func screenSizesHaveTheirMenuAndOptionNames() {
     #expect(ScreenSize.all == [.standard, .hd])
     #expect(ScreenSize.all.map(\.name) == ["1120 × 832", "1920 × 1080"])
