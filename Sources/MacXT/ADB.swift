@@ -1,7 +1,8 @@
 /// Apple Desktop Bus controller registers at $02208000–$022080FF on turbo boards, with no
-/// ADB device attached: every transmitted command times out. Not verified against NeXT
-/// hardware documentation. The registers are longs; a register that does not exist is a
-/// bus error, as is any byte or word write.
+/// ADB device attached: every transmitted command times out, as in Previous when its ADB
+/// devices are switched off (src/adb.c 208–292, 303–311, 470–695, itomato mirror).
+/// Emulator evidence, not NeXT hardware documentation. The registers are longs; a
+/// register that does not exist is a bus error, as is any byte or word write.
 struct ADB {
     static let interrupt: UInt32 = 0x0000_2000 // shared with the turbo video interrupt
 
@@ -50,7 +51,7 @@ struct ADB {
         case 0x88: data[1] = value
         default: return false
         }
-        // The line follows the masked status whenever the interrupt
+        // adb_check_interrupt: the line follows the masked status whenever the interrupt
         // registers are written or the controller raises an interrupt.
         if register <= 0x10 || raised {
             interrupts = interruptStatus & interruptMask != 0 ? interrupts | Self.interrupt : interrupts & ~Self.interrupt

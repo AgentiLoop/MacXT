@@ -1,15 +1,17 @@
 /// Z8530 SCC register subset at $02018000: channel B/A control, B/A data, clock select.
-/// Not verified against NeXT hardware documentation. The decode mask $1E1FF repeats the
-/// registers every $200 bytes through $02019FFF. Transmitted bytes go nowhere unless
-/// local loopback (WR14 bit 4) returns them; a send completes at once. DMA request mode
-/// and the serial-port tablet are not modeled.
+/// Reference: Previous src/scc.c and src/ioMemTabNEXT.c 290–295 (itomato mirror HEAD
+/// 3c34677); emulator evidence, not NeXT hardware documentation. The decode mask
+/// $1E1FF repeats the registers every $200 bytes through $02019FFF. Transmitted bytes
+/// go nowhere unless local loopback (WR14 bit 4) returns them; Previous delays a send by
+/// 50 CPU cycles, here it completes at once. DMA request mode and the serial-port
+/// tablet are not modeled.
 struct SCC {
     enum Unsupported: Error, CustomStringConvertible {
         case dmaRequest
         var description: String { "Unimplemented SCC DMA request mode (WR1 bit 7)" }
     }
 
-    // Interrupt status bit.
+    // Interrupt status bit, Previous src/sysReg.h 41.
     static let interrupt: UInt32 = 0x0002_0000
 
     private var read = [[UInt8]](repeating: [UInt8](repeating: 0, count: 16), count: 2)
@@ -27,7 +29,7 @@ struct SCC {
         (0x0201_8000..<0x0201_A000).contains(address) && address & 0x1FF < 8
     }
 
-    /// Reset: hardware reset and clock select cleared.
+    /// SCC_Reset: hardware reset and clock select cleared.
     mutating func reset(interrupts: inout UInt32) {
         hardReset(interrupts: &interrupts)
         clock = 0
@@ -135,7 +137,7 @@ struct SCC {
         case 12, 13, 15: return write[channel][pointer]
         case 2: return interruptVector(channel)
         case 8: return dataRead(channel, interrupts: &interrupts)
-        default: return 0 // An invalid register reads 0.
+        default: return 0 // Previous logs an invalid register read and returns 0.
         }
     }
 

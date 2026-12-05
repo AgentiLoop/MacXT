@@ -3,9 +3,10 @@ import Testing
 import M68K
 @testable import MacXT
 
-// The non-turbo cube's NBIC at $02020000 (64 KiB). Bytes 0–3 are the read/write control
+// Previous src/nbic.c (itomato mirror HEAD 3c34677) lines 29–36 and 146–244:
+// non-Turbo cube NBIC at $02020000 (64 KiB). Bytes 0–3 are the read/write control
 // register; bytes 4–7 write the ID register and bus-error on read; the rest of the
-// bank bus-errors. Mapped for every non-Station machine.
+// bank bus-errors. Mapped for every non-Station machine (src/cpu/memory.c 1189–1193).
 private func nbicROM(_ program: [UInt8]) -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     // SSP $04010000, PC $100; bus-error vector (2) → $200.
@@ -39,8 +40,8 @@ private func nbicROM(_ program: [UInt8]) -> Data {
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0203_0000) }
 }
 
-// With no NeXTdimension, every slot but the
-// CPU board (slot 0) and board spaces 2–7 bus-error. The CPU slot
+// Previous src/NextBus.cpp 14–73 and 178–186: with no NeXTdimension, every slot but the
+// CPU board (slot 0) and board spaces 2–7 bus-error. src/nbic.c 255–280: the CPU slot
 // exposes interrupt status/mask and the ID bytes at $F0FFFFE8–$F0FFFFFF.
 @Test(arguments: CPUModel.allCases) func nextBusSlotSpace(model: CPUModel) throws {
     var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)

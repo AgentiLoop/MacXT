@@ -1,7 +1,9 @@
 /// Brooktree Bt463 RAMDAC host interface at $02018100–$02018103 on color boards: address
 /// low, address high, register data and palette data, with the chip's three-byte
-/// auto-increment. Not verified against the Brooktree data sheet. Color pixels are drawn
-/// straight from video memory, so nothing stored here changes the picture.
+/// auto-increment. Reference: Previous src/ramdac.c and ioMemTabNEXT.c 297–301 (itomato
+/// mirror); emulator evidence, not the Brooktree data sheet. Previous draws color pixels
+/// straight from video memory (src/screen.c blitColor), so nothing stored here changes
+/// the picture.
 struct Bt463 {
     private var address = 0
     private var index = 0

@@ -40,7 +40,7 @@ private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     }
 }
 
-// Host UTC time in BCD, year as tm_year in decade-overflow form.
+// Previous rtcnvram.c: host UTC time in BCD, year as tm_year in decade-overflow form.
 @Test func rtcClockReadsHostTimeAndAcceptsWrites() throws {
     var rtc = RTCSerial()
     rtc.seconds = 1_796_304_645 // 2026-12-03 13:30:45 UTC, a Thursday

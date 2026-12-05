@@ -323,7 +323,7 @@ final class GuestView: MTKView {
 
     @objc private func windowResignedKey(_ notification: Notification) { releaseInput() }
 
-    /// NeXT key codes by macOS virtual key code.
+    /// NeXT key codes by macOS virtual key code (codes as in Previous's keymap.c).
     private static let keyCodes: [UInt16: UInt8] = [
         0: 0x39, 1: 0x3A, 2: 0x3B, 3: 0x3C, 4: 0x40, 5: 0x3D, 6: 0x31, 7: 0x32, 8: 0x33, 9: 0x34, 11: 0x35,
         12: 0x42, 13: 0x43, 14: 0x44, 15: 0x45, 16: 0x47, 17: 0x48, 18: 0x4A, 19: 0x4B, 20: 0x4C, 21: 0x4D,
@@ -362,7 +362,7 @@ final class GuestView: MTKView {
     override func flagsChanged(with event: NSEvent) {
         let next = Self.guestModifiers(event.modifierFlags)
         guard next != modifiers else { return }
-        // A modifier on its own is a record with key code 0.
+        // A modifier on its own is a record with key code 0 (Previous Keymap_KeyDown/KeyUp).
         onInput?(.key(0, modifiers: next, down: next & ~modifiers != 0))
         modifiers = next
     }

@@ -98,7 +98,7 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
     #expect(try bus.readLong(at: 0x0200_7000) & 0x0010_0000 != 0)
 }
 
-// The DSP control bits change only DSP state.
+// Previous sysReg.c 364–395 and 475–505: the DSP control bits change only DSP state.
 @Test(arguments: CPUModel.allCases) func scr2DSPBitsLatchWithoutSideEffects(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
     try bus.writeLong(.max, at: 0x0200_7800)

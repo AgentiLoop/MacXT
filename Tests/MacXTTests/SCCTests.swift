@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour of the SCC register subset.
+// Expected behaviour from Previous src/scc.c (itomato mirror HEAD 3c34677).
 private func sccROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])

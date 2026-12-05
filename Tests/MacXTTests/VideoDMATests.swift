@@ -53,7 +53,7 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         } else {
             try machine.reset()
         }
-        // A reset clears only the CSRs; the pointers keep their values.
+        // Previous dma.c DMA_Reset clears only the CSRs; the pointers keep their values.
         for index in 0..<4 {
             #expect(try machine.bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == .max)
         }
@@ -78,7 +78,7 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         #expect(try machine.bus.readLong(at: NeXTBus.ramBase + index * 4) == 0x1234_5600 + index)
     }
 }
-// The retrace interrupt: 68 Hz, armed by limit $EA.
+// Previous dma.c dma_video_interrupt and video.c: 68 Hz, armed by limit $EA.
 @Test func videoRetraceInterruptNeedsTheArmedLimit() throws {
     var bus = try NeXTBus(rom: videoDMAROM())
     try bus.writeLong(.max, at: 0x0200_7800)

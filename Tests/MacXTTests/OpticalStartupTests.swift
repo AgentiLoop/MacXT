@@ -97,7 +97,7 @@ private func opticalROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     }
 }
 
-// With no optical drive connected.
+// Previous mo.c 334–470 and 529–600 with no optical drive connected.
 @Test func opticalFormatterAndFlagRegisters() throws {
     var bus = try NeXTBus(rom: opticalROM(), model: .m68040)
     // The write the Rev 2.5 v66 ROM makes at $010038AC, through the $02100000 mirror.
@@ -122,7 +122,7 @@ private func opticalROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     #expect(try bus.readByte(at: 0x0201_2010) == 0)
 }
 
-// The generator's remainder coefficients.
+// Previous rs.c: t_rem[1] is the generator's remainder coefficients.
 @Test func reedSolomonEncodesAndCorrects() {
     var codeword = [UInt8](repeating: 0, count: 36)
     codeword[31] = 1

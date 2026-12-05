@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour of the non-turbo controller with no network.
+// Expected behaviour from Previous src/ethernet.c (non-Turbo) with no network.
 private func ethernetROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])
@@ -23,7 +23,7 @@ private func ethernetROM() -> Data {
     #expect(try bus.readByte(at: 0x0200_600F) == 0)
     try bus.writeByte(0xFF, at: 0x0200_6003)
     #expect(try bus.readByte(at: 0x0200_6003) == 0x9F)
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_6015) } // not a register
+    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_6015) } // not in Previous's table
 }
 
 @Test func ethernetTransmitInterruptFollowsMask() throws {
@@ -39,7 +39,7 @@ private func ethernetROM() -> Data {
     #expect(try bus.readLong(at: 0x0200_7000) & 0x400 == 0)
 }
 
-// Transmit and receive by DMA with loopback.
+// Previous enet_io / dma_enet_read_memory / dma_enet_write_memory with loopback.
 @Test func ethernetLoopbackMovesAFrameByDMA() throws {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
     let frame: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + (0..<54).map { UInt8($0) }
@@ -49,7 +49,7 @@ private func ethernetROM() -> Data {
     try bus.writeLong(0x0400_2100, at: 0x0200_4154)          // RX limit
     try bus.writeLong(0x0001_0000, at: 0x0200_0150)          // RX enable
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)          // TX next
-    // The DMA buffer goes out minus its last 15 bytes, so the buffer runs 15 past the frame.
+    // Previous sends the DMA buffer minus 15 bytes (enet_io), so the buffer runs 15 past the frame.
     try bus.writeLong(0x8400_1000 + UInt32(frame.count + 15), at: 0x0200_4114) // TX limit + EOP
     try bus.writeLong(0x0001_0000, at: 0x0200_0110)          // TX enable
     try bus.writeByte(0x00, at: 0x0200_6006)                 // leave reset

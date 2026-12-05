@@ -1,10 +1,12 @@
 /// NCR53C90/53C90A SCSI controller ("ESP") at $02014000 and its DMA control/FIFO status
 /// bytes at $02014020/$02014021, with image targets at SCSI IDs 0–6.
-/// Decode mask $1E12F. Not verified against the NCR data sheet or NeXT hardware
-/// documentation. Absent-target selection uses the programmed timeout; other interrupts
-/// are immediate. PIO selection, one-byte transfer information and status/message
-/// completion are supported for an initiator. DATA IN and DATA OUT DMA are serviced by
-/// the board once per bus tick; PIO DATA OUT and DMA selection remain unsupported.
+/// Reference: Previous src/esp.c, src/scsi.c 994–1009, includes/esp.h, includes/scsi.h
+/// and ioMemTabNEXT.c 248–269 (itomato mirror, decode mask $1E12F); emulator evidence,
+/// not NeXT hardware documentation. Absent-target selection uses the programmed
+/// timeout; other interrupts are immediate. PIO selection, one-byte transfer information and
+/// status/message completion follow esp.c's initiator path. DATA IN and DATA OUT DMA are
+/// serviced by the board once per bus tick; PIO DATA OUT (which Previous aborts on) and
+/// DMA selection remain unsupported.
 struct ESP {
     enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8)
@@ -19,10 +21,10 @@ struct ESP {
         }
     }
 
-    // Interrupt status bit.
+    // Interrupt status bit, Previous src/sysReg.h 36.
     static let interrupt: UInt32 = 0x0000_1000
 
-    // Status register bits and interrupt-status bits.
+    // Status register bits and interrupt-status bits (esp.c 121–141).
     private static let statusTC: UInt8 = 0x10, statusErrors: UInt8 = 0x68, statusInt: UInt8 = 0x80
     private static let intDisconnect: UInt8 = 0x20, intIllegal: UInt8 = 0x40, intBusReset: UInt8 = 0x80
     private static let phaseStatus: UInt8 = 3
@@ -34,7 +36,7 @@ struct ESP {
         return decoded <= 0x0F || decoded == 0x20 || decoded == 0x21 ? decoded : nil
     }
 
-    /// The 68030 Computer has the NCR53C90; 68040 boards the NCR53C90A.
+    /// The 68030 Computer has the NCR53C90; 68040 boards the NCR53C90A (configuration.c 855–910).
     private let is53C90A: Bool
     private var targets = [SCSITarget?](repeating: nil, count: 8)
     private var selected = 0
@@ -104,7 +106,7 @@ struct ESP {
         return transferByte()
     }
 
-    /// The target stores each block as it completes.
+    /// SCSIdisk_Receive_Data: the target stores each block as it completes.
     private mutating func deviceReceive(_ byte: UInt8) {
         dataOut.append(byte)
         dataOutRemaining -= 1
@@ -120,7 +122,7 @@ struct ESP {
     /// True while a DMA transfer information command moves DATA OUT.
     var dmaWrites: Bool { dmaActive && dmaOut }
 
-    /// Bytes the CPU put in the FIFO go to the device first. Returns
+    /// esp_dma_read_memory: bytes the CPU put in the FIFO go to the device first. Returns
     /// whether the board's DMA channel then supplies more (DMA mode on).
     mutating func dmaWritePrologue() -> Bool {
         while !fifo.isEmpty, counter > 0, phase == 0 {
@@ -130,7 +132,7 @@ struct ESP {
         return dmaControl & 0x10 != 0
     }
 
-    /// Hands one DMA byte to the device if it takes one.
+    /// ESP_Receive_Ready/ESP_Receive_Data: hands one DMA byte to the device if it takes one.
     mutating func dmaAccept(_ byte: UInt8) -> Bool {
         guard dmaWrites, counter > 0, phase == 0 else { return false }
         counter -= 1
@@ -140,12 +142,12 @@ struct ESP {
 
     mutating func dmaServiceComplete(filledBurst: Bool, interrupts: inout UInt32) {
         // A DMA-bit command can run through the CPU-visible FIFO while the board
-        // DMA mode is off. The ROM uses this path.
+        // DMA mode is off (Previous esp_dma_write_memory). The ROM uses this path.
         if dmaControl & 0x10 == 0 {
             while fifo.count < 16, let byte = transferByte() { fifo.append(byte) }
         }
         if filledBurst {
-            // This status-state toggle is a guess, not hardware evidence.
+            // Previous labels this status-state toggle a guess, not hardware evidence.
             dmaStatus = (dmaStatus & 0x3F) | (dmaStatus & 0xC0 == 0x40 ? 0xC0 : 0x40)
         }
         guard dmaActive, counter == 0 || phase != (dmaOut ? 0 : 1) else { return }
@@ -174,8 +176,8 @@ struct ESP {
     // Timeout and clock conversion schedule absent-target selection. Sync period,
     // sync offset and test remain stored without transfer-timing effects.
     private var timing = [UInt8](repeating: 0, count: 5)
-    // The last byte written is returned for clock conversion, test and, on the
-    // 53C90A, configuration 2 (plain storage, not reset).
+    // Previous returns the last byte written for clock conversion, test and, on the
+    // 53C90A, configuration 2 (IoMem storage, not reset).
     private var latched = [UInt8](repeating: 0, count: 3)
 
     /// `targets` maps SCSI IDs 0–6 to their devices; the initiator takes ID 7.
@@ -186,7 +188,7 @@ struct ESP {
         hardReset(interrupts: &ignored)
     }
 
-    /// Chip reset. The DMA control and status bytes are not reset.
+    /// ESP_Reset. The DMA control and status bytes are not reset, as in Previous.
     mutating func reset(interrupts: inout UInt32) {
         resetTargets()
         hardReset(interrupts: &interrupts)
@@ -256,7 +258,7 @@ struct ESP {
         }
     }
 
-    // Dual-ranked command register.
+    // Dual-ranked command register (esp_command_write).
     private mutating func writeCommand(_ value: UInt8, interrupts: inout UInt32) throws {
         if command.next & 0x7F == 0x02 && value & 0x7F != 0 {
             // A pending chip reset blocks other commands.
@@ -322,12 +324,12 @@ struct ESP {
             }
         case 0x41, 0x42:                                          // select (with ATN)
             sequenceStep = 0
-            // No device at that ID, or the initiator's own ID.
+            // SCSIdisk_Select: no device at that ID, or the initiator's own ID.
             guard targets[Int(selectBusID & 7)] != nil, selectBusID & 7 != configuration & 7 else {
                 phase = Self.phaseStatus
                 interruptStatus = Self.intDisconnect
                 clearCommand()
-                // Fixed 20 MHz controller, truncated to microseconds.
+                // Previous esp_select: fixed 20 MHz controller, truncated to microseconds.
                 selectionMicroseconds = Int(timing[0]) * 8192 * Int(timing[3]) / 20
                 if selectionMicroseconds == 0 { raiseInterrupt(&interrupts) }
                 return
@@ -353,7 +355,7 @@ struct ESP {
             raiseInterrupt(&interrupts)
         case 0x10:                                               // transfer information
             if phase == 0, reply != nil, dataOutRemaining > 0 {
-                // DATA OUT without the DMA bit is not modeled.
+                // Previous esp_transfer_info aborts on DATA OUT without the DMA bit.
                 guard value & 0x80 != 0 else { throw Unsupported.command(value) }
                 dmaActive = true
                 dmaOut = true
@@ -381,7 +383,7 @@ struct ESP {
             raiseInterrupt(&interrupts)
         case 0x18:                                               // transfer pad
             guard let reply, phase == 1 || (phase == 0 && dataOutRemaining > 0) else { illegal(&interrupts); return }
-            // Discard DATA IN bytes or send
+            // Previous esp_transfer_pad/esp_transfer_done: discard DATA IN bytes or send
             // zeros as DATA OUT without touching the FIFO or DMA memory, stopping at
             // count or phase.
             if phase == 0 {
@@ -451,8 +453,8 @@ struct ESP {
         interrupts &= ~Self.interrupt
         interruptStatus = 0
         softReset()
-        // A chip reset stays in the second command rank, so the
-        // chip accepts only NOP next; nothing else can be queued.
+        // esp_finish_command. A chip reset stays in the second command rank, so the
+        // chip accepts only NOP next (esp_command_write); nothing else can be queued.
         inProgress = false
         waiting = false
     }

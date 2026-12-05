@@ -7,12 +7,13 @@ protocol NetworkAttachment: AnyObject, Sendable {
     func receive() -> [UInt8]?
 }
 
-/// Non-Turbo MB8795 Ethernet controller registers at $02006000–$0200600F. Decode mask
-/// $1F01F, so the block repeats every $20 bytes through $02006FFF.
-/// Not verified against NeXT hardware documentation.
-/// Out of reset, `io` moves frames by DMA: with loopback enabled a transmitted frame is
-/// received again; with a `network` attached and selected, frames go to it and come from
-/// it; otherwise the transmission fails with 16 collisions.
+/// Non-Turbo MB8795 Ethernet controller registers at $02006000–$0200600F. Reference:
+/// Previous src/ethernet.c 30–296 and 747–800, ioMemTabNEXT.c 154–169 (itomato mirror,
+/// decode mask $1F01F, so the block repeats every $20 bytes through $02006FFF); emulator
+/// evidence, not NeXT hardware documentation.
+/// Out of reset, `io` (enet_io, ethernet.c 476–586) moves frames by DMA: with loopback
+/// enabled a transmitted frame is received again; with a `network` attached and selected,
+/// frames go to it and come from it; otherwise the transmission fails with 16 collisions.
 struct Ethernet {
     /// Where a transmitted frame goes. A thin-wire transceiver hears its own frames, a
     /// twisted-pair one does not.
@@ -22,7 +23,7 @@ struct Ethernet {
     /// on the 68030 board, which has no other.
     var network: (any NetworkAttachment)?
 
-    // Interrupt status bits.
+    // Interrupt status bits, Previous src/sysReg.h 33–34.
     static let receiveInterrupt: UInt32 = 0x0000_0200
     static let transmitInterrupt: UInt32 = 0x0000_0400
 
@@ -35,7 +36,7 @@ struct Ethernet {
         return address & 0x1F < 0x10 ? address & 0x1F : nil
     }
 
-    /// The turbo boards' controller:
+    /// The turbo boards' controller (Previous ethernet.c 577–730, ioMemTabTurbo.c 78–93):
     /// transmitter and receiver are enabled by bit $80 of their mode registers, bit $02 of
     /// the transmit mode is loopback and bit $04 selects twisted pair; the status and
     /// mask bits differ; register 6 reads the reset bit and "bad twisted pair" ($40),
@@ -76,7 +77,7 @@ struct Ethernet {
     private var receiveMask: UInt8 = 0
     private var receiveMode: UInt8 = 0
     private var nodeID = [UInt8](repeating: 0, count: 6)
-    // Offsets 6 and $E read back the last byte written; the TDR
+    // Offsets 6 and $E read back the last byte written to Previous's I/O memory; the TDR
     // counter at 7 and $F always reads 0.
     private var latched: [UInt8] = [0, 0]
     private var inReset = true
@@ -91,7 +92,7 @@ struct Ethernet {
         reset(interrupts: &ignored)
     }
 
-    /// Reset: the controller is held in reset with the transmitter ready.
+    /// Ethernet_Reset(true): the controller is held in reset with the transmitter ready.
     /// Masks, modes and the node ID keep their values.
     mutating func reset(interrupts: inout UInt32) {
         inReset = true
@@ -128,7 +129,7 @@ struct Ethernet {
         case 0x6: return latched[0]
         case 0x8...0xD: return nodeID[Int(address & 0x1F) - 8]
         case 0xE: return latched[1]
-        default: return 0 // TDR bit counter, not modeled
+        default: return 0 // TDR bit counter, not modeled by Previous either
         }
     }
 
@@ -142,7 +143,7 @@ struct Ethernet {
         case 0x5: receiveMode = value; modeWritten = true
         case 0x6:
             latched[0] = value
-            // Entering reset makes the transmitter ready; leaving it starts io.
+            // enet_reset: entering reset makes the transmitter ready; leaving it starts io.
             inReset = value & 0x80 != 0
             if inReset { transmitStatus = turbo ? 0 : 0x80 }
         case 0x8...0xD: nodeID[Int(address & 0x1F) - 8] = value
@@ -152,10 +153,10 @@ struct Ethernet {
         checkInterrupts(&interrupts)
     }
 
-    /// The link as the registers select it. Non-turbo boards loop back unless bit $02
-    /// of the transmit mode is set; the 68040 ones choose the twisted-pair transceiver
-    /// through the board (`twistedPair`), and with it there is no loopback. Turbo boards
-    /// loop back when bit $02 is set and choose twisted pair with bit $04.
+    /// The link as the registers select it (enet_state). Non-turbo boards loop back
+    /// unless bit $02 of the transmit mode is set; the 68040 ones choose the twisted-pair
+    /// transceiver through the board (`twistedPair`), and with it there is no loopback.
+    /// Turbo boards loop back when bit $02 is set and choose twisted pair with bit $04.
     func link(twistedPair: Bool, thinWireOnly: Bool) -> Link {
         if turbo {
             if transmitMode & 0x02 != 0 { return .loopback }
@@ -166,9 +167,9 @@ struct Ethernet {
         return thinWireOnly && network != nil ? .thinWire : .disconnected
     }
 
-    /// One pass of frame I/O over `link`. Returns microseconds until the next pass (at
-    /// 10 Mb 500, or 40 while receiving; see `megabitsPerSecond`), or nil while the
-    /// controller is held in reset.
+    /// One Ethernet_IO_Handler pass of frame I/O over `link`. Returns microseconds until
+    /// the next pass (at 10 Mb 500, or 40 while receiving; see `megabitsPerSecond`), or
+    /// nil while the controller is held in reset.
     mutating func io(link: Link, now: UInt64, dma: inout DMAController, ram: inout [UInt8],
                      interrupts: inout UInt32) throws -> Int? {
         guard !inReset else { return nil }
@@ -219,7 +220,7 @@ struct Ethernet {
             }
         }
         if turbo {
-            // Turbo: each DMA buffer goes out as it is and the transmitter is ready again.
+            // new_enet_io: each DMA buffer goes out as it is and the transmitter is ready again.
             if transmitMode & 0x80 != 0 && transmitStatus & 0x40 == 0 {
                 _ = dma.ethernetTransmit(into: &transmitBuffer, ram: ram, interrupts: &interrupts)
                 if !transmitBuffer.isEmpty {
@@ -243,7 +244,7 @@ struct Ethernet {
                     transmitBuffer = []
                     done = false
                 } else if transmitBuffer.count > 15 {
-                    // The last 15 bytes of each DMA buffer are dropped;
+                    // Previous drops the last 15 bytes of each DMA buffer (enet_io 560–561);
                     // a frame of 15 bytes or fewer is an early-EOP error below.
                     transmitBuffer.removeLast(15)
                 } else if done {
@@ -278,14 +279,14 @@ struct Ethernet {
         transmitStatus &= ~0x40 // net busy
     }
 
-    /// The non-turbo address filter, then the frame waits for the receiver.
+    /// enet_receive (non-Turbo address filter), then the frame waits for the receiver.
     private mutating func receive(_ frame: [UInt8]) {
         guard frame.count >= 6 else { return }
         let broadcast = frame[0..<6].allSatisfy { $0 == 0xFF }
         let me = frame[0..<5].elementsEqual(nodeID[0..<5]) && (frame[5] == nodeID[5] || receiveMode & 0x10 != 0)
         let accepted: Bool
         if turbo {
-            // Enabled ($80), any ($01), own ($02), else broadcast only.
+            // enet_packet_for_me: enabled ($80), any ($01), own ($02), else broadcast only.
             let own = frame[0..<6].elementsEqual(nodeID)
             accepted = receiveMode & 0x80 != 0 && (receiveMode & 0x01 != 0 || broadcast || (receiveMode & 0x02 != 0 && own))
         } else {

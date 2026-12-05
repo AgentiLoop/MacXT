@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour of the DMA controller's registers.
+// Expected behaviour from Previous src/dma.c and ioMemTabNEXT.c 37–152 (itomato 3c34677).
 private func dmaROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])

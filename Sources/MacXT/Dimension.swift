@@ -37,9 +37,10 @@ final class DimensionMemory: @unchecked Sendable {
 ///     $FF800000  memory controller: CSR0–2, slot ID, video DMA, VRAM and DRAM setup
 ///     $FFF00000  128 KiB flash EEPROM, a byte every four (every byte in CS8 mode)
 ///
-/// Not verified against NeXT hardware documentation. The video input and output chips
-/// behind the data path's IIC bus, the JPEG path and video DMA are not modelled: their
-/// registers store what is written.
+/// Reference: Previous src/dimension (nd_mem.cpp, nd_devs.cpp, nd_rom.cpp, nd_nbic.cpp,
+/// nd_vio.cpp; itomato mirror), read for this file; emulator evidence, not NeXT hardware
+/// documentation. The video input and output chips behind the data path's IIC bus, the
+/// JPEG path and video DMA are not modelled: their registers store what is written.
 ///
 /// Main and video memory are a `DimensionMemory`, which a copy of the board shares.
 struct DimensionBoard: I860Bus {
@@ -79,7 +80,7 @@ struct DimensionBoard: I860Bus {
     /// every read of a device (not of main or video memory). See `Dimension.run`.
     private(set) var activity = 0
 
-    // Memory controller.
+    // Memory controller (nd_devs.cpp MC).
     private static let csr0Reset: UInt32 = 0x001, csr0CS8: UInt32 = 0x002
     private static let csr0VBLInterrupt: UInt32 = 0x080, csr0VBlank: UInt32 = 0x100
     private static let csr0VideoInterrupt: UInt32 = 0x400, csr0VideoBlank: UInt32 = 0x800
@@ -94,7 +95,7 @@ struct DimensionBoard: I860Bus {
     private(set) var vramControl: UInt32 = 0
     private var dramControl: UInt32 = 0
 
-    // Data path.
+    // Data path (nd_devs.cpp DP).
     private var dataPath = [UInt32](repeating: 0, count: 8) // CSR, alpha, DMA, -, CPU x/y, DMA x/y
     private var displayOffset: UInt32 = 0
     private var iicStatus: UInt32 = 0
@@ -102,7 +103,7 @@ struct DimensionBoard: I860Bus {
 
     private var ramdac = Bt463()
 
-    // Flash EEPROM, an Intel 28F010.
+    // Flash EEPROM, an Intel 28F010 (nd_rom.cpp).
     private var romCommand: UInt8 = 0
     private var romLastAddress = 0
 
@@ -395,7 +396,7 @@ struct DimensionBoard: I860Bus {
         }
     }
 
-    // $10B0 and $10D0 are the same register (the line address).
+    // $10B0 and $10D0 are the same register (the line address) in the reference.
     private static func dmaRegister(_ offset: UInt32) -> Int { offset == 0x10D0 ? 0xB : Int(offset >> 4) & 0xF }
 
     private mutating func controllerWrite(_ value: UInt32, _ offset: UInt32) {
@@ -503,7 +504,8 @@ struct DimensionBoard: I860Bus {
 
     /// The RGBA picture of a copy of video memory: 32 bits a pixel, red first, in rows
     /// of which the screen's width is shown (of 1152 pixels the first 1120, on NeXT's
-    /// own screen). Black while the board blanks its display.
+    /// own screen; Previous src/screen.c Screen_BlitDimension). Black while the board
+    /// blanks its display.
     static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
         let width = screen.width, height = screen.height, videoRowPixels = rowPixels(screen)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -540,7 +542,7 @@ final class Dimension: @unchecked Sendable {
     private var clock: UInt64 = 0
     private var owed = 0
     // The display blanks 68 times a second and the video output 60 times, each for
-    // half its period, first 1 ms after reset.
+    // half its period, first 1 ms after reset (Previous dimension.cpp ND_VBL_Handler).
     private static let displayHalfPeriod: UInt64 = 1_000_000_000 / 136
     private static let videoHalfPeriod: UInt64 = 1_000_000_000 / 120
     private var displayDue: UInt64 = 1_000_000

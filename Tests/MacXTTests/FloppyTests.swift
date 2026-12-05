@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// Expected behaviour with no drive.
+// Expected behaviour from Previous src/floppy.c 880–903 and 1213–1355 with no drive.
 private func floppyROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])
@@ -43,7 +43,7 @@ private func floppyROM() -> Data {
         #expect(try bus.readByte(at: address) == 0)
         #expect(try bus.readByte(at: 0x0201_4104) == 0x80)
     }
-    // Both controller and machine reset preserve MSR.
+    // Both controller and machine reset preserve MSR in the reference.
     try bus.writeByte(0x20, at: 0x0201_4108)
     #expect(try bus.readByte(at: 0x0201_4104) == 0x80)
     let machine = try NeXTMachine(rom: floppyROM(), model: .m68040)

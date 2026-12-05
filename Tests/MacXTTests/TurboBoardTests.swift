@@ -78,7 +78,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     try bus.writeLong(.max, at: 0x0220_0010)
     #expect(try bus.readLong(at: 0x0220_0010) == 0xFFFF_FBFF) // no parity memory
     try bus.writeLong(.max, at: 0x0220_0000) // SCR1 is read only
-    try bus.writeLong(.max, at: 0x0220_0004) // not implemented
+    try bus.writeLong(.max, at: 0x0220_0004) // not implemented by Previous
     #expect(try bus.readLong(at: 0x0220_0000) == 0x0FFF_8FDF && bus.readLong(at: 0x0220_0004) == 0)
     #expect(try bus.readLong(at: 0x0220_0088) == 0x3104_8118 && bus.readLong(at: 0x0220_008C) == 0x1043_0340)
 
@@ -167,7 +167,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(throws: MachineError.self) { try NeXTBus(rom: turboROM(), model: .m68030, machine: .cubeTurbo) }
 }
 
-// The turbo Ethernet controller with no network attached.
+// Previous ethernet.c 139–200, 577–730 and ioMemTabTurbo.c 78–93 with no network attached.
 @Test func turboEthernetRegisters() throws {
     var bus = try NeXTBus(rom: turboROM(), machine: .cubeTurbo)
     var plain = try NeXTBus(rom: turboROM())
@@ -220,7 +220,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try bus.readByte(at: 0x0200_6000) & 0x82 == 0x82)
 }
 
-// The turbo keyboard chip's revision and the floppy controller's reserved registers.
+// Previous kms.c 309–315, 369–380 and floppy.c 1306–1330.
 @Test func turboKeyboardChipRevisionAndFloppyIdentity() throws {
     for (machine, revision, identity) in [(MachineType.cube, UInt32(0), [UInt8(0x03), 0x41]), (.cubeTurbo, 1, [0, 0xF0]),
                                           (.colorStationTurbo, 1, [0x03, 0xC0])] {

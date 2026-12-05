@@ -70,7 +70,7 @@ for that particular. The files in which this occurred, in part, are:
 The network code of Previous (src/slirp) was likewise consulted while MacXT's own
 user-mode network and NetInfo server were written (UserNetwork.swift, NetInfo.swift).
 
-The source files do not repeat this: their comments describe the behaviour itself, and
-say "Not verified against NeXT hardware documentation" where that is the case.
+Comments in those source files name the file or function of Previous that was
+consulted, where a record of it was kept.
 
 No reliance on Previous beyond the foregoing is acknowledged or to be implied.

@@ -1,5 +1,7 @@
 /// Optical storage processor (OSP) registers at $02012000–$02012016 with no optical drive
-/// connected, and its two-buffer ECC engine (decode mask $1E01F). Not verified against
+/// connected, and its two-buffer ECC engine. Reference: Previous src/mo.c 255–470,
+/// 499–600, 780–1000, 1146–1151 and 1673–1700, dma.c 152–168, 361–381 and 569–690,
+/// ioMemTabNEXT.c 222–246 (itomato mirror, decode mask $1E01F); emulator evidence, not
 /// NeXT hardware documentation. With no drive, drive commands are ignored, Read Status
 /// returns 0 and the formatter's disk modes never run, so only the memory-to-buffer ECC
 /// paths that the ROM self-test uses can complete. Board reset to zero is an emulator
@@ -10,9 +12,9 @@ struct OpticalController {
         var description: String { "Unimplemented optical ECC buffer state" }
     }
 
-    // Interrupt status bit.
+    // Interrupt status bit, Previous src/sysReg.h.
     static let interrupt: UInt32 = 0x0000_2000
-    // ECC steps are scheduled 250 CPU cycles apart.
+    // Previous schedules ECC steps 250 CPU cycles apart (ECC_DELAY).
     static let eccStepClocks = 250
 
     static let dataSize = 1024, diskSize = 1296
@@ -122,7 +124,7 @@ struct OpticalController {
         updateInterrupt(&interrupts)
     }
 
-    // ECC write and read.
+    // ecc_write and ecc_read.
     private mutating func startWrite() {
         guard state == .done else { return }
         mode = .write
@@ -171,7 +173,7 @@ struct OpticalController {
             }
             swap(&input, &output)
         } else {
-            throw Unsupported.eccBufferState
+            throw Unsupported.eccBufferState // Previous aborts.
         }
     }
 
@@ -184,11 +186,11 @@ struct OpticalController {
             ReedSolomon.encodeSector(&buffers[input].data)
             swap(&input, &output)
         } else {
-            throw Unsupported.eccBufferState
+            throw Unsupported.eccBufferState // Previous aborts.
         }
     }
 
-    /// One ECC step. `eccPending` stays set while more steps follow.
+    /// MO_ECC_IO_Handler: one ECC step. `eccPending` stays set while more steps follow.
     mutating func eccStep(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard eccPending else { return }
         eccPending = false
@@ -256,8 +258,8 @@ struct OpticalController {
 
 /// Cross-interleaved Reed-Solomon (36,32) code over GF(2^8) (field polynomial $11D,
 /// generator roots 1, 2, 4 and 8) used for optical-disk sectors: 32 rows of 32 data
-/// bytes become 36 rows of 36, with 4 check bytes per column and then per row. The
-/// arithmetic here is a
+/// bytes become 36 rows of 36, with 4 check bytes per column and then per row. Layout
+/// and correction counts follow Previous src/rs.c; the arithmetic here is a
 /// Peterson decoder that corrects up to two errors per codeword.
 enum ReedSolomon {
     private static let tables: (exp: [UInt8], log: [Int]) = {
@@ -346,7 +348,7 @@ enum ReedSolomon {
         return 2
     }
 
-    /// Encoding: 1024 data bytes at the front of a 1296-byte buffer become a full sector.
+    /// rs_encode: 1024 data bytes at the front of a 1296-byte buffer become a full sector.
     static func encodeSector(_ sector: inout [UInt8]) {
         for row in stride(from: 31, to: 0, by: -1) {
             sector.replaceSubrange(36 * row..<36 * row + 32, with: sector[32 * row..<32 * row + 32])
@@ -355,7 +357,7 @@ enum ReedSolomon {
         for row in 0..<36 { encode(&sector, offset: 36 * row, step: 1) }
     }
 
-    /// Decoding: rows (uncorrectable rows are left to the columns), then columns; on
+    /// rs_decode: rows (uncorrectable rows are left to the columns), then columns; on
     /// success the data is compacted to the front 1024 bytes. Nil if uncorrectable.
     static func decodeSector(_ sector: inout [UInt8]) -> Int? {
         var corrected = 0
