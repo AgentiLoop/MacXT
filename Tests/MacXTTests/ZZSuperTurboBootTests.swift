@@ -2,11 +2,14 @@
 // the guest shows, how much the processor did and what its clock chip counted, every 20
 // seconds of the devices' time, and at which of the seconds the processor was in the ROM:
 // more than one run of them is a machine that started again. The disk is written: give
-// it a copy.
+// it a copy. Requires File Viewer to appear before the time limit and the clock chip
+// to count the same elapsed seconds as the devices.
 //
 // MACXT_ST_HD=/tmp/hd.img MACXT_ST_SPEED=2 swift test -c release --filter exploreSuperTurboBoot
 // MACXT_ST_ROM (default ~/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN), MACXT_ST_COLOR,
-// MACXT_ST_TURBO, MACXT_ST_SECONDS (default 240), MACXT_ST_OUT (folder for the pictures).
+// MACXT_ST_TURBO, MACXT_ST_SECONDS (default 240), MACXT_ST_OUT (folder for the pictures),
+// MACXT_ST_MODEL (68030 with its ROM; default 68040), MACXT_ST_DIMENSION (the NeXTdimension
+// board's EEPROM image: the text is then read from the board's screen).
 import Foundation
 import Testing
 @testable import MacXT
@@ -18,15 +21,19 @@ func exploreSuperTurboBoot() throws {
     hd.clockTime = Int(Date().timeIntervalSince1970)
     let speed = try #require(MachineSpeed(rawValue: Int(env["MACXT_ST_SPEED"] ?? "2") ?? 0))
     let rom = env["MACXT_ST_ROM"] ?? NSHomeDirectory() + "/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN"
-    let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
+    let model = try #require(CPUModel(rawValue: env["MACXT_ST_MODEL"] ?? "68040"))
+    let board = try env["MACXT_ST_DIMENSION"].map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+    let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: model,
                                   machine: MachineType(color: env["MACXT_ST_COLOR"] != nil, turbo: env["MACXT_ST_TURBO"] != nil),
-                                  scsiTargets: [0: hd], floppyDrive: true, speed: speed)
+                                  scsiTargets: [0: hd], dimensionROM: board, floppyDrive: model == .m68040, speed: speed)
     let out = env["MACXT_ST_OUT"]
     if let out { try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }
     let seconds = Int(env["MACXT_ST_SECONDS"] ?? "240") ?? 240
+    try #require(seconds > 0)
     let second = NeXTBus.instructions(forMicroseconds: 1_000_000, speed: speed)
     let started = ProcessInfo.processInfo.systemUptime, clock = machine.bus.clockSeconds
     var inROM: [Int] = []
+    var firstFileViewer: Int?
     for elapsed in 1...seconds {
         let before = machine.instructions
         do {
@@ -43,7 +50,13 @@ func exploreSuperTurboBoot() throws {
         }
         if (0x0100_0000..<0x0102_0000).contains(machine.cpu.programCounter) { inROM.append(elapsed) }
         guard elapsed % 20 == 0 else { continue }
-        let text = try guestScreenText(machine, savingTo: out.map { "\($0)/\(speed.rawValue)x-\(elapsed).png" })
+        let picture = out.map { "\($0)/\(speed.rawValue)x-\(elapsed).png" }
+        let text = try board == nil ? guestScreenText(machine, savingTo: picture) : boardScreenText(machine, savingTo: picture)
+        if firstFileViewer == nil, text.contains(where: { $0.contains("File Viewer") }) {
+            firstFileViewer = elapsed
+            print("ST \(speed.rawValue)x first File Viewer at \(elapsed) device seconds")
+        }
+        #expect(machine.bus.clockSeconds - clock == elapsed)
         print(String(format: "ST %dx devices %d s, clock chip +%d s, host %.0f s, executed %dM of %dM, PC $%08X",
                      speed.rawValue, elapsed, machine.bus.clockSeconds - clock, ProcessInfo.processInfo.systemUptime - started,
                      (machine.instructions - machine.idleInstructions) / 1_000_000, machine.instructions / 1_000_000,
@@ -51,6 +64,7 @@ func exploreSuperTurboBoot() throws {
         print("ST \(speed.rawValue)x in the ROM at \(inROM) s")
         print("ST \(speed.rawValue)x TEXT " + text.prefix(16).joined(separator: " | "))
     }
+    #expect(firstFileViewer != nil, "File Viewer did not appear within \(seconds) device seconds")
     let ram = machine.bus.ram
     for base in [0x1FF_E100, 0x3FF_E100, 0x7FF_E100] where base + 0x100C < ram.count
         && ram[base..<base + 4].elementsEqual([0x00, 0x06, 0x30, 0x61]) {

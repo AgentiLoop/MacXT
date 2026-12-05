@@ -280,7 +280,7 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
 }
 
 /// Text recognised on the board's screen, top line first.
-private func boardScreenText(_ machine: NeXTMachine, savingTo path: String?) throws -> [String] {
+func boardScreenText(_ machine: NeXTMachine, savingTo path: String?) throws -> [String] {
     let board = try #require(machine.bus.dimension).board
     let pixels = DimensionBoard.rgba(vram: board.vram, enabled: board.displayEnabled, screen: board.screen)
     let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
