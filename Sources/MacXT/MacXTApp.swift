@@ -83,6 +83,7 @@ struct MacXTEntry {
             return
         }
         NSApplication.shared.setActivationPolicy(.regular)
+        MainThreadWatch.shared.start()
         MacXTApp.main()
     }
 }
@@ -222,16 +223,17 @@ final class EmulatorSession: ObservableObject {
     private weak var view: GuestView?
     private var status = "Choose a machine and disk images, then Start."
     private var reportedAt = 0.0
-    private var loggedStalls = 0
     // Held while there is a machine, so that App Nap does not slow it down while the
     // window is covered or unused.
     private var activity: (any NSObjectProtocol)?
-    private var log: FileHandle?
-    private let stamp: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter
-    }()
+    // The watch of the picture (`watch`): the drawing steps counted at each of the last
+    // seconds, what was last seen of the machine's pictures and of the frames, and when.
+    private var watchTimer: Timer?
+    private var watchdog = DisplayWatchdog()
+    private var stagesBefore: [(time: Double, stages: DrawingStages)] = []
+    private var watchedFrame = -1
+    private var watchedFrameAt = 0.0
+    private var watchedCommitted = 0
 
     init(store: MachineStore? = nil, arguments: [String] = CommandLine.arguments) {
         let scripted = arguments.dropFirst().contains { $0.hasPrefix("--") }
@@ -341,6 +343,14 @@ final class EmulatorSession: ObservableObject {
         }
         view.screen = screenSize
         self.view = view
+        guard watchTimer == nil else { return }
+        // In the common modes: it also runs while a menu or a panel is open.
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated { self.watch() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        watchTimer = timer
     }
 
     /// The picture's size in percent of the guest screen, while it is one of those in
@@ -618,12 +628,6 @@ final class EmulatorSession: ObservableObject {
         let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" } ?? mediaNotice
             ?? renderer?.failure.map { "The picture cannot be drawn: \($0)" }
         if stopped != notice { notice = stopped }
-        // Written whether or not Log Status is on: it tells a picture that stood still
-        // from a machine that did.
-        if let stalls = renderer?.stalledFrames, stalls != loggedStalls {
-            loggedStalls = stalls
-            record("Display: \(stalls) frame(s) not reported finished within a second; drawing goes on without them")
-        }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - reportedAt >= 1 else { return }
         reportedAt = now
@@ -633,22 +637,81 @@ final class EmulatorSession: ObservableObject {
         if next != status { report(next) }
     }
 
+    /// Called once a second by a timer of its own, whether or not anything is drawn: the
+    /// status line and the toolbar's notices come from `refresh`, which the drawing calls,
+    /// and say nothing once it stops. What it finds goes to the log file whether or not
+    /// Log Status is on: frames Metal lost or refused, and a picture of the machine that
+    /// waits to be shown while no frame is presented (`DisplayWatchdog`), with the drawing
+    /// steps counted now and some seconds before and, if the window is in sight, a sample
+    /// of what every thread does.
+    private func watch() {
+        guard let renderer else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let stages = renderer.stages
+        if let last = stagesBefore.last?.stages {
+            if stages.givenUp != last.givenUp {
+                record("Display: \(stages.givenUp) frame(s) not reported finished within a second; drawing goes on without them")
+            }
+            if stages.errors != last.errors {
+                record("Display: Metal reported \(stages.errors) frame(s) finished with an error, the last: \(stages.lastError ?? "none")")
+            }
+        }
+        stagesBefore.append((now, stages))
+        if stagesBefore.count > Int(DisplayWatchdog.patience) + 1 { stagesBefore.removeFirst() }
+        guard let emulator else { return }
+        let snapshot = emulator.latest()
+        if snapshot.frame != watchedFrame {
+            watchedFrame = snapshot.frame
+            watchedFrameAt = now
+        }
+        // Behind: there is a picture to show and no frame went out in the last second.
+        let behind = (snapshot.frame != shownFrame || renderer.hasUnshownPicture) && stages.committed == watchedCommitted
+        watchedCommitted = stages.committed
+        let (inSight, viewState) = viewState()
+        switch watchdog.check(behind: behind, inSight: inSight, now: now) {
+        case .recovered(let after):
+            record(String(format: "Display: pictures are shown again, %.0f s after the first one was not", after))
+        case let event?:
+            let frozen = event == .frozen
+            var lines = [frozen
+                ? "Display: THE PICTURE STANDS STILL. The machine has a picture that no frame has shown for \(Int(DisplayWatchdog.patience)) s, with the window in sight."
+                : "Display: no frame shown for \(Int(DisplayWatchdog.patience)) s while the window is out of sight or its display asleep; the machine has a picture waiting."]
+            if let first = stagesBefore.first {
+                lines.append(String(format: "  %.0f s before: %@", now - first.time, first.stages.description))
+            }
+            lines.append("  now: \(stages.description)")
+            lines.append("  view: \(viewState)")
+            lines.append(String(format: "  machine: %@, picture %d published %.0f s ago, picture %d handed to the display%@",
+                                snapshot.failure.map { "halted (\($0))" } ?? (running ? "running" : "paused"),
+                                snapshot.frame, now - watchedFrameAt, shownFrame,
+                                renderer.hasUnshownPicture ? " and not shown" : ""))
+            if frozen { lines.append("  sample: \(DiagnosticLog.shared.sample())") }
+            record(lines.joined(separator: "\n"))
+        case nil:
+            break
+        }
+    }
+
+    /// Whether the window can be seen, and what there is to say of the view for a report.
+    private func viewState() -> (inSight: Bool, text: String) {
+        guard let view else { return (false, "none") }
+        guard let window = view.window else { return (false, "in no window, paused \(view.isPaused)") }
+        let display = (window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        let asleep = display.map { CGDisplayIsAsleep($0) != 0 }
+        let occluded = !window.occlusionState.contains(.visible)
+        let text = "paused \(view.isPaused), window visible \(window.isVisible), occluded \(occluded), miniaturized \(window.isMiniaturized)"
+            + ", display \(window.screen?.localizedName ?? "none")\(display.map { " (\($0))" } ?? "")"
+            + ", display asleep \(asleep.map(String.init) ?? "unknown")"
+            + ", drawable \(Int(view.drawableSize.width)) x \(Int(view.drawableSize.height))"
+        return (window.isVisible && !occluded && !window.isMiniaturized && asleep == false, text)
+    }
+
     private func report(_ line: String) {
         status = line
         if logsStatus { record(line) }
     }
 
-    private func record(_ line: String) {
-        if log == nil {
-            let directory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("Logs/MacXT", isDirectory: true)
-            let url = directory.appendingPathComponent("MacXT-\(ProcessInfo.processInfo.processIdentifier).log")
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-            log = try? FileHandle(forWritingTo: url)
-        }
-        try? log?.write(contentsOf: Data("\(stamp.string(from: Date()))  \(line)\n".utf8))
-    }
+    private func record(_ line: String) { DiagnosticLog.shared.write(line) }
 }
 
 /// The Machine and Debug menus of the window in front, and its sizes in the Window menu.

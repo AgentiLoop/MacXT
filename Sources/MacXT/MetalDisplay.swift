@@ -56,8 +56,11 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
     private let gate = FrameGate()
     /// Why the last frame could not be drawn; nil once one was.
     private(set) var failure: String?
-    /// How many frames Metal did not report finished within a second (`FrameGate`).
-    var stalledFrames: Int { gate.stalledFrames }
+    private var counted = DrawingStages()
+    /// How often each step of drawing was taken, with what Metal reported of the frames.
+    var stages: DrawingStages { gate.adding(to: counted) }
+    /// True while a picture was handed over that no frame has shown yet.
+    var hasUnshownPicture: Bool { needsRedraw }
 
     /// Shows the RGBA picture of a screen of the given size.
     func upload(_ pixels: [UInt8], screen: ScreenSize = .standard) {
@@ -84,34 +87,37 @@ final class MetalDisplay: NSObject, MTKViewDelegate {
     /// being drawn the refresh is skipped and the picture goes out at the next one.
     /// A frame that cannot be drawn is tried again at the next refresh.
     func draw(in view: MTKView) {
-        guard gate.isOpen(now: ProcessInfo.processInfo.systemUptime) else { return }
+        counted.draws += 1
+        guard gate.isOpen(now: ProcessInfo.processInfo.systemUptime) else { counted.gateClosed += 1; return }
         onRefresh?()
         guard needsRedraw else { return }
         let asked = ProcessInfo.processInfo.systemUptime
         guard let drawable = view.currentDrawable else {
+            counted.noDrawable += 1
             // With all of its drawables in use the layer waits a second for one.
             let now = ProcessInfo.processInfo.systemUptime
             if now - asked > 0.5 { gate.starved(now: now) }
             return
         }
-        guard let pass = view.currentRenderPassDescriptor else { return }
+        guard let pass = view.currentRenderPassDescriptor else { counted.noPass += 1; return }
         do {
             let command = try encode(pass: pass, width: drawable.texture.width, height: drawable.texture.height)
             command.present(drawable)
             command.addCompletedHandler(Self.completing(gate.committed(now: asked), gate))
             command.commit()
+            counted.committed += 1
             needsRedraw = false
             failure = nil
         } catch {
+            counted.failed += 1
             failure = String(describing: error)
         }
     }
 
     /// Metal calls the handler on its own thread, so it must not be bound to the main actor.
     private nonisolated static func completing(_ frame: Int, _ gate: FrameGate) -> MTLCommandBufferHandler {
-        { _ in gate.completed(frame) }
+        { command in gate.completed(frame, error: command.error.map { String(describing: $0) }) }
     }
-
 
     private func encode(pass: MTLRenderPassDescriptor, width: Int, height: Int) throws -> any MTLCommandBuffer {
         guard let command = queue.makeCommandBuffer(), let encoder = command.makeRenderCommandEncoder(descriptor: pass)
@@ -172,9 +178,24 @@ final class FrameGate: @unchecked Sendable {
     private var closedUntil = 0.0
     private var holdOff = 1.0
     private var stalled = 0
+    private var finished = 0
+    private var errors = 0
+    private var lastError: String?
 
     /// How many frames were given up waiting for.
     var stalledFrames: Int { lock.withLock { stalled } }
+
+    /// `stages` with what happened to the frames that were committed.
+    func adding(to stages: DrawingStages) -> DrawingStages {
+        lock.withLock {
+            var stages = stages
+            stages.finished = finished
+            stages.errors = errors
+            stages.givenUp = stalled
+            stages.lastError = lastError
+            return stages
+        }
+    }
 
     func isOpen(now: Double) -> Bool {
         lock.withLock {
@@ -198,10 +219,13 @@ final class FrameGate: @unchecked Sendable {
         }
     }
 
-    func completed(_ number: Int) {
+    /// Metal reported frame `number` finished, with `error` if it could not be shown.
+    func completed(_ number: Int, error: String? = nil) {
         lock.withLock {
             if number > forgotten { waiting -= 1 }
             holdOff = 1
+            finished += 1
+            if let error { errors += 1; lastError = error }
         }
     }
 
