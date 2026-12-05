@@ -10,6 +10,8 @@
 // MACXT_ST_TURBO, MACXT_ST_SECONDS (default 240), MACXT_ST_OUT (folder for the pictures),
 // MACXT_ST_MODEL (68030 with its ROM; default 68040), MACXT_ST_DIMENSION (the NeXTdimension
 // board's EEPROM image: the text is then read from the board's screen).
+// MACXT_ST_INSTALLER optionally keeps the read-only installation disk at SCSI ID 1
+// while the newly installed hard disk boots at ID 0 to finish installation.
 import Foundation
 import Testing
 @testable import MacXT
@@ -19,13 +21,17 @@ func exploreSuperTurboBoot() throws {
     let env = ProcessInfo.processInfo.environment
     var hd = try SCSITarget(writableDisk: URL(fileURLWithPath: try #require(env["MACXT_ST_HD"])))
     hd.clockTime = Int(Date().timeIntervalSince1970)
+    var targets = [0: hd]
+    if let installer = env["MACXT_ST_INSTALLER"] {
+        targets[1] = try SCSITarget(url: URL(fileURLWithPath: installer), medium: .disk)
+    }
     let speed = try #require(MachineSpeed(rawValue: Int(env["MACXT_ST_SPEED"] ?? "2") ?? 0))
     let rom = env["MACXT_ST_ROM"] ?? NSHomeDirectory() + "/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN"
     let model = try #require(CPUModel(rawValue: env["MACXT_ST_MODEL"] ?? "68040"))
     let board = try env["MACXT_ST_DIMENSION"].map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: model,
                                   machine: MachineType(color: env["MACXT_ST_COLOR"] != nil, turbo: env["MACXT_ST_TURBO"] != nil),
-                                  scsiTargets: [0: hd], dimensionROM: board, floppyDrive: model == .m68040, speed: speed)
+                                  scsiTargets: targets, dimensionROM: board, floppyDrive: model == .m68040, speed: speed)
     let out = env["MACXT_ST_OUT"]
     if let out { try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }
     let seconds = Int(env["MACXT_ST_SECONDS"] ?? "240") ?? 240
