@@ -40,26 +40,28 @@ private final class GuestDriver {
 
     /// The v66 ROM with NeXTSTEP 3.3 user.iso as a read-only disk at SCSI ID 0, the way
     /// the ROM boots it, and a writable hard disk image at ID 1.
-    init(rom: String, media: String, hardDisk: URL) throws {
+    init(rom: String, media: String, hardDisk: URL, speed: MachineSpeed = .normal) throws {
         let source = try SCSITarget(url: URL(fileURLWithPath: media).appendingPathComponent("user.iso"), medium: .disk)
         machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
-                                  scsiTargets: [0: source, 1: SCSITarget(writableDisk: hardDisk)])
+                                  scsiTargets: [0: source, 1: SCSITarget(writableDisk: hardDisk)], speed: speed)
     }
 
+    // Counts are normal-speed instruction budgets; scaling keeps device time, including
+    // the key holds below, equal at every SUPER Turbo setting.
     func advance(_ count: Int) {
-        let end = machine.instructions + count
+        let end = machine.instructions + count * machine.bus.speed.rawValue
         while machine.instructions < end, failure == nil {
             let before = machine.instructions
-            do { try machine.run(instructions: 1000) } catch { failure = "\(error)" }
+            do { try machine.run(instructions: min(1000, end - machine.instructions)) } catch { failure = "\(error)" }
             if machine.instructions == before && failure == nil { failure = "CPU stopped" }
         }
     }
 
-    /// Looks at the screen every 20 million instructions until `text` is on it.
+    /// Looks at the screen every 3.2 device seconds until `text` is on it.
     func reaches(_ text: String, within limit: Int) throws -> Bool {
-        let end = machine.instructions + limit
+        let end = machine.instructions + limit * machine.bus.speed.rawValue
         while machine.instructions < end, failure == nil {
-            advance(20_000_000)
+            advance(min(20_000_000, (end - machine.instructions) / machine.bus.speed.rawValue))
             if try guestScreenText(machine).contains(where: { $0.contains(text) }) { return true }
         }
         return false
@@ -113,15 +115,15 @@ private func createHardDisk(at url: URL, megabytes: Int) throws {
 /// with an empty temporary hard disk beside it, and answers the installer's questions by
 /// key presses up to its last confirmation. Run it in a release build
 /// (`swift test -c release -Xswiftc -enable-testing`); a debug build takes many minutes.
-/// MACXT_BOOT_SCREEN names a PNG file to receive the final screen.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BOOT_DIAG"] != nil))
-func installerWalkthrough() throws {
+/// MACXT_BOOT_SCREEN names a PNG base path; each speed gets its own suffix.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BOOT_DIAG"] != nil), arguments: MachineSpeed.allCases)
+func installerWalkthrough(speed: MachineSpeed) throws {
     let env = ProcessInfo.processInfo.environment
     let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-\(UUID().uuidString).img")
     try createHardDisk(at: disk, megabytes: 1024)
     defer { try? FileManager.default.removeItem(at: disk) }
-    let guest = try GuestDriver(rom: #require(env["MACXT_DIAG_ROM"]), media: #require(env["MACXT_SCSI_MEDIA"]), hardDisk: disk)
-    defer { guest.report("Installer walkthrough", screen: env["MACXT_BOOT_SCREEN"]) }
+    let guest = try GuestDriver(rom: #require(env["MACXT_DIAG_ROM"]), media: #require(env["MACXT_SCSI_MEDIA"]), hardDisk: disk, speed: speed)
+    defer { guest.report("Installer walkthrough \(speed.rawValue)x", screen: env["MACXT_BOOT_SCREEN"].map { "\($0)-\(speed.rawValue)x.png" }) }
     try guest.chooseHardDisk()
     #expect(guest.failure == nil)
 }
@@ -129,16 +131,17 @@ func installerWalkthrough() throws {
 /// Opt-in: the same walkthrough, then the installation itself. MACXT_INSTALL_DISK names
 /// the 1 GiB hard disk image to create; the file must not exist yet and is kept. The
 /// installer copies the essential system onto it (about 300 MB written, 1.65 billion
-/// instructions, under three minutes in a release build) and asks for a restart from the
-/// hard disk, which is where this test ends.
+/// normal-speed instructions) and asks for a restart from the hard disk, where this ends.
+/// MACXT_INSTALL_SPEED selects 1 (default), 2 or 4; input and timeouts use device time.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_INSTALL_DISK"] != nil))
 func installsEssentialsOntoHardDisk() throws {
     let env = ProcessInfo.processInfo.environment
+    let speed = try #require(MachineSpeed(rawValue: Int(env["MACXT_INSTALL_SPEED"] ?? "1") ?? 0))
     let disk = URL(fileURLWithPath: try #require(env["MACXT_INSTALL_DISK"]))
     try #require(!FileManager.default.fileExists(atPath: disk.path), "MACXT_INSTALL_DISK must not exist yet")
     try createHardDisk(at: disk, megabytes: 1024)
-    let guest = try GuestDriver(rom: #require(env["MACXT_DIAG_ROM"]), media: #require(env["MACXT_SCSI_MEDIA"]), hardDisk: disk)
-    defer { guest.report("Installation", screen: env["MACXT_BOOT_SCREEN"]) }
+    let guest = try GuestDriver(rom: #require(env["MACXT_DIAG_ROM"]), media: #require(env["MACXT_SCSI_MEDIA"]), hardDisk: disk, speed: speed)
+    defer { guest.report("Installation \(speed.rawValue)x", screen: env["MACXT_BOOT_SCREEN"]) }
     try guest.chooseHardDisk()
     try guest.enter(0x4A)
     #expect(try guest.reaches("Press Return to restart", within: 3_000_000_000))
