@@ -1,8 +1,10 @@
 import Foundation
 
 /// Intel 82077AA floppy controller ($02014100–$02014107) with one 3.5-inch drive as
-/// drive 0, and the board's floppy control/status byte ($02014108). Not verified against
-/// NeXT hardware documentation; the command set is what NeXTSTEP 3.3 and the ROM use.
+/// drive 0, and the board's floppy control/status byte ($02014108). Reference: Previous
+/// src/floppy.c (itomato mirror 3c34677), consulted for the registers, the commands'
+/// phases and the timings; emulator evidence, not NeXT hardware documentation. The
+/// command set is what NeXTSTEP 3.3 and the ROM use.
 ///
 /// A disk is an image of 720 KiB, 1.44 MiB or 2.88 MiB: 80 cylinders, two sides and 9, 18
 /// or 36 sectors of 512 bytes. Sector data moves through the SCSI DMA channel, which the
@@ -60,6 +62,7 @@ struct Floppy {
     private var command: UInt8?
     private var parameters: [UInt8] = []
     private var result: [UInt8] = []
+    // Parameter bytes by command, as in Previous floppy.c cmd_data_size.
     private static let parameterCounts = [0, 0, 8, 2, 1, 8, 8, 1, 0, 8, 1, 0, 8, 5, 0, 2,
                                           0, 8, 1, 3, 0, 0, 8, 0, 0, 8, 0, 0, 0, 8, 0, 0]
 
@@ -106,7 +109,7 @@ struct Floppy {
 
     private var sectorsPerTrack: Int { (media?.byteCount ?? 0) / 512 / Self.sides / Self.cylinders }
 
-    // One sector passes under the head in this many microseconds.
+    // One sector passes under the head in this many microseconds (get_sector_time).
     private var sectorTime: UInt64 {
         switch media?.byteCount {
         case 737_280: 22_000
@@ -116,7 +119,7 @@ struct Floppy {
         }
     }
 
-    // 200 ms from the first cylinder to the last.
+    // 200 ms from the first cylinder to the last (get_seek_time).
     private var seekTime: UInt64 { UInt64(min(seekDistance, Self.cylinders) * 200_000 / Self.cylinders) }
 
     // MARK: Registers
@@ -137,8 +140,8 @@ struct Floppy {
             }
             return value
         case 8:
-            // Bit 2: the selected drive is not there. Otherwise the media ID in the low
-            // two bits: 0 none, 1 2.88 MiB, 2 1.44 MiB, 3 720 KiB.
+            // floppy_stat_read: bit 2 says the selected drive is not there. Otherwise the
+            // media ID in the low two bits: 0 none, 1 2.88 MiB, 2 1.44 MiB, 3 720 KiB.
             guard driveSelected else { return 0x04 }
             switch media?.byteCount {
             case 737_280: return 3
@@ -177,7 +180,8 @@ struct Floppy {
         }
     }
 
-    // Leaving reset: ready for a command, and one polling interrupt a second later.
+    // floppy_start: leaving reset, ready for a command, and one polling interrupt a
+    // second later.
     private mutating func start(now: UInt64, interrupts: inout UInt32) {
         sra &= ~0x80
         msr = msr & ~0x40 | 0x80
@@ -305,7 +309,8 @@ struct Floppy {
         if code != 2 { status[0] |= 0x40; status[1] |= 0x04 }
     }
 
-    // 720 KiB disks are recorded at 250 kbit/s, 1.44 MiB at 500 and 2.88 MiB at 1000.
+    // check_data_rate: 720 KiB disks are recorded at 250 kbit/s, 1.44 MiB at 500 and
+    // 2.88 MiB at 1000.
     private mutating func checkDataRate() {
         let rate: UInt8? = switch media?.byteCount {
         case 737_280: 2
@@ -386,14 +391,15 @@ struct Floppy {
         setTransferResult()
     }
 
-    /// What is due at `deadline`: the next step of a transfer, or its closing interrupt.
+    /// What is due at `deadline`: the next step of a transfer, or its closing interrupt
+    /// (Previous Floppy_IO_Handler).
     mutating func event(now: UInt64, dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
         deadline = nil
         func finish(_ floppy: inout Floppy, interrupts: inout UInt32) {
             floppy.raiseInterrupt(interrupts: &interrupts)
             floppy.phase = .idle
         }
-        // The DMA channel took or gave nothing: overrun.
+        // The DMA channel took or gave nothing: overrun (floppy_rw_nodata).
         func starved(_ floppy: inout Floppy, interrupts: inout UInt32) {
             floppy.sectorsLeft = 0
             floppy.status[0] |= 0x40
@@ -432,7 +438,8 @@ struct Floppy {
             if filled == limit {
                 var done = false
                 if phase == .format {
-                    // Each sector's ID: cylinder, head, sector, size. A sector is erased.
+                    // floppy_format_sector: each sector's ID is cylinder, head, sector,
+                    // size. A sector is erased.
                     if buffer[0] == cylinder, buffer[1] == head, buffer[2] == sector, buffer[3] == 2,
                        let offset = sectorOffset() {
                         done = media?.write([UInt8](repeating: 0, count: 512), at: offset) ?? false

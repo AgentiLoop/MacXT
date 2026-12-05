@@ -525,7 +525,8 @@ struct BoardRegisters {
         }
     }
 
-    /// The DSP's interrupts to the CPU: HREQ (and TXD) at level 3 or 4.
+    /// The DSP's interrupts to the CPU: HREQ (and TXD) at level 3 or 4 (Previous sysReg.c
+    /// scr_check_dsp_interrupt).
     private mutating func updateDSPInterrupt() {
         let hreq = dsp.hostInterrupt, txd = dsp.transmitInterrupt
         var level3 = false, level4 = false
@@ -545,7 +546,8 @@ struct BoardRegisters {
     /// True while the DSP runs or its DMA has work: device time must step it every microsecond.
     var dspActive: Bool { dsp.running || (dsp.dmaRequest && dma.dspReady) }
 
-    /// One microsecond of the DSP (25 MHz) and its host DMA.
+    /// One microsecond of the DSP (25 MHz) and its host DMA (Previous src/dsp/dsp.c
+    /// DSP_Run and DSP_HandleDMA).
     mutating func dspMicrosecond(ram: inout [UInt8]) {
         dsp.run(clocks: 25)
         var budget = 8
@@ -568,7 +570,7 @@ struct BoardRegisters {
             let words = dsp.dmaMode == 2 && systemControl2[0] & 0x20 == 0
             dsp.writeHost(atcFrameCounts.pass(incoming, sixteenBitWords: words), register: register)
         }
-        // SCR2 bit $40: IRQB to the DSP at the end of each DMA block.
+        // SCR2 bit $40: IRQB to the DSP at the end of each DMA block (DSP_SetIRQB).
         if blockEnd && systemControl2[0] & 0x40 != 0 { dsp.setInterrupt(DSP56001.intIRQB, true) }
     }
 

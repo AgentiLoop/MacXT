@@ -149,7 +149,7 @@ struct KMS {
                                       UInt8(truncatingIfNeeded: value >> 8), UInt8(truncatingIfNeeded: value)]) }
         case 0xC4: volumeControlAccess(UInt8(value >> 24))
         case 0xC2 where revision > 0:
-            // The whole attenuation byte at once.
+            // The whole attenuation byte at once (snd_vol_access).
             volumeShift = 0x700 | UInt16(value >> 24)
             volumeBits = 11
             storeVolume()
@@ -240,6 +240,7 @@ struct KMS {
         }
     }
 
+    // The volume control's serial interface (Previous snd.c snd_gpo_access).
     private mutating func volumeControlAccess(_ value: UInt8) {
         muted = value & 0x10 != 0
         deemphasis = value & 0x08 != 0
@@ -254,6 +255,7 @@ struct KMS {
         volumeControl = value
     }
 
+    // A complete attenuation word (snd_save_volume_reg, snd_get_volume_factor).
     private mutating func storeVolume() {
         guard volumeBits == 11, volumeShift >> 8 & 7 == 7 else { return }
         let level = min(UInt8(volumeShift & 0x3F), 43)

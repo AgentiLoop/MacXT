@@ -29,6 +29,10 @@ protocol GuestService: AnyObject {
 /// also the network's NetInfo server (`NetInfoServer`), from which NeXTSTEP learns its
 /// host name and the name server.
 ///
+/// Previous src/slirp was consulted for it: ctl.h and slirp.c for the addresses, bootp.c
+/// for NeXT's BOOTP vendor area, and ip_icmp.c (icmp_maskreply), rip.c (rip_broadcast)
+/// and ntp.c for what the gateway answers.
+///
 /// Not carried: IP fragments from the machine, protocols other than ICMP echo, UDP and
 /// TCP, and connections from outside to the machine.
 final class UserNetwork: NetworkAttachment, @unchecked Sendable {

@@ -13,7 +13,9 @@ import Foundation
 /// program (200100001) and NetInfo itself (200100000, the procedures that read).
 /// The calls are Sun RPC with XDR. The procedures are those NeXTSTEP 3.3 was seen to
 /// call while starting up and looking up names; not verified against NeXT's
-/// documentation of the protocol.
+/// documentation of the protocol. Previous src/slirp/rpc was consulted for it: netinfo.c
+/// (netinfo_build_nidb for the domain's directories, checksum for STATISTICS, and its
+/// proc_ functions for the replies), netinfobind.c, bootparam.c and portmap.c.
 struct NetInfoServer {
     /// The ports of the three programs, for UDP and TCP alike.
     static let portMapperPort: UInt16 = 111, bindingPort: UInt16 = 986, netInfoPort: UInt16 = 987

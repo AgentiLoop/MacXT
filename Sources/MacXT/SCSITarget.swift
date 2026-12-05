@@ -60,8 +60,9 @@ struct SCSITarget {
     }
 
     /// A CD-ROM drive with 2048-byte blocks, identifying itself as the Sony CDU-541 that
-    /// NeXT sold, with `media` in it or empty. A disc can be inserted and ejected while
-    /// the machine runs; the guest ejects it with START STOP UNIT.
+    /// NeXT sold (inquiry strings as in the device table of Previous src/scsi.c), with
+    /// `media` in it or empty. A disc can be inserted and ejected while the machine runs;
+    /// the guest ejects it with START STOP UNIT.
     init(cdROMDrive media: Media?) throws {
         medium = .cdROM
         blockSize = 2048

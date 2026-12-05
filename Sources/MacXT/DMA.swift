@@ -133,9 +133,10 @@ struct DMAController {
         return filled
     }
 
-    /// The floppy controller's use of the SCSI channel, toward memory: whole 16-byte
-    /// bursts for as long as `nextByte` fills them and the channel has room. A burst the
-    /// channel has no room for stays in the FIFO.
+    /// The floppy controller's use of the SCSI channel, toward memory (the floppy_select
+    /// path of Previous dma_esp_write_memory): whole 16-byte bursts for as long as
+    /// `nextByte` fills them and the channel has room. A burst the channel has no room for
+    /// stays in the FIFO.
     mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard channels[0].csr & Self.enable != 0 else { return }
         guard channels[0].current[0] & 3 == 0, channels[0].current[1] & 15 == 0 else { throw Unsupported.unalignedSCSI }
@@ -154,8 +155,9 @@ struct DMAController {
         limitInterrupt(0, interrupts: &interrupts)
     }
 
-    /// The same from memory: bursts of 16 bytes, each handed on while `accept` takes them.
-    /// A burst already taken from memory is handed on even after the channel has finished.
+    /// The same from memory (dma_esp_read_memory): bursts of 16 bytes, each handed on
+    /// while `accept` takes them. A burst already taken from memory is handed on even
+    /// after the channel has finished.
     mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
         guard channels[0].csr & Self.enable != 0 || scsiBurstReady else { return }
         guard channels[0].current[0] & 3 == 0, channels[0].current[1] & 15 == 0 else { throw Unsupported.unalignedSCSI }
@@ -469,9 +471,9 @@ struct DMAController {
         channels[Self.dsp].csr & Self.enable != 0 && channels[Self.dsp].current[0] < channels[Self.dsp].current[1]
     }
 
-    /// One byte between memory and the DSP host port, `toMemory` or from it. Returns the
-    /// byte read (zero when writing or on a bus error), and true for `blockEnd` when the
-    /// transfer reached the limit.
+    /// One byte between memory and the DSP host port, `toMemory` or from it (Previous
+    /// dma_dsp_write_memory/dma_dsp_read_memory). Returns the byte read (zero when writing
+    /// or on a bus error), and true for `blockEnd` when the transfer reached the limit.
     mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8],
                           interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
         let c = Self.dsp
