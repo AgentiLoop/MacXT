@@ -1,4 +1,4 @@
-# MacXT
+# MacXT, the Mac friendly NeXT emulator
 
 <img width="1986" height="1201" alt="image" src="https://github.com/user-attachments/assets/bf96749d-34d0-498e-9c05-b56f486ab263" />
 
