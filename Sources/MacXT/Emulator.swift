@@ -38,8 +38,14 @@ final class Emulator: @unchecked Sendable {
     private var resetRequested = false
     /// The longest the guest may draw without a pause before a picture is taken anyway,
     /// in guest seconds. Host scheduling delays must not expose an unfinished drawing.
-    /// Set before `start`.
-    var longestDrawing = 0.1
+    /// It is longer than the guest takes to redraw a window it moves: measured with
+    /// NeXTSTEP 3.3 on the color machine, one step of a 603 pixel wide window took up to
+    /// 709,000 instructions, 0.11 seconds, and a window that fills the screen has four
+    /// times the pixels. Set before `start`.
+    var longestDrawing = 1.0
+    /// A guest that still has not paused then, one that draws all the time, is shown this
+    /// often, in guest seconds, until it does pause. Set before `start`.
+    var drawingInterval = 0.1
 
     // 4 clocks per instruction at 25 MHz: 6.25 million instructions a second.
     private static let rate = Double(NeXTBus.clocksPerMicrosecond) * 1e6 / Double(NeXTBus.clocksPerInstruction)
@@ -124,6 +130,8 @@ final class Emulator: @unchecked Sendable {
         var drawingSince = 0
         var lastWrite = 0
         var seenWrites = pictureWrites
+        // How long the guest may go on drawing before a picture is taken anyway.
+        var drawingLimit = longestDrawing
         var statusAt = 0.0
         // Which drives hold a medium: one that is gone without the host's doing was
         // ejected by the guest.
@@ -151,6 +159,7 @@ final class Emulator: @unchecked Sendable {
                 lastWrite = 0
                 drawing = false
                 seenWrites = pictureWrites
+                drawingLimit = longestDrawing
             }
             if idle || failure != nil {
                 // Stopped where it is: what video memory holds now is all there is to show.
@@ -169,9 +178,10 @@ final class Emulator: @unchecked Sendable {
                 }
             }
             let now = ProcessInfo.processInfo.systemUptime
-            if drawing && Double(machine.instructions - drawingSince) / Self.rate >= longestDrawing {
+            if drawing && Double(machine.instructions - drawingSince) / Self.rate >= drawingLimit {
                 publish(nil, picture: true)
                 drawing = false
+                drawingLimit = drawingInterval
             } else if now - statusAt >= 1.0 / 60 {
                 publish(nil, picture: false)
                 statusAt = now
@@ -211,6 +221,7 @@ final class Emulator: @unchecked Sendable {
                 } else if drawing && machine.instructions - lastWrite >= Self.settled {
                     publish(nil, picture: true)
                     drawing = false
+                    drawingLimit = longestDrawing
                 }
             }
             for drive in NeXTMachine.Drive.allCases where loaded[drive] == true && machine.hasMedia(in: drive) == false {

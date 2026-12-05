@@ -37,6 +37,7 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
 
     let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
     drawing.limitsSpeed = realSpeed
+    drawing.longestDrawing = 0.05
     drawing.start()
     defer { drawing.stop() }
     // It never pauses, so its pictures are those taken after `longestDrawing`.
@@ -46,22 +47,24 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     #expect(drawing.latest().frame >= first + 2)
 }
 
-/// A ROM that fills the first 16 KiB of video memory with one value, a byte at a time,
-/// waits for 20,000 instructions and starts again with the next value.
+/// A ROM that fills the first 48 KiB of video memory with one value, a byte at a time,
+/// waits for 20,000 instructions and starts again with the next value. A fill takes
+/// 885,000 instructions, 0.14 seconds of guest time: as long as the guest takes to redraw
+/// a large window that is moved.
 private func fillROM() -> Data {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
-    let delay: [UInt8] = Array(repeating: [UInt8(0x4E), UInt8(0x71)], count: 8).flatMap { $0 }
+    let delay: [UInt8] = Array(repeating: [UInt8(0x4E), UInt8(0x71)], count: 16).flatMap { $0 }
     let program: [UInt8] = [
         0x41, 0xF9, 0x0B, 0, 0, 0,      // LEA $0B000000,A0
         0x52, 0x00,                     // ADDQ.B #1,D0
-        0x32, 0x3C, 0x3F, 0xFF,         // MOVE.W #$3FFF,D1
+        0x32, 0x3C, 0xBF, 0xFF,         // MOVE.W #$BFFF,D1
         0x10, 0xC0,                     // MOVE.B D0,(A0)+
-    ] + delay + [
-        0x51, 0xC9, 0xFF, 0xEC,         // DBF D1 to the MOVE.B
+    ] + delay + [                       // 16 NOPs
+        0x51, 0xC9, 0xFF, 0xDC,         // DBF D1 to the MOVE.B
         0x32, 0x3C, 0x4E, 0x1F,         // MOVE.W #19999,D1
         0x51, 0xC9, 0xFF, 0xFE,         // DBF D1 to itself
-        0x60, 0xD4,                     // BRA.S to the start
+        0x60, 0xC4,                     // BRA.S to the start
     ]
     rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
     return rom
@@ -70,20 +73,47 @@ private func fillROM() -> Data {
 @Test(arguments: [false, true]) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool) throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040))
     emulator.limitsSpeed = realSpeed
-    // Exercise the production deadline, including slow hosts, rather than hiding it with 60 seconds.
+    // With the limits as the window app has them: a slow host must not cut a fill short,
+    // and neither must the time a fill takes.
     emulator.start()
     defer { emulator.stop() }
-    var frames = Set<Int>(), unfinished = 0
-    let deadline = Date().addingTimeInterval(20)
-    while frames.count < 12, Date() < deadline {
+    var seen: [Emulator.Snapshot] = [], unfinished = 0
+    let deadline = Date().addingTimeInterval(30)
+    while seen.count < 5, Date() < deadline {
         let snapshot = emulator.latest()
-        if snapshot.frame > 0 && frames.insert(snapshot.frame).inserted {
+        if snapshot.frame > 0 && snapshot.frame != seen.last?.frame {
+            seen.append(snapshot)
             // A picture taken during a fill holds two values.
-            if !snapshot.video[..<0x4000].allSatisfy({ $0 == snapshot.video[0] }) { unfinished += 1 }
+            if !snapshot.video[..<0xC000].allSatisfy({ $0 == snapshot.video[0] }) { unfinished += 1 }
         }
         Thread.sleep(forTimeInterval: 0.001)
     }
-    #expect(frames.count == 12 && unfinished == 0)
+    try #require(seen.count == 5)
+    #expect(unfinished == 0)
+    // One picture for each fill, also between the ones seen here.
+    #expect(seen[4].frame - seen[0].frame == Int(seen[4].video[0] &- seen[0].video[0]))
+}
+
+@Test(arguments: [false, true]) func emulatorShowsAGuestThatDrawsAllTheTime(realSpeed: Bool) throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
+    emulator.limitsSpeed = realSpeed
+    emulator.longestDrawing = 0.05
+    emulator.drawingInterval = 0.01
+    emulator.start()
+    defer { emulator.stop() }
+    // It never pauses: the first picture comes after `longestDrawing`, and from then on
+    // there is one every `drawingInterval`.
+    let deadline = Date().addingTimeInterval(30)
+    while emulator.latest().frame < 1, Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
+    let first = emulator.latest()
+    try #require(first.frame >= 1)
+    let second = NeXTBus.instructions(forMicroseconds: 1_000_000)
+    while emulator.latest().instructions < first.instructions + second / 5, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.002)
+    }
+    let last = emulator.latest()
+    let pictures = Double(last.frame - first.frame), intervals = Double(last.instructions - first.instructions) / (Double(second) * 0.01)
+    #expect(intervals >= 20 && pictures >= intervals * 0.5 && pictures <= intervals * 1.5)
 }
 
 /// A ROM that starts the 1 ms hardclock, then waits in a loop that only reads memory.
