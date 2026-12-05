@@ -185,6 +185,11 @@ folder on the NeXT side.
 The machine runs as fast as the Mac lets it while it has work to do. **Machine > Real
 Speed** holds it to the speed of a 25 MHz machine.
 
+**Machine > SUPER Turbo** makes the next machine you start two (2×) or four (4×) times
+as fast in its processor and memory, whichever machine it is. Its clock, its sound and
+its disks keep their own time. It is not one of the Turbo machines, which are other
+computers with their own ROM.
+
 ## Not there yet
 
 - **Known bug:** MacXT can stop working after the machine has sat idle for hours. The
