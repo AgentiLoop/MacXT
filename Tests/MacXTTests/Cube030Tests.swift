@@ -41,7 +41,7 @@ private let sccDMAInterrupt: UInt32 = 0x0020_0000
 }
 
 /// The ROM's SCC test: channel A in local loopback asks the DMA controller for what it
-/// transmits. The same device time moves the bytes at every SUPER Turbo speed.
+/// transmits. The same device time moves the bytes at every Super Charger speed.
 @Test(arguments: MachineSpeed.allCases) func cube030SCCTransmitsFromDMA(speed: MachineSpeed) throws {
     var bus = try NeXTBus(rom: cube030ROM(), model: .m68030, speed: speed)
     let buffer = NeXTBus.ramBase + 0x100
