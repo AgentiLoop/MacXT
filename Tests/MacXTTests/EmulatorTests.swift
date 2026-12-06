@@ -184,20 +184,21 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
 }
 
 @Test(arguments: MachineType.allCases, MachineSpeed.allCases)
-func superTurboScalesRAMWorkWithoutAcceleratingDeviceTime(board: MachineType, speed: MachineSpeed) throws {
+func superChargerScalesRAMWorkWithoutAcceleratingDeviceTime(board: MachineType, speed: MachineSpeed) throws {
     var rom = loopROM(drawing: false)
     // ADDQ.L #1,$04000200; BRA.S back: two instructions per RAM update.
     rom.replaceSubrange(0x100..<0x108, with: [0x52, 0xB9, 4, 0, 2, 0, 0x60, 0xF8])
     let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
     machine.bus.clockSeconds = 1_000_000
-    let count = NeXTBus.instructions(forMicroseconds: 32_000, speed: speed)
-    #expect(count == 200_000 * speed.rawValue)
+    let count = machine.bus.instructions(forMicroseconds: 32_000)
+    let baselineCount = board.isTurbo ? 264_000 : 200_000
+    #expect(count == baselineCount * speed.rawValue)
     try machine.run(instructions: count, skippingIdle: true)
     #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(count / 2))
     #expect(machine.idleInstructions == 0)
     let baseline = try NeXTMachine(rom: rom, model: .m68040, machine: board)
     baseline.bus.clockSeconds = 1_000_000
-    try baseline.run(instructions: 200_000)
+    try baseline.run(instructions: baselineCount)
     #expect(try machine.bus.readLong(at: 0x0201_A000) == baseline.bus.readLong(at: 0x0201_A000))
     #expect(try machine.bus.readLong(at: 0x0200_7000) == baseline.bus.readLong(at: 0x0200_7000))
     #expect(machine.bus.clockSeconds == baseline.bus.clockSeconds)
@@ -210,13 +211,15 @@ func superTurboScalesRAMWorkWithoutAcceleratingDeviceTime(board: MachineType, sp
     #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(count / 2))
 }
 
-@Test(arguments: MachineSpeed.allCases)
-func superTurboKeepsPeripheralSecondsAndFractionalInstructionTime(speed: MachineSpeed) throws {
-    var reference = try NeXTBus(rom: loopROM(drawing: false))
-    var accelerated = try NeXTBus(rom: loopROM(drawing: false), speed: speed)
+@Test(arguments: MachineType.allCases, MachineSpeed.allCases)
+func superChargerKeepsPeripheralSecondsAndFractionalInstructionTime(board: MachineType, speed: MachineSpeed) throws {
+    var reference = try NeXTBus(rom: loopROM(drawing: false), machine: board)
+    var accelerated = try NeXTBus(rom: loopROM(drawing: false), machine: board, speed: speed)
     reference.clockSeconds = 1_000_000
     accelerated.clockSeconds = 1_000_000
-    let second = NeXTBus.instructions(forMicroseconds: 1_000_000)
+    let second = reference.instructions(forMicroseconds: 1_000_000)
+    #expect(second == (board.isTurbo ? 8_250_000 : 6_250_000))
+    #expect(accelerated.instructionsPerSecond == second * speed.rawValue)
     try reference.advance(instructions: second)
     try accelerated.advance(instructions: second * speed.rawValue)
     #expect(accelerated.clockSeconds == 1_000_001)
@@ -228,17 +231,18 @@ func superTurboKeepsPeripheralSecondsAndFractionalInstructionTime(speed: Machine
         #expect(try accelerated.readLong(at: 0x0201_A000) == reference.readLong(at: 0x0201_A000))
         #expect(accelerated.quietInstructions / speed.rawValue == reference.quietInstructions)
     }
-    #expect(speed.nanosecondsPerInstruction * speed.rawValue == 160)
 }
 
-@Test(arguments: MachineSpeed.allCases)
-func superTurboEmulatorPacesTheSelectedInstructionBudget(speed: MachineSpeed) throws {
-    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, speed: speed))
+@Test(arguments: MachineType.allCases, MachineSpeed.allCases)
+func superChargerEmulatorPacesTheSelectedInstructionBudget(board: MachineType, speed: MachineSpeed) throws {
+    let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board, speed: speed)
+    let budget = machine.bus.instructions(forMicroseconds: 200_000)
+    #expect(budget == (board.isTurbo ? 1_650_000 : 1_250_000) * speed.rawValue)
+    let emulator = Emulator(machine: machine)
     emulator.limitsSpeed = true
     let start = ProcessInfo.processInfo.systemUptime
     emulator.start()
     defer { emulator.stop() }
-    let budget = NeXTBus.instructions(forMicroseconds: 200_000, speed: speed)
     while emulator.latest().instructions < budget && ProcessInfo.processInfo.systemUptime - start < 10 {
         Thread.sleep(forTimeInterval: 0.002)
     }
