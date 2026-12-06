@@ -67,3 +67,28 @@ func superChargerCopiesThroughNextBusAtSelectedRate(speed: MachineSpeed) throws 
         #expect(machine.bus.clockSeconds == baseline.bus.clockSeconds)
     }
 }
+
+// MACXT_SC_BENCHMARK=1 swift test -c release --filter superChargerReportsHostThroughput
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SC_BENCHMARK"] == "1"))
+func superChargerReportsHostThroughput() throws {
+    var rom = Data(repeating: 0, count: 128 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    // ADDQ.L #1,$04000200; BRA.S back: CPU work that cannot be skipped as idle.
+    rom.replaceSubrange(0x100..<0x108, with: [0x52, 0xB9, 4, 0, 2, 0, 0x60, 0xF8])
+    for board in MachineType.allCases {
+        for speed in MachineSpeed.allCases {
+            let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
+            machine.bus.clockSeconds = 1_000_000
+            let budget = (board.isTurbo ? 8_250_000 : 6_250_000) * speed.rawValue
+            let started = ProcessInfo.processInfo.systemUptime
+            try machine.run(instructions: budget, skippingIdle: true)
+            let elapsed = ProcessInfo.processInfo.systemUptime - started
+            #expect(machine.instructions == budget && machine.idleInstructions == 0)
+            #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(budget / 2))
+            #expect(machine.bus.clockSeconds == 1_000_001)
+            // Report observations, not a host-dependent performance pass/fail threshold.
+            print(String(format: "SC BENCH %@ %dx: 1 device second, %d RAM updates, %.6f host seconds, %.3f M instructions/host second",
+                         board.rawValue, speed.rawValue, budget / 2, elapsed, Double(budget) / elapsed / 1_000_000))
+        }
+    }
+}
