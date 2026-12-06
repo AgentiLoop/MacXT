@@ -1,7 +1,8 @@
 MacXT Tools
 
-SystemInfo.app shows the running CPU, SUPER Turbo timing, RAM, FPU,
-video RAM and screens. Enable Machine > Network in the updated MacXT;
+SystemInfo.app by Todd Bruss shows the running CPU, Super Charger timing,
+RAM, FPU, video RAM capacity/speed, network link speed and screens.
+Enable Machine > Network in the updated MacXT;
 Refresh reads the running configuration. Independently unmodeled RAM,
 FPU, video and bus speeds are labeled rather than guessed. CPU MHz is
 an emulated timing equivalent, not a measured hardware clock.
