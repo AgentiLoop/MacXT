@@ -15,9 +15,10 @@ struct SystemInfoReport: Sendable {
         }
         var lines = [
             "MacXT System Info",
+            "by Todd Bruss",
             "CPU: Motorola \(machine.model.rawValue)",
             "Board: \(MachineType(color: bus.color, turbo: bus.turbo).rawValue)",
-            "SUPER Turbo: \(bus.speed.rawValue)x (running machine)",
+            "Super Charger: \(bus.speed.rawValue)x (running machine)",
             "CPU timing: \(NeXTBus.clocksPerMicrosecond * bus.speed.rawValue) MHz equivalent",
             "Timing model: 4 clocks/instruction; not measured CPU MHz",
             "Instruction budget: \(6.25 * Double(bus.speed.rawValue)) million/device second",
@@ -28,8 +29,9 @@ struct SystemInfoReport: Sendable {
             "Video RAM (CPU board): \(bus.video.count / 1024) KiB",
             "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height)",
             "Video RAM speed: not independently modeled",
+            "Network speed: \(bus.networkSpeed) Mb/s (configured link)",
             "Bus speed: not independently modeled",
-            "Peripheral timebase: \(NeXTBus.clocksPerMicrosecond) MHz (unchanged by SUPER Turbo)"
+            "Peripheral timebase: \(NeXTBus.clocksPerMicrosecond) MHz (unchanged by Super Charger)"
         ]
         if let board = bus.dimension?.board {
             lines += ["NeXTdimension: Intel i860",
