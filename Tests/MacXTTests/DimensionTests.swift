@@ -264,6 +264,34 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     #expect(board.cpu.executed > executed && board.cpu[.epsr] & 0x0002_0000 != 0)
 }
 
+@Test(arguments: MachineSpeed.allCases)
+func superChargerAcceleratesDimensionRAMAndVRAMWithoutRetrace(speed: MachineSpeed) throws {
+    // Increment a counter and store it to both RAM and VRAM on every loop.
+    let program: [UInt32] = [
+        orh(0x0080, 0, 16), storeControl(16, 5),
+        orh(0xF800, 0, 17), orh(0xFE00, 0, 18), or(0, 0, 19),
+        addu(1, 19, 19), storeLong(19, 0, 17), storeLong(19, 0, 18), branch(-4), nop
+    ]
+    let baseline = try NeXTMachine(rom: hostROM(), model: .m68040, dimensionROM: boardROM(program))
+    let machine = try NeXTMachine(rom: hostROM(), model: .m68040, dimensionROM: boardROM(program), speed: speed)
+    for usec in [1000, 9000, 10000] {
+        try baseline.run(instructions: NeXTBus.instructions(forMicroseconds: usec), skippingIdle: true)
+        try machine.run(instructions: NeXTBus.instructions(forMicroseconds: usec, speed: speed), skippingIdle: true)
+        let base = try baseline.bus.readLong(at: 0x2800_0000)
+        let ram = try machine.bus.readLong(at: 0x2800_0000)
+        let video = try machine.bus.readLong(at: 0x2E00_0000)
+        #expect(base > 0)
+        // Fixed setup and a partially completed loop can differ by a few stores.
+        #expect(abs(Int(ram) - Int(base) * speed.rawValue) <= 8)
+        #expect(abs(Int(video) - Int(ram)) <= 1)
+        #expect(machine.bus.dimension!.board.csr0 == baseline.bus.dimension!.board.csr0)
+        #expect(machine.bus.dimension!.nanosecondsToRetrace == baseline.bus.dimension!.nanosecondsToRetrace)
+        #expect(try machine.bus.readLong(at: 0x0201_A000) == baseline.bus.readLong(at: 0x0201_A000))
+    }
+    try machine.reset()
+    #expect(machine.bus.dimension!.instructionsPerMicrosecond == 33 * speed.rawValue)
+}
+
 @Test func boardPicture() {
     var vram = [UInt8](repeating: 0, count: 4 << 20)
     // Rows of 1152 pixels, red first; the last 32 of a row are not shown.
