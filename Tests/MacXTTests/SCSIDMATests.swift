@@ -7,10 +7,10 @@ private struct DMAHost {
     let base: UInt32
     let buffer: UInt32 = 0x0400_1000
 
-    init(target: SCSITarget, model: CPUModel = .m68040) throws {
+    init(target: SCSITarget, model: CPUModel = .m68040, speed: MachineSpeed = .normal) throws {
         var rom = Data(repeating: 0, count: 128 * 1024)
         rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
-        bus = try NeXTBus(rom: rom, model: model, scsiTargets: [0: target])
+        bus = try NeXTBus(rom: rom, model: model, scsiTargets: [0: target], speed: speed)
         base = model == .m68040 ? 0x0211_4000 : 0x0201_4000
         try write(8, 7)
         try bus.writeLong(0x0400_1000, at: 0x0200_7800)
@@ -113,12 +113,15 @@ func scsiDMATransferPadDiscardsTail(model: CPUModel) throws {
     #expect(try host.read(4) & 0x90 == 0)
 }
 
-@Test(arguments: CPUModel.allCases)
-func scsiDMAReadAndInterrupts(model: CPUModel) throws {
-    var host = try DMAHost(target: dmaTarget(), model: model)
+@Test(arguments: CPUModel.allCases, MachineSpeed.allCases)
+func scsiDMAReadAndInterrupts(model: CPUModel, speed: MachineSpeed) throws {
+    var host = try DMAHost(target: dmaTarget(), model: model, speed: speed)
     try host.select([8, 0, 0, 0, 1, 0])
     try host.configure(count: 512, limit: 512)
-    try host.ticks(32)
+    try host.ticks(32 / speed.rawValue - 1)
+    #expect(try host.read(4) & 0x80 == 0)
+    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 512 - UInt32(16 * speed.rawValue))
+    try host.ticks(1)
     #expect(try host.bytes(512) == Data((0..<512).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
     #expect(try host.read(4) == 0x93)
     #expect(try host.read(0) == 0 && host.read(1) == 0)
