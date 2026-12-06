@@ -1,5 +1,12 @@
 MacXT Tools
 
+SystemInfo.app shows the running CPU, SUPER Turbo timing, RAM, FPU,
+video RAM and screens. Enable Machine > Network in the updated MacXT;
+Refresh reads the running configuration. Independently unmodeled RAM,
+FPU, video and bus speeds are labeled rather than guessed. CPU MHz is
+an emulated timing equivalent, not a measured hardware clock.
+See Source/SystemInfo/ReadMe.txt for details and build instructions.
+
 WebBrowser.app is a web browser for NeXTSTEP 3.3 running in MacXT. Copy it to
 your Apps folder, or start it from this disk. It shows pages that the Mac
 renders with WebKit: MacXT's network must be on (Machine > Network).

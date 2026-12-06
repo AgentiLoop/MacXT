@@ -217,6 +217,16 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     // These selectors identify the guest that handles the host's scroll metrics/copy messages.
     #expect(executable.contains("scrollTop:height:view:"))
     #expect(executable.contains("shiftBy:"))
+    let infoSource = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/SystemInfo/SystemInfo.m")))
+    #expect(try file("Source/SystemInfo/SystemInfo.m") == infoSource)
+    let infoBinary = try file("SystemInfo.app/SystemInfo")
+    #expect(Array(infoBinary.prefix(4)) == [0xFE, 0xED, 0xFA, 0xCE])
+    let infoExecutable = String(decoding: infoBinary, as: UTF8.self)
+    #expect(infoExecutable.contains("MacXT System Info"))
+    #expect(infoExecutable.contains("refresh:"))
+    #expect(infoExecutable.contains("readSocket"))
+    let readme = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/ReadMe.txt")))
+    #expect(try file("ReadMe.txt") == readme)
 }
 
 

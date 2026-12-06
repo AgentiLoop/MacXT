@@ -12,7 +12,7 @@ RAM, FPU, video RAM and bus clocks are not independently modeled; the app
 says so instead of inventing speeds. The peripheral timebase stays fixed.
 
 Build with NEXTSTEP Developer tools, from this directory:
-    mkdir -p SystemInfo.app
+    mkdir SystemInfo.app
     cc -O -Wall -sectcreate __ICON __header SystemInfo.iconheader \
        -sectcreate __ICON app ../WebBrowser/WebBrowser.tiff -segprot __ICON r r \
        -o SystemInfo.app/SystemInfo SystemInfo.m -lNeXT_s -lsys_s
