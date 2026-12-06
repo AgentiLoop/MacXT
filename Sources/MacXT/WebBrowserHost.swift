@@ -10,8 +10,9 @@ import WebKit
 ///
 /// Messages, each a letter and then its fields, numbers in big-endian order.
 /// From the machine:
-///   H  width, height (16 bits each), depth (8 bits: 2 = two-bit gray, 12 = RGB 4-4-4,
-///      24 = RGB 8-8-8, sent as 32 bits a pixel with the fourth byte opaque alpha)
+///   H  width, height (16 bits each), depth (8 bits: 2 = two-bit gray, 8 = RGB 3-3-2,
+///      12 = RGBA 4-4-4-4, 16 = RGB 5-6-5, 24 = RGBA 8-8-8-8; alpha is opaque)
+///   D  depth (8): the Color menu's choice, the same page in another format
 ///   S  width, height: the view's new size
 ///   U  length (16), text: go to this address, or search for these words
 ///   B, F, R, X  back, forward, reload, stop
@@ -25,6 +26,7 @@ import WebKit
 ///   P  name length (16), name, size (32), data: a file for the page (size $FFFFFFFF: none)
 ///   T  text smoothing (8): percent of WebKit's antialiasing kept, 100 all, 0 none
 /// To the machine:
+///   b  depth (8): the answer to D; the rectangles after it are in this format
 ///   c  dy (16, signed): move what is shown up by dy pixels (the page scrolled down)
 ///   r  x, y, width, height (16), encoding (8: 0 as is, 1 run-length by pixels, or
 ///      for two-bit gray by bytes, 2 run-length by four pixels), length (32), data
@@ -40,7 +42,7 @@ enum WebBrowserProtocol {
 
 /// Turns pictures of a page into the messages that change the machine's copy into them.
 struct WebFrameEncoder {
-    enum Depth: UInt8 { case gray = 2, color = 12, trueColor = 24 }
+    enum Depth: UInt8 { case gray = 2, color256 = 8, color = 12, thousands = 16, trueColor = 24 }
 
     let width: Int
     let height: Int
@@ -51,7 +53,8 @@ struct WebFrameEncoder {
     func bytes(_ pixels: Int) -> Int {
         switch depth {
         case .gray: return (pixels + 3) / 4
-        case .color: return pixels * 2
+        case .color256: return pixels
+        case .color, .thousands: return pixels * 2
         case .trueColor: return pixels * 4
         }
     }
@@ -68,8 +71,8 @@ struct WebFrameEncoder {
     // same way, so only what the page changed is sent.
     private static let bayer: [Int] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
-    /// The picture in the machine's format: two bits a pixel with 3 as white, 16 bits
-    /// with four each of red, green, blue and (opaque) alpha, or 32 bits with eight each.
+    /// The picture in the machine's format: two-bit gray, RGB332, RGBA4444,
+    /// RGB565, or RGBA8888 with opaque alpha.
     /// `rgba` has `width` by `height` pixels of four bytes, top row first. `top` is how far
     /// the page is scrolled: the dithering goes with the page, so that a row scrolled
     /// elsewhere is still the same row.
@@ -97,6 +100,17 @@ struct WebFrameEncoder {
                     let gray = (r * 77 + g * 151 + b * 28) >> 8
                     let level = min(3, (gray * 3 + threshold * 16 + 8) / 255)
                     output[row + x >> 2] |= UInt8(level) << UInt8(6 - (x & 3) * 2)
+                } else if depth == .color256 || depth == .thousands {
+                    func level(_ value: Int, _ maximum: Int) -> Int {
+                        min(maximum, (value * maximum + threshold * 16 + 8) / 255)
+                    }
+                    if depth == .color256 {
+                        output[row + x] = UInt8(level(r, 7) << 5 | level(g, 7) << 2 | level(b, 3))
+                    } else {
+                        let pixel = level(r, 31) << 11 | level(g, 63) << 5 | level(b, 31)
+                        output[row + x * 2] = UInt8(pixel >> 8)
+                        output[row + x * 2 + 1] = UInt8(pixel & 0xFF)
+                    }
                 } else {
                     // 0–255 to 0–15: 17 to a step.
                     func nibble(_ value: Int) -> Int { min(15, (value * 15 + threshold * 16 + 8) / 255) }
@@ -777,7 +791,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
         case UInt8(ascii: "H"): return 6
         case UInt8(ascii: "S"), UInt8(ascii: "W"): return 5
         case UInt8(ascii: "B"), UInt8(ascii: "F"), UInt8(ascii: "R"), UInt8(ascii: "X"), UInt8(ascii: "A"): return 1
-        case UInt8(ascii: "T"): return 2
+        case UInt8(ascii: "T"), UInt8(ascii: "D"): return 2
         case UInt8(ascii: "V"): return 4
         case UInt8(ascii: "M"): return 7
         case UInt8(ascii: "K"): return 7
@@ -911,6 +925,13 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             shownTop = nil
         case UInt8(ascii: "T"):
             smoothing = min(100, Int(message[1]))
+        case UInt8(ascii: "D"):
+            guard let old = encoder, let depth = WebFrameEncoder.Depth(rawValue: message[1]) else { return }
+            // TCP orders this marker after any old picture already sent. Keep waiting
+            // for that picture's A; a snapshot in progress uses the new encoder.
+            transmit("b", [depth.rawValue])
+            encoder = WebFrameEncoder(width: old.width, height: old.height, depth: depth)
+            shownTop = nil
         case UInt8(ascii: "U"): page?.go(to: String(decoding: message[3...], as: UTF8.self))
         case UInt8(ascii: "B"): page?.view.goBack()
         case UInt8(ascii: "F"): page?.view.goForward()

@@ -72,6 +72,13 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     let trueColor = WebFrameEncoder(width: 2, height: 1, depth: .trueColor)
     #expect(shades.withUnsafeBufferPointer { trueColor.converted($0) } == [100, 150, 200, 0xFF, 1, 2, 254, 0xFF])
     #expect(trueColor.rowBytes == 8)
+    // 256 colors: red and green in three bits, blue in two. Thousands: RGB 5-6-5.
+    let primaries = picture(width: 4, height: 1) { x, _ in [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)][x] }
+    let color256 = WebFrameEncoder(width: 4, height: 1, depth: .color256)
+    #expect(primaries.withUnsafeBufferPointer { color256.converted($0) } == [0xE0, 0x1C, 0x03, 0xFF])
+    let thousands = WebFrameEncoder(width: 4, height: 1, depth: .thousands)
+    #expect(primaries.withUnsafeBufferPointer { thousands.converted($0) } == [0xF8, 0x00, 0x07, 0xE0, 0x00, 0x1F, 0xFF, 0xFF])
+    #expect(color256.rowBytes == 4 && thousands.rowBytes == 8)
 }
 
 @Test func webRunLengthCodingRoundTrips() {
@@ -92,7 +99,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(WebFrameEncoder.runLength([UInt8](repeating: 3, count: 258)[...], unit: 2) == [255, 3, 3])
 }
 
-@Test(arguments: [WebFrameEncoder.Depth.gray, .color, .trueColor]) func webFramesSendOnlyWhatChanged(depth: WebFrameEncoder.Depth) throws {
+@Test(arguments: [WebFrameEncoder.Depth.gray, .color256, .color, .thousands, .trueColor]) func webFramesSendOnlyWhatChanged(depth: WebFrameEncoder.Depth) throws {
     let width = 96, height = 70
     var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
     func converted(_ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
@@ -126,7 +133,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     encoder.invalidate()
     #expect(try rectangles(encoder.update(to: striped), depth: depth).flatMap(\.pixels) == striped)
 }
-@Test(arguments: [WebFrameEncoder.Depth.gray, .color, .trueColor]) func webScrolledPagesMoveWhatIsShown(depth: WebFrameEncoder.Depth) throws {
+@Test(arguments: [WebFrameEncoder.Depth.gray, .color256, .color, .thousands, .trueColor]) func webScrolledPagesMoveWhatIsShown(depth: WebFrameEncoder.Depth) throws {
     let width = 64, height = 70
     var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
     // A page with a different row everywhere, seen from `top` down.
@@ -158,6 +165,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(length("") == nil)
     #expect(length("H") == 6 && length("S") == 5 && length("W") == 5 && length("V") == 4 && length("M") == 7 && length("K") == 7)
     #expect(length("B") == 1 && length("F") == 1 && length("R") == 1 && length("X") == 1 && length("A") == 1)
+    #expect(length("T") == 2 && length("D") == 2)
     // An address: its length follows the letter.
     #expect(length("U") == nil && length("U", [0]) == nil && length("U", [0, 5]) == 8)
     // A file: name, then size; "none" has no data.
@@ -217,6 +225,8 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     // These selectors identify the guest that handles the host's scroll metrics/copy messages.
     #expect(executable.contains("scrollTop:height:view:"))
     #expect(executable.contains("shiftBy:"))
+    // And the one with the Color menu (256 / 4096 colors, thousands and millions).
+    #expect(executable.contains("colors:"))
     let infoSource = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/SystemInfo/SystemInfo.m")))
     #expect(try file("Source/SystemInfo/SystemInfo.m") == infoSource)
     let infoBinary = try file("SystemInfo.app/SystemInfo")

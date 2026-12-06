@@ -67,12 +67,16 @@
     BOOL drawing;               /* a picture is arriving */
     BOOL stale;                 /* something beside the picture was drawn and is not flushed yet */
     BOOL color;
+    BOOL deep;                  /* the screen has eight bits a component (NeXTdimension) */
+    int depth;                  /* the format the Mac sends now: 2, 8, 12, 16 or 24 */
     int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
     int pageWidth, pageHeight;
     unsigned char *input;
     int inputLength, inputCapacity;
     unsigned char *pixels;
     int pixelCapacity;
+    unsigned char *expanded;    /* 8- and 16-bit pixels in a format NXDrawBitmap takes */
+    int expandedCapacity;
     int file;                   /* a download being received, or -1 */
     unsigned long fileRemaining;
     char fileName[MAXPATHLEN];
@@ -91,6 +95,7 @@
 - about:sender;
 - smooth:sender;
 - sendSmoothing;
+- colors:sender;
 @end
 
 static void word(unsigned char *p, int value)
@@ -209,8 +214,7 @@ static void socketReady(int fd, void *userData)
     m[0] = letter;
     word(m + 1, pageWidth);
     word(m + 3, pageHeight);
-    /* Twelve-bit color on a deeper screen too: half the bytes of 32 bits a pixel. */
-    m[5] = color ? 12 : 2;
+    m[5] = depth;
     return [self sendBytes:m length:letter == 'H' ? 6 : 5];
 }
 
@@ -295,6 +299,21 @@ static void socketReady(int fd, void *userData)
 {
     smoothing = [[sender selectedCell] tag];
     return [self sendSmoothing];
+}
+
+/* Color: an item's tag is the format's bits a pixel. The change takes effect at "b",
+ * once any picture already sent in the old format has been drawn. */
+- colors:sender
+{
+    unsigned char m[2];
+    int wanted = [[sender selectedCell] tag];
+
+    if (sock < 0 || wanted == depth) return self;
+    m[0] = 'D';
+    m[1] = wanted;
+    [self sendBytes:m length:2];
+    return [self status:wanted == 8 ? "Changing to 256 colors..." : wanted == 12 ? "Changing to 4096 colors..."
+                      : wanted == 16 ? "Changing to thousands of colors..." : "Changing to millions of colors..."];
 }
 
 - back:sender { return [self sendLetter:'B']; }
@@ -401,8 +420,9 @@ static void socketReady(int fd, void *userData)
 - drawRectX:(int)x y:(int)y width:(int)width height:(int)height packed:(int)packed
        data:(const unsigned char *)data length:(int)length
 {
-    int rowBytes = color ? width * 2 : (width + 3) / 4;
-    int unit = !color ? 1 : packed == 2 ? 8 : 2, need = rowBytes * height;
+    int pixelBytes = depth == 8 ? 1 : depth == 24 ? 4 : 2;
+    int rowBytes = depth == 2 ? (width + 3) / 4 : width * pixelBytes;
+    int unit = depth == 2 ? 1 : packed == 2 ? 4 * pixelBytes : pixelBytes, need = rowBytes * height;
     const unsigned char *planes[5];
     NXRect rect;
 
@@ -447,13 +467,54 @@ static void socketReady(int fd, void *userData)
         if (out < limit) bzero(out, limit - out);
         planes[0] = pixels;
     }
+    /* 256 colors (RGB 3-3-2) and thousands (RGB 5-6-5) are not formats NXDrawBitmap
+     * takes: they are drawn as four components of 8 bits on a deep screen, else of 4. */
+    if (depth == 8 || depth == 16) {
+        int outBytes = deep ? 4 : 2, count = width * height, i;
+        const unsigned char *in = planes[0];
+        unsigned char *out;
+
+        if (count * outBytes > expandedCapacity) {
+            expandedCapacity = count * outBytes;
+            expanded = (unsigned char *)(expanded ? realloc(expanded, expandedCapacity) : malloc(expandedCapacity));
+        }
+        out = expanded;
+        for (i = 0; i < count; i++) {
+            int r, g, b;
+
+            if (depth == 8) {
+                int p = *in++;
+
+                r = (p >> 5) * 255 / 7;
+                g = ((p >> 2) & 7) * 255 / 7;
+                b = (p & 3) * 255 / 3;
+            } else {
+                int p = (in[0] << 8) | in[1];
+
+                in += 2;
+                r = (p >> 11) * 255 / 31;
+                g = ((p >> 5) & 63) * 255 / 63;
+                b = (p & 31) * 255 / 31;
+            }
+            if (deep) {
+                *out++ = r; *out++ = g; *out++ = b; *out++ = 0xFF;
+            } else {
+                *out++ = ((r + 8) / 17) << 4 | (g + 8) / 17;
+                *out++ = ((b + 8) / 17) << 4 | 0x0F;
+            }
+        }
+        planes[0] = expanded;
+        rowBytes = width * outBytes;
+    }
     planes[1] = planes[2] = planes[3] = planes[4] = 0;
     NXSetRect(&rect, x, pageHeight - y - height, width, height);
     [pageView lockFocus];
-    if (color)
-        NXDrawBitmap(&rect, width, height, 4, 4, 16, rowBytes, NO, YES, NX_RGBColorSpace, planes);
-    else
+    if (depth == 2)
         NXDrawBitmap(&rect, width, height, 2, 1, 2, rowBytes, NO, NO, NX_OneIsWhiteColorSpace, planes);
+    else if (depth == 24 || (deep && (depth == 8 || depth == 16)))
+        NXDrawBitmap(&rect, width, height, 8, 4, 32, rowBytes, NO, YES, NX_RGBColorSpace, planes);
+    else
+        NXDrawBitmap(&rect, width, height, 4, 4, 16, rowBytes, NO, YES, NX_RGBColorSpace, planes);
     [pageView unlockFocus];
     return self;
 }
@@ -532,6 +593,14 @@ static void socketReady(int fd, void *userData)
         if (n < 13) return 0;
         [self scrollTop:long32(m + 1) height:long32(m + 5) view:long32(m + 9)];
         return 13;
+    case 'b':
+        if (n < 2) return 0;
+        if (m[1] == 8 || m[1] == 12 || (deep && (m[1] == 16 || m[1] == 24))) {
+            depth = m[1];
+            [self status:depth == 8 ? "256 colors" : depth == 12 ? "4096 colors"
+                        : depth == 16 ? "Thousands of colors" : "Millions of colors"];
+        }
+        return 2;
     case 'e':
         /* On the screen; then the Mac may send the next picture. */
         [self endPicture];
@@ -730,7 +799,10 @@ static void socketReady(int fd, void *userData)
     id menu = [[Menu alloc] initTitle:"WebBrowser"];
     id edit = [[Menu alloc] initTitle:"Edit"];
     id smooth = [[Menu alloc] initTitle:"Text Smoothing"];
+    id colors = [[Menu alloc] initTitle:"Color"];
     static const char *const percents[] = {"100%", "75%", "50%", "25%", "Off"};
+    static const char *const colorNames[] = {"256 Colors", "4096 Colors", "Thousands", "Millions"};
+    static const int colorDepths[] = {8, 12, 16, 24};
     id item;
     int i;
 
@@ -746,6 +818,14 @@ static void socketReady(int fd, void *userData)
     [smooth sizeToFit];
     item = [menu addItem:"Text Smoothing" action:@selector(submenuAction:) keyEquivalent:0];
     [menu setSubmenu:smooth forItem:item];
+    /* Thousands and millions only on a screen with eight bits a component. */
+    if (color) {
+        for (i = 0; i < (deep ? 4 : 2); i++)
+            [[[colors addItem:colorNames[i] action:@selector(colors:) keyEquivalent:0] setTarget:self] setTag:colorDepths[i]];
+        [colors sizeToFit];
+        item = [menu addItem:"Color" action:@selector(submenuAction:) keyEquivalent:0];
+        [menu setSubmenu:colors forItem:item];
+    }
     [[menu addItem:"Back" action:@selector(back:) keyEquivalent:'['] setTarget:self];
     [[menu addItem:"Forward" action:@selector(forward:) keyEquivalent:']'] setTarget:self];
     [[menu addItem:"Reload" action:@selector(reload:) keyEquivalent:'r'] setTarget:self];
@@ -767,6 +847,8 @@ static void socketReady(int fd, void *userData)
     file = -1;
     smoothing = 100;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
+    deep = color && NXBPSFromDepth(screen->depth) >= 8;
+    depth = color ? 12 : 2;
     [self makeMenu];
     window = [[Window alloc] initContent:&content style:NX_RESIZEBARSTYLE backing:NX_BUFFERED
                               buttonMask:NX_CLOSEBUTTONMASK | NX_MINIATURIZEBUTTONMASK defer:NO];
