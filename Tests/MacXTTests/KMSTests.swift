@@ -362,6 +362,45 @@ func kmsSoundOutputReachesTheSinkAsItWouldSound(speed: MachineSpeed, board: Mach
     try command(&bus, 0xC7, 0x1234_F000)
     #expect(sink.take(frames: 100) == [0x1234, -4096])
 }
+@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
+func superChargerSoundBatchesMatchNormalTicks(speed: MachineSpeed, board: MachineType) throws {
+    func preparedBus(speed: MachineSpeed, sink: SoundBuffer) throws -> NeXTBus {
+        var bus = try NeXTBus(rom: kmsROM(), machine: board, speed: speed)
+        bus.soundSink = sink
+        for offset in stride(from: 0, to: 4096, by: 4) {
+            try bus.writeLong(UInt32(offset) << 16 | UInt32(4096 - offset), at: 0x0400_1000 + UInt32(offset))
+        }
+        try bus.writeLong(.max, at: 0x0200_7800)
+        try bus.writeByte(0x02, at: 0x0200_E002)
+        try bus.writeLong(0x0400_1000, at: 0x0200_4040)
+        try bus.writeLong(0x0400_2000, at: 0x0200_4044)
+        try bus.writeLong(0x0001_0000, at: 0x0200_0040)
+        try command(&bus, 0x1F, 0)
+        return bus
+    }
+    let referenceSink = SoundBuffer(), acceleratedSink = SoundBuffer()
+    var reference = try preparedBus(speed: .normal, sink: referenceSink)
+    var accelerated = try preparedBus(speed: speed, sink: acceleratedSink)
+    var samples = 0
+    // Multiples of four microseconds avoid instruction-budget rounding on either board.
+    for microseconds in [4, 20, 23_180, 16, 4, 28, 23_180, 16, 4, 400] {
+        let baselineBudget = microseconds * (board.isTurbo ? 33 : 25) / 4
+        for _ in 0..<baselineBudget { try reference.tick() }
+        try accelerated.advance(instructions: baselineBudget * speed.rawValue)
+        let expected = referenceSink.take(frames: 4096)
+        #expect(acceleratedSink.take(frames: 4096) == expected)
+        samples += expected.count
+        for address: UInt32 in [0x0200_4040, 0x0200_0040, 0x0200_7000, 0x0200_E000] {
+            #expect(try accelerated.readLong(at: address) == reference.readLong(at: address))
+        }
+        #expect(accelerated.interruptLevel == reference.interruptLevel)
+    }
+    #expect(samples == 4096) // 1024 stereo frames, each repeated twice.
+    #expect(try accelerated.readLong(at: 0x0200_0040) == 0x0800_0000)
+    #expect(try accelerated.readLong(at: 0x0200_E000) == 0x6000_020F)
+    #expect(accelerated.interruptLevel == 6)
+}
+
 
 @Test func soundBufferPlaysAfterALeadAndKeepsTheLatestSecond() {
     let buffer = SoundBuffer()
