@@ -69,10 +69,12 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(Array(color[(1120 * 4)..<(1120 * 4 + 4)]) == [0, 255, 0, 255])
 }
 
-@Test func tmcRegisters() throws {
-    var bus = try NeXTBus(rom: turboROM(), turbo: true)
+@Test(arguments: MachineSpeed.allCases) func tmcRegisters(speed: MachineSpeed) throws {
+    var bus = try NeXTBus(rom: turboROM(), turbo: true, speed: speed)
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
-        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds) { try bus.tick() }
+        let budget = bus.instructions(forMicroseconds: microseconds)
+        #expect(budget == microseconds * 33 * speed.rawValue / 4)
+        for _ in 0..<budget { try bus.tick() }
     }
     #expect(try bus.readLong(at: 0x0220_0010) == 0x0D17_038F)
     try bus.writeLong(.max, at: 0x0220_0010)
