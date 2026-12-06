@@ -17,6 +17,8 @@ func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) 
     #expect(text.contains("RAM: \(machine.bus.ram.count / (1024 * 1024)) MiB installed"))
     #expect(text.contains("Video RAM (CPU board): \(machine.bus.video.count / 1024) KiB"))
     #expect(text.contains("Video RAM speed: not independently modeled"))
+    let colors = machine.bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)"
+    #expect(text.contains("Screen (CPU board): \(machine.bus.screen.width) x \(machine.bus.screen.height); \(colors)\n"))
     #expect(text.contains("68040 integrated FPU"))
     #expect(text.contains("Bus speed: not independently modeled"))
     #expect(text.contains("Peripheral timebase: 25 MHz (unchanged by Super Charger)"))
@@ -49,7 +51,7 @@ func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
                                   dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd)
     let report = SystemInfoReport(machine: machine)
     #expect(report.text.contains("NeXTdimension video RAM: \(machine.bus.dimension!.board.vramBytes / 1024) KiB"))
-    #expect(report.text.contains("NeXTdimension screen: 1920 x 1080"))
+    #expect(report.text.contains("NeXTdimension screen: 1920 x 1080; 16,777,216 colors (24-bit)\n"))
     #expect(report.text.utf8.count < 4095)
     #expect(report.text.split(separator: "\n").count <= 22)
     final class Received: @unchecked Sendable {
