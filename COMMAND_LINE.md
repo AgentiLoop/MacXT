@@ -98,7 +98,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-network` | Leave the Ethernet connector empty. |
 | `--network-speed N` | The speed of the Ethernet link in megabits a second: `10` (the real boards', and the default), `100`, `1000` or `2500`. See "The network" below. |
-| `--super-turbo N` | `2` or `4`: Machine > SUPER Turbo, on any machine. See "SUPER Turbo" below. |
+| `--super-charger N` | `2` or `4`: Machine > Super Charger, on any machine. `--super-turbo` remains a compatibility alias. See "Super Charger" below. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
@@ -134,7 +134,7 @@ Size** is the menu form of `--screen` (another size than 1120 by 832 needs a 680
 screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
 **Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, **Machine
 > Network** that of `--no-network`, **Machine > Network Speed** that of
-`--network-speed`, **Machine > SUPER Turbo** that of `--super-turbo` and **Machine > ATC Sound Fix** that of
+`--network-speed`, **Machine > Super Charger** that of `--super-charger` and **Machine > ATC Sound Fix** that of
 `--no-atc-fix`, for the next machine started; **Debug >
 Log Status** writes the machine's state, and the reason if it halts, to
 `~/Library/Logs/MacXT/`.
@@ -180,9 +180,9 @@ It was checked in the test harness, which records the machine's sound output, an
 yet by ear. It handles mono sounds in the format DarkForest uses.
 [DSP_EMULATION.md](DSP_EMULATION.md) has what was measured and the limits.
 
-### SUPER Turbo
+### Super Charger
 
-**Machine > SUPER Turbo** (`--super-turbo 2` or `4`) makes the next machine started do
+**Machine > Super Charger** (`--super-charger 2` or `4`) makes the next machine started do
 two (2×) or four (4×) times the processor and memory work in the same time of its
 devices. It is not one of the turbo boards, which are other machines with their own ROM:
 it works on every machine and with every processor, and it is remembered and saved with
@@ -191,19 +191,19 @@ the machine like the rest of the Machine menu.
 Only the processor and its memory are faster. The devices keep their time: the timers,
 the clock chip, the screen's retrace, the sound and the disks run as they do without it,
 so the guest's clock stays right. MacXT does not model the bus cycle by cycle, with or
-without SUPER Turbo: every instruction counts as the same share of the devices' time,
-and SUPER Turbo makes that share a half or a quarter. With **Real Speed** on, the Mac
+without Super Charger: every instruction counts as the same share of the devices' time,
+and Super Charger makes that share a half or a quarter. With **Real Speed** on, the Mac
 runs two or four times the instructions a second; with it off the machine already runs
 as fast as the Mac lets it, and what changes is how much it gets done between two ticks
 of its own clock.
 
 Measured without a window, NeXTSTEP 3.3 from an installed hard disk, looking at the
 screen every 20 seconds of the machine's time (the disk image used checks its file
-system and starts again once on the way, also without SUPER Turbo): a NeXTcube (Rev 2.5
+system and starts again once on the way, also without Super Charger): a NeXTcube (Rev 2.5
 v66) shows the Workspace at 120 seconds, with 2× at 80 and with 4× at 60; a NeXTstation
 Turbo Color (Rev 3.3 v74) at 140, with 2× at 100 and with 4× at 80. The clock chip
 counted the same seconds as the devices in every run. Starting up is not twice as fast
-because much of it is waiting for devices. Not tried yet with SUPER Turbo: OPENSTEP 4.2,
+because much of it is waiting for devices. Not tried yet with Super Charger: OPENSTEP 4.2,
 a NeXTdimension board, the 68030, sound by ear and the window itself.
 
 ### The network
