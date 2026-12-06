@@ -268,6 +268,8 @@ struct NeXTBus: M68KBus {
         if let dimensionROM {
             guard !machine.isColor, model == .m68040 else { throw MachineError.needsCube }
             dimension = Dimension(rom: dimensionROM, screen: dimensionScreen)
+            // Scale the board's processor and its RAM/VRAM work, not its retrace clock.
+            dimension!.instructionsPerMicrosecond *= speed.rawValue
             // The host's driver for the board is read from a disk.
             if dimensionScreen != .standard { for id in scsiTargets.keys { scsiTargets[id]!.dimensionScreen = dimensionScreen } }
         }
