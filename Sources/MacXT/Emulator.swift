@@ -68,8 +68,8 @@ final class Emulator: @unchecked Sendable {
 
     init(machine: NeXTMachine) {
         self.machine = machine
-        rate = Double(NeXTBus.clocksPerMicrosecond) * 1e6 / Double(machine.bus.speed.deviceClocksPerInstruction)
-        slice = NeXTBus.instructions(forMicroseconds: 1000, speed: machine.bus.speed)
+        rate = Double(machine.bus.instructionsPerSecond)
+        slice = machine.bus.instructions(forMicroseconds: 1000)
         machine.bus.soundSink = sound
         snapshot = Snapshot(video: machine.bus.video, programCounter: machine.cpu.programCounter)
         published = machine.bus.video
