@@ -23,18 +23,18 @@ struct SystemInfoReport: Sendable {
             "Timing model: 4 clocks/instruction; not measured CPU MHz",
             "Instruction budget: \(6.25 * Double(bus.speed.rawValue)) million/device second",
             "RAM: \(bus.ram.count / (1024 * 1024)) MiB installed",
-            "RAM speed: no independent clock or wait-state model",
+            "RAM speed: \(bus.speed.rawValue)x CPU transfer budget (not physical MHz)",
             "FPU: \(fpu)",
             "FPU speed: no independent clock model",
             "Video RAM (CPU board): \(bus.video.count / 1024) KiB",
             "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height); \(bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")",
-            "Video RAM speed: not independently modeled",
+            "Video RAM speed: \(bus.speed.rawValue)x CPU transfer budget",
             "Network speed: \(bus.networkSpeed) Mb/s (configured link)",
-            "Bus speed: not independently modeled",
+            "Bus speed: \(bus.speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed",
             "Peripheral timebase: \(NeXTBus.clocksPerMicrosecond) MHz (unchanged by Super Charger)"
         ]
         if let board = bus.dimension?.board {
-            lines += ["NeXTdimension: Intel i860",
+            lines += ["NeXTdimension: Intel i860; \(bus.speed.rawValue)x CPU/RAM/VRAM work budget",
                       "NeXTdimension video RAM: \(board.vramBytes / 1024) KiB",
                       "NeXTdimension screen: \(board.screen.width) x \(board.screen.height); 16,777,216 colors (24-bit)"]
         }
