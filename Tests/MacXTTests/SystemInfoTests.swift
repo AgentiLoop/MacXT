@@ -104,3 +104,29 @@ func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
     try await Task.sleep(nanoseconds: 50_000_000)
     #expect(box.copied == [report.text])
 }
+
+@Test func systemInfoHostTimingDoesNotCopyGuestText() throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
+    final class Box: @unchecked Sendable {
+        var sent = Data()
+        var closed = false
+    }
+    let box = Box()
+    let service = SystemInfoClipboardService(report: SystemInfoReport(machine: machine)) { _ in
+        Issue.record("Timing requests must not touch the clipboard")
+        return false
+    }
+    let before = ProcessInfo.processInfo.systemUptime
+    service.opened(send: { box.sent.append($0) }, close: { box.closed = true })
+    service.received(Data("TI".utf8))
+    #expect(box.sent.isEmpty && !box.closed)
+    service.received(Data("ME\n".utf8))
+    let after = ProcessInfo.processInfo.systemUptime
+    let parts = String(decoding: box.sent, as: UTF8.self).split(whereSeparator: { $0.isWhitespace })
+    #expect(parts.count == 2 && parts.first == "TIME" && box.closed)
+    let time = try #require(parts.count == 2 ? Double(parts[1]) : nil)
+    #expect(time >= before && time <= after)
+    let sent = box.sent
+    service.received(Data("COPY\n".utf8))
+    #expect(box.sent == sent)
+}
