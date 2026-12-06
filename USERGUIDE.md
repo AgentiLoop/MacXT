@@ -54,9 +54,10 @@ Click the screen to give it the keyboard and capture the mouse. **Escape release
 mouse.** Command keys go to the NeXT system, except Command-Q, and Option is the NeXT
 Alternate key.
 
-Shut the system down from its Workspace before you quit. The right end of the toolbar
-says **Safe to quit MacXT** once it has powered itself off; otherwise it says why the
-machine halted or could not start.
+Shut the system down from its Workspace before you quit. While it shuts down, which
+takes some twenty seconds with nothing on its screen, the right end of the toolbar says
+**Please wait for system shutdown...**, then **Safe to quit MacXT** once it has powered
+itself off; otherwise it says why the machine halted or could not start.
 
 ## The machines
 

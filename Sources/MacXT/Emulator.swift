@@ -23,6 +23,8 @@ final class Emulator: @unchecked Sendable {
         var instructions = 0
         var programCounter: UInt32 = 0
         var failure: String?
+        /// True while the guest's system shuts down (`NeXTMachine.isShuttingDown`).
+        var shuttingDown = false
         /// How often the guest has ejected each drive's medium.
         var ejections: [NeXTMachine.Drive: Int] = [:]
     }
@@ -288,6 +290,7 @@ final class Emulator: @unchecked Sendable {
         let enabledChanged = enabled != publishedDimensionEnabled
         publishedDimensionEnabled = enabled
         let instructions = machine.instructions, programCounter = machine.cpu.programCounter
+        let shuttingDown = machine.isShuttingDown
         lock.withLock {
             if let changed {
                 snapshot.video = changed
@@ -305,6 +308,7 @@ final class Emulator: @unchecked Sendable {
             snapshot.instructions = instructions
             snapshot.programCounter = programCounter
             snapshot.failure = failure
+            snapshot.shuttingDown = shuttingDown
         }
     }
 }

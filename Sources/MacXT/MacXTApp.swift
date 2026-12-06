@@ -205,8 +205,11 @@ final class EmulatorSession: ObservableObject {
     @Published var logsStatus = false { didSet { if logsStatus && !oldValue { record(status) } } }
     /// Shown at the right end of the toolbar while the machine is not running: "Safe to quit
     /// MacXT" once the guest has powered itself down, otherwise what halted it or kept it
-    /// from starting. While the machine runs, why its picture cannot be drawn, if it cannot.
+    /// from starting. While the machine runs, `shutdownNotice` while the guest's system
+    /// shuts down, or why its picture cannot be drawn, if it cannot.
     @Published private(set) var notice: String?
+    /// The toolbar shows this one with dots that come and go after it (`WaitingNotice`).
+    static let shutdownNotice = "Please wait for system shutdown"
     /// True while the window has the mouse captured: the toolbar then says at its right
     /// end how to get it back.
     @Published private(set) var mouseCaptured = false
@@ -375,6 +378,8 @@ final class EmulatorSession: ObservableObject {
     func choose(_ title: String, in folder: String) -> URL? {
         let panel = NSOpenPanel()
         panel.title = title
+        // The panel shows its message above the files; its title it does not show.
+        panel.message = title
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folder)
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -642,7 +647,8 @@ final class EmulatorSession: ObservableObject {
             case .floppy: floppyURL = nil; floppyLocked = false
             }
         }
-        let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" } ?? mediaNotice
+        let stopped = snapshot.failure.map { $0 == Self.poweredDown ? "Safe to quit MacXT" : "Halted: \($0)" }
+            ?? (snapshot.shuttingDown ? Self.shutdownNotice : nil) ?? mediaNotice
             ?? renderer?.failure.map { "The picture cannot be drawn: \($0)" }
         if stopped != notice { notice = stopped }
         let now = ProcessInfo.processInfo.systemUptime
@@ -858,6 +864,21 @@ struct DriveItems: View {
     }
 }
 
+/// A notice of the toolbar for what takes a while: one, two and three dots follow it in
+/// turn, half a second each.
+private struct WaitingNotice: View {
+    let text: String
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let dots = Int(context.date.timeIntervalSinceReferenceDate * 2) % 3 + 1
+            // The dots that are not shown keep their room, so the words do not move.
+            Text("\(text)\(String(repeating: ".", count: dots))\(Text(String(repeating: ".", count: 3 - dots)).foregroundStyle(.clear))")
+                .font(.callout).lineLimit(1)
+        }
+    }
+}
+
 struct EmulatorView: View {
     @StateObject private var session = EmulatorSession(store: MachineStore.standard)
 
@@ -902,7 +923,11 @@ struct EmulatorView: View {
             }
             if let notice = session.notice {
                 ToolbarItem {
-                    Text(notice).font(.callout).lineLimit(1).help(notice)
+                    if notice == EmulatorSession.shutdownNotice {
+                        WaitingNotice(text: notice)
+                    } else {
+                        Text(notice).font(.callout).lineLimit(1).help(notice)
+                    }
                 }
             }
             if session.mouseCaptured {

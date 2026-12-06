@@ -152,3 +152,76 @@ private func temporaryFile(_ data: Data) throws -> URL {
     view.onCaptureChange?(false)
     #expect(!session.mouseCaptured)
 }
+
+/// A ROM whose program makes a system call the way a program of NeXT's system does: the
+/// number in D0, the two arguments on the user stack `offset` bytes above the stack
+/// pointer, TRAP #4 from user mode. The trap's handler is in RAM, where a kernel is, and
+/// is `handler`, by default a branch to itself. The call is made some 10,000 instructions
+/// after the vector is set: a machine looks only every so often where the trap leads.
+private func systemCallROM(_ number: UInt8, _ arguments: (UInt32, UInt32) = (0, 0), offset: UInt32 = 4,
+                           handler: [UInt8] = [0x60, 0xFE]) -> Data {
+    var rom = Data(repeating: 0, count: 64 * 1024)
+    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
+    func long(_ value: UInt32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> (24 - $0 * 8)) } }
+    var program: [UInt8] = [0x20, 0x7C, 0x04, 0x00, 0x00, 0x00, 0x4E, 0x7B, 0x88, 0x01] // MOVEA.L #$04000000,A0; MOVEC A0,VBR
+    program += [0x23, 0xFC] + long(0x0400_0100) + long(0x0400_0090) // MOVE.L #handler,vector 36
+    for (index, byte) in handler.enumerated() { // MOVE.B #byte,handler
+        program += [0x13, 0xFC, 0x00, byte] + long(0x0400_0100 + UInt32(index))
+    }
+    program += [0x20, 0x7C, 0x04, 0x00, 0x80, 0x00, 0x4E, 0x60] // MOVEA.L #$04008000,A0; MOVE A0,USP
+    program += [0x23, 0xFC] + long(arguments.0) + long(0x0400_8000 + offset) // MOVE.L #argument,stack
+    program += [0x23, 0xFC] + long(arguments.1) + long(0x0400_8004 + offset)
+    program += [0x22, 0x3C] + long(5000) + [0x53, 0x81, 0x66, 0xFC] // MOVE.L #5000,D1; SUBQ.L #1,D1; BNE.S to it
+    program += [0x70, number, 0x46, 0xFC, 0x00, 0x00, 0x4E, 0x44] // MOVEQ #number,D0; MOVE #0,SR; TRAP #4
+    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
+    rom.replaceSubrange(0x200..<0x202, with: [0x60, 0xFE]) // BRA.S to itself
+    return rom
+}
+
+/// The system calls a shutdown is made of say that the guest's system shuts down, others
+/// do not, and a reset or the ROM running again ends it.
+@Test func machineKnowsWhenTheGuestShutsDown() throws {
+    func machine(_ rom: Data) throws -> NeXTMachine {
+        let machine = try NeXTMachine(rom: rom, model: .m68040)
+        #expect(!machine.isShuttingDown)
+        try machine.run(instructions: 20_000)
+        return machine
+    }
+    // reboot.
+    let rebooting = try machine(systemCallROM(55))
+    #expect(rebooting.isShuttingDown)
+    try rebooting.reset()
+    #expect(!rebooting.isShuttingDown)
+    // kill(1, SIGTSTP), as halt begins, with the arguments where either kind of kill has them.
+    #expect(try machine(systemCallROM(37, (1, 18))).isShuttingDown)
+    #expect(try machine(systemCallROM(37, (1, 18), offset: 8)).isShuttingDown)
+    // Another signal for init, the signal for another process, another system call.
+    #expect(try !machine(systemCallROM(37, (1, 15))).isShuttingDown)
+    #expect(try !machine(systemCallROM(37, (2, 18))).isShuttingDown)
+    #expect(try !machine(systemCallROM(36)).isShuttingDown)
+    // A kernel that goes back to the ROM, JMP $00000200, after three instructions of its own.
+    let restarting = try NeXTMachine(rom: systemCallROM(55, handler: [0x4E, 0x71, 0x4E, 0x71, 0x4E, 0x71, 0x4E, 0xF9, 0x00, 0x00, 0x02, 0x00]),
+                                     model: .m68040)
+    var states: [Bool] = []
+    for _ in 0..<20_000 {
+        try restarting.run(instructions: 1)
+        if restarting.isShuttingDown != (states.last ?? false) { states.append(restarting.isShuttingDown) }
+    }
+    #expect(states == [true, false])
+}
+
+@MainActor @Test func sessionAsksToWaitWhileTheGuestShutsDown() throws {
+    let url = try temporaryFile(systemCallROM(55))
+    defer { try? FileManager.default.removeItem(at: url) }
+    let session = EmulatorSession()
+    session.romURL = url
+    session.start()
+    let deadline = Date().addingTimeInterval(30)
+    while session.notice == nil, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.01)
+        session.refresh()
+    }
+    #expect(session.notice == EmulatorSession.shutdownNotice)
+    session.start()
+    #expect(session.notice == nil)
+}

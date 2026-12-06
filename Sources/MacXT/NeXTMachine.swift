@@ -878,7 +878,86 @@ final class NeXTMachine {
         bus.dimension?.reset()
         bus.dimensionIdle = false
         bus.resetDevices()
+        isShuttingDown = false
+        systemCallHandler = nil
+        handlerLookupDue = 0
         try cpu.reset(memory: &bus)
+    }
+
+    /// True from when the guest's system starts to shut down until the machine is off or
+    /// its ROM runs again, to restart it or as the ROM monitor. The guest shows nothing of
+    /// it: measured with NeXTSTEP 3.3 on a NeXTstation Turbo Color, Power Off in the
+    /// Workspace left an empty screen for 115 million instructions, 18 seconds, before
+    /// the clock chip was told to cut the power. A system that restarts shuts down too.
+    private(set) var isShuttingDown = false
+
+    /// Looks whether a 68040 has just trapped for one of the two system calls a shutdown
+    /// is made of. A system call of NeXT's kernel is TRAP #4 with its number in D0 and
+    /// its arguments on the user stack, and a trap from user mode ends the batch of
+    /// instructions it is in, so the processor then stands at the trap's handler.
+    /// - 37, kill, of process 1 with SIGTSTP (18): what shuts the system down stops init
+    ///   first. In that measurement it came 9 million instructions, 1.5 seconds, after
+    ///   the click, and logging out made no such call.
+    /// - 55, reboot: the kernel is asked to halt or restart, there 45 million
+    ///   instructions, 7 seconds, before the power went.
+    private func watchShutdown() {
+        if instructions >= handlerLookupDue {
+            handlerLookupDue = instructions + Self.handlerLookupInterval
+            if case .m68040(let cpu) = cpu { systemCallHandler = ramLong(at: cpu.vectorBaseRegister &+ 36 * 4) }
+        }
+        // Nearly every batch ends here, at the cost of one comparison.
+        let pc = cpu.programCounter
+        if isShuttingDown {
+            guard pc < 0x0002_0000 || (0x0100_0000..<0x0102_0000).contains(pc) else { return }
+        } else if pc != systemCallHandler {
+            return
+        }
+        guard case .m68040(let cpu) = cpu, cpu.statusRegister & 0x2000 != 0 else { return }
+        if isShuttingDown {
+            isShuttingDown = false
+            return
+        }
+        switch cpu[data: 0] {
+        case 55: isShuttingDown = true
+        case 37:
+            // The arguments follow the return address. NeXTSTEP 3.3's kill has a saved
+            // register on the stack before that.
+            let stack = (1...3).map { userLong(at: cpu.userStackPointer &+ UInt32($0 * 4), of: cpu) }
+            isShuttingDown = stack[0] == 1 && stack[1] == 18 || stack[1] == 1 && stack[2] == 18
+        default: break
+        }
+    }
+
+    // Where TRAP #4 leads, in RAM, where a kernel has its vectors. A kernel sets them once
+    // as it starts, so the handler is looked up only every so many instructions.
+    private var systemCallHandler: UInt32?
+    private var handlerLookupDue = 0
+    private static let handlerLookupInterval = 4096
+
+    /// The long at a physical address, if it lies in RAM.
+    private func ramLong(at address: UInt32) -> UInt32? {
+        let offset = Int(address &- NeXTBus.ramBase)
+        guard offset < bus.ram.count - 3 else { return nil }
+        return UInt32(bus.ram[offset]) << 24 | UInt32(bus.ram[offset + 1]) << 16
+            | UInt32(bus.ram[offset + 2]) << 8 | UInt32(bus.ram[offset + 3])
+    }
+
+    /// The long at an address of the user address space, if a page of RAM is mapped
+    /// there: the 68040's three levels of tables from the user root pointer, with pages
+    /// of 8 KiB or 4 KiB, or the address itself while translation is off.
+    private func userLong(at address: UInt32, of cpu: MC68040) -> UInt32? {
+        let control = cpu.translationControlRegister
+        guard control & 0x8000 != 0 else { return ramLong(at: address) }
+        let large = control & 0x4000 != 0
+        guard let root = ramLong(at: (cpu.userRootPointer & 0xFFFF_FE00) + (address >> 25) * 4), root & 2 != 0,
+              let pointer = ramLong(at: (root & 0xFFFF_FE00) + (address >> 18 & 0x7F) * 4), pointer & 2 != 0,
+              var page = ramLong(at: (pointer & (large ? 0xFFFF_FF80 : 0xFFFF_FF00))
+                                 + (large ? address >> 13 & 0x1F : address >> 12 & 0x3F) * 4)
+        else { return nil }
+        if page & 3 == 2 { page = ramLong(at: page & ~3) ?? 0 } // an indirect descriptor
+        guard page & 1 != 0 else { return nil }
+        let offset: UInt32 = large ? 0x1FFF : 0x0FFF
+        return ramLong(at: page & ~offset | address & offset)
     }
 
     // A NeXTdimension board runs its i860 for the time each batch of 68k instructions
@@ -981,6 +1060,7 @@ final class NeXTMachine {
                 bus.needsAttention = false
                 try cpu.step(memory: &bus)
                 instructions += 1
+                watchShutdown()
                 try bus.tick()
                 remaining -= 1
                 singleNext = bus.needsAttention
@@ -1052,6 +1132,7 @@ final class NeXTMachine {
         }
         bus.deviceTimeExact = true
         instructions += done
+        watchShutdown()
         try bus.catchUp(instructions: done)
         if let failure { throw failure }
         return done

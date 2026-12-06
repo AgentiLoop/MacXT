@@ -153,7 +153,10 @@ two drives while the machine runs:
 Ejecting a disk in NeXTSTEP (Disk > Eject in the Workspace) empties the drive here too.
 A machine started without the CD-ROM drive gets a disc chosen later at its next Start.
 
-The right end of the toolbar says why a machine is not running: **Safe to quit MacXT**
+The right end of the toolbar says **Please wait for system shutdown...** while the
+guest's system shuts down (a 68040 machine: from when init is stopped or the kernel is
+asked to halt or restart, until the power is off or the ROM runs again), and why a
+machine is not running: **Safe to quit MacXT**
 once the guest has shut down and powered itself off, otherwise why it halted or could
 not start. Pause and Reset are available once a machine has been started.
 
