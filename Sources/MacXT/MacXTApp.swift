@@ -104,7 +104,7 @@ struct MacXTApp: App {
 /// with `--floppy-locked`) on the command line choose the files and start at once;
 /// `--no-network` leaves the Ethernet connector empty and `--network-speed 100` (1000,
 /// 2500) makes the link faster than 10 Mb (Machine > Network Speed);
-/// `--super-turbo 2` (4) is Machine > SUPER Turbo;
+/// `--super-charger 2` (4) is Machine > Super Charger (`--super-turbo` remains an alias);
 /// `--no-atc-fix` turns off Machine > ATC Sound Fix (`ATCFrameCounts`);
 /// `--color` makes the machine a NeXTstation Color and `--turbo` a turbo board (NeXTcube
 /// Turbo, or with `--color` NeXTstation Turbo Color), which needs a turbo ROM.
@@ -165,11 +165,11 @@ final class EmulatorSession: ObservableObject {
     /// Machine > Network Speed: the speed of the next machine's Ethernet link in megabits
     /// a second, one of `Ethernet.speeds`.
     @Published var networkSpeed = 10 { didSet { remember() } }
-    /// Machine > SUPER Turbo: the next machine started does two or four times the processor
+    /// Machine > Super Charger: the next machine started does two or four times the processor
     /// and memory work in the same time of its devices, whatever machine it is
     /// (`MachineSpeed`). Not the turbo boards, which are other machines.
     @Published var superTurbo = MachineSpeed.normal { didSet { remember() } }
-    /// The SUPER Turbo setting the machine that runs was started with.
+    /// The Super Charger setting the machine that runs was started with.
     private(set) var machineSuperTurbo = MachineSpeed.normal
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn; remember() } }
@@ -281,7 +281,7 @@ final class EmulatorSession: ObservableObject {
            let speed = Int(arguments[index + 1]), Ethernet.speeds.contains(speed) {
             networkSpeed = speed
         }
-        if let index = arguments.firstIndex(of: "--super-turbo"), arguments.indices.contains(index + 1),
+        if let index = arguments.firstIndex(of: "--super-charger") ?? arguments.firstIndex(of: "--super-turbo"), arguments.indices.contains(index + 1),
            let speed = Int(arguments[index + 1]).flatMap(MachineSpeed.init(rawValue:)) {
             superTurbo = speed
         }
@@ -572,11 +572,11 @@ final class EmulatorSession: ObservableObject {
                 let network = UserNetwork()
                 // The WebBrowser application in the machine connects to this.
                 network.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
+                machine.bus.networkSpeed = networkSpeed
                 let info = SystemInfoReport(machine: machine)
                 network.addService(port: SystemInfoReport.port) { SystemInfoService(report: info) }
                 self.network = network
                 machine.bus.network = network
-                machine.bus.networkSpeed = networkSpeed
             }
             color = machine.bus.color
             turbo = machine.bus.turbo
@@ -743,7 +743,7 @@ struct MenuCommands: Commands {
             Toggle("Real Speed", isOn: Binding(get: { session?.limitsSpeed ?? false },
                                                set: { session?.limitsSpeed = $0 }))
                 .disabled(session == nil)
-            Menu("SUPER Turbo") {
+            Menu("Super Charger") {
                 Text("Applies on Next Start (Not Reset)")
                 Picker("Speed", selection: Binding(get: { session?.superTurbo ?? .normal }, set: { session?.superTurbo = $0 })) {
                     ForEach(MachineSpeed.allCases, id: \.self) { speed in
