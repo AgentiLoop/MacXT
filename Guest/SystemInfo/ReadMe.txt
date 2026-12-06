@@ -6,12 +6,16 @@ Use the updated MacXT with Machine > Network enabled. Refresh (Command-R)
 reads the configuration of the running machine, not next-start settings.
 
 Shows CPU, board, Super Charger, installed RAM, FPU, CPU-board video RAM,
-configured network link speed, screen size, and NeXTdimension video RAM/screen
-when installed. Network speed is configured bandwidth, not measured throughput.
+configured network link speed, screen size and colors, and NeXTdimension video
+RAM, screen and colors when installed. Network speed is configured bandwidth,
+not measured throughput.
 The CPU MHz equivalent describes MacXT's fixed four-clocks-per-instruction
 model: it is not measured hardware frequency or host execution speed.
-RAM, FPU, video RAM and bus clocks are not independently modeled; the app
-says so instead of inventing speeds. The peripheral timebase stays fixed.
+RAM, video RAM and bus speeds are shown as the Super Charger transfer budget,
+not physical MHz. The peripheral timebase stays fixed.
+
+Copy (Command-C) puts the report on the NeXTSTEP pasteboard and asks MacXT
+to put the same report on the Mac clipboard.
 
 Build with NEXTSTEP Developer tools, from this directory:
     mkdir SystemInfo.app
@@ -21,6 +25,7 @@ Build with NEXTSTEP Developer tools, from this directory:
 
 The original magnifying-glass icon is generated on the host with
     python3 MakeIcon.py SystemInfo.tiff
-The private gateway
-service on TCP port 3334 sends a bounded UTF-8 report and closes. It never
-runs commands or writes guest files. No Internet connection is required.
+The private gateway service on TCP port 3334 sends a bounded UTF-8 report and
+closes. Port 3335 accepts only the fixed request "COPY" and copies MacXT's own
+report; guest text never reaches the Mac clipboard. Neither runs commands or
+writes guest files. No Internet connection is required.

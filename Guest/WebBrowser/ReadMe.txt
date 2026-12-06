@@ -1,11 +1,11 @@
 MacXT Tools
 
 SystemInfo.app by Todd Bruss shows the running CPU, Super Charger timing,
-RAM, FPU, video RAM capacity/speed, network link speed and screens.
-Enable Machine > Network in the updated MacXT;
-Refresh reads the running configuration. Independently unmodeled RAM,
-FPU, video and bus speeds are labeled rather than guessed. CPU MHz is
-an emulated timing equivalent, not a measured hardware clock.
+RAM, FPU, video RAM capacity/speed, network link speed, screens and their
+colors. Enable Machine > Network in the updated MacXT; Refresh reads the
+running configuration and Copy puts the report on both the NeXTSTEP and
+Mac clipboards. RAM, video RAM and bus speeds are Super Charger transfer
+budgets, and CPU MHz is an emulated timing equivalent, not measured clocks.
 See Source/SystemInfo/ReadMe.txt for details and build instructions.
 
 WebBrowser.app is a web browser for NeXTSTEP 3.3 running in MacXT. Copy it to

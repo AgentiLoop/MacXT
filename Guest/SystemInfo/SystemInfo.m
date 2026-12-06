@@ -8,16 +8,17 @@
 #import <libc.h>
 #import <errno.h>
 
-#define ROWS 22
+#define ROWS 24
 #define CAPACITY 4096
 
 @interface SystemInfo : Object
 {
     id window, fields[ROWS];
-    int sock, used, watching;
-    char report[CAPACITY];
+    int sock, used, watching, valid;
+    char report[CAPACITY], copied[CAPACITY];
 }
 - refresh:sender;
+- copy:sender;
 - readSocket;
 @end
 
@@ -46,6 +47,7 @@ static void ready(int fd, void *context) { [(id)context readSocket]; }
 
     [self disconnect];
     used = 0;
+    valid = 0;
     [self message:"Connecting to MacXT..."];
     sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) goto failed;
@@ -90,6 +92,8 @@ failed:
     report[used] = 0;
     if (used < strlen("MacXT System Info\n") || strncmp(report, "MacXT System Info\n", strlen("MacXT System Info\n")) != 0)
         return [self message:"No valid report. Run the updated MacXT and choose Refresh."];
+    strcpy(copied, report);
+    valid = 1;
     line = report;
     for (row = 0; row < ROWS; row++) {
         end = strchr(line, '\n');
@@ -100,17 +104,50 @@ failed:
     [window display];
     return self;
 }
+- copy:sender
+{
+    struct sockaddr_in address;
+    char answer[16];
+    int host, count = 0, got;
+    id pasteboard;
+
+    if (!valid) { NXBeep(); return self; }
+    pasteboard = [Pasteboard new];
+    [pasteboard declareTypes:&NXAsciiPboardType num:1 owner:nil];
+    [pasteboard writeType:NXAsciiPboardType data:copied length:strlen(copied)];
+    /* The Mac copies its own report; the guest sends only this fixed command. */
+    host = socket(AF_INET, SOCK_STREAM, 0);
+    if (host < 0) goto failed;
+    bzero((char *)&address, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_port = htons(3335);
+    address.sin_addr.s_addr = inet_addr("10.0.2.2");
+    if (connect(host, (struct sockaddr *)&address, sizeof address) < 0) goto closing;
+    if (write(host, "COPY\n", 5) != 5) goto closing;
+    while (count < sizeof answer - 1 && (got = read(host, answer + count, sizeof answer - 1 - count)) > 0) count += got;
+    answer[count] = 0;
+    close(host);
+    if (strcmp(answer, "OK\n") == 0) return self;
+    goto failed;
+closing:
+    close(host);
+failed:
+    NXRunAlertPanel("System Info", "Copied in NeXTSTEP, but the Mac clipboard was not updated.", "OK", 0, 0);
+    return self;
+}
 - appDidInit:sender
 {
-    NXRect frame = {{160, 120}, {720, 560}};
-    NXRect row = {{16, 525}, {688, 22}};
+    NXRect frame = {{160, 80}, {720, 604}};
+    NXRect row = {{16, 569}, {688, 22}};
     NXRect buttonFrame = {{16, 12}, {100, 28}};
+    NXRect copyFrame = {{128, 12}, {100, 28}};
     id menu, button;
     int i;
 
     sock = -1;
     menu = [[Menu alloc] initTitle:"System Info"];
     [[menu addItem:"Refresh" action:@selector(refresh:) keyEquivalent:'r'] setTarget:self];
+    [[menu addItem:"Copy" action:@selector(copy:) keyEquivalent:'c'] setTarget:self];
     [[menu addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
     [[menu addItem:"Quit" action:@selector(terminate:) keyEquivalent:'q'] setTarget:NXApp];
     [menu sizeToFit]; [NXApp setMainMenu:menu];
@@ -129,6 +166,9 @@ failed:
     }
     button = [[Button alloc] initFrame:&buttonFrame title:"Refresh" tag:0 target:self
                                 action:@selector(refresh:) key:0 enabled:YES];
+    [[window contentView] addSubview:button];
+    button = [[Button alloc] initFrame:&copyFrame title:"Copy" tag:0 target:self
+                                action:@selector(copy:) key:0 enabled:YES];
     [[window contentView] addSubview:button];
     [window display]; [window makeKeyAndOrderFront:self];
     return [self refresh:self];
