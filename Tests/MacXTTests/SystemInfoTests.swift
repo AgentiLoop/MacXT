@@ -19,7 +19,8 @@ func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) 
     #expect(text.contains("RAM speed: \(speed.rawValue)x CPU transfer budget (not physical MHz)"))
     #expect(text.contains("Video RAM speed: \(speed.rawValue)x CPU transfer budget"))
     let colors = machine.bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)"
-    #expect(text.contains("Screen (CPU board): \(machine.bus.screen.width) x \(machine.bus.screen.height); \(colors)\n"))
+    #expect(text.contains("Screen (CPU board): \(machine.bus.screen.width) x \(machine.bus.screen.height)\n"))
+    #expect(text.contains("Screen colors (CPU board): \(colors)\n"))
     #expect(text.contains("68040 integrated FPU"))
     #expect(text.contains("Bus speed: \(speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed"))
     #expect(text.contains("Peripheral timebase: 25 MHz (unchanged by Super Charger)"))
@@ -54,9 +55,10 @@ func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
     let report = SystemInfoReport(machine: machine)
     #expect(report.text.contains("NeXTdimension: Intel i860; \(speed.rawValue)x CPU/RAM/VRAM work budget"))
     #expect(report.text.contains("NeXTdimension video RAM: \(machine.bus.dimension!.board.vramBytes / 1024) KiB"))
-    #expect(report.text.contains("NeXTdimension screen: 1920 x 1080; 16,777,216 colors (24-bit)\n"))
+    #expect(report.text.contains("NeXTdimension screen: 1920 x 1080\n"))
+    #expect(report.text.contains("NeXTdimension colors: 16,777,216 colors (24-bit)\n"))
     #expect(report.text.utf8.count < 4095)
-    #expect(report.text.split(separator: "\n").count <= 22)
+    #expect(report.text.split(separator: "\n").count <= 24)
     final class Received: @unchecked Sendable {
         var data = Data()
         var closed = false
@@ -70,4 +72,35 @@ func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
     service.drained()
     service.closed()
     #expect(String(decoding: received.data, as: UTF8.self) == report.text)
+}
+
+@MainActor @Test func systemInfoCopyPutsOnlyTheHostReportOnTheMacClipboard() async throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
+    let report = SystemInfoReport(machine: machine)
+    final class Box: @unchecked Sendable {
+        var copied: [String] = []
+        var sent = Data()
+        var closed = false
+    }
+    let box = Box()
+    func service() -> SystemInfoClipboardService {
+        let service = SystemInfoClipboardService(report: report) { box.copied.append($0); return true }
+        service.opened(send: { box.sent.append($0) }, close: { box.closed = true })
+        return service
+    }
+    // Split across segments, as TCP may deliver it.
+    let copy = service()
+    copy.received(Data("CO".utf8))
+    copy.received(Data("PY\n".utf8))
+    for _ in 0..<100 where !box.closed { try await Task.sleep(nanoseconds: 10_000_000) }
+    #expect(box.copied == [report.text])
+    #expect(String(decoding: box.sent, as: UTF8.self) == "OK\n" && box.closed)
+    // Anything else, including guest text, copies nothing.
+    for input in ["PASTE\n", "COPY\nextra", "copy\n"] {
+        box.closed = false
+        service().received(Data(input.utf8))
+        #expect(box.closed)
+    }
+    try await Task.sleep(nanoseconds: 50_000_000)
+    #expect(box.copied == [report.text])
 }

@@ -575,6 +575,7 @@ final class EmulatorSession: ObservableObject {
                 machine.bus.networkSpeed = networkSpeed
                 let info = SystemInfoReport(machine: machine)
                 network.addService(port: SystemInfoReport.port) { SystemInfoService(report: info) }
+                network.addService(port: SystemInfoReport.clipboardPort) { SystemInfoClipboardService(report: info) }
                 self.network = network
                 machine.bus.network = network
             }

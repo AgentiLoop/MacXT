@@ -1,8 +1,9 @@
-import Foundation
+import AppKit
 
 /// A snapshot of the running machine, not the settings for its next start.
 struct SystemInfoReport: Sendable {
     static let port: UInt16 = 3334
+    static let clipboardPort: UInt16 = 3335
     let text: String
 
     init(machine: NeXTMachine) {
@@ -27,7 +28,8 @@ struct SystemInfoReport: Sendable {
             "FPU: \(fpu)",
             "FPU speed: no independent clock model",
             "Video RAM (CPU board): \(bus.video.count / 1024) KiB",
-            "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height); \(bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")",
+            "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height)",
+            "Screen colors (CPU board): \(bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")",
             "Video RAM speed: \(bus.speed.rawValue)x CPU transfer budget",
             "Network speed: \(bus.networkSpeed) Mb/s (configured link)",
             "Bus speed: \(bus.speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed",
@@ -36,7 +38,8 @@ struct SystemInfoReport: Sendable {
         if let board = bus.dimension?.board {
             lines += ["NeXTdimension: Intel i860; \(bus.speed.rawValue)x CPU/RAM/VRAM work budget",
                       "NeXTdimension video RAM: \(board.vramBytes / 1024) KiB",
-                      "NeXTdimension screen: \(board.screen.width) x \(board.screen.height); 16,777,216 colors (24-bit)"]
+                      "NeXTdimension screen: \(board.screen.width) x \(board.screen.height)",
+                      "NeXTdimension colors: 16,777,216 colors (24-bit)"]
         }
         lines.append("Configured emulation values, not host performance measurements.")
         text = lines.joined(separator: "\n") + "\n"
@@ -54,4 +57,55 @@ final class SystemInfoService: GuestService {
     func received(_ data: Data) {}
     func drained() {}
     func closed() {}
+}
+
+/// Only an explicit COPY command copies the host-generated report, never guest text.
+final class SystemInfoClipboardService: GuestService {
+    private let report: SystemInfoReport
+    private let copy: @MainActor @Sendable (String) -> Bool
+    private var command = Data()
+    private var finished = false
+    private var send: (@Sendable (Data) -> Void)?
+    private var close: (@Sendable () -> Void)?
+
+    init(report: SystemInfoReport, copy: @escaping @MainActor @Sendable (String) -> Bool = { text in
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.setString(text, forType: .string)
+    }) {
+        self.report = report
+        self.copy = copy
+    }
+
+    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
+        self.send = send
+        self.close = close
+    }
+
+    func received(_ data: Data) {
+        guard !finished else { return }
+        let expected = Data("COPY\n".utf8)
+        guard data.count <= expected.count - command.count else {
+            finished = true
+            close?()
+            return
+        }
+        command.append(data)
+        guard expected.starts(with: command) else {
+            finished = true
+            close?()
+            return
+        }
+        guard command == expected else { return }
+        finished = true
+        let text = report.text, copy = copy, send = send, close = close
+        Task { @MainActor in
+            let success = copy(text)
+            send?(Data((success ? "OK\n" : "ERROR\n").utf8))
+            close?()
+        }
+    }
+
+    func drained() {}
+    func closed() { finished = true; send = nil; close = nil }
 }
