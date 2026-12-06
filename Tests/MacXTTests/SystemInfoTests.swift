@@ -9,17 +9,26 @@ func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) 
     let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
     let text = SystemInfoReport(machine: machine).text
     #expect(text.hasPrefix("MacXT System Info\n"))
+    #expect(text.contains("by Todd Bruss\n"))
     #expect(text.contains("CPU: Motorola 68040\n"))
     #expect(text.contains("Board: \(board.rawValue)\n"))
-    #expect(text.contains("SUPER Turbo: \(speed.rawValue)x (running machine)"))
+    #expect(text.contains("Super Charger: \(speed.rawValue)x (running machine)"))
     #expect(text.contains("CPU timing: \(25 * speed.rawValue) MHz equivalent"))
     #expect(text.contains("RAM: \(machine.bus.ram.count / (1024 * 1024)) MiB installed"))
     #expect(text.contains("Video RAM (CPU board): \(machine.bus.video.count / 1024) KiB"))
+    #expect(text.contains("Video RAM speed: not independently modeled"))
     #expect(text.contains("68040 integrated FPU"))
     #expect(text.contains("Bus speed: not independently modeled"))
-    #expect(text.contains("Peripheral timebase: 25 MHz (unchanged by SUPER Turbo)"))
+    #expect(text.contains("Peripheral timebase: 25 MHz (unchanged by Super Charger)"))
     try machine.reset()
     #expect(SystemInfoReport(machine: machine).text == text)
+}
+
+@Test(arguments: Ethernet.speeds)
+func systemInfoReportsNetworkSpeed(speed: Int) throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
+    machine.bus.networkSpeed = speed
+    #expect(SystemInfoReport(machine: machine).text.contains("Network speed: \(speed) Mb/s (configured link)"))
 }
 
 @Test(arguments: CPUModel.allCases)
