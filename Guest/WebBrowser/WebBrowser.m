@@ -72,6 +72,8 @@
     BOOL deep;                  /* the screen has eight bits a component (NeXTdimension) */
     int depth;                  /* the format the Mac sends now: 2, 8, 12, 16 or 24 */
     int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
+    int nextFonts;
+    id nextFontItem, macFontItem;
     int pageWidth, pageHeight;
     unsigned char *input;
     int inputLength, inputCapacity;
@@ -97,6 +99,8 @@
 - about:sender;
 - smooth:sender;
 - sendSmoothing;
+- fonts:sender;
+- sendFonts;
 - colors:sender;
 @end
 
@@ -354,6 +358,23 @@ static void socketReady(int fd, void *userData)
 {
     smoothing = [[sender selectedCell] tag];
     return [self sendSmoothing];
+}
+
+- sendFonts
+{
+    unsigned char m[2];
+
+    m[0] = 'N';
+    m[1] = nextFonts;
+    return [self sendBytes:m length:2];
+}
+
+- fonts:sender
+{
+    nextFonts = [[sender selectedCell] tag];
+    [nextFontItem setState:nextFonts];
+    [macFontItem setState:!nextFonts];
+    return [self sendFonts];
 }
 
 /* Color: an item's tag is the format's bits a pixel. The change takes effect at "b",
@@ -776,6 +797,7 @@ static void socketReady(int fd, void *userData)
     DPSAddFD(sock, socketReady, (void *)self, NX_MODALRESPTHRESHOLD);
     [self sendSize:'H'];
     if (smoothing != 100) [self sendSmoothing];
+    if (nextFonts) [self sendFonts];
     [self status:"Connected to the Mac."];
     return self;
 }
@@ -829,6 +851,7 @@ static void socketReady(int fd, void *userData)
     id edit = [[Menu alloc] initTitle:"Edit"];
     id smooth = [[Menu alloc] initTitle:"Text Smoothing"];
     id colors = [[Menu alloc] initTitle:"Color"];
+    id fonts = [[Menu alloc] initTitle:"Fonts"];
     static const char *const percents[] = {"100%", "75%", "50%", "25%", "Off"};
     static const char *const colorNames[] = {"256 Colors", "4096 Colors", "Thousands", "Millions"};
     static const int colorDepths[] = {8, 12, 16, 24};
@@ -842,6 +865,14 @@ static void socketReady(int fd, void *userData)
     [[menu addItem:"Info..." action:@selector(about:) keyEquivalent:0] setTarget:self];
     item = [menu addItem:"Edit" action:@selector(submenuAction:) keyEquivalent:0];
     [menu setSubmenu:edit forItem:item];
+    nextFontItem = [fonts addItem:"NeXT" action:@selector(fonts:) keyEquivalent:0];
+    [[nextFontItem setTarget:self] setTag:1];
+    macFontItem = [fonts addItem:"Mac" action:@selector(fonts:) keyEquivalent:0];
+    [[macFontItem setTarget:self] setTag:0];
+    [macFontItem setState:1];
+    [fonts sizeToFit];
+    item = [menu addItem:"Fonts" action:@selector(submenuAction:) keyEquivalent:0];
+    [menu setSubmenu:fonts forItem:item];
     for (i = 0; i < 5; i++)
         [[[smooth addItem:percents[i] action:@selector(smooth:) keyEquivalent:0] setTarget:self] setTag:100 - 25 * i];
     [smooth sizeToFit];
@@ -875,6 +906,7 @@ static void socketReady(int fd, void *userData)
     sock = -1;
     file = -1;
     smoothing = 100;
+    nextFonts = 0;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
     deep = color && NXBPSFromDepth(screen->depth) >= 8;
     depth = color ? 12 : 2;
