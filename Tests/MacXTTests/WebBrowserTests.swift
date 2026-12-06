@@ -160,6 +160,35 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     update = encoder.update(to: page(top: 7).map { $0 ^ 0x10 }, scrolled: 20)
     #expect(update.first == UInt8(ascii: "r"))
 }
+@Test func webLowerColorModesReduceScrollingPayload() throws {
+    let width = 256, height = 96, distance = 13
+    var sizes: [Int] = []
+    for depth in [WebFrameEncoder.Depth.color256, .color, .thousands, .trueColor] {
+        var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
+        func page(_ top: Int) -> [UInt8] {
+            picture(width: width, height: height) { x, y in
+                // Deterministic, detailed image: avoid measuring only flat-color RLE.
+                var value = UInt32((y + top) * width + x) &+ 1
+                value ^= value << 13
+                value ^= value >> 17
+                value ^= value << 5
+                return (UInt8(truncatingIfNeeded: value), UInt8(truncatingIfNeeded: value >> 8), UInt8(truncatingIfNeeded: value >> 16))
+            }.withUnsafeBufferPointer { encoder.converted($0, top: top) }
+        }
+        _ = encoder.update(to: page(0))
+        let update = encoder.update(to: page(distance), scrolled: distance)
+        let rects = try rectangles(update, depth: depth)
+        #expect(update.prefix(3) == [UInt8(ascii: "c"), 0, UInt8(distance)])
+        #expect(rects.reduce(0) { $0 + $1.width * $1.height } == width * distance)
+        #expect(rects.flatMap(\.pixels) == Array(page(distance).suffix(encoder.rowBytes * distance)))
+        sizes.append(update.count)
+    }
+    // Same resolution and exposed rows; 1 or 2 bytes per pixel instead of 4.
+    #expect(sizes[0] * 3 < sizes[3])
+    #expect(sizes[1] * 3 < sizes[3] * 2)
+    #expect(sizes[2] * 3 < sizes[3] * 2)
+}
+
 @Test func webMessagesAreTakenWhenComplete() {
     func length(_ text: String, _ rest: [UInt8] = []) -> Int? { WebBrowserService.messageLength(Array(text.utf8) + rest) }
     #expect(length("") == nil)
