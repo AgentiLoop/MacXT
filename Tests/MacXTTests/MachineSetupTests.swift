@@ -222,6 +222,22 @@ private let noOptions = ["MacXT"]
     }
 }
 
+@MainActor @Test(arguments: MachineSpeed.allCases, MachineSpeed.allCases)
+func superChargerCommandLineNameTakesPrecedence(speed: MachineSpeed, legacy: MachineSpeed) throws {
+    try withStore { store, _ in
+        store.last = SavedMachine(name: "Remembered", setup: MachineSetup(superCharger: 4))
+        let remembered = store.last
+        let currentOption = ["--super-charger", String(speed.rawValue)]
+        let legacyOption = ["--super-turbo", String(legacy.rawValue)]
+        for options in [currentOption + legacyOption, legacyOption + currentOption] {
+            let session = EmulatorSession(store: store, arguments: ["MacXT"] + options)
+            #expect(session.superCharger == speed)
+            #expect(!session.remembers && !session.hasMachine)
+            #expect(store.last == remembered)
+        }
+    }
+}
+
 @MainActor @Test func aFileThatIsGoneIsNamedInsteadOfStarted() throws {
     try withStore { store, folder in
         let rom = try file("v66.rom", in: folder), disk = try file("hd.img", in: folder)
