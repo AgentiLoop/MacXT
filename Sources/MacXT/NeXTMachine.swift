@@ -171,7 +171,8 @@ struct NeXTBus: M68KBus {
         needsAttention = true
     }
 
-    // Device time is counted in CPU clocks. The 25 MHz NeXT CPUs are untimed in M68K, so
+    // Device time is counted in board CPU clocks (25 MHz, or 33 MHz on Turbo).
+    // The CPU core is untimed, so
     // every instruction counts as 4 clocks. The figure comes from the Rev 2.5 v66 ROM:
     // its delay(n) at $010024CC spins (n − 3) × 6.25 DBF iterations, and its event-counter
     // test ($01003C7E) requires delay(1000) to last 899–1100 µs. That puts a DBF at
@@ -179,15 +180,23 @@ struct NeXTBus: M68KBus {
     static let clock = M68KClock.mhz25
     static let clocksPerInstruction = 4
     static let clocksPerMicrosecond = Int(clock.hertz / 1_000_000)
+    var baseCPUFrequencyMHz: Int { turbo ? 33 : 25 }
+    var cpuFrequencyMHz: Int { baseCPUFrequencyMHz * speed.rawValue }
+    var instructionsPerSecond: Int { cpuFrequencyMHz * 1_000_000 / Self.clocksPerInstruction }
+
+    func instructions(forMicroseconds microseconds: Int) -> Int {
+        Self.instructions(forMicroseconds: microseconds, speed: speed, turbo: turbo)
+    }
+
     private var clocks = 0
     private var ethernetDue = 0
     private var opticalDue = 0
     private var microsecondDue = 0
 
     /// The instructions that span `microseconds` of device time, rounded up.
-    static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal) -> Int {
+    static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal, turbo: Bool = false) -> Int {
         let clocks = speed.deviceClocksPerInstruction
-        return (microseconds * clocksPerMicrosecond + clocks - 1) / clocks
+        return (microseconds * (turbo ? 33 : 25) + clocks - 1) / clocks
     }
 
     /// Advances device time by one instruction and runs device events that fall due.
@@ -195,7 +204,7 @@ struct NeXTBus: M68KBus {
         try board.scsiIO(ram: &ram)
         clocks += speed.deviceClocksPerInstruction
         while clocks >= microsecondDue {
-            microsecondDue += Self.clocksPerMicrosecond
+            microsecondDue += baseCPUFrequencyMHz
             board.advanceMicrosecond()
             if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
             if board.dspActive { board.dspMicrosecond(ram: &ram) }
@@ -203,11 +212,11 @@ struct NeXTBus: M68KBus {
             if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
         }
         if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
-            opticalDue = clocks + OpticalController.eccStepClocks
+            opticalDue = clocks + (OpticalController.eccStepClocks * baseCPUFrequencyMHz + Self.clocksPerMicrosecond - 1) / Self.clocksPerMicrosecond
         }
-        if let soon = board.ethernetPassWanted() { ethernetDue = min(ethernetDue, clocks + soon * Self.clocksPerMicrosecond) }
+        if let soon = board.ethernetPassWanted() { ethernetDue = min(ethernetDue, clocks + soon * baseCPUFrequencyMHz) }
         guard clocks >= ethernetDue else { return }
-        ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * Self.clocksPerMicrosecond
+        ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * baseCPUFrequencyMHz
     }
 
     /// How many of the coming `tick` calls do nothing but count time: all those before
@@ -215,7 +224,7 @@ struct NeXTBus: M68KBus {
     /// does a burst per instruction.
     var quietInstructions: Int {
         guard board.scsiQuiet else { return 0 }
-        var due = min(ethernetDue, microsecondDue + (board.quietMicroseconds - 1) * Self.clocksPerMicrosecond)
+        var due = min(ethernetDue, microsecondDue + (board.quietMicroseconds - 1) * baseCPUFrequencyMHz)
         if board.opticalECCPending { due = min(due, opticalDue) }
         // The first tick to reach `due` runs the event.
         let perInstruction = speed.deviceClocksPerInstruction
@@ -230,8 +239,8 @@ struct NeXTBus: M68KBus {
             if quiet > 0 {
                 clocks += quiet * speed.deviceClocksPerInstruction
                 if clocks >= microsecondDue {
-                    let crossed = (clocks - microsecondDue) / Self.clocksPerMicrosecond + 1
-                    microsecondDue += crossed * Self.clocksPerMicrosecond
+                    let crossed = (clocks - microsecondDue) / baseCPUFrequencyMHz + 1
+                    microsecondDue += crossed * baseCPUFrequencyMHz
                     board.pass(quietMicroseconds: crossed)
                 }
                 left -= quiet
@@ -761,7 +770,6 @@ final class NeXTMachine {
     private var inputQueue: [Input] = []
     private var motion = (dx: 0, dy: 0)
     // Movement goes out as one record per 16 ms of guest time, like a polled mouse.
-    private static let motionInterval = 100_000
     private var motionDue = 0
     private var buttons = (left: false, right: false)
     private var deliveredButtons = (left: false, right: false)
@@ -818,7 +826,7 @@ final class NeXTMachine {
             }
         } else {
             guard instructions >= motionDue else { return }
-            motionDue = instructions + Self.motionInterval * bus.speed.rawValue
+            motionDue = instructions + bus.instructions(forMicroseconds: 16_000)
             let (dx, dy, factor) = Self.mouseStep(toward: motion.dx, motion.dy)
             motion.dx -= dx * factor
             motion.dy -= dy * factor
@@ -874,6 +882,7 @@ final class NeXTMachine {
         motion = (0, 0)
         motionDue = 0
         dimensionSynced = 0
+        dimensionNanosecondRemainder = 0
         skippedSinceSync = 0
         bus.dimension?.reset()
         bus.dimensionIdle = false
@@ -963,6 +972,7 @@ final class NeXTMachine {
     // A NeXTdimension board runs its i860 for the time each batch of 68k instructions
     // took, so the batches are kept short: this many instructions, 82 µs of machine time.
     private let hasDimension: Bool
+    private var dimensionNanosecondRemainder = 0
     private var dimensionSynced = 0
     private static let dimensionBatch = 512
     // Instructions of an idle loop passed over since the board last caught up.
@@ -973,7 +983,10 @@ final class NeXTMachine {
     private func syncDimension() throws {
         let elapsed = instructions - dimensionSynced
         if elapsed > 0 {
-            let worked = bus.dimension!.advance(nanoseconds: elapsed * bus.speed.nanosecondsPerInstruction)
+            let numerator = elapsed * bus.speed.deviceClocksPerInstruction * 1000 + dimensionNanosecondRemainder
+            let nanoseconds = numerator / bus.baseCPUFrequencyMHz
+            dimensionNanosecondRemainder = numerator % bus.baseCPUFrequencyMHz
+            let worked = bus.dimension!.advance(nanoseconds: nanoseconds)
             if bus.dimension!.kernelRefusesScreen { throw MachineError.dimensionScreenUnsupported }
             dimensionSynced = instructions
             // The host waited and the board had nothing to do either: the machine rested.
@@ -990,7 +1003,7 @@ final class NeXTMachine {
     private func dimensionBatchLimit() -> Int {
         let batch = Self.dimensionBatch * bus.speed.rawValue
         guard bus.dimensionIdle else { return batch }
-        return max(batch, bus.dimension!.nanosecondsToRetrace / bus.speed.nanosecondsPerInstruction)
+        return max(batch, bus.dimension!.nanosecondsToRetrace * bus.baseCPUFrequencyMHz / (bus.speed.deviceClocksPerInstruction * 1000))
     }
 
     /// Instructions counted in `instructions` that were passed over instead of executed,
