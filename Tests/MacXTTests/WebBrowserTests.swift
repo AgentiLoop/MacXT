@@ -219,13 +219,27 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
         let start = fragmentsPerGroup * group + long(superblock + 24) * (group & ~long(superblock + 28))
         let offset = partition + (start + long(superblock + 16)) * fragmentSize + (inode % inodesPerGroup) * 128
         let size = long(offset + 12)
-        try #require(size <= 12 * blockSize)
+        try #require(size <= (12 + blockSize / 4) * blockSize)
         var bytes: [UInt8] = []
         for index in 0..<((size + blockSize - 1) / blockSize) {
-            let address = partition + long(offset + 40 + index * 4) * fragmentSize
+            let pointer: Int
+            if index < 12 {
+                pointer = offset + 40 + index * 4
+            } else {
+                let indirect = long(offset + 88)
+                try #require(indirect > 0)
+                pointer = partition + indirect * fragmentSize + (index - 12) * 4
+            }
+            try #require(pointer + 4 <= image.count)
+            let fragment = long(pointer)
             let count = min(blockSize, size - bytes.count)
-            try #require(address + count <= image.count)
-            bytes += image[address..<address + count]
+            if fragment == 0 {
+                bytes += [UInt8](repeating: 0, count: count)
+            } else {
+                let address = partition + fragment * fragmentSize
+                try #require(address + count <= image.count)
+                bytes += image[address..<address + count]
+            }
         }
         return bytes
     }
@@ -268,6 +282,10 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(infoExecutable.contains("MacXT System Info"))
     #expect(infoExecutable.contains("refresh:"))
     #expect(infoExecutable.contains("readSocket"))
+    #expect(infoExecutable.contains("runBenchmark:"))
+    #expect(infoExecutable.contains("CPU speed verified"))
+    #expect(infoExecutable.contains("CPU speed not verified"))
+    #expect(infoExecutable.contains("--benchmark-self-test"))
     let infoIcon = try Data(contentsOf: root.appendingPathComponent("Guest/SystemInfo/SystemInfo.tiff"))
     #expect(try file("Source/SystemInfo/SystemInfo.tiff") == [UInt8](infoIcon))
     #expect(Data(infoBinary).range(of: infoIcon) != nil, "The System Info icon must be embedded in its executable")

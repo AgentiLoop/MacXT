@@ -17,8 +17,35 @@ model: it is not measured hardware frequency or host execution speed.
 RAM, video RAM and bus speeds are shown as the Super Charger transfer budget,
 not physical MHz. The peripheral timebase stays fixed.
 
-Copy (Command-C) puts the report on the NeXTSTEP pasteboard and asks MacXT
-to put the same report on the Mac clipboard.
+CPU Benchmark (Command-B)
+-------------------------
+First start the desired board with Super Charger Off and choose Run CPU
+Benchmark. This saves an Off baseline in your guest home directory. Restart
+that same board at 2x or 4x and run again, with the same disk, screen and other
+settings. Close other guest programs before each measurement.
+
+The benchmark executes a fixed integer workload in the guest, checks its
+32-bit result, and takes the median of three guest-clock measurements after
+warm-up. It says "CPU speed verified" only when the measured speedup relative
+to the matching Off baseline is within +/-15% of the selected multiplier.
+Samples with more than 10% spread are rejected. Missing baselines, timer or
+checksum failures and mismatches say "CPU speed not verified" instead.
+Off saves a baseline; it does not claim to verify acceleration by itself.
+
+Baselines are stored as ~/.MacXT-CPU-Benchmark-v1-* and matched to the CPU,
+board, RAM and display configuration. Rerun Off after changing MacXT versions
+or other settings. The window is busy while the short benchmark runs.
+Host elapsed time is reported separately, including timing-request overhead;
+it is not used to decide whether guest CPU speed matches the multiplier.
+This verifies this workload's guest throughput, not physical MHz, a promised
+host speedup, or every application's performance.
+For terminal use: SystemInfo.app/SystemInfo --benchmark
+For workload and comparison checks: SystemInfo.app/SystemInfo --benchmark-self-test
+
+Copy (Command-C) puts the configuration report on the NeXTSTEP pasteboard and
+asks MacXT to put the same configuration report on the Mac clipboard.
+Benchmark results are shown separately and are not included in Copy.
+
 
 Build with NEXTSTEP Developer tools, from this directory:
     mkdir SystemInfo.app
@@ -29,6 +56,7 @@ Build with NEXTSTEP Developer tools, from this directory:
 The original magnifying-glass icon is generated on the host with
     python3 MakeIcon.py SystemInfo.tiff
 The private gateway service on TCP port 3334 sends a bounded UTF-8 report and
-closes. Port 3335 accepts only the fixed request "COPY" and copies MacXT's own
-report; guest text never reaches the Mac clipboard. Neither runs commands or
-writes guest files. No Internet connection is required.
+closes. Port 3335 accepts "COPY" to copy MacXT's own configuration report, or
+"TIME" to return host monotonic seconds for the benchmark. Guest text never
+reaches the Mac clipboard. These services do not execute guest commands or
+write guest files. No Internet connection is required.
