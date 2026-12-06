@@ -3,7 +3,8 @@
 /// $02004000 + base. Reference: Previous src/dma.c 33–360 and src/ioMemTabNEXT.c 37–152
 /// (itomato mirror HEAD 3c34677); emulator evidence, not NeXT hardware documentation.
 /// The decode mask $1EFFF ignores address bit 12. Registers are 32-bit only ("writes MUST
-/// be 32-bit"); narrower accesses stay unmapped host diagnostics. Only the SCSI
+/// be 32-bit"), but a CSR also answers at its first byte (`BoardRegisters.readDMAByte`);
+/// other narrower accesses stay unmapped host diagnostics. Only the SCSI
 /// (dma.c 387–560), Ethernet (dma.c 796–900) and optical (dma.c 569–690) channels
 /// transfer, to and from main memory. Memory-to-memory transfers throw.
 struct DMAController {
@@ -490,6 +491,30 @@ struct DMAController {
         return (value, end)
     }
 
+    private static let scc = 5
+    // The direction last written to the SCC channel's CSR, as `scsiToMemory`.
+    private var sccToMemory = false
+
+    /// The SCC channel is enabled toward the device with bytes left before its limit.
+    var sccTransmitReady: Bool {
+        channels[Self.scc].csr & Self.enable != 0 && !sccToMemory
+            && channels[Self.scc].current[0] < channels[Self.scc].current[1]
+    }
+
+    /// The next byte from memory for the SCC's transmitter, nil on a bus error. The last
+    /// byte before the limit ends the block as `dspByte` does.
+    mutating func sccTransmitByte(ram: [UInt8], interrupts: inout UInt32) -> UInt8? {
+        let c = Self.scc
+        guard sccTransmitReady else { return nil }
+        guard let index = Self.ramIndex(channels[c].current[0], ram: ram) else {
+            channels[c].csr = (channels[c].csr & ~Self.enable) | Self.complete | Self.busException
+            return nil
+        }
+        channels[c].current[0] += 1
+        limitInterrupt(c, interrupts: &interrupts)
+        return ram[index]
+    }
+
     /// dma_video_interrupt: the vertical retrace interrupt of monochrome boards. The guest
     /// arms it by writing $EA to the video channel's limit register and releases it by
     /// clearing COMPLETE through the CSR. Other limit values are not supported by Previous.
@@ -505,6 +530,7 @@ struct DMAController {
         soundOutSent = false
         initializeSCSI()
         scsiToMemory = false
+        sccToMemory = false
     }
 
     private mutating func writeCSR(_ value: UInt32, channel: Int, interrupts: inout UInt32) throws {
@@ -517,6 +543,7 @@ struct DMAController {
             scsiToMemory = value & 0x0004_0000 != 0
             if initializesBuffers { initializeSCSI() }
         }
+        if channel == Self.scc { sccToMemory = value & 0x0004_0000 != 0 }
         if value & 0x0010_0000 != 0 { csr &= ~0x0B00_0000 }   // reset: complete, single update, enable
         if initializesBuffers && channel == Self.optical {
             opticalFIFOSize = 0

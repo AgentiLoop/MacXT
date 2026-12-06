@@ -3,8 +3,8 @@
 /// 3c34677); emulator evidence, not NeXT hardware documentation. The decode mask
 /// $1E1FF repeats the registers every $200 bytes through $02019FFF. Transmitted bytes
 /// go nowhere unless local loopback (WR14 bit 4) returns them; Previous delays a send by
-/// 50 CPU cycles, here it completes at once. DMA request mode and the serial-port
-/// tablet are not modeled.
+/// 50 CPU cycles, here it completes at once. Of DMA request mode only channel A's
+/// transmit request is modeled; the serial-port tablet is not.
 struct SCC {
     enum Unsupported: Error, CustomStringConvertible {
         case dmaRequest
@@ -110,6 +110,14 @@ struct SCC {
         }
     }
 
+    /// Channel A asks the DMA controller for the bytes it transmits (WR1 bits 7–5 = 110).
+    var transmitRequest: Bool { write[0][1] & 0xE0 == 0xC0 }
+
+    /// A byte the DMA controller hands to channel A's transmitter.
+    mutating func transmitRequested(_ value: UInt8, interrupts: inout UInt32) {
+        send(0, value, interrupts: &interrupts)
+    }
+
     private mutating func dataRead(_ channel: Int, interrupts: inout UInt32) -> UInt8 {
         read[channel][0] &= ~0x01
         read[0][3] &= ~(channel == 1 ? 0x04 : 0x20)
@@ -154,7 +162,9 @@ struct SCC {
         pointer = 0
         switch register {
         case 1:
-            if value & 0x80 != 0 { throw Unsupported.dmaRequest }
+            // W/REQ enabled: only channel A asking the DMA controller for the bytes it
+            // transmits (bits 7–5 = 110) is modeled, which the 68030 ROM's SCC test uses.
+            if value & 0x80 != 0 && (channel != 0 || value & 0xE0 != 0xC0) { throw Unsupported.dmaRequest }
             if value & 0x02 == 0 { read[0][3] &= ~(channel == 1 ? 0x02 : 0x10) }
             if value & 0x18 == 0 { read[0][3] &= ~(channel == 1 ? 0x04 : 0x20) }
             if value & 0x01 == 0 { read[0][3] &= ~(channel == 1 ? 0x01 : 0x08) }

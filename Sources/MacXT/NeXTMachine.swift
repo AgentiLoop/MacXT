@@ -199,6 +199,7 @@ struct NeXTBus: M68KBus {
             board.advanceMicrosecond()
             if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
             if board.dspActive { board.dspMicrosecond(ram: &ram) }
+            if board.sccDMAActive { board.sccMicrosecond(ram: ram) }
             if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
         }
         if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
@@ -428,6 +429,7 @@ struct NeXTBus: M68KBus {
         if let slot = dimensionAddress(address) { return try dimensionReadByte(slot, host: address) }
         try touchDevice()
         let device = deviceAddress(address)
+        if let value = board.readDMAByte(at: device) { return value }
         if board.contains(device) { return try board.readByte(at: device) }
         if absent(device) { throw NeXTBusError(address: address, write: false) }
         if (0x0202_0000..<0x0202_0004).contains(address) {
@@ -514,6 +516,7 @@ struct NeXTBus: M68KBus {
         }
         try touchDevice()
         let device = deviceAddress(address)
+        if try board.writeDMAByte(value, at: device) { return }
         if board.contains(device) { try board.writeByte(value, at: device); return }
         if absent(device) { throw NeXTBusError(address: address, write: true) }
         if (0x0202_0000..<0x0202_0008).contains(address) {
@@ -663,7 +666,8 @@ enum Processor {
         switch model {
         case .m68000: self = .m68000(MC68000())
         case .m68020: self = .m68020(MC68020())
-        case .m68030: self = .m68030(MC68030())
+        // The NeXT Computer's board has an MC68882 beside its MC68030; the ROM tests it.
+        case .m68030: self = .m68030(MC68030(coprocessor: .mc68882))
         case .m68040: self = .m68040(MC68040())
         }
     }

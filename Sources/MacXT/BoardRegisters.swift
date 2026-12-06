@@ -412,6 +412,10 @@ struct BoardRegisters {
             return
         }
         if let register = OpticalController.register(address) {
+            // NeXTSTEP 3.3's kernel sets GPO (bit 1 of register 4) on the 68030 board with the
+            // floppy controller's address at hand ($040827F6, A3 = $02014100). That board has
+            // no such controller, so the select has nothing to act on.
+            let value = isCube030 && register == 4 ? value & ~2 : value
             try optical.writeByte(value, register: register, interrupts: &interruptStatus)
             return
         }
@@ -619,6 +623,21 @@ struct BoardRegisters {
         return true
     }
 
+    // The 68030 ROM (Rev 1.0 v43) reads and writes the first byte of a channel's CSR alone:
+    // MOVE.B #$10,(A1) at $8BDC resets the SCSI channel, MOVE.B #1,(A0) at $29EA enables
+    // the SCC's and BTST #0,(A0) at $2A16 tests that it is. So the byte read is the status
+    // and the byte written holds the commands a long write has in its second byte.
+    func readDMAByte(at address: UInt32) -> UInt8? {
+        guard isCube030, let target = DMAController.register(at: address), case .csr = target.register else { return nil }
+        return UInt8(dma.readLong(channel: target.channel, register: .csr) >> 24)
+    }
+
+    mutating func writeDMAByte(_ value: UInt8, at address: UInt32) throws -> Bool {
+        guard isCube030, let target = DMAController.register(at: address), case .csr = target.register else { return false }
+        try dma.writeLong(UInt32(value) << 16, channel: target.channel, register: .csr, interrupts: &interruptStatus)
+        return true
+    }
+
     /// One Ethernet I/O pass; microseconds until the next, or nil while held in reset.
     /// One optical ECC step when one is pending; false when none is.
     mutating func opticalECCStep(ram: inout [UInt8]) throws -> Bool {
@@ -681,6 +700,16 @@ struct BoardRegisters {
         set { kms.sink = newValue }
     }
 
+    /// The SCC's channel A asks for bytes to transmit and the DMA controller has some.
+    var sccDMAActive: Bool { scc.transmitRequest && dma.sccTransmitReady }
+
+    /// One microsecond of that: one byte from memory to the transmitter.
+    mutating func sccMicrosecond(ram: [UInt8]) {
+        if let byte = dma.sccTransmitByte(ram: ram, interrupts: &interruptStatus) {
+            scc.transmitRequested(byte, interrupts: &interruptStatus)
+        }
+    }
+
     /// The sound output loop's share of one microsecond; it reads DMA memory.
     mutating func soundMicrosecond(ram: [UInt8]) {
         kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &interruptStatus)
@@ -698,6 +727,7 @@ struct BoardRegisters {
         var next = min(videoRetraceDue, microseconds + (1_000_000 - microseconds % 1_000_000))
         if kms.soundOutActive { next = min(next, microseconds + UInt64(kms.soundOutQuietMicroseconds)) }
         if dspActive { next = microseconds + 1 }
+        if sccDMAActive { next = microseconds + 1 }
         if let deadline = floppyPollDeadline { next = min(next, deadline) }
         if let deadline = floppy?.deadline { next = min(next, deadline) }
         if let deadline = hardclock.deadline { next = min(next, deadline) }
