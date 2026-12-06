@@ -16,11 +16,12 @@ func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) 
     #expect(text.contains("CPU timing: \(25 * speed.rawValue) MHz equivalent"))
     #expect(text.contains("RAM: \(machine.bus.ram.count / (1024 * 1024)) MiB installed"))
     #expect(text.contains("Video RAM (CPU board): \(machine.bus.video.count / 1024) KiB"))
-    #expect(text.contains("Video RAM speed: not independently modeled"))
+    #expect(text.contains("RAM speed: \(speed.rawValue)x CPU transfer budget (not physical MHz)"))
+    #expect(text.contains("Video RAM speed: \(speed.rawValue)x CPU transfer budget"))
     let colors = machine.bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)"
     #expect(text.contains("Screen (CPU board): \(machine.bus.screen.width) x \(machine.bus.screen.height); \(colors)\n"))
     #expect(text.contains("68040 integrated FPU"))
-    #expect(text.contains("Bus speed: not independently modeled"))
+    #expect(text.contains("Bus speed: \(speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed"))
     #expect(text.contains("Peripheral timebase: 25 MHz (unchanged by Super Charger)"))
     try machine.reset()
     #expect(SystemInfoReport(machine: machine).text == text)
@@ -46,10 +47,12 @@ func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
     #expect(text.contains("FPU: \(expected)\n"))
 }
 
-@Test func systemInfoServiceSendsOneBoundedReport() throws {
+@Test(arguments: MachineSpeed.allCases)
+func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040,
-                                  dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd)
+                                  dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd, speed: speed)
     let report = SystemInfoReport(machine: machine)
+    #expect(report.text.contains("NeXTdimension: Intel i860; \(speed.rawValue)x CPU/RAM/VRAM work budget"))
     #expect(report.text.contains("NeXTdimension video RAM: \(machine.bus.dimension!.board.vramBytes / 1024) KiB"))
     #expect(report.text.contains("NeXTdimension screen: 1920 x 1080; 16,777,216 colors (24-bit)\n"))
     #expect(report.text.utf8.count < 4095)
