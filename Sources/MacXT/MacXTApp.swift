@@ -168,9 +168,9 @@ final class EmulatorSession: ObservableObject {
     /// Machine > Super Charger: the next machine started does two or four times the processor
     /// and memory work in the same time of its devices, whatever machine it is
     /// (`MachineSpeed`). Not the turbo boards, which are other machines.
-    @Published var superTurbo = MachineSpeed.normal { didSet { remember() } }
+    @Published var superCharger = MachineSpeed.normal { didSet { remember() } }
     /// The Super Charger setting the machine that runs was started with.
-    private(set) var machineSuperTurbo = MachineSpeed.normal
+    private(set) var machineSuperCharger = MachineSpeed.normal
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
     @Published var soundOn = true { didSet { emulator?.sound.isMuted = !soundOn; remember() } }
     /// Machine > ATC Sound Fix. On, the next machine started passes ATC sounds whose frames
@@ -286,7 +286,7 @@ final class EmulatorSession: ObservableObject {
         }
         if let index = arguments.firstIndex(of: "--super-charger") ?? arguments.firstIndex(of: "--super-turbo"), arguments.indices.contains(index + 1),
            let speed = Int(arguments[index + 1]).flatMap(MachineSpeed.init(rawValue:)) {
-            superTurbo = speed
+            superCharger = speed
         }
         dimensionURL = path(after: "--dimension")
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
@@ -305,7 +305,7 @@ final class EmulatorSession: ObservableObject {
                          floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen, atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
-                         superTurbo: superTurbo == .normal ? nil : superTurbo.rawValue)
+                         superCharger: superCharger == .normal ? nil : superCharger.rawValue)
         }
         set {
             func url(_ path: String?) -> URL? { path.map { URL(fileURLWithPath: $0) } }
@@ -325,7 +325,7 @@ final class EmulatorSession: ObservableObject {
             soundOn = newValue.sound
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
-            superTurbo = newValue.superTurbo.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
+            superCharger = newValue.superCharger.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
             screen = newValue.display
             restoring = false
             remember()
@@ -569,8 +569,8 @@ final class EmulatorSession: ObservableObject {
                                           scsiTargets: targets,
                                           dimensionROM: dimensionURL.map { try Data(contentsOf: $0) },
                                           dimensionScreen: screenSizeAtStart,
-                                          floppyDrive: true, speed: superTurbo)
-            machineSuperTurbo = machine.bus.speed
+                                          floppyDrive: true, speed: superCharger)
+            machineSuperCharger = machine.bus.speed
             if let floppyURL { try machine.insert(Self.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
             machine.bus.atcFrameCountsEnabled = atcSoundFix
             if networkOn {
@@ -752,7 +752,7 @@ struct MenuCommands: Commands {
                 .disabled(session == nil)
             Menu("Super Charger") {
                 Text("Applies on Next Start (Not Reset)")
-                Picker("Speed", selection: Binding(get: { session?.superTurbo ?? .normal }, set: { session?.superTurbo = $0 })) {
+                Picker("Speed", selection: Binding(get: { session?.superCharger ?? .normal }, set: { session?.superCharger = $0 })) {
                     ForEach(MachineSpeed.allCases, id: \.self) { speed in
                         Text(speed == .normal ? "Off" : "\(speed.rawValue)×").tag(speed)
                     }

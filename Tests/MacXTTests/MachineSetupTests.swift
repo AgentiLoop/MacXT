@@ -41,7 +41,7 @@ private let noOptions = ["MacXT"]
         first.soundOn = false
         first.atcSoundFix = false
         first.networkSpeed = 1000
-        first.superTurbo = .double
+        first.superCharger = .double
         first.screen = .main
         #expect(first.notice == nil)
 
@@ -50,7 +50,7 @@ private let noOptions = ["MacXT"]
         #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
         #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
-        #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.superTurbo == .double)
+        #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.superCharger == .double)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
 
@@ -195,13 +195,13 @@ private let noOptions = ["MacXT"]
         #expect(scripted.networkSpeed == 10)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "2500"]).networkSpeed == 2500)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "55"]).networkSpeed == 10)
-        #expect(scripted.superTurbo == .normal)
-        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "2"]).superTurbo == .double)
-        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "4"]).superTurbo == .quadruple)
-        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "3"]).superTurbo == .normal)
-        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "2"]).superTurbo == .double)
-        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "4"]).superTurbo == .quadruple)
-        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "3"]).superTurbo == .normal)
+        #expect(scripted.superCharger == .normal)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "2"]).superCharger == .double)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "4"]).superCharger == .quadruple)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "3"]).superCharger == .normal)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "2"]).superCharger == .double)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "4"]).superCharger == .quadruple)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "3"]).superCharger == .normal)
         #expect(scripted.hardDiskURL?.path == disk.path && scripted.savedName == nil)
         // The ROM files and the saved machines are there to pick from all the same.
         #expect(scripted.roms == [.turbo: turbo] && scripted.machines.map(\.name) == ["Mine"])
@@ -263,21 +263,21 @@ private let noOptions = ["MacXT"]
         #expect(EmulatorSession(store: store, arguments: noOptions).networkSpeed == 10)
         // So does one saved before Machine > Super Charger, with it off; and a speed that is
         // not offered is off.
-        #expect(setup["superTurbo"] == nil && EmulatorSession(store: store, arguments: noOptions).superTurbo == .normal)
+        #expect(setup["superTurbo"] == nil && EmulatorSession(store: store, arguments: noOptions).superCharger == .normal)
         setup["superTurbo"] = 3
         older["setup"] = setup
         store.defaults.set(older, forKey: "LastMachine")
-        #expect(store.last?.setup.superTurbo == 3)
-        #expect(EmulatorSession(store: store, arguments: noOptions).superTurbo == .normal)
+        #expect(store.last?.setup.superCharger == 3)
+        #expect(EmulatorSession(store: store, arguments: noOptions).superCharger == .normal)
         setup["superTurbo"] = 4
         older["setup"] = setup
         store.defaults.set(older, forKey: "LastMachine")
-        #expect(EmulatorSession(store: store, arguments: noOptions).superTurbo == .quadruple)
+        #expect(EmulatorSession(store: store, arguments: noOptions).superCharger == .quadruple)
     }
 }
 
 @MainActor @Test(arguments: MachineSpeed.allCases, MachineSpeed.allCases)
-func superTurboIsTheSpeedOfTheNextMachineStarted(speed: MachineSpeed, next: MachineSpeed) throws {
+func superChargerIsTheSpeedOfTheNextMachineStarted(speed: MachineSpeed, next: MachineSpeed) throws {
     try withStore { store, folder in
         // A ROM whose program is BRA.S to itself.
         var rom = Data(repeating: 0, count: 64 * 1024)
@@ -290,21 +290,31 @@ func superTurboIsTheSpeedOfTheNextMachineStarted(speed: MachineSpeed, next: Mach
         session.cdDrive = false
         session.networkOn = false
         session.soundOn = false
-        session.superTurbo = speed
-        #expect(session.setup.superTurbo == (speed == .normal ? nil : speed.rawValue))
+        session.superCharger = speed
+        #expect(session.setup.superCharger == (speed == .normal ? nil : speed.rawValue))
         session.start()
-        #expect(session.hasMachine && session.notice == nil && session.machineSuperTurbo == speed)
+        #expect(session.hasMachine && session.notice == nil && session.machineSuperCharger == speed)
         // Selection and Reset leave the current machine's speed alone, including when
         // switching back to Off. The saved selection belongs to the next Start.
-        session.superTurbo = next
+        session.superCharger = next
         let savedSpeed = next == .normal ? nil : next.rawValue
-        #expect(session.machineSuperTurbo == speed && store.last?.setup.superTurbo == savedSpeed)
+        #expect(session.machineSuperCharger == speed && store.last?.setup.superCharger == savedSpeed)
         session.reset()
-        #expect(session.hasMachine && session.machineSuperTurbo == speed)
-        #expect(session.superTurbo == next && store.last?.setup.superTurbo == savedSpeed)
+        #expect(session.hasMachine && session.machineSuperCharger == speed)
+        #expect(session.superCharger == next && store.last?.setup.superCharger == savedSpeed)
         let restored = EmulatorSession(store: store, arguments: noOptions)
-        #expect(!restored.hasMachine && restored.superTurbo == next)
+        #expect(!restored.hasMachine && restored.superCharger == next)
         session.start()
-        #expect(session.hasMachine && session.notice == nil && session.machineSuperTurbo == next)
+        #expect(session.hasMachine && session.notice == nil && session.machineSuperCharger == next)
     }
+}
+
+@Test(arguments: [nil, 2, 4] as [Int?])
+func superChargerKeepsTheStoredKey(speed: Int?) throws {
+    let setup = MachineSetup(superCharger: speed)
+    let data = try JSONEncoder().encode(setup)
+    let stored = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(stored["superTurbo"] as? Int == speed)
+    #expect(stored["superCharger"] == nil)
+    #expect(try JSONDecoder().decode(MachineSetup.self, from: data) == setup)
 }

@@ -67,7 +67,14 @@ struct MachineSetup: Codable, Equatable {
     /// the last; nil is 10.
     var networkSpeed: Int?
     /// Machine > Super Charger: 2 or 4 (`MachineSpeed`). Optional like the last; nil is off.
-    var superTurbo: Int?
+    var superCharger: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case model, machine, rom, dimension, screen, hardDisk, cd, floppy, floppyLocked
+        case realSpeed, cdDrive, network, sound, display, atcSoundFix, networkSpeed
+        // Keep the stored key so existing setups and older versions remain compatible.
+        case superCharger = "superTurbo"
+    }
 }
 
 /// A setup under the name the user gave it.
