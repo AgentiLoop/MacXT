@@ -85,18 +85,26 @@ final class SystemInfoClipboardService: GuestService {
     func received(_ data: Data) {
         guard !finished else { return }
         let expected = Data("COPY\n".utf8)
+        let timing = Data("TIME\n".utf8)
         guard data.count <= expected.count - command.count else {
             finished = true
             close?()
             return
         }
         command.append(data)
-        guard expected.starts(with: command) else {
+        guard expected.starts(with: command) || timing.starts(with: command) else {
             finished = true
             close?()
             return
         }
+        if command == timing {
+            finished = true
+            send?(Data(String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime).utf8))
+            close?()
+            return
+        }
         guard command == expected else { return }
+
         finished = true
         let text = report.text, copy = copy, send = send, close = close
         Task { @MainActor in
