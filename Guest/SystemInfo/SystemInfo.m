@@ -14,7 +14,7 @@
 @interface SystemInfo : Object
 {
     id window, fields[ROWS];
-    int sock, used;
+    int sock, used, watching;
     char report[CAPACITY];
 }
 - refresh:sender;
@@ -26,7 +26,8 @@ static void ready(int fd, void *context) { [(id)context readSocket]; }
 @implementation SystemInfo
 - disconnect
 {
-    if (sock >= 0) { DPSRemoveFD(sock); close(sock); sock = -1; }
+    if (watching) { DPSRemoveFD(sock); watching = 0; }
+    if (sock >= 0) { close(sock); sock = -1; }
     return self;
 }
 - message:(const char *)message
@@ -61,6 +62,7 @@ static void ready(int fd, void *context) { [(id)context readSocket]; }
         if (getsockopt(sock, SOL_SOCKET, SO_ERROR, (char *)&error, &length) < 0 || error) goto failed;
     }
     DPSAddFD(sock, ready, (void *)self, NX_MODALRESPTHRESHOLD);
+    watching = 1;
     return self;
 failed:
     [self disconnect];
@@ -86,7 +88,7 @@ failed:
     if (count != 0) return self;
     [self disconnect];
     report[used] = 0;
-    if (used < 18 || strncmp(report, "MacXT System Info\n", 18) != 0)
+    if (used < strlen("MacXT System Info\n") || strncmp(report, "MacXT System Info\n", strlen("MacXT System Info\n")) != 0)
         return [self message:"No valid report. Run the updated MacXT and choose Refresh."];
     line = report;
     for (row = 0; row < ROWS; row++) {
