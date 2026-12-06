@@ -196,6 +196,9 @@ private let noOptions = ["MacXT"]
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "2500"]).networkSpeed == 2500)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "55"]).networkSpeed == 10)
         #expect(scripted.superTurbo == .normal)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "2"]).superTurbo == .double)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "4"]).superTurbo == .quadruple)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-charger", "3"]).superTurbo == .normal)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "2"]).superTurbo == .double)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "4"]).superTurbo == .quadruple)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--super-turbo", "3"]).superTurbo == .normal)
@@ -258,7 +261,7 @@ private let noOptions = ["MacXT"]
         #expect(store.last?.setup.machine == .cubeTurbo)
         #expect(EmulatorSession(store: store, arguments: noOptions).atcSoundFix)
         #expect(EmulatorSession(store: store, arguments: noOptions).networkSpeed == 10)
-        // So does one saved before Machine > SUPER Turbo, with it off; and a speed that is
+        // So does one saved before Machine > Super Charger, with it off; and a speed that is
         // not offered is off.
         #expect(setup["superTurbo"] == nil && EmulatorSession(store: store, arguments: noOptions).superTurbo == .normal)
         setup["superTurbo"] = 3
