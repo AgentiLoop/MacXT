@@ -102,12 +102,16 @@ func dspDMAToMemory(speed: MachineSpeed, board: MachineType) throws {
     }
     var bus = try preparedBus(speed: speed)
     var reference = try preparedBus(speed: .normal)
-    // Four microseconds is exactly 25 baseline instructions, with no rounding.
+    // Four microseconds is exactly 25 non-Turbo or 33 Turbo baseline instructions.
+    let referenceBudget = reference.instructions(forMicroseconds: 4)
+    let acceleratedBudget = bus.instructions(forMicroseconds: 4)
+    #expect(referenceBudget == (board.isTurbo ? 33 : 25))
+    #expect(acceleratedBudget == referenceBudget * speed.rawValue)
     // Compare batched accelerated execution against individual normal-speed ticks
     // throughout the transfer, not just the completed buffer after a long wait.
     for _ in 0..<80 {
-        for _ in 0..<25 { try reference.tick() }
-        try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 4, speed: speed))
+        for _ in 0..<referenceBudget { try reference.tick() }
+        try bus.advance(instructions: acceleratedBudget)
         for address: UInt32 in [0x0200_40D0, 0x0200_00D0, 0x0200_7000, 0x0200_8000, buffer] {
             #expect(try bus.readLong(at: address) == reference.readLong(at: address))
         }
