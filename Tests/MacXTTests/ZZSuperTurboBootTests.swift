@@ -12,6 +12,8 @@
 // board's EEPROM image: the text is then read from the board's screen).
 // MACXT_ST_INSTALLER optionally keeps the read-only installation disk at SCSI ID 1
 // while the newly installed hard disk boots at ID 0 to finish installation.
+// MACXT_ST_FINISH_INSTALL accepts default packages, restarts after successful installation,
+// and accepts the English/USA welcome defaults. Use a disposable disk and allow 900 seconds.
 import Foundation
 import Testing
 @testable import MacXT
@@ -40,10 +42,25 @@ func exploreSuperTurboBoot() throws {
     let started = ProcessInfo.processInfo.systemUptime, clock = machine.bus.clockSeconds
     var inROM: [Int] = []
     var firstFileViewer: Int?
+    let finishInstall = env["MACXT_ST_FINISH_INSTALL"] != nil
+    try #require(!finishInstall || env["MACXT_ST_INSTALLER"] != nil)
+    var submittedInstall = false
+    var submittedRestart = false
+    var submittedWelcome = false
+    var confirmedWelcome = false
+    var releaseReturn = false
     for elapsed in 1...seconds {
         let before = machine.instructions
         do {
-            try machine.run(instructions: second, skippingIdle: true)
+            if releaseReturn {
+                let hold = NeXTBus.instructions(forMicroseconds: 80_000, speed: speed)
+                try machine.run(instructions: hold, skippingIdle: true)
+                try machine.bus.key(0x2A, down: false)
+                releaseReturn = false
+                try machine.run(instructions: second - hold, skippingIdle: true)
+            } else {
+                try machine.run(instructions: second, skippingIdle: true)
+            }
         } catch {
             print("ST \(speed.rawValue)x FAILED at \(elapsed) s: \(error)")
             Issue.record("machine failed: \(error)")
@@ -61,6 +78,36 @@ func exploreSuperTurboBoot() throws {
         if firstFileViewer == nil, text.contains(where: { $0.contains("File Viewer") }) {
             firstFileViewer = elapsed
             print("ST \(speed.rawValue)x first File Viewer at \(elapsed) device seconds")
+        }
+        if finishInstall, !submittedInstall, text.contains("Install NEXTSTEP"),
+           text.contains("NEXTSTEP Software Packages"), text.contains("Install") {
+            try machine.bus.key(0x2A, down: true)
+            releaseReturn = true
+            submittedInstall = true
+            print("ST \(speed.rawValue)x submitted graphical installation at \(elapsed) device seconds")
+        }
+        if finishInstall, submittedInstall, !submittedRestart,
+           text.contains(where: { $0.contains("NEXTSTEP has been installed successfully") }),
+           text.contains(where: { $0.hasPrefix("Restart") }) {
+            try machine.bus.key(0x2A, down: true)
+            releaseReturn = true
+            submittedRestart = true
+            print("ST \(speed.rawValue)x submitted installer restart at \(elapsed) device seconds")
+        }
+        if finishInstall, !submittedWelcome, text.contains("Select your language"),
+           text.contains("Select your keyboard"), text.contains(where: { $0.hasPrefix("OK") }) {
+            try machine.bus.key(0x2A, down: true)
+            releaseReturn = true
+            submittedWelcome = true
+            print("ST \(speed.rawValue)x accepted welcome defaults at \(elapsed) device seconds")
+        }
+        if finishInstall, submittedWelcome, !confirmedWelcome,
+           text.contains(where: { $0.contains("selected the English language and the USA") }),
+           text.contains(where: { $0.hasPrefix("OK") }) {
+            try machine.bus.key(0x2A, down: true)
+            releaseReturn = true
+            confirmedWelcome = true
+            print("ST \(speed.rawValue)x confirmed English/USA at \(elapsed) device seconds")
         }
         #expect(machine.bus.clockSeconds - clock == elapsed)
         print(String(format: "ST %dx devices %d s, clock chip +%d s, host %.0f s, executed %dM of %dM, PC $%08X",
