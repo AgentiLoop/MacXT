@@ -25,6 +25,7 @@ import WebKit
 ///      1 shift, 2 control, 4 alternate, 8 command)
 ///   P  name length (16), name, size (32), data: a file for the page (size $FFFFFFFF: none)
 ///   T  text smoothing (8): percent of WebKit's antialiasing kept, 100 all, 0 none
+///   N  fonts (8): 0 Mac (page fonts), 1 NeXT-style Mac equivalents
 /// To the machine:
 ///   b  depth (8): the answer to D; the rectangles after it are in this format
 ///   c  dy (16, signed): move what is shown up by dy pixels (the page scrolled down)
@@ -302,6 +303,78 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     private var downloads: [ObjectIdentifier: URL] = [:]
     private var fileRequest: (([URL]?) -> Void)?
     private var snapshotting = false
+    private(set) var nextFonts = false
+
+    // Only font family and text smoothing change. Removing the stylesheet restores
+    // the page's own cascade; sizes, weights, images and icon pseudo-elements stay intact.
+    private static let fontMode = """
+        (() => {
+            let enabled = false, pending = false;
+            const attribute = 'data-macxt-font', style = document.createElement('style');
+            const families = {sans: 'Helvetica, sans-serif', serif: 'Times, serif', mono: 'Courier, monospace'};
+            style.textContent = Object.entries(families).map(([kind, family]) =>
+                '[' + attribute + '="' + kind + '"] {font-family:' + family + ' !important;-webkit-font-smoothing:none !important;}').join('');
+            const update = () => {
+                pending = false;
+                if (!enabled || !document.documentElement) return;
+                if (!style.isConnected) document.documentElement.appendChild(style);
+                style.sheet.disabled = true;
+                const choices = Array.from(document.querySelectorAll('*')).filter(e => e !== style).map(e => {
+                    const family = getComputedStyle(e).fontFamily.toLowerCase();
+                    const text = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('');
+                    if (/icon|awesome|symbol|dingbat|material/.test(family) || /[\\uE000-\\uF8FF]/.test(text)) return [e, null];
+                    const kind = /monospace|courier|menlo|monaco|consolas|ohlfs/.test(family) ? 'mono'
+                        : /sans|arial|helvetica|system|roboto|inter/.test(family) ? 'sans'
+                        : /serif|times|georgia|palatino|baskerville/.test(family) ? 'serif' : 'sans';
+                    return [e, kind];
+                });
+                for (const [e, kind] of choices) {
+                    if (kind) e.setAttribute(attribute, kind); else e.removeAttribute(attribute);
+                }
+                style.sheet.disabled = false;
+            };
+            const observer = new MutationObserver(() => {
+                if (!pending && enabled) { pending = true; setTimeout(update, 50); }
+            });
+            const set = value => {
+                enabled = value === true;
+                observer.disconnect();
+                if (enabled) {
+                    update();
+                    observer.observe(document, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class', 'style']});
+                } else {
+                    style.remove();
+                    document.querySelectorAll('[' + attribute + ']').forEach(e => e.removeAttribute(attribute));
+                }
+                for (const frame of document.querySelectorAll('iframe, frame'))
+                    frame.contentWindow?.postMessage({macxtFonts: enabled}, '*');
+            };
+            globalThis.macxtSetFonts = set;
+            addEventListener('message', event => {
+                if (event.source === parent && window !== parent && typeof event.data?.macxtFonts === 'boolean') set(event.data.macxtFonts);
+                if (event.data?.macxtFontQuery === true) {
+                    for (const frame of document.querySelectorAll('iframe, frame'))
+                        if (frame.contentWindow === event.source) event.source.postMessage({macxtFonts:enabled}, '*');
+                }
+            });
+            if (window !== parent) parent.postMessage({macxtFontQuery:true}, '*');
+        })();
+        """
+
+    private func installScripts() {
+        let controller = view.configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: Self.selectMenus, injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: false, in: .defaultClient))
+        controller.addUserScript(WKUserScript(source: Self.fontMode + "\nmacxtSetFonts(\(nextFonts));",
+                                              injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+    }
+
+    func setNextFonts(_ enabled: Bool) {
+        nextFonts = enabled
+        installScripts()
+        view.evaluateJavaScript("globalThis.macxtSetFonts?.(\(enabled))", in: nil, in: .defaultClient) { _ in }
+    }
 
     /// Told of the page's title, address, status line, progress (0 to 1) and history.
     var onTitle: ((String) -> Void)?
@@ -447,10 +520,9 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
                         backing: .buffered, defer: false)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
-        configuration.userContentController.addUserScript(WKUserScript(source: Self.selectMenus, injectionTime: .atDocumentStart,
-                                                                       forMainFrameOnly: false, in: .defaultClient))
         view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)
         super.init()
+        installScripts()
         // Pages are asked for their light form: it suits the machine's display, and
         // dark grays dither to patterns that take longer to send.
         view.appearance = NSAppearance(named: .aqua)
@@ -791,7 +863,7 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
         case UInt8(ascii: "H"): return 6
         case UInt8(ascii: "S"), UInt8(ascii: "W"): return 5
         case UInt8(ascii: "B"), UInt8(ascii: "F"), UInt8(ascii: "R"), UInt8(ascii: "X"), UInt8(ascii: "A"): return 1
-        case UInt8(ascii: "T"), UInt8(ascii: "D"): return 2
+        case UInt8(ascii: "T"), UInt8(ascii: "D"), UInt8(ascii: "N"): return 2
         case UInt8(ascii: "V"): return 4
         case UInt8(ascii: "M"): return 7
         case UInt8(ascii: "K"): return 7
@@ -925,6 +997,9 @@ final class WebBrowserService: GuestService, @unchecked Sendable {
             shownTop = nil
         case UInt8(ascii: "T"):
             smoothing = min(100, Int(message[1]))
+        case UInt8(ascii: "N"):
+            guard message[1] <= 1 else { return }
+            page?.setNextFonts(message[1] == 1)
         case UInt8(ascii: "D"):
             guard let old = encoder, let depth = WebFrameEncoder.Depth(rawValue: message[1]) else { return }
             // TCP orders this marker after any old picture already sent. Keep waiting
