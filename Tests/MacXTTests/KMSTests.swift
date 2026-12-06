@@ -249,7 +249,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
 func kmsSoundOutputDrainsItsDMAChannel(speed: MachineSpeed, board: MachineType) throws {
     var bus = try NeXTBus(rom: kmsROM(), machine: board, speed: speed)
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
-        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds, speed: speed) { try bus.tick() }
+        for _ in 0..<bus.instructions(forMicroseconds: microseconds) { try bus.tick() }
     }
     try bus.writeLong(.max, at: 0x0200_7800)
     try bus.writeByte(0x02, at: 0x0200_E002)
@@ -332,7 +332,7 @@ func kmsSoundOutputReachesTheSinkAsItWouldSound(speed: MachineSpeed, board: Mach
         try bus.writeLong(0x0400_1000 + UInt32(frames.count * 4), at: 0x0200_4044)
         try bus.writeLong(0x0019_0000, at: 0x0200_0040)
         try command(&bus, code, 0)
-        try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 5, speed: speed))
+        try bus.advance(instructions: bus.instructions(forMicroseconds: 5))
         try command(&bus, 0x07, 0)
         return sink.take(frames: 100)
     }
