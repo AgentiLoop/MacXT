@@ -20,7 +20,35 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ST_HD"] != nil))
 func exploreSuperTurboBoot() throws {
-    let env = ProcessInfo.processInfo.environment
+    try checkSuperTurboBoot(ProcessInfo.processInfo.environment)
+}
+
+/// Opt-in standalone board/speed matrix. The supplied completed installation is only
+/// copied, never booted directly. Each case deletes its disposable disk after checking.
+/// MACXT_ST_MATRIX_HD, MACXT_ST_ROM and MACXT_ST_TURBO_ROM supply the disk and ROMs.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ST_MATRIX_HD"] != nil),
+      .serialized, arguments: MachineType.allCases, MachineSpeed.allCases)
+func superTurboBoardBootMatrix(board: MachineType, speed: MachineSpeed) throws {
+    let input = ProcessInfo.processInfo.environment
+    let source = URL(fileURLWithPath: try #require(input["MACXT_ST_MATRIX_HD"]))
+    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-st-\(UUID().uuidString).img")
+    try FileManager.default.copyItem(at: source, to: disk)
+    defer { try? FileManager.default.removeItem(at: disk) }
+    var env = ["MACXT_ST_HD": disk.path, "MACXT_ST_MODEL": "68040",
+               "MACXT_ST_SPEED": String(speed.rawValue),
+               "MACXT_ST_SECONDS": input["MACXT_ST_SECONDS"] ?? "240",
+               "MACXT_ST_ROM": try #require(input[board.isTurbo ? "MACXT_ST_TURBO_ROM" : "MACXT_ST_ROM"])]
+    if board.isColor { env["MACXT_ST_COLOR"] = "1" }
+    if board.isTurbo { env["MACXT_ST_TURBO"] = "1" }
+    if let out = input["MACXT_ST_OUT"] {
+        env["MACXT_ST_OUT"] = URL(fileURLWithPath: out)
+            .appendingPathComponent("\(board.rawValue)-\(speed.rawValue)x").path
+    }
+    print("ST MATRIX \(board.rawValue) \(speed.rawValue)x")
+    try checkSuperTurboBoot(env)
+}
+
+private func checkSuperTurboBoot(_ env: [String: String]) throws {
     var hd = try SCSITarget(writableDisk: URL(fileURLWithPath: try #require(env["MACXT_ST_HD"])))
     hd.clockTime = Int(Date().timeIntervalSince1970)
     var targets = [0: hd]
