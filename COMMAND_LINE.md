@@ -105,6 +105,16 @@ either. The ROM files and the saved machines are still in its menu.
 | `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With `--dimension` it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832. |
 | `--dimension PATH` | NeXTdimension board (32-bit color) with this 128 KiB EEPROM image. NeXTcube only. |
 
+`--super-charger` is newer than the 0.0.4 download, and so are System Info, the web
+browser's Color menu, the toolbar's shutdown notice and the text in the ROM panel. They
+are in the source: compile MacXT as above to have them now.
+
+`open` starts the app with options as well:
+
+```sh
+open -n /Applications/MacXT.app --args --rom ~/NeXT/Rev_2.5_v66.BIN --hd ~/NeXT/hd.img
+```
+
 In the window, click the guest screen to give it the keyboard and capture the mouse;
 **Escape releases the mouse**. Command keys go to the guest, except Command-Q. Option is
 the NeXT Alternate key.
@@ -114,7 +124,9 @@ machine:
 
 - **NeXTcube**, **NeXTcube with NeXTdimension**, **NeXTstation Color**, **NeXTcube Turbo**
   and **NeXTstation Turbo Color** are ready made: each sets the processor, the board and
-  the ROM. A machine whose ROM file was never chosen asks for it.
+  the ROM. A machine whose ROM file was never chosen asks for it, in a panel that says
+  which one it wants: the ROM of the NeXTcube and the NeXTstation Color (Rev 2.5 v66),
+  the ROM of the turbo machines (Rev 3.x) or the NeXTdimension board's EEPROM image.
 - **My Machines** lists the machines you saved. **Save Current as…** saves the machine
   with its ROM, its disks, the screen size and the Machine menu's settings under a name;
   **Manage Machines…** renames and deletes them.
@@ -128,16 +140,26 @@ opens it has them again and waits for Start: the hard disk image is written in p
 nothing starts by itself. A file that is no longer there is marked "(missing)" in the
 toolbar, and Start says which one it is.
 
-Menus: **Machine > Real Speed** holds the guest to the speed of a 25 MHz machine
-(otherwise it runs as fast as it can while it has work to do); **Machine > Screen
-Size** is the menu form of `--screen` (another size than 1120 by 832 needs a 68040, and is off without one), and **Machine > Show Display** chooses which
-screen the window shows, the MegaPixel Display or the NeXTdimension; **Machine > CD-ROM Drive** and
-**Machine > Sound** are the menu forms of `--no-cd-drive` and `--no-sound`, **Machine
-> Network** that of `--no-network`, **Machine > Network Speed** that of
-`--network-speed`, **Machine > Super Charger** that of `--super-charger` and **Machine > ATC Sound Fix** that of
-`--no-atc-fix`, for the next machine started; **Debug >
-Log Status** writes the machine's state, and the reason if it halts, to
-`~/Library/Logs/MacXT/`.
+The rest of the menus, each item with its option and with what it acts on:
+
+| Menu item | Option | Acts on |
+| --- | --- | --- |
+| **Machine > Real Speed** | none | The running machine. It holds the guest to the speed of a 25 MHz machine; otherwise the guest runs as fast as it can while it has work to do. |
+| **Machine > Super Charger**: Off, 2×, 4× | `--super-charger 2` or `4` | The next Start, not Reset. See "Super Charger" below. |
+| **Machine > Screen Size**: 1120 × 832, 1920 × 1080 | `--screen 1920x1080` | The next Start. Another size than 1120 by 832 needs a 68040, and is off without one. |
+| **Machine > Show Display**: Automatic, MegaPixel Display, NeXTdimension | none | The running machine: which screen the window shows. Off without a NeXTdimension board. |
+| **Machine > CD-ROM Drive** | `--no-cd-drive` | The next Start. |
+| **Machine > Network** | `--no-network` | The next Start. |
+| **Machine > Network Speed**: 10 Mb, 100 Mb, 1 Gb, 2.5 Gb | `--network-speed` | The next Start. Off while Network is off. |
+| **Machine > Sound** | `--no-sound` | The running machine. |
+| **Machine > ATC Sound Fix** | `--no-atc-fix` | The next Start. |
+| **Window > 50% Size** to **200% Size** | none | The window: its size in percent of the guest screen (50, 75, 100, 125, 150, 200). A size the Mac's display has no room for is off. |
+| **Debug > Log Status** | none | Writes the machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`. |
+
+The **Disk** menu begins with **New Blank Hard Disk Image…**, which makes an empty hard
+disk image of 16 to 2048 MiB, and **Create Bootable OPENSTEP CD Copy…**, which makes a
+copy of the OPENSTEP 4.2 User CD image that boots on the 68k machines. The
+[user guide](USERGUIDE.md) has the steps for both.
 
 The **Disk** menu, and the CD-ROM and Floppy menus in the toolbar, change what is in the
 two drives while the machine runs:
@@ -149,6 +171,8 @@ two drives while the machine runs:
   write to, **Insert Floppy Disk Image Write-Protected…** one it cannot. **New Blank
   Floppy Disk** makes an empty image of 720 KB, 1.44 MB or 2.88 MB, which NeXTSTEP then
   offers to initialize. **Eject Floppy Disk** takes the disk out.
+- **Insert MacXT Tools Disk** puts MacXT's own floppy disk in the drive, write-protected.
+  See "The MacXT Tools disk" below.
 
 Ejecting a disk in NeXTSTEP (Disk > Eject in the Workspace) empties the drive here too.
 A machine started without the CD-ROM drive gets a disc chosen later at its next Start.
@@ -251,12 +275,27 @@ machine's 25 MHz processor, which is busy all the time with NeXTSTEP's TCP/IP, s
 and 2.5 Gb bring next to nothing over 100 Mb. By its own clock a NeXTcube
 measured the same within a few percent at 10, 100 and 2500.
 
-### The web browser
+### The MacXT Tools disk
 
-**Disk > Insert MacXT Tools Disk** puts a floppy disk in the drive that holds
-**WebBrowser.app** for NeXTSTEP 3.3 (and its source). Start it from the disk or copy it
-to your Apps folder first. The pages it shows are rendered by WebKit on the Mac, out of
-sight, so today's web works in it; the network must be on.
+**Disk > Insert MacXT Tools Disk** puts a floppy disk in the drive that comes inside
+MacXT. It is write-protected: it is the application's own copy.
+
+| On the disk | What it is |
+| --- | --- |
+| `WebBrowser.app` | A web browser for NeXTSTEP whose pages WebKit renders on the Mac. |
+| `SystemInfo.app` | Shows what the running machine has. |
+| `ReadMe.txt` | What the two are and how to use them. |
+| `Source` | What the two are built from, with NeXT's Developer tools. |
+
+Start them from the disk or copy them to your Apps folder first. Both talk to MacXT over
+the machine's network, so **Machine > Network** must be on. A machine started with its
+network on finds three services of MacXT at the gateway, `mac` (10.0.2.2): port 3333 for
+the web browser, 3334 for System Info's report and 3335 for System Info's Copy.
+
+#### The web browser
+
+The pages **WebBrowser.app** shows are rendered by WebKit on the Mac, out of sight, so
+today's web works in it.
 
 - Type an address, or words to search for, in the field and press Return. Back,
   Forward and Reload (Stop while a page loads) are buttons and menu commands.
@@ -264,14 +303,53 @@ sight, so today's web works in it; the network must be on.
   cursor in a text field; Up and Down scroll by nearly a page.
 - A file that a page downloads is saved in `Downloads` in your home folder in NeXTSTEP.
   When a page asks for a file to upload, an Open panel in NeXTSTEP lets you choose it.
-- Resizing the window resizes the page.
+- Resizing the window resizes the page. A pop-up menu of a page opens in the page.
+- **Text Smoothing** in its menu keeps 100%, 75%, 50% or 25% of the Mac's smoothing of
+  text, or none of it (**Off**).
+- **Color** in its menu, on a color machine, sets how many colors the Mac sends. See
+  below.
 
 Only what changes on the page is sent to the machine, up to 60 times a second: typing
-and small changes are immediate, a whole new page takes a fraction of a second. A color
-machine shows 4,096 colors, a monochrome one four grays, both dithered.
+and small changes are immediate, a whole new page takes a fraction of a second.
+
+A monochrome machine shows the page in four grays. A color machine starts with 4,096
+colors, and the **Color** menu changes that:
+
+| Color menu | What the Mac sends | Where |
+| --- | --- | --- |
+| **256 Colors** | One byte a pixel, dithered. | Every color machine. |
+| **4096 Colors** | Two bytes a pixel, dithered. What the browser starts with. | Every color machine. |
+| **Thousands** | Two bytes a pixel (65,536 colors), dithered. | A NeXTdimension screen. |
+| **Millions** | Four bytes a pixel, the page as the Mac draws it. | A NeXTdimension screen. |
+
+The Mac answers a choice by sending the whole page again in that format, and the status
+line at the bottom of the window then names it. Fewer colors are less to send; more
+colors are closer to the page as the Mac draws it. Thousands and Millions are in the
+menu only on a screen with eight bits for each color.
 
 `MacXT --web-host` runs only the Mac's side of the browser, on port 3333 of the Mac's
 loopback address, for a WebBrowser whose machine has no such service in its own network.
+
+#### System Info
+
+**SystemInfo.app** shows what the machine that is running was built with. MacXT writes
+the report and the application shows it line by line:
+
+- the processor, the board and the **Super Charger** setting, with the processor's
+  timing as a MHz equivalent. MacXT counts four clocks to an instruction; it is not a
+  measured frequency.
+- the memory installed, and the FPU.
+- the CPU board's video memory, its screen size and its colors: four grays, or 4,096
+  colors.
+- the network link's speed, as it is configured and not as measured.
+- with a NeXTdimension board, its i860, its video memory, its screen size and its
+  colors.
+
+**Refresh** (Command-R) reads the report again. It is of the running machine, not of
+what is chosen for the next Start. **Copy** (Command-C) puts the report on NeXTSTEP's
+pasteboard and asks MacXT to put the same report on the Mac's clipboard. MacXT copies
+its own text: nothing the guest sends reaches the Mac's clipboard, and neither service
+runs a command or writes a file. System Info needs no Internet connection.
 
 ### Examples
 
@@ -292,6 +370,10 @@ $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin
 
 # The same with a 1920 by 1080 screen on the board, in 32-bit color
 $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin --screen 1920x1080
+
+# And with a 1 Gb Ethernet link and Super Charger at 4×
+$MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin --screen 1920x1080 \
+       --network-speed 1000 --super-charger 4
 ```
 
 ### Installing NeXTSTEP 3.3 on a new hard disk

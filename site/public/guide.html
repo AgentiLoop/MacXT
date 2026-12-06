@@ -26,7 +26,7 @@
 <div class="eyebrow">For MacXT 0.0.4</div>
 <h1>MacXT user guide</h1>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. How it works inside is in <a href="https://github.com/AgentiLoop/MacXT/blob/main/DEVELOPMENT_DETAILS.md">DEVELOPMENT_DETAILS.md</a>, and the command-line options are in <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a>.</p>
-<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with a web browser for NeXTSTEP on the MacXT Tools disk. <a href="#sound">Sound</a>, <a href="#network">Network</a> and <a href="#browser">The web browser</a> below have each.</p>
+<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP and System Info. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a> and <a href="#sysinfo">System Info</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
 <li><a href="#systems">Supported systems</a></li>
 <li><a href="#need">What you need</a></li>
@@ -41,7 +41,10 @@
 <li><a href="#sound">Sound</a></li>
 <li><a href="#network">Network</a></li>
 <li><a href="#browser">The web browser</a></li>
+<li><a href="#sysinfo">System Info</a></li>
 <li><a href="#speed">Speed</a></li>
+<li><a href="#menus">The menus</a></li>
+<li><a href="#cli">The command line</a></li>
 <li><a href="#open">Not there yet</a></li>
 <li><a href="#more">More</a></li>
 </ol></nav>
@@ -66,17 +69,18 @@
 
 <h2 id="get">Get MacXT</h2>
 <p>Download the signed and notarized <strong>MacXT.app</strong> from <a href="https://github.com/AgentiLoop/MacXT/releases/latest">Releases</a> and move it to Applications, or build it from source. <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a> has both, step by step.</p>
+<p><strong>Newer than the 0.0.4 download:</strong> Super Charger, System Info, the web browser's Color menu, the toolbar's shutdown notice and the text in the ROM panel are in the source on GitHub and not yet in the download. Build MacXT from source to have them now.</p>
 
 <h2 id="start">Start a machine</h2>
 <ol>
 <li>Open MacXT. The window opens the way you left it and waits.</li>
-<li>Choose the machine from the first menu in the toolbar. A machine whose ROM file was never chosen asks for it once.</li>
+<li>Choose the machine from the first menu in the toolbar. A machine whose ROM file was never chosen asks for it once, and the panel says which ROM it wants.</li>
 <li>Choose the hard disk image next to it. <strong>The image is written in place</strong>, so work on a copy of anything you want to keep.</li>
 <li>Put a disc or a floppy disk in from the CD-ROM and Floppy menus if you need one.</li>
 <li>Press <strong>Start</strong>. <strong>Pause</strong> and <strong>Reset</strong> are beside it.</li>
 </ol>
 <p>Click the screen to give it the keyboard and capture the mouse. <strong>Escape releases the mouse.</strong> Command keys go to the NeXT system, except Command-Q, and Option is the NeXT Alternate key.</p>
-<p>Shut the system down from its Workspace before you quit. The right end of the toolbar says <strong>Safe to quit MacXT</strong> once it has powered itself off; otherwise it says why the machine halted or could not start.</p>
+<p>Shut the system down from its Workspace before you quit. While it shuts down, which takes some twenty seconds with nothing on its screen, the right end of the toolbar says <strong>Please wait for system shutdown...</strong>, then <strong>Safe to quit MacXT</strong> once it has powered itself off; otherwise it says why the machine halted or could not start.</p>
 
 <h2 id="machines">The machines</h2>
 <div class="tablewrap"><table>
@@ -144,12 +148,56 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p><a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a> has the addresses and what the speeds measured.</p>
 
 <h2 id="browser">The web browser</h2>
-<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a floppy disk in the drive that holds <strong>WebBrowser.app</strong> for NeXTSTEP. Start it from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
-<p>Type an address, or words to search for, and press Return. Click, drag and type in the page as in any window. A file that a page downloads is saved in <code>Downloads</code> in your home folder on the NeXT side.</p>
+<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a write-protected floppy disk in the drive that holds <strong>WebBrowser.app</strong> and <strong>SystemInfo.app</strong> for NeXTSTEP, with their source. Start WebBrowser from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
+<p>Type an address, or words to search for, and press Return. <strong>Back</strong>, <strong>Forward</strong> and <strong>Reload</strong> are buttons and menu commands. Click, drag and type in the page as in any window. A file that a page downloads is saved in <code>Downloads</code> in your home folder on the NeXT side.</p>
+<p>Two of WebBrowser's menus set how the page looks:</p>
+<ul>
+<li><strong>Text Smoothing</strong> keeps 100%, 75%, 50% or 25% of the Mac's smoothing of text, or none of it (<strong>Off</strong>).</li>
+<li><strong>Color</strong>, on a color machine, sets how many colors the Mac sends: <strong>256 Colors</strong> or <strong>4096 Colors</strong>, which is what it starts with, and on a NeXTdimension screen also <strong>Thousands</strong> and <strong>Millions</strong>. Fewer colors are less to send, and more colors are closer to the page as the Mac draws it. The Mac sends the page again in the colors chosen.</li>
+</ul>
+
+<h2 id="sysinfo">System Info</h2>
+<p><strong>SystemInfo.app</strong> is on the MacXT Tools disk too. It shows what the machine that is running has: the processor and the board, the Super Charger setting, the memory, the FPU, the video memory, each screen's size and colors, the network link's speed, and the NeXTdimension board if there is one. The network must be on.</p>
+<ul>
+<li><strong>Refresh</strong> (Command-R) reads it again. It is of the machine that runs, not of what you have chosen for the next Start.</li>
+<li><strong>Copy</strong> (Command-C) puts the report on the NeXT pasteboard and on the Mac's clipboard.</li>
+</ul>
+<p>The numbers are the settings of the emulation, not measurements: the processor's MHz is what MacXT's timing amounts to, and the network speed is the link you chose.</p>
 
 <h2 id="speed">Speed</h2>
 <p>The machine runs as fast as the Mac lets it while it has work to do. <strong>Machine &gt; Real Speed</strong> holds it to the speed of a 25 MHz machine.</p>
-<p><strong>Machine &gt; Super Charger</strong> makes the next machine you start two (2×) or four (4×) times as fast in its processor and memory, whichever machine it is. Its clock, its sound and its disks keep their own time. It is not one of the Turbo machines, which are other computers with their own ROM.</p>
+<p><strong>Machine &gt; Super Charger</strong> makes the next machine you start two (2×) or four (4×) times as fast in its processor and memory, whichever machine it is. It takes effect at the next Start, not at Reset. Its clock, its sound and its disks keep their own time. It is not one of the Turbo machines, which are other computers with their own ROM.</p>
+
+<h2 id="menus">The menus</h2>
+<div class="tablewrap"><table>
+<tr><th>Menu</th><th>What is in it</th></tr>
+<tr><td><strong>Toolbar</strong></td><td>The machine, the hard disk image, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
+<tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Real Speed</strong>, <strong>Super Charger</strong>, <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
+<tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
+<tr><td><strong>Window</strong></td><td>The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off.</td></tr>
+<tr><td><strong>Debug</strong></td><td><strong>Log Status</strong> writes the machine's state, and the reason if it halts, to <code>~/Library/Logs/MacXT/</code>.</td></tr>
+</table></div>
+<p><strong>Real Speed</strong>, <strong>Sound</strong> and <strong>Show Display</strong> act on the machine that runs. <strong>Super Charger</strong>, <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong> and <strong>ATC Sound Fix</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
+
+<h2 id="cli">The command line</h2>
+<p>The program inside the app takes options, and with a ROM named it starts the machine at once:</p>
+<pre><code>/Applications/MacXT.app/Contents/MacOS/MacXT --rom Rev_2.5_v66.BIN --hd hd.img \
+    --dimension dimension_eeprom.bin --screen 1920x1080 --network-speed 1000 --super-charger 4</code></pre>
+<div class="tablewrap"><table>
+<tr><th>Option</th><th>What it does</th></tr>
+<tr><td><code>--rom PATH</code></td><td>The NeXT ROM image. With it the machine starts at once.</td></tr>
+<tr><td><code>--hd PATH</code></td><td>The hard disk image, which is written in place.</td></tr>
+<tr><td><code>--cd PATH</code></td><td>The disc in the CD-ROM drive: an image, or the device of a disc in one of the Mac's drives.</td></tr>
+<tr><td><code>--no-cd-drive</code></td><td>No CD-ROM drive, as with <strong>Machine &gt; CD-ROM Drive</strong> off.</td></tr>
+<tr><td><code>--floppy PATH</code>, <code>--floppy-locked</code></td><td>The disk in the floppy drive, and the same write-protected.</td></tr>
+<tr><td><code>--color</code>, <code>--turbo</code></td><td>A NeXTstation Color; a NeXTcube Turbo; with both, a NeXTstation Turbo Color.</td></tr>
+<tr><td><code>--dimension PATH</code></td><td>A NeXTdimension board with this EEPROM image, in a NeXTcube.</td></tr>
+<tr><td><code>--screen 1920x1080</code></td><td>The 1920 by 1080 screen.</td></tr>
+<tr><td><code>--super-charger 2</code> or <code>4</code></td><td><strong>Machine &gt; Super Charger</strong>.</td></tr>
+<tr><td><code>--network-speed 100</code>, <code>1000</code> or <code>2500</code></td><td><strong>Machine &gt; Network Speed</strong>.</td></tr>
+<tr><td><code>--no-network</code>, <code>--no-sound</code>, <code>--no-atc-fix</code></td><td><strong>Machine &gt; Network</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong> off.</td></tr>
+</table></div>
+<p>A window opened with options has what they say and nothing else, and does not change what MacXT remembers. <a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a> has each option in full, with examples.</p>
 
 <h2 id="open">Not there yet</h2>
 <ul>
@@ -162,7 +210,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <h2 id="more">More</h2>
 <ul>
 <li><a href="https://github.com/AgentiLoop/MacXT/blob/main/README.md">README.md</a>: what MacXT is, in short, with the credits and the license.</li>
-<li><a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a>: getting and building MacXT, every option, the network and the web browser in full.</li>
+<li><a href="https://github.com/AgentiLoop/MacXT/blob/main/COMMAND_LINE.md">COMMAND_LINE.md</a>: getting and building MacXT, every option, the network, the web browser and System Info in full.</li>
 <li><a href="https://github.com/AgentiLoop/MacXT/blob/main/DSP_EMULATION.md">DSP_EMULATION.md</a>: the DSP and the ATC Sound Fix.</li>
 <li><a href="https://github.com/AgentiLoop/MacXT/blob/main/DEVELOPMENT_DETAILS.md">DEVELOPMENT_DETAILS.md</a>: how each part works and what was measured, including how the 1920 by 1080 screen came about.</li>
 </ul>

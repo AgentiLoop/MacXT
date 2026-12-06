@@ -7,8 +7,9 @@ Native macOS NeXT emulator under construction. **MacXT now officially supports N
 machines. The machine runs at full speed with the Mac's keyboard and mouse, plays its
 sound, has a CD-ROM drive and a floppy disk drive whose disks can be changed while it
 runs, is on a network through the Mac, and comes with a web browser for NeXTSTEP whose
-pages WebKit renders on the Mac. **Still open:** a blank hard disk needs a boot command
-typed at the ROM monitor, and there is no sound input.
+pages WebKit renders on the Mac, and with System Info, which shows what the running
+machine has. Both are on the MacXT Tools disk. **Still open:** a blank hard disk needs a
+boot command typed at the ROM monitor, and there is no sound input.
 
 New to MacXT? The [user guide](USERGUIDE.md) starts from nothing: what you need, starting
 a machine, installing each system, and the menus.
@@ -31,6 +32,10 @@ Quadra 700).
   without a bundle.
 
 [COMMAND_LINE.md](COMMAND_LINE.md) has each of the three step by step.
+
+**Newer than the 0.0.4 download:** Super Charger, System Info, the web browser's Color
+menu, the toolbar's shutdown notice and the text in the ROM panel are in the source on
+GitHub and not yet in the download. Build MacXT from source to have them now.
 
 ### Supported systems
 
@@ -60,15 +65,32 @@ The [user guide](USERGUIDE.md) has the steps for both.
   the Ethernet link 100 Mb, 1 Gb or 2.5 Gb instead of the 10 Mb of the real boards.
 - **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
   the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive. Written by
-  Todd Bruss.
+  Todd Bruss. Its Color menu sends the page in 256 or 4,096 colors, and on a
+  NeXTdimension screen in thousands or millions; its Text Smoothing menu sets how much
+  of the Mac's smoothing of text is kept.
+- **System Info for NeXTSTEP** (`Guest/SystemInfo`), on the MacXT Tools disk too. It
+  shows the running machine's processor, board, Super Charger setting, memory, FPU,
+  video memory, screens with their colors and network link speed, and its Copy command
+  puts the report on the NeXT pasteboard and on the Mac's clipboard.
+- **Super Charger.** Machine > Super Charger (`--super-charger 2` or `4`) makes the next
+  machine started do two or four times the processor and memory work, on any machine.
+  Its clock, its sound and its disks keep their own time.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file
-  is chosen once. The window opens the way you left it and waits for Start.
+  is chosen once, in a panel that says which ROM it wants. The window opens the way you
+  left it and waits for Start.
+- **Menus and options side by side.** Most of what the Machine menu sets, the command
+  line sets too: `--color`, `--turbo`, `--dimension`, `--screen 1920x1080`, `--super-charger`,
+  `--network-speed`, `--no-network`, `--no-sound`, `--no-atc-fix` and `--no-cd-drive`,
+  with `--rom`, `--hd`, `--cd` and `--floppy` for the files.
+  [COMMAND_LINE.md](COMMAND_LINE.md) has a table of each menu item with its option.
 
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to NeXTSTEP except Command-Q, and Option is the NeXT Alternate
-key.
+key. Shut the system down from its Workspace before you quit: the right end of the
+toolbar says **Please wait for system shutdown...** while it does, and then **Safe to
+quit MacXT**.
 
 How the ATC Sound Fix, the NeXTdimension board and the 1920 by 1080 screen came about
 is told at length at the top of [DEVELOPMENT_DETAILS.md](DEVELOPMENT_DETAILS.md).
@@ -88,8 +110,9 @@ Bundle/make-app.sh        # .build/MacXT.app
 - [USERGUIDE.md](USERGUIDE.md): the user guide. What you need, starting a machine,
   installing NeXTSTEP 3.3 and OPENSTEP 4.2, and the menus.
 - [COMMAND_LINE.md](COMMAND_LINE.md): downloading the signed app, compiling on the
-  command line and building the app; the options and the menus; and the steps to
-  install NeXTSTEP 3.3 on a new hard disk image. No ROM, operating system or disk image
+  command line and building the app; the options and the menus; the MacXT Tools disk
+  with the web browser and System Info; and the steps to install NeXTSTEP 3.3 on a new
+  hard disk image. No ROM, operating system or disk image
   is included.
 - [DSP_EMULATION.md](DSP_EMULATION.md): the DSP56001 and the ATC Sound Fix, with what
   was measured.
