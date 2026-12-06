@@ -1,5 +1,11 @@
 MacXT Tools
 
+WebBrowser.app and SystemInfo.app by Todd Bruss
+Copyright (c) 2026 AgentiLoop.ai. MIT License: see LICENSE.txt.
+Written from scratch on macOS. Both support NeXTSTEP 3.3 and OPENSTEP 4.2
+on 68k, and are designed to work with the MacXT emulator only: they talk to
+services that MacXT provides on its private network.
+
 SystemInfo.app by Todd Bruss shows the running CPU, Super Charger timing,
 RAM, FPU, video RAM capacity/speed, network link speed, screens and their
 colors. Enable Machine > Network in the updated MacXT; Refresh reads the
@@ -8,7 +14,8 @@ Mac clipboards. RAM, video RAM and bus speeds are Super Charger transfer
 budgets, and CPU MHz is an emulated timing equivalent, not measured clocks.
 See Source/SystemInfo/ReadMe.txt for details and build instructions.
 
-WebBrowser.app is a web browser for NeXTSTEP 3.3 running in MacXT. Copy it to
+WebBrowser.app is a web browser for NeXTSTEP 3.3 and OPENSTEP 4.2 running in
+MacXT. Copy it to
 your Apps folder, or start it from this disk. It shows pages that the Mac
 renders with WebKit: MacXT's network must be on (Machine > Network).
 
@@ -25,3 +32,4 @@ The Source folder has what it is built from, with the Developer tools:
        -o WebBrowser.app/WebBrowser WebBrowser.m -lNeXT_s -lsys_s
 
 WebBrowser was written by Todd Bruss.
+The Source folder's LICENSE.txt is the same MIT License.

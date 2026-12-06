@@ -1,5 +1,7 @@
 /*
- * WebBrowser for NeXTSTEP 3.3 under MacXT.
+ * WebBrowser for NeXTSTEP 3.3 and OPENSTEP 4.2 (68k) under MacXT.
+ * Copyright (c) 2026 Todd Bruss, AgentiLoop.ai. MIT License; see LICENSE.txt.
+ * Written from scratch on macOS; designed to work with the MacXT emulator only.
  *
  * The page is rendered by WebKit on the Mac (MacXT's WebBrowserHost.swift) and shown
  * here; the mouse and the keys go back to it. The two talk over a TCP connection to
@@ -280,7 +282,9 @@ static void socketReady(int fd, void *userData)
 - about:sender
 {
     NXRunAlertPanel("About WebBrowser",
-        "WebBrowser for NeXTSTEP 3.3 under MacXT, by Todd Bruss. Pages are rendered on the Mac by WebKit.",
+        "WebBrowser by Todd Bruss. Copyright (c) 2026 AgentiLoop.ai. MIT License. "
+        "Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 (68k), for the MacXT emulator only. "
+        "Pages are rendered on the Mac by WebKit.",
         "OK", NULL, NULL);
     return self;
 }

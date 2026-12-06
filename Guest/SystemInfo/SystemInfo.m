@@ -1,4 +1,7 @@
-/* System Info for NeXTSTEP. Build using the command in ReadMe.txt. */
+/* System Info for NeXTSTEP 3.3 and OPENSTEP 4.2 (68k) under MacXT.
+ * Copyright (c) 2026 Todd Bruss, AgentiLoop.ai. MIT License; see LICENSE.txt.
+ * Written from scratch on macOS; designed to work with the MacXT emulator only.
+ * Build using the command in ReadMe.txt. */
 #import <appkit/appkit.h>
 #import <sys/types.h>
 #import <sys/socket.h>
@@ -19,6 +22,7 @@
 }
 - refresh:sender;
 - copy:sender;
+- about:sender;
 - readSocket;
 @end
 
@@ -146,6 +150,7 @@ failed:
 
     sock = -1;
     menu = [[Menu alloc] initTitle:"System Info"];
+    [[menu addItem:"Info..." action:@selector(about:) keyEquivalent:0] setTarget:self];
     [[menu addItem:"Refresh" action:@selector(refresh:) keyEquivalent:'r'] setTarget:self];
     [[menu addItem:"Copy" action:@selector(copy:) keyEquivalent:'c'] setTarget:self];
     [[menu addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
@@ -174,6 +179,14 @@ failed:
     return [self refresh:self];
 }
 - windowWillClose:sender { [self disconnect]; [NXApp terminate:self]; return self; }
+- about:sender
+{
+    NXRunAlertPanel("About System Info",
+        "System Info by Todd Bruss. Copyright (c) 2026 AgentiLoop.ai. MIT License. "
+        "Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 (68k), for the MacXT emulator only.",
+        "OK", 0, 0);
+    return self;
+}
 @end
 
 int main(int argc, char *argv[])

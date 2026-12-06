@@ -220,7 +220,11 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
         return try contents(inode)
     }
     let source = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/WebBrowser.m")))
-    #expect(try file("Source/WebBrowser.m") == source)
+    #expect(try file("Source/WebBrowser/WebBrowser.m") == source)
+    for name in ["WebBrowser.iconheader", "WebBrowser.tiff"] {
+        let asset = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/\(name)")))
+        #expect(try file("Source/WebBrowser/\(name)") == asset)
+    }
     let executable = String(decoding: try file("WebBrowser.app/WebBrowser"), as: UTF8.self)
     // These selectors identify the guest that handles the host's scroll metrics/copy messages.
     #expect(executable.contains("scrollTop:height:view:"))
@@ -245,6 +249,13 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     }
     let readme = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/ReadMe.txt")))
     #expect(try file("ReadMe.txt") == readme)
+    // Both apps' MIT License goes with them and with their sources.
+    let license = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/LICENSE.txt")))
+    for path in ["LICENSE.txt", "Source/LICENSE.txt", "Source/SystemInfo/LICENSE.txt", "SystemInfo.app/LICENSE.txt", "WebBrowser.app/LICENSE.txt"] {
+        #expect(try file(path) == license, "\(path)")
+    }
+    #expect(executable.contains("AgentiLoop.ai") && executable.contains("OPENSTEP 4.2"))
+    #expect(infoExecutable.contains("AgentiLoop.ai") && infoExecutable.contains("about:"))
 }
 
 
