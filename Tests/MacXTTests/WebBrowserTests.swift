@@ -225,6 +225,14 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(infoExecutable.contains("MacXT System Info"))
     #expect(infoExecutable.contains("refresh:"))
     #expect(infoExecutable.contains("readSocket"))
+    let infoIcon = try Data(contentsOf: root.appendingPathComponent("Guest/SystemInfo/SystemInfo.tiff"))
+    #expect(try file("Source/SystemInfo/SystemInfo.tiff") == [UInt8](infoIcon))
+    #expect(Data(infoBinary).range(of: infoIcon) != nil, "The System Info icon must be embedded in its executable")
+    for name in ["ReadMe.txt", "MakeIcon.py", "SystemInfo.iconheader"] {
+        let asset = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/SystemInfo/\(name)")))
+        #expect(try file("Source/SystemInfo/\(name)") == asset)
+        if name == "ReadMe.txt" { #expect(try file("SystemInfo.app/ReadMe.txt") == asset) }
+    }
     let readme = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/ReadMe.txt")))
     #expect(try file("ReadMe.txt") == readme)
 }
