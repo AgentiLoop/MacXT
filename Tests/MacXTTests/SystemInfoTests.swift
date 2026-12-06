@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+@testable import MacXT
+
+@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
+func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) throws {
+    var rom = Data(repeating: 0, count: 128 * 1024)
+    rom.replaceSubrange(0..<8, with: [0x04, 0, 0x10, 0, 0x01, 0, 0, 8])
+    let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
+    let text = SystemInfoReport(machine: machine).text
+    #expect(text.hasPrefix("MacXT System Info\n"))
+    #expect(text.contains("CPU: Motorola 68040\n"))
+    #expect(text.contains("Board: \(board.rawValue)\n"))
+    #expect(text.contains("SUPER Turbo: \(speed.rawValue)x (running machine)"))
+    #expect(text.contains("CPU timing: \(25 * speed.rawValue) MHz equivalent"))
+    #expect(text.contains("RAM: \(machine.bus.ram.count / (1024 * 1024)) MiB installed"))
+    #expect(text.contains("Video RAM (CPU board): \(machine.bus.video.count / 1024) KiB"))
+    #expect(text.contains("68040 integrated FPU"))
+    #expect(text.contains("Bus speed: not independently modeled"))
+    #expect(text.contains("Peripheral timebase: 25 MHz (unchanged by SUPER Turbo)"))
+    try machine.reset()
+    #expect(SystemInfoReport(machine: machine).text == text)
+}
+
+@Test(arguments: CPUModel.allCases)
+func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: model)
+    let text = SystemInfoReport(machine: machine).text
+    let expected: String
+    switch model {
+    case .m68000, .m68020: expected = "None configured"
+    case .m68030: expected = "Motorola 68882 (emulated)"
+    case .m68040: expected = "68040 integrated FPU (emulated)"
+    }
+    #expect(text.contains("FPU: \(expected)\n"))
+}
+
+@Test func systemInfoServiceSendsOneBoundedReport() throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040,
+                                  dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd)
+    let report = SystemInfoReport(machine: machine)
+    #expect(report.text.contains("NeXTdimension video RAM: \(machine.bus.dimension!.board.vramBytes / 1024) KiB"))
+    #expect(report.text.contains("NeXTdimension screen: 1920 x 1080"))
+    #expect(report.text.utf8.count < 4095)
+    #expect(report.text.split(separator: "\n").count <= 22)
+    final class Received: @unchecked Sendable {
+        var data = Data()
+        var closed = false
+    }
+    let received = Received()
+    let service = SystemInfoService(report: report)
+    service.opened(send: { received.data.append($0) }, close: { received.closed = true })
+    #expect(String(decoding: received.data, as: UTF8.self) == report.text)
+    #expect(received.closed)
+    service.received(Data("ignored".utf8))
+    service.drained()
+    service.closed()
+    #expect(String(decoding: received.data, as: UTF8.self) == report.text)
+}
