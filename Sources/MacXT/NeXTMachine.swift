@@ -201,7 +201,11 @@ struct NeXTBus: M68KBus {
 
     /// Advances device time by one instruction and runs device events that fall due.
     mutating func tick() throws {
-        try board.scsiIO(ram: &ram)
+        // Super Charger increases the bounded SCSI DMA budget, not device clocks.
+        for _ in 0..<speed.rawValue {
+            try board.scsiIO(ram: &ram)
+            if board.scsiQuiet { break }
+        }
         clocks += speed.deviceClocksPerInstruction
         while clocks >= microsecondDue {
             microsecondDue += baseCPUFrequencyMHz
