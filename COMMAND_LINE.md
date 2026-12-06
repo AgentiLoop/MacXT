@@ -285,6 +285,7 @@ MacXT. It is write-protected: it is the application's own copy.
 | `WebBrowser.app` | A web browser for NeXTSTEP whose pages WebKit renders on the Mac. |
 | `SystemInfo.app` | Shows what the running machine has. |
 | `ReadMe.txt` | What the two are and how to use them. |
+| `LICENSE.txt` | The MIT License of the two applications. |
 | `Source` | What the two are built from, with NeXT's Developer tools. |
 
 Start them from the disk or copy them to your Apps folder first. Both talk to MacXT over
