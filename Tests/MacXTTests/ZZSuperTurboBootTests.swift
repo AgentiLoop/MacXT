@@ -48,6 +48,29 @@ func superTurboBoardBootMatrix(board: MachineType, speed: MachineSpeed) throws {
     try checkSuperTurboBoot(env)
 }
 
+/// Opt-in NeXTdimension speed matrix. MACXT_ST_DIMENSION_HD is a completed installation;
+/// MACXT_ST_DIMENSION supplies the EEPROM and MACXT_ST_ROM supplies the cube ROM.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ST_DIMENSION_HD"] != nil),
+      .serialized, arguments: MachineSpeed.allCases)
+func superTurboDimensionBootMatrix(speed: MachineSpeed) throws {
+    let input = ProcessInfo.processInfo.environment
+    let source = URL(fileURLWithPath: try #require(input["MACXT_ST_DIMENSION_HD"]))
+    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-st-dimension-\(UUID().uuidString).img")
+    try FileManager.default.copyItem(at: source, to: disk)
+    defer { try? FileManager.default.removeItem(at: disk) }
+    var env = ["MACXT_ST_HD": disk.path, "MACXT_ST_MODEL": "68040",
+               "MACXT_ST_SPEED": String(speed.rawValue),
+               "MACXT_ST_SECONDS": input["MACXT_ST_SECONDS"] ?? "240",
+               "MACXT_ST_ROM": try #require(input["MACXT_ST_ROM"]),
+               "MACXT_ST_DIMENSION": try #require(input["MACXT_ST_DIMENSION"])]
+    if let out = input["MACXT_ST_OUT"] {
+        env["MACXT_ST_OUT"] = URL(fileURLWithPath: out)
+            .appendingPathComponent("NeXTdimension-\(speed.rawValue)x").path
+    }
+    print("ST MATRIX NeXTdimension \(speed.rawValue)x")
+    try checkSuperTurboBoot(env)
+}
+
 private func checkSuperTurboBoot(_ env: [String: String]) throws {
     var hd = try SCSITarget(writableDisk: URL(fileURLWithPath: try #require(env["MACXT_ST_HD"])))
     hd.clockTime = Int(Date().timeIntervalSince1970)
