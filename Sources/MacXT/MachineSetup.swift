@@ -66,7 +66,7 @@ struct MachineSetup: Codable, Equatable {
     /// Machine > Network Speed in megabits a second (`Ethernet.speeds`). Optional like
     /// the last; nil is 10.
     var networkSpeed: Int?
-    /// Machine > SUPER Turbo: 2 or 4 (`MachineSpeed`). Optional like the last; nil is off.
+    /// Machine > Super Charger: 2 or 4 (`MachineSpeed`). Optional like the last; nil is off.
     var superTurbo: Int?
 }
 
