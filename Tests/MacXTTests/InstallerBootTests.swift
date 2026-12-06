@@ -47,7 +47,7 @@ private final class GuestDriver {
     }
 
     // Counts are normal-speed instruction budgets; scaling keeps device time, including
-    // the key holds below, equal at every SUPER Turbo setting.
+    // the key holds below, equal at every Super Charger setting.
     func advance(_ count: Int) {
         let end = machine.instructions + count * machine.bus.speed.rawValue
         while machine.instructions < end, failure == nil {
