@@ -1,7 +1,64 @@
 import AppKit
 import Foundation
 import Testing
+import WebKit
 @testable import MacXT
+
+@MainActor @Test func webFontsSwitchAndRestoreWithoutChangingPageContent() async throws {
+    guard !NSScreen.screens.isEmpty else { return }
+    #expect(WebBrowserService.messageLength([UInt8(ascii: "N")]) == 2)
+    #expect(WebBrowserService.messageLength([UInt8(ascii: "N"), 1]) == 2)
+    let page = WebPage(width: 800, height: 600)
+    defer { page.close() }
+    #expect(!page.nextFonts)
+    let html = """
+        <style>body{font-family:Arial,sans-serif} #serif{font-family:Georgia,serif;font-size:19px;font-weight:700;font-style:italic}
+        #mono{font-family:Menlo,monospace} #icon{font-family:'Test Icons'} #icon::before{content:'x';font-family:'Test Icons'}</style>
+        <p id='serif'>Serif</p><code id='mono'>Code</code><span id='icon'>&#xe001;</span><input id='input' value='keep me'>
+        <iframe srcdoc="<p id='child' style='font-family:Georgia,serif'>Child</p>"></iframe>
+        """
+    func js(_ source: String) async throws -> String {
+        try await page.view.evaluateJavaScript(source) as? String ?? ""
+    }
+    func wait(_ source: String, equals expected: String) async throws {
+        for _ in 0..<100 {
+            if (try? await js(source)) == expected { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(try await js(source) == expected)
+    }
+    let serif = "getComputedStyle(document.getElementById('serif')).fontFamily"
+    page.view.loadHTMLString(html, baseURL: nil)
+    try await wait("String(!!document.getElementById('serif'))", equals: "true")
+    try await wait("document.readyState", equals: "complete")
+    let original = try await js(serif)
+    page.setNextFonts(true)
+    try await wait(serif, equals: "Times, serif")
+    #expect(try await js("getComputedStyle(document.getElementById('mono')).fontFamily") == "Courier, monospace")
+    #expect(try await js("getComputedStyle(document.body).fontFamily") == "Helvetica, sans-serif")
+    #expect(try await js("getComputedStyle(document.getElementById('icon')).fontFamily").contains("Test Icons"))
+    #expect(try await js("getComputedStyle(document.getElementById('icon'),'::before').fontFamily").contains("Test Icons"))
+    #expect(try await js("getComputedStyle(document.getElementById('serif')).fontSize") == "19px")
+    #expect(try await js("getComputedStyle(document.getElementById('serif')).fontWeight") == "700")
+    #expect(try await js("getComputedStyle(document.getElementById('serif')).fontStyle") == "italic")
+    #expect(try await js("getComputedStyle(document.getElementById('serif')).webkitFontSmoothing") == "none")
+    let child = "getComputedStyle(document.querySelector('iframe').contentDocument.getElementById('child')).fontFamily"
+    try await wait(child, equals: "Times, serif")
+    _ = try await js("document.body.insertAdjacentHTML('beforeend', '<p id=dynamic style=font-family:monospace>New text</p>'); 'ok'")
+    try await wait("getComputedStyle(document.getElementById('dynamic')).fontFamily", equals: "Courier, monospace")
+    page.setNextFonts(false)
+    try await wait(serif, equals: original)
+    try await wait(child, equals: "Georgia, serif")
+    #expect(try await js("document.getElementById('input').value") == "keep me")
+    #expect(try await js("String(document.querySelectorAll('[data-macxt-font]').length)") == "0")
+    page.setNextFonts(true)
+    page.view.loadHTMLString(html, baseURL: nil)
+    try await wait(serif, equals: "Times, serif")
+    try await wait("document.readyState", equals: "complete")
+    try await wait(serif, equals: "Times, serif")
+    page.setNextFonts(false)
+    try await wait(serif, equals: original)
+}
 
 private func picture(width: Int, height: Int, _ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
     var rgba = [UInt8](repeating: 0, count: width * height * 4)
