@@ -1,4 +1,4 @@
-// Opt-in exploration: boots a copy of a hard disk with Machine > SUPER Turbo and says what
+// Opt-in exploration: boots a copy of a hard disk with Machine > Super Charger and says what
 // the guest shows, how much the processor did and what its clock chip counted, every 20
 // seconds of the devices' time, and at which of the seconds the processor was in the ROM:
 // more than one run of them is a machine that started again. The disk is written: give
