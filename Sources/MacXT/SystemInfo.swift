@@ -20,9 +20,9 @@ struct SystemInfoReport: Sendable {
             "CPU: Motorola \(machine.model.rawValue)",
             "Board: \(MachineType(color: bus.color, turbo: bus.turbo).rawValue)",
             "Super Charger: \(bus.speed.rawValue)x (running machine)",
-            "CPU timing: \(NeXTBus.clocksPerMicrosecond * bus.speed.rawValue) MHz equivalent",
+            "CPU timing: \(bus.cpuFrequencyMHz) MHz equivalent",
             "Timing model: 4 clocks/instruction; not measured CPU MHz",
-            "Instruction budget: \(6.25 * Double(bus.speed.rawValue)) million/device second",
+            "Instruction budget: \(Double(bus.instructionsPerSecond) / 1_000_000) million/device second",
             "RAM: \(bus.ram.count / (1024 * 1024)) MiB installed",
             "RAM speed: \(bus.speed.rawValue)x CPU transfer budget (not physical MHz)",
             "FPU: \(fpu)",
@@ -33,7 +33,7 @@ struct SystemInfoReport: Sendable {
             "Video RAM speed: \(bus.speed.rawValue)x CPU transfer budget",
             "Network speed: \(bus.networkSpeed) Mb/s (configured link)",
             "Bus speed: \(bus.speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed",
-            "Peripheral timebase: \(NeXTBus.clocksPerMicrosecond) MHz (unchanged by Super Charger)"
+            "Device timing: 1 microsecond ticks (unchanged by Super Charger)"
         ]
         if let board = bus.dimension?.board {
             lines += ["NeXTdimension: Intel i860; \(bus.speed.rawValue)x CPU/RAM/VRAM work budget",
