@@ -27,7 +27,7 @@ struct SystemInfoReport: Sendable {
             "FPU: \(fpu)",
             "FPU speed: no independent clock model",
             "Video RAM (CPU board): \(bus.video.count / 1024) KiB",
-            "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height)",
+            "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height); \(bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")",
             "Video RAM speed: not independently modeled",
             "Network speed: \(bus.networkSpeed) Mb/s (configured link)",
             "Bus speed: not independently modeled",
@@ -36,7 +36,7 @@ struct SystemInfoReport: Sendable {
         if let board = bus.dimension?.board {
             lines += ["NeXTdimension: Intel i860",
                       "NeXTdimension video RAM: \(board.vramBytes / 1024) KiB",
-                      "NeXTdimension screen: \(board.screen.width) x \(board.screen.height)"]
+                      "NeXTdimension screen: \(board.screen.width) x \(board.screen.height); 16,777,216 colors (24-bit)"]
         }
         lines.append("Configured emulation values, not host performance measurements.")
         text = lines.joined(separator: "\n") + "\n"
