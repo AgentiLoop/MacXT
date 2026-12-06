@@ -175,6 +175,106 @@ private let noOptions = ["MacXT"]
         #expect(store.machines == next.machines && store.last?.name == "")
     }
 }
+@MainActor @Test(arguments: MachineSpeed.allCases, [false, true])
+func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enabled: Bool) throws {
+    try withStore { store, folder in
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        let rom = try file("machine.rom", in: folder)
+        let board = try file("dimension.rom", in: folder)
+        let disk = try file("hard disk.img", in: folder)
+        let cd = try file("disc.iso", in: folder, bytes: 4096)
+        let floppy = try file("tools.img", in: folder, bytes: Floppy.sizes[2])
+        // Set through the same properties and insertion methods as the menus, not setup.
+        session.model = .m68030
+        session.machine = .cubeTurbo
+        session.romURL = rom
+        session.dimensionURL = board
+        session.hardDiskURL = disk
+        session.insert(cd, in: .cdROM)
+        session.insert(floppy, in: .floppy, locked: enabled)
+        session.screenSizeChoice = .hd
+        session.limitsSpeed = enabled
+        session.cdDrive = enabled
+        session.networkOn = enabled
+        session.soundOn = enabled
+        session.atcSoundFix = enabled
+        session.networkSpeed = 2500
+        session.superCharger = speed
+        session.screen = .dimension
+        let expected = MachineSetup(model: .m68030, machine: .cubeTurbo, rom: rom.path,
+                                    dimension: board.path, screen: .hd, hardDisk: disk.path,
+                                    cd: cd.path, floppy: floppy.path, floppyLocked: enabled,
+                                    realSpeed: enabled, cdDrive: enabled, network: enabled,
+                                    sound: enabled, display: .dimension,
+                                    atcSoundFix: enabled ? nil : false, networkSpeed: 2500,
+                                    superCharger: speed == .normal ? nil : speed.rawValue)
+        session.save(named: "All settings")
+        #expect(store.machines == [SavedMachine(name: "All settings", setup: expected)])
+        // Leave a different configuration selected, with all drives empty.
+        session.setup = MachineSetup()
+        session.save(named: "Empty")
+        let reopened = EmulatorSession(store: store, arguments: noOptions)
+        #expect(reopened.setup == MachineSetup() && reopened.savedName == "Empty")
+        let saved = try #require(reopened.machines.first { $0.name == "All settings" })
+        reopened.select(saved)
+        #expect(reopened.model == .m68030 && reopened.machine == .cubeTurbo)
+        #expect(reopened.romURL == rom && reopened.dimensionURL == board)
+        #expect(reopened.hardDiskURL == disk && reopened.cdURL == cd && reopened.floppyURL == floppy)
+        #expect(reopened.floppyLocked == enabled && reopened.cdDrive == enabled)
+        #expect(reopened.screenSizeChoice == .hd && reopened.screen == .dimension)
+        #expect(reopened.limitsSpeed == enabled && reopened.networkOn == enabled)
+        #expect(reopened.soundOn == enabled && reopened.atcSoundFix == enabled)
+        #expect(reopened.networkSpeed == 2500 && reopened.superCharger == speed)
+        #expect(reopened.setup == expected && store.last == saved)
+        #expect(!reopened.hasMachine && !reopened.running)
+        let nextLaunch = EmulatorSession(store: store, arguments: noOptions)
+        #expect(nextLaunch.setup == expected && nextLaunch.savedName == saved.name)
+        // Restoring an empty setup must clear old media, write protection and acceleration.
+        reopened.select(try #require(reopened.machines.first { $0.name == "Empty" }))
+        #expect(reopened.hardDiskURL == nil && reopened.cdURL == nil && reopened.floppyURL == nil)
+        #expect(!reopened.floppyLocked && reopened.dimensionURL == nil && reopened.romURL == nil)
+        #expect(reopened.superCharger == .normal && reopened.setup == MachineSetup())
+        // Saving under the same name replaces the entire snapshot, including empty drives.
+        reopened.save(named: saved.name)
+        #expect(store.machines.count == 2)
+        #expect(store.machines.first { $0.name == saved.name }?.setup == MachineSetup())
+    }
+}
+
+@MainActor @Test func namedMachinesKeepEveryOfferedMachineChoice() throws {
+    try withStore { store, _ in
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        var expected: [SavedMachine] = []
+        for model in CPUModel.allCases {
+            for machine in MachineType.allCases {
+                for screen in ScreenSize.all {
+                    for display in EmulatorSession.Screen.allCases {
+                        for speed in Ethernet.speeds {
+                            session.model = model
+                            session.machine = machine
+                            session.screenSizeChoice = screen
+                            session.screen = display
+                            session.networkSpeed = speed
+                            let setup = MachineSetup(model: model, machine: machine, screen: screen,
+                                                     display: display, networkSpeed: speed == 10 ? nil : speed)
+                            let name = "Choice \(expected.count)"
+                            session.save(named: name)
+                            expected.append(SavedMachine(name: name, setup: setup))
+                        }
+                    }
+                }
+            }
+        }
+        let reopened = EmulatorSession(store: store, arguments: noOptions)
+        #expect(reopened.machines == expected)
+        for saved in reopened.machines {
+            reopened.select(saved)
+            #expect(reopened.setup == saved.setup)
+        }
+    }
+}
+
+
 
 @MainActor @Test func optionsOnTheCommandLineLeaveWhatIsRememberedAlone() throws {
     try withStore { store, folder in
