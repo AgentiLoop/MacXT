@@ -110,6 +110,57 @@ static long long32(const unsigned char *p)
 {
     return ((long)p[0] << 24) | ((long)p[1] << 16) | ((long)p[2] << 8) | p[3];
 }
+/* Native drawing pixels, prepared once rather than scaled for every rectangle.
+ * The 68k is big-endian, so word stores have NXDrawBitmap's component order. */
+static unsigned short colors256Short[256];
+static unsigned int colors256Long[256], reds565[32], greens565[64], blues565[32];
+
+static void prepareColors(void)
+{
+    static int ready;
+    int p;
+
+    if (ready) return;
+    for (p = 0; p < 256; p++) {
+        int r = (p >> 5) * 255 / 7;
+        int g = ((p >> 2) & 7) * 255 / 7;
+        int b = (p & 3) * 255 / 3;
+
+        colors256Short[p] = ((r + 8) / 17) << 12 | ((g + 8) / 17) << 8 | ((b + 8) / 17) << 4 | 15;
+        colors256Long[p] = (unsigned int)r << 24 | g << 16 | b << 8 | 255;
+    }
+    for (p = 0; p < 32; p++) {
+        reds565[p] = (unsigned int)(p * 255 / 31) << 24;
+        blues565[p] = (p * 255 / 31) << 8 | 255;
+    }
+    for (p = 0; p < 64; p++) greens565[p] = (p * 255 / 63) << 16;
+    ready = 1;
+}
+
+static void expandColors(const unsigned char *in, unsigned char *buffer, int count, int depth, int deep)
+{
+    prepareColors();
+    if (depth == 8 && !deep) {
+        unsigned short *out = (unsigned short *)buffer;
+
+        while (count-- > 0) *out++ = colors256Short[*in++];
+    } else if (depth == 8) {
+        unsigned int *out = (unsigned int *)buffer;
+
+        while (count-- > 0) *out++ = colors256Long[*in++];
+    } else {
+        unsigned int *out = (unsigned int *)buffer;
+
+        while (count-- > 0) {
+            int p = in[0] << 8 | in[1];
+
+            in += 2;
+            *out++ = reds565[p >> 11] | greens565[(p >> 5) & 63] | blues565[p & 31];
+        }
+    }
+}
+
+
 
 @implementation PageView
 
@@ -474,39 +525,13 @@ static void socketReady(int fd, void *userData)
     /* 256 colors (RGB 3-3-2) and thousands (RGB 5-6-5) are not formats NXDrawBitmap
      * takes: they are drawn as four components of 8 bits on a deep screen, else of 4. */
     if (depth == 8 || depth == 16) {
-        int outBytes = deep ? 4 : 2, count = width * height, i;
-        const unsigned char *in = planes[0];
-        unsigned char *out;
+        int outBytes = deep ? 4 : 2, count = width * height;
 
         if (count * outBytes > expandedCapacity) {
             expandedCapacity = count * outBytes;
             expanded = (unsigned char *)(expanded ? realloc(expanded, expandedCapacity) : malloc(expandedCapacity));
         }
-        out = expanded;
-        for (i = 0; i < count; i++) {
-            int r, g, b;
-
-            if (depth == 8) {
-                int p = *in++;
-
-                r = (p >> 5) * 255 / 7;
-                g = ((p >> 2) & 7) * 255 / 7;
-                b = (p & 3) * 255 / 3;
-            } else {
-                int p = (in[0] << 8) | in[1];
-
-                in += 2;
-                r = (p >> 11) * 255 / 31;
-                g = ((p >> 5) & 63) * 255 / 63;
-                b = (p & 31) * 255 / 31;
-            }
-            if (deep) {
-                *out++ = r; *out++ = g; *out++ = b; *out++ = 0xFF;
-            } else {
-                *out++ = ((r + 8) / 17) << 4 | (g + 8) / 17;
-                *out++ = ((b + 8) / 17) << 4 | 0x0F;
-            }
-        }
+        expandColors(planes[0], expanded, count, depth, deep);
         planes[0] = expanded;
         rowBytes = width * outBytes;
     }
