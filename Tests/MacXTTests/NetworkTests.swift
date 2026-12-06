@@ -571,7 +571,7 @@ private func ethernetROM() -> Data {
     bus.network = network
     bus.networkSpeed = 100
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
-        for _ in 0..<NeXTBus.instructions(forMicroseconds: microseconds) { try bus.tick() }
+        for _ in 0..<bus.instructions(forMicroseconds: microseconds) { try bus.tick() }
     }
     func holds(_ bus: inout NeXTBus, _ frame: [UInt8], at address: UInt32) throws -> Bool {
         try frame.enumerated().allSatisfy { try bus.readByte(at: address + UInt32($0.offset)) == $0.element }
