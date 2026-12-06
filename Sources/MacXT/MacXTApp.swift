@@ -572,6 +572,8 @@ final class EmulatorSession: ObservableObject {
                 let network = UserNetwork()
                 // The WebBrowser application in the machine connects to this.
                 network.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
+                let info = SystemInfoReport(machine: machine)
+                network.addService(port: SystemInfoReport.port) { SystemInfoService(report: info) }
                 self.network = network
                 machine.bus.network = network
                 machine.bus.networkSpeed = networkSpeed
