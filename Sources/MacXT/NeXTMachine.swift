@@ -7,7 +7,7 @@ final class NeXTMachine {
     var bus: NeXTBus
     private(set) var cpu: Processor
     private(set) var instructions = 0
-    private var previousInterruptLevel = 0
+    private var lastInterruptLevel = 0
 
     // Host input waiting for the guest. The keyboard/mouse interface holds one record at
     // a time, so key and button changes queue up and pointer movement accumulates; `run`
@@ -136,7 +136,7 @@ final class NeXTMachine {
         instructions = 0
         kernelCheckDue = 0
         kernelChecksEnd = 0
-        previousInterruptLevel = 0
+        lastInterruptLevel = 0
         inputQueue.removeAll()
         motion = (0, 0)
         motionDue = 0
@@ -323,10 +323,10 @@ final class NeXTMachine {
             let level = bus.pendingInterruptLevel()
             // The library accepts a level-7 request regardless of SR's mask. Present
             // it only on a transition to 7, not repeatedly while the line stays high.
-            if level != 0 && (level != 7 || previousInterruptLevel != 7) {
+            if level != 0 && (level != 7 || lastInterruptLevel != 7) {
                 try cpu.interrupt(level: level, memory: &bus)
             }
-            previousInterruptLevel = level
+            lastInterruptLevel = level
             if cpu.isStopped { break }
 
             // Up to and including the tick that runs the next device event. A device
@@ -388,10 +388,10 @@ final class NeXTMachine {
             if !inputQueue.isEmpty || motion.dx != 0 || motion.dy != 0 { try deliverInput() }
             if hasDimension { try syncDimension() }
             let level = bus.interruptLevel
-            if level != 0 && (level != 7 || previousInterruptLevel != 7) {
+            if level != 0 && (level != 7 || lastInterruptLevel != 7) {
                 try cpu.interrupt(level: level, memory: &bus)
             }
-            previousInterruptLevel = level
+            lastInterruptLevel = level
             if cpu.isStopped { break }
             try cpu.step(memory: &bus)
             instructions += 1
