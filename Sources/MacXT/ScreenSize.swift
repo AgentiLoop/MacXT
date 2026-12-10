@@ -26,7 +26,7 @@ import Foundation
 // 6. The size. The Window Server's driver for the board registers the screen with 1120
 //    and 832 built in, and the board's i860 is sent the size from there.
 //    `DimensionBoard.describingScreen(_:inDriver:)` puts the size into the driver as it
-//    is read from the disk (`SCSITarget.dimensionScreen`).
+//    is read from the disk (`SCSITarget.transformRead`).
 // 7. Video memory: 8 MiB instead of 4 for 1920 by 1080, in rows of the screen's width
 //    (`videoMemoryBytes`, `rowPixels`), and all four banks of main memory (`banks`).
 // 8. The i860's kernel has the extent of video memory and the length of a row built
