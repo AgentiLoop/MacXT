@@ -1,3 +1,5 @@
+import NeXTdimension
+
 /// Turbo memory controller registers at $02200000–$0220FFFF: the turbo boards' own
 /// system control register 1, a control register, the NMI register and the video
 /// interrupt and timing registers. No NeXT manual for the turbo memory controller is held
