@@ -1,3 +1,5 @@
+import SCSITargetKit
+
 /// NCR53C90/53C90A SCSI controller ("ESP") at $02014000 and its DMA control/FIFO status
 /// bytes at $02014020/$02014021, with image targets at SCSI IDs 0–6.
 /// NetBSD's next68k/include/cpu.h documents the controller at $02014000 (NEXT_P_SCSI) and
