@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MacXT
+@testable import GuestBrowserHost
 
 private func key(_ type: NSEvent.EventType, code: UInt16, _ text: String, flags: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> NSEvent {
     try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
