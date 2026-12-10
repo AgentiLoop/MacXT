@@ -170,17 +170,20 @@ struct RTCSerial {
     private static func yearBCD(_ value: Int) -> UInt8 { UInt8((value / 10 & 0xF) << 4 | value % 10) }
     private static func decimal(_ bcd: UInt8) -> Int { Int(bcd >> 4) * 10 + Int(bcd & 0xF) }
 
+    // MC68HC68T1/D, Table 1 (p. 10): BCD hours plus separate mode and half-day fields.
     private func hourBCD(_ hour: Int) -> UInt8 {
-        guard time[2] & 0x80 != 0 else { return Self.bcd(hour) } // 24-hour mode
-        let twelve = hour % 12 == 0 ? hour + 12 : hour
-        return twelve > 12 ? Self.bcd(twelve - 12) | 0xA0 : Self.bcd(twelve) | 0x80
+        guard time[2] & 0x80 != 0 else { return Self.bcd(hour) }
+        let dialHour = (hour + 11) % 12 + 1
+        let halfDay = UInt8(hour / 12) << 5
+        return 0x80 | halfDay | Self.bcd(dialHour)
     }
 
     private func hourValue() -> Int {
-        var hour = time[2]
-        guard hour & 0x80 != 0 else { return Self.decimal(hour) }
-        if hour & 0x1F == 0x12 { hour &= 0xA0 }
-        return Self.decimal(hour & 0x1F) + (hour & 0x20 != 0 ? 12 : 0)
+        let register = time[2]
+        guard register & 0x80 != 0 else { return Self.decimal(register) }
+        let dialHour = Self.decimal(register & 0x1F)
+        let halfDay = Int((register >> 5) & 1)
+        return dialHour % 12 + halfDay * 12
     }
 
     /// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm).
