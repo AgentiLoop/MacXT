@@ -177,9 +177,21 @@ private func colorROM() -> Data {
     try address(0x0305)
     #expect(try (0..<3).map { _ in try bus.readByte(at: register) } == [0xAA, 0xBB, 0xCC])
 
-    // Cursor colors: four writable, the first two readable.
+    // Cursor colors: the two entries in Brooktree's Table 2 are readable and writable.
     try address(0x0101)
     for value: UInt8 in [1, 2, 3] { try bus.writeByte(value, at: register) }
     try address(0x0101)
     #expect(try (0..<3).map { _ in try bus.readByte(at: register) } == [1, 2, 3])
+    // Undefined cursor/control addresses ignore writes and hold the address.
+    for invalid: UInt16 in [0x0102, 0x0103, 0x0204] {
+        try address(invalid)
+        for _ in 0..<3 { try bus.writeByte(0xFF, at: register) }
+        #expect(try bus.readByte(at: register) == 0)
+        #expect(try bus.readByte(at: low) == UInt8(truncatingIfNeeded: invalid))
+    }
+    try address(0x0220)
+    try bus.writeByte(0xFF, at: register)
+    #expect(try bus.readByte(at: low) == 0x21)
+    try address(0x0220)
+    #expect(try bus.readByte(at: register) == 0x0A)
 }
