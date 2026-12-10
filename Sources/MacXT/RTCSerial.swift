@@ -49,9 +49,12 @@ struct RTCSerial {
         ram[30] = UInt8(checksum >> 8)
         ram[31] = UInt8(truncatingIfNeeded: checksum)
     }
-    private var command: UInt8 = 0
-    private var bits = 0
-    private var value: UInt8 = 0
+    private enum Transfer {
+        case address, read(UInt8), write(UInt8)
+    }
+    private var transfer = Transfer.address
+    private var remainingBits = 8
+    private var shift: UInt8 = 0
 
     private var overriddenSeconds: Int?
     /// Host seconds since 1970; assigning selects a deterministic clock instead.
@@ -90,9 +93,9 @@ struct RTCSerial {
     }
 
     mutating func resetInterface() {
-        command = 0
-        bits = 0
-        value = 0
+        transfer = .address
+        remainingBits = 8
+        shift = 0
     }
 
     /// Chip enable rising: the time counter is frozen while the interface is active.
@@ -100,35 +103,51 @@ struct RTCSerial {
         if clockControl & Self.start != 0 { latchTime() }
     }
 
+    // MC68HC68T1/D, p. 18: one address byte, then successive eight-bit transfers.
+    // Direction belongs to the transaction, not the incrementing register address.
     mutating func exchange(_ input: Bool) throws -> Bool {
-        if bits < 8 {
-            let next = (command << 1) | (input ? 1 : 0)
-            // $40–$5F would address RAM beyond the chip's 32 bytes.
-            if bits == 7 && next & 0x60 == 0x40 { throw Unsupported.command(next) }
-            command = next
-            bits += 1
+        switch transfer {
+        case .address:
+            let next = shift << 1 | (input ? 1 : 0)
+            // Preserve the board model's rejection of unavailable extended RAM.
+            if remainingBits == 1 && next & 0x60 == 0x40 { throw Unsupported.command(next) }
+            shift = next
+            remainingBits -= 1
+            if remainingBits == 0 {
+                transfer = next & 0x80 == 0 ? .read(next & 0x7F) : .write(next & 0x7F)
+                remainingBits = 8
+                shift = 0
+            }
+            return input
+        case .read(let address):
+            if remainingBits == 8 { shift = read(address) }
+            let output = shift & 0x80 != 0
+            shift <<= 1
+            remainingBits -= 1
+            if remainingBits == 0 {
+                transfer = .read(Self.nextAddress(address))
+                remainingBits = 8
+            }
+            return output
+        case .write(let address):
+            shift = shift << 1 | (input ? 1 : 0)
+            remainingBits -= 1
+            if remainingBits == 0 {
+                try write(shift, to: address)
+                transfer = .write(Self.nextAddress(address))
+                remainingBits = 8
+                shift = 0
+            }
             return input
         }
-        let writing = command & 0x80 != 0
-        if bits == 8 { value = writing ? 0 : read(command & 0x7F) }
-        let output: Bool
-        if writing {
-            value = (value << 1) | (input ? 1 : 0)
-            output = input
-        } else {
-            output = value & (0x80 >> (bits - 8)) != 0
+    }
+
+    private static func nextAddress(_ address: UInt8) -> UInt8 {
+        switch address {
+        case 0x1F: 0
+        case 0x32: 0x20
+        default: address &+ 1
         }
-        bits += 1
-        if bits == 16 {
-            if writing { try write(value, to: command & 0x7F) }
-            switch command & 0x7F {
-            case 0x1F: command &= 0x80
-            case 0x32: command = command & 0x80 | 0x20
-            default: command += 1
-            }
-            bits = 8
-        }
-        return output
     }
 
     private mutating func read(_ address: UInt8) -> UInt8 {
