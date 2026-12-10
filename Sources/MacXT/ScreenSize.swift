@@ -1,4 +1,5 @@
 import Foundation
+import NeXTdimension
 
 // A guest screen bigger than NeXT's own 1120 by 832, such as 1920 by 1080: everything
 // the emulated machine does for it is in this file, except for the two register reads
@@ -41,19 +42,7 @@ import Foundation
 /// (`NeXTBus.describingScreen`), video memory grows to hold the picture, and the kernel
 /// is told of that as it is loaded (`NeXTBus.extendKernelVideoMemory`). A NeXTdimension
 /// board can be given one too (`DimensionBoard.screen`).
-struct ScreenSize: Hashable, Codable, Sendable {
-    let width: Int
-    let height: Int
-    static let standard = ScreenSize(width: 1120, height: 832)
-    static let hd = ScreenSize(width: 1920, height: 1080)
-    /// The sizes on offer, in the order of Machine > Screen Size.
-    static let all = [standard, hd]
-
-    /// As the menu names it: "1920 × 1080".
-    var name: String { "\(width) × \(height)" }
-    /// As `--screen` names it: "1920x1080".
-    var option: String { "\(width)x\(height)" }
-}
+typealias ScreenSize = NeXTdimension.ScreenSize
 
 extension NeXTBus {
     private static func rowBytes(_ screen: ScreenSize, color: Bool) -> Int { color ? screen.width * 2 : screen.width / 4 }
