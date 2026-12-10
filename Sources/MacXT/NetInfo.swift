@@ -11,11 +11,11 @@ import Foundation
 /// mapper (100000: GETPORT, and CALLIT for the two broadcasts NeXTSTEP makes, the boot
 /// parameter program's WHOAMI and the binding program's BIND), the NetInfo binding
 /// program (200100001) and NetInfo itself (200100000, the procedures that read).
-/// The calls are Sun RPC with XDR. The procedures are those NeXTSTEP 3.3 was seen to
-/// call while starting up and looking up names; not verified against NeXT's
-/// documentation of the protocol. What NeXTSTEP's own client asks for is the evidence here:
-/// the domain's directories, the checksum it accepts for STATISTICS and the form of each
-/// reply. The framing itself is Sun RPC with XDR (RFC 1057, RFC 1014).
+/// The calls use Sun RPC with XDR (RFC 1057, RFC 1014). The procedure subset and
+/// domain configuration follow observed NeXTSTEP 3.3 startup and name lookups;
+/// they have not been fully checked against NeXT's protocol documentation.
+/// The STATISTICS checksum follows Apple's netinfo-208 common/dsstore.c;
+/// common/nistore.c maps its record serial to the NetInfo instance number.
 struct NetInfoServer {
     /// The ports of the three programs, for UDP and TCP alike.
     static let portMapperPort: UInt16 = 111, bindingPort: UInt16 = 986, netInfoPort: UInt16 = 987
