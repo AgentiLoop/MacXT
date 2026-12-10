@@ -72,8 +72,8 @@ struct SCC {
             (0, 0, 0), (1, 0x24, 0), (3, 0xFE, 0), (4, 0xFB, 0x04),
             (5, 0x61, 0), (10, hardware ? 0 : 0x60, 0),
             (11, hardware ? 0 : 0xFF, hardware ? 0x08 : 0),
-            // The 1986 Z8530 Figure 3-8 specifies 0x20 for hardware reset;
-            // retain that NMOS behavior rather than the later table's 0x30.
+            // Keep loopback disabled on reset, matching the established NMOS model.
+            // The later SCC/ESCC table instead sets WR14 bit 4 on hardware reset.
             (14, hardware ? 0xC0 : 0xC3, 0x20), (15, 0, 0xF8)
         ]
         for field in image {
