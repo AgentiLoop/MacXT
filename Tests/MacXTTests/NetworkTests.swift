@@ -167,6 +167,29 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     #expect(asked.destination == UserNetwork.guest && asked.udpPayload.last == 1)
 }
 
+@Test func networkConfigurationPolicyAndPaddedDHCP() throws {
+    #expect(UserNetwork.network == 0x0A00_0200 && UserNetwork.mask == 0xFFFF_FF00)
+    #expect(UserNetwork.gateway == 0x0A00_0202 && UserNetwork.nameServer == 0x0A00_0203)
+    #expect(UserNetwork.guest == 0x0A00_020F && UserNetwork.broadcast == 0x0A00_02FF)
+    #expect(UserNetwork.gatewayMAC == [0x52, 0x54, 0, 0x12, 0x35, 2])
+    let network = UserNetwork()
+    defer { network.stop() }
+    var request = [UInt8](repeating: 0, count: 236)
+    request[0] = 1; request[1] = 1; request[2] = 6
+    request.replaceSubrange(4..<8, with: [0x12, 0x34, 0x56, 0x78])
+    request.replaceSubrange(28..<34, with: guestMAC)
+    // RFC 2132 §§3.1–3.2: pads have no length, and bytes after End are not options.
+    request += [99, 130, 83, 99, 0, 0, 200, 2, 9, 8, 53, 1, 1, 255, 53, 1, 3]
+    network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, request))
+    let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
+    #expect(Array(reply[4..<8]) == [0x12, 0x34, 0x56, 0x78])
+    #expect(Array(reply[236..<243]) == [99, 130, 83, 99, 53, 1, 2])
+    #expect(long(reply, 245) == 0x0A00_0202)
+    #expect(long(reply, 251) == 0xFFFF_FF00)
+    #expect(long(reply, 257) == 0x0A00_0202)
+    #expect(long(reply, 263) == 0x0A00_0203)
+}
+
 @Test func networkGatewayAnswersEchoMaskAndTime() throws {
     let network = UserNetwork()
     // Echo to the gateway and to the name server.
