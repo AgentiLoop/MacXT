@@ -96,3 +96,29 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(try readRegister(&bus, controlA, 12) == 0x33) // time constant survives
     #expect(throws: SCC.Unsupported.self) { try writeRegister(&bus, controlA, 1, 0x80) }
 }
+
+// Zilog Z8030/Z8530 Technical Manual (September 1986), §3.2.5 and §7.1.10.
+// Compatibility checks run before replacing the reset implementation.
+@Test(arguments: [controlA, controlB]) func sccChannelResetPreservesBaudRate(control: UInt32) throws {
+    var bus = try NeXTBus(rom: sccROM())
+    try writeRegister(&bus, control, 12, 0x35)
+    try writeRegister(&bus, control, 13, 0xA7)
+    try writeRegister(&bus, control, 15, 0)
+    try writeRegister(&bus, control, 9, control == controlA ? 0x80 : 0x40)
+    #expect(try readRegister(&bus, control, 12) == 0x35)
+    #expect(try readRegister(&bus, control, 13) == 0xA7)
+    #expect(try readRegister(&bus, control, 15) == 0xF8)
+    #expect(try readRegister(&bus, control, 0) == 0x44)
+    #expect(try readRegister(&bus, control, 1) == 0x06)
+}
+
+@Test func sccResetDisablesLoopbackAndInterrupts() throws {
+    var bus = try NeXTBus(rom: sccROM())
+    try writeRegister(&bus, controlA, 14, 0x10)
+    try writeRegister(&bus, controlA, 1, 0xD2)
+    try writeRegister(&bus, controlA, 9, 0xC0)
+    try bus.writeByte(0x71, at: dataA)
+    #expect(try readRegister(&bus, controlA, 0) & 1 == 0)
+    #expect(try readRegister(&bus, controlA, 3) == 0)
+    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt == 0)
+}
