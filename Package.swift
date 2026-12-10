@@ -14,7 +14,8 @@ let package = Package(
         .package(path: "Packages/Intel82077"),
         .package(path: "Packages/SCSITargetKit"),
         .package(path: "Packages/NCR53C90"),
-        .package(path: "Packages/MB8795Ethernet")
+        .package(path: "Packages/MB8795Ethernet"),
+        .package(path: "Packages/UserModeNetwork")
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
@@ -27,7 +28,8 @@ let package = Package(
             .product(name: "Intel82077", package: "Intel82077"),
             .product(name: "SCSITargetKit", package: "SCSITargetKit"),
             .product(name: "NCR53C90", package: "NCR53C90"),
-            .product(name: "MB8795Ethernet", package: "MB8795Ethernet")
+            .product(name: "MB8795Ethernet", package: "MB8795Ethernet"),
+            .product(name: "UserModeNetwork", package: "UserModeNetwork")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
