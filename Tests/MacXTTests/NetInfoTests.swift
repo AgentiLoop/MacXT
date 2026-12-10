@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import UserModeNetwork
 
 private func long(_ value: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: $0 >= 0 ? value >> UInt32($0) : 0) } }
 private func string(_ text: String) -> [UInt8] {
