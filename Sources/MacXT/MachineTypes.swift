@@ -7,7 +7,6 @@ enum MachineSpeed: Int, CaseIterable, Sendable {
     case normal = 1, double = 2, quadruple = 4
 
     var deviceClocksPerInstruction: Int { NeXTBus.clocksPerInstruction / rawValue }
-    var nanosecondsPerInstruction: Int { deviceClocksPerInstruction * 1000 / NeXTBus.clocksPerMicrosecond }
 }
 
 /// The board a 68040 runs on; the other CPUs always use the cube's monochrome board.
