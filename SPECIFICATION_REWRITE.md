@@ -1,0 +1,65 @@
+# Five-section rewrite: verification and limits
+
+This is a specification-based rewrite effort, not an unexposed clean-room
+implementation. Earlier implementation comparisons were available to the
+implementer. Four sections were changed; the audio replacement remains blocked.
+
+## Scope and remaining compatibility policy
+
+- SCC reset: register reset masks, channel-local interrupt clearing, and separate
+  physical/software WR9 reset handling (`Sources/MacXT/SCC.swift:67–99,179–191`).
+  Source references are Zilog SCC/ESCC User's Manual Table 2-7 and Z8530 Technical
+  Manual section 7.1.10. WR14 hardware reset retains the compatibility value 0x20;
+  the code explicitly notes the later table's different loopback setting.
+- Bt463: shared register transfer decoding and byte sequencing, two cursor colors,
+  read-only identification registers, and three-byte window transfers
+  (`Sources/MacXT/Bt463.swift:14–85`). Source reference: Brooktree 1991 Product
+  Databook pp. 4-281–4-282. Zero initialization and invalid-access handling remain
+  explicit emulator policy. This did not replace the renderer.
+- Virtual network: BOOTP field construction and bounded DHCP option parsing
+  (`Sources/MacXT/UserNetwork.swift:368–416`), referencing RFC 951 and RFC 2132.
+  Addresses, MAC policy and the NeXT vendor response remain compatibility choices.
+  This is not a rewrite of the entire network stack or a claim of full DHCP compliance.
+- NetInfo: explicit read-only directory records and parent-derived child lists
+  (`Sources/MacXT/NetInfo.swift:43–64`); record-identity checksum
+  (`Sources/MacXT/NetInfo.swift:94–95,167–171`). Domain contents remain configuration
+  policy, and the procedure subset is not fully verified against NeXT documentation.
+- Audio: no replacement filter was shipped. The unsupported 50/15 microsecond
+  explanation was removed; the legacy coefficients remain
+  (`Sources/MacXT/KMS.swift:286–296`). Independent hardware-response evidence is
+  still required before replacing them. Passing boots do not validate that response.
+
+## NetInfo checksum evidence
+
+Apple's published netinfo-208 sources were directly retrieved during final review:
+
+- `apple-oss-distributions/netinfo`, tag `netinfo-208`, `common/dsstore.c`,
+  lines 530–534: checksum accumulation uses (record ID + 1) times record serial.
+  Lines 1903–1910 expose that value as the checksum statistics property.
+- Same tag, `common/nistore.c`, lines 292–293: the record serial is assigned
+  from the NetInfo instance number.
+
+With IDs 0 through 8 and instance 1 for each record, this server returns 45.
+This is first-party implementation evidence, not a claim that a formal NeXTSTEP
+protocol specification was obtained. No Apple source bodies were copied into this note.
+
+## Final verification
+
+- Release regression suite: 365 tests passed in 4.005 seconds.
+  Command: `swift test -c release --scratch-path .build/spec-rewrite`.
+  Session log: `/tmp/macxt-spec-final-tests.log`.
+- Board/speed boot matrix: all 12 cases passed in 700.471 seconds, exit 0.
+  Four boards at 1x, 2x and 4x; disposable copies of the supplied NeXTSTEP 3.3 disk.
+  Session log: `/tmp/macxt-spec-final-boots.log`.
+- Network-attached disposable guest smoke check after the NetInfo checksum change:
+  passed in 31.585 seconds; File Viewer appeared and clock checks passed.
+  Session log: `/tmp/macxt-spec-netinfo-guest.log`.
+- The normal matrix does not enable networking. The standalone boot hook accepts
+  `MACXT_SC_NETWORK=1` (`Tests/MacXTTests/ZZSuperChargerBootTests.swift:37–48,88–91`).
+  Guest boot success does not demonstrate execution of every NetInfo RPC.
+
+The matrix ran before the final comment-only NetInfo header update; the release
+suite ran again after that update. These checks found no regression within their
+coverage, not proof that every guest, peripheral path or audio response is correct.
+Temporary logs are session artifacts and are not committed. Changes were locally
+checkpointed; unrelated untracked files were left alone.
