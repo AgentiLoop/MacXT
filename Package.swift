@@ -10,7 +10,8 @@ let package = Package(
         .package(path: "../I860"),
         .package(path: "../DSP"),
         .package(path: "Packages/MC68HC68T1"),
-        .package(path: "Packages/EmulatorMedia")
+        .package(path: "Packages/EmulatorMedia"),
+        .package(path: "Packages/Intel82077")
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
@@ -19,7 +20,8 @@ let package = Package(
             .product(name: "DSP", package: "DSP"),
             .product(name: "MC68HC68T1", package: "MC68HC68T1"),
             .product(name: "EmulatorMedia", package: "EmulatorMedia"),
-            .product(name: "EmulatorMediaHost", package: "EmulatorMedia")
+            .product(name: "EmulatorMediaHost", package: "EmulatorMedia"),
+            .product(name: "Intel82077", package: "Intel82077")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
