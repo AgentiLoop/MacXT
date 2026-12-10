@@ -16,7 +16,8 @@ let package = Package(
         .package(path: "Packages/NCR53C90"),
         .package(path: "Packages/MB8795Ethernet"),
         .package(path: "Packages/UserModeNetwork"),
-        .package(path: "Packages/GuestBrowserHost")
+        .package(path: "Packages/GuestBrowserHost"),
+        .package(path: "Packages/NeXTdimension")
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
@@ -31,7 +32,8 @@ let package = Package(
             .product(name: "NCR53C90", package: "NCR53C90"),
             .product(name: "MB8795Ethernet", package: "MB8795Ethernet"),
             .product(name: "UserModeNetwork", package: "UserModeNetwork"),
-            .product(name: "GuestBrowserHost", package: "GuestBrowserHost")
+            .product(name: "GuestBrowserHost", package: "GuestBrowserHost"),
+            .product(name: "NeXTdimension", package: "NeXTdimension")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
