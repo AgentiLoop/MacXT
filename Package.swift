@@ -12,7 +12,8 @@ let package = Package(
         .package(path: "Packages/MC68HC68T1"),
         .package(path: "Packages/EmulatorMedia"),
         .package(path: "Packages/Intel82077"),
-        .package(path: "Packages/SCSITargetKit")
+        .package(path: "Packages/SCSITargetKit"),
+        .package(path: "Packages/NCR53C90")
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
@@ -23,7 +24,8 @@ let package = Package(
             .product(name: "EmulatorMedia", package: "EmulatorMedia"),
             .product(name: "EmulatorMediaHost", package: "EmulatorMedia"),
             .product(name: "Intel82077", package: "Intel82077"),
-            .product(name: "SCSITargetKit", package: "SCSITargetKit")
+            .product(name: "SCSITargetKit", package: "SCSITargetKit"),
+            .product(name: "NCR53C90", package: "NCR53C90")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
