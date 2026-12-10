@@ -190,6 +190,26 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     #expect(long(reply, 263) == 0x0A00_0203)
 }
 
+@Test func networkRejectsMalformedDHCPOptionsAndRecovers() throws {
+    let network = UserNetwork()
+    defer { network.stop() }
+    var header = [UInt8](repeating: 0, count: 236)
+    header[0] = 1; header[1] = 1; header[2] = 6
+    header.replaceSubrange(28..<34, with: guestMAC)
+    header += [99, 130, 83, 99]
+    // Missing length, truncated value, and message-type lengths other than one.
+    // Dropping malformed requests is policy; RFC 2132 §§2 and 9.6 define the encoding.
+    let malformed: [[UInt8]] = [[53], [53, 1], [53, 0, 255], [53, 2, 1, 3, 255],
+                                [53, 1, 1, 200], [53, 1, 1, 200, 4, 9]]
+    for options in malformed {
+        network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, header + options))
+        #expect(try nextPacket(network, 17, port: 67) == nil)
+        network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, header + [53, 1, 1, 255]))
+        let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
+        #expect(Array(reply[240..<243]) == [53, 1, 2])
+    }
+}
+
 @Test func networkGatewayAnswersEchoMaskAndTime() throws {
     let network = UserNetwork()
     // Echo to the gateway and to the name server.
