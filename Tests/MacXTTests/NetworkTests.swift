@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import MacXT
+@testable import UserModeNetwork
+
+private typealias UserNetwork = UserModeNetwork.UserNetwork
+private typealias GuestService = UserModeNetwork.GuestService
 
 private let guestMAC: [UInt8] = [0x00, 0x00, 0x0F, 0x12, 0x34, 0x56]
 
