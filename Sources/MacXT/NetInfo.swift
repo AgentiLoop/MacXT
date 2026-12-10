@@ -32,36 +32,35 @@ struct NetInfoServer {
     }
 
     /// The domain's directories; a directory's ID is its index, and the root is 0.
-    private(set) var directories: [Directory] = [Directory(properties: [])]
+    private(set) var directories: [Directory]
     private let machineName: String
     private let router: UInt32
-
-    @discardableResult
-    private mutating func add(to parent: Int, _ properties: [(key: String, values: [String])]) -> Int {
-        directories.append(Directory(parent: parent, properties: properties))
-        directories[parent].children.append(directories.count - 1)
-        return directories.count - 1
-    }
 
     private static func dotted(_ address: UInt32) -> String {
         [24, 16, 8, 0].map { String(address >> $0 & 0xFF) }.joined(separator: ".")
     }
 
-    /// The domain for a machine called `machine` at `address`, with `gateway` (called
-    /// `gatewayName`) serving the domain and `nameServer` answering name queries.
+    /// A fixed, read-only network domain. Names, record order, the /24 trust prefix
+    /// and resolver/NTP entries are guest configuration policy, not RPC requirements.
     init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32) {
         machineName = machine
         router = gateway
-        directories[0].properties = [("master", ["\(gatewayName)/network"]),
-                                     ("trusted_networks", [Self.dotted(address).split(separator: ".").dropLast().joined(separator: ".")])]
-        let machines = add(to: 0, [("name", ["machines"])])
-        add(to: machines, [("name", [gatewayName]), ("ip_address", [Self.dotted(gateway)]), ("serves", ["./network"])])
-        add(to: machines, [("name", [machine]), ("ip_address", [Self.dotted(address)]), ("serves", ["\(machine)/local"])])
-        add(to: machines, [("name", ["dns"]), ("ip_address", [Self.dotted(nameServer)])])
-        add(to: 0, [("name", ["mounts"])])
-        let locations = add(to: 0, [("name", ["locations"])])
-        add(to: locations, [("name", ["resolver"]), ("nameserver", [Self.dotted(nameServer)])])
-        add(to: locations, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])])
+        let hostAddress = Self.dotted(address), dnsAddress = Self.dotted(nameServer)
+        directories = [
+            Directory(properties: [("master", ["\(gatewayName)/network"]),
+                                   ("trusted_networks", [hostAddress.split(separator: ".").dropLast().joined(separator: ".")])]),
+            Directory(parent: 0, properties: [("name", ["machines"])]),
+            Directory(parent: 1, properties: [("name", [gatewayName]), ("ip_address", [Self.dotted(gateway)]), ("serves", ["./network"])]),
+            Directory(parent: 1, properties: [("name", [machine]), ("ip_address", [hostAddress]), ("serves", ["\(machine)/local"])]),
+            Directory(parent: 1, properties: [("name", ["dns"]), ("ip_address", [dnsAddress])]),
+            Directory(parent: 0, properties: [("name", ["mounts"])]),
+            Directory(parent: 0, properties: [("name", ["locations"])]),
+            Directory(parent: 6, properties: [("name", ["resolver"]), ("nameserver", [dnsAddress])]),
+            Directory(parent: 6, properties: [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])])
+        ]
+        for index in directories.indices {
+            if let parent = directories[index].parent { directories[parent].children.append(index) }
+        }
     }
 
     // MARK: XDR
