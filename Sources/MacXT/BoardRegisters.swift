@@ -20,35 +20,35 @@ import DSP
 /// by the four headless boots, which is the evidence there is for them.
 /// BMAP storage is modeled here; DMA, Ethernet transport and memory timing are not.
 struct BoardRegisters {
-    private let model: CPUModel
-    private var bmap = [UInt8](repeating: 0, count: 64)
+    let model: CPUModel
+    var bmap = [UInt8](repeating: 0, count: 64)
     // Five byte latches at $02006010, which NetBSD calls `NEXT_P_MEMTIMING`. No cycle
     // timing is modelled: nothing here reads them back as timing.
     // Zero on reset is a deterministic emulator default, not a verified hardware value.
-    private var memoryTiming = [UInt8](repeating: 0, count: 5)
+    var memoryTiming = [UInt8](repeating: 0, count: 5)
     // Four bytes at $02010000, `NEXT_P_BRIGHTNESS` in NetBSD's cpu.h. Stored and read
     // back; no display side effects, since the host window has its own brightness.
     // Zero on reset is an emulator default; physical brightness semantics are unverified.
-    private var brightness = [UInt8](repeating: 0, count: 4)
-    private var optical = OpticalController()
-    private var hardclock = Hardclock()
+    var brightness = [UInt8](repeating: 0, count: 4)
+    var optical = OpticalController()
+    var hardclock = Hardclock()
     // Device time in microseconds, advanced by the bus.
-    private var microseconds: UInt64 = 0
+    var microseconds: UInt64 = 0
     // Event counter at $0201A000 — `NEXT_P_EVENTC` — repeating every 4 bytes through
     // $0201BFFF, the repeat being the board's own decode: reading byte 0 latches the 20-bit
     // microsecond count into all four bytes, writing byte 0 restarts the count, and
     // bytes 1–3 read back the latch or what was written to them.
-    private var eventCounter = [UInt8](repeating: 0, count: 4)
-    private var eventCounterStart: UInt64 = 0
-    private var systemControl2 = [UInt8](repeating: 0, count: 4)
+    var eventCounter = [UInt8](repeating: 0, count: 4)
+    var eventCounterStart: UInt64 = 0
+    var systemControl2 = [UInt8](repeating: 0, count: 4)
     // All current diagnostic profiles use the old RTC; newer RTC chips are absent.
-    private var rtc = RTCSerial()
-    private var kms = KMS()
-    private var scc = SCC()
-    private var dma = DMAController()
-    private var esp: ESP
-    private var ethernet = Ethernet()
-    private var printer = Printer()
+    var rtc = RTCSerial()
+    var kms = KMS()
+    var scc = SCC()
+    var dma = DMAController()
+    var esp: ESP
+    var ethernet = Ethernet()
+    var printer = Printer()
     private var videoRetraceDue: UInt64 = 1000
     // Color boards only. NetBSD names these: `NEXT_P_C16_DAC_0` through `_3` at $02018100,
     // the command register `NEXT_P_C16_CMD_REG` at $02018180, and the Warp 9C memory
@@ -58,18 +58,18 @@ struct BoardRegisters {
     // and three bytes at $02018180, $02018190 and $02018198, decode mask $1E1FF. The
     // first is the color video command (bit 0 clears the retrace interrupt, bit 1 arms
     // it for one retrace, bit 2 unblanks); the other two are memory timing storage.
-    private let color: Bool
-    private let turbo: Bool
-    private var tmc: TMC
-    private var adb = ADB()
-    private var ramdac = Bt463()
-    private var colorVideo = [UInt8](repeating: 0, count: 3)
+    let color: Bool
+    let turbo: Bool
+    var tmc: TMC
+    var adb = ADB()
+    var ramdac = Bt463()
+    var colorVideo = [UInt8](repeating: 0, count: 3)
     static let colorVideoInterrupt: UInt32 = 0x0000_2000
     // BMAP data register ($020C0034) bits 31 and 28 both set select the twisted-pair
     // transceiver, both clear thin wire — what NeXTSTEP's driver writes and reads back
     // here. No twisted-pair
     // network is attached, so that selection disconnects Ethernet loopback.
-    private var twistedPairSelected = false
+    var twistedPairSelected = false
     // Floppy control/status at $02014108 and the Intel 82077 at $02014100–$02014107,
     // The floppy is at $02014100 in NetBSD's cpu.h, a hundred bytes above SCSI; the
     // decode mask $1E12F is the board's, not the controller's. With a drive connected the
@@ -77,23 +77,23 @@ struct BoardRegisters {
     // the controller answers the startup probe only, from the fields below: bit $40 of a
     // control write selects the 82077 instead of SCSI for DMA on non-68030 boards, and
     // as no DMA transfer runs then, the selection is not stored.
-    private var floppy: Floppy?
-    private var floppyMainStatus: UInt8 = 0
-    private var floppyDOR: UInt8 = 0
-    private var floppyInterrupt = false
-    private var floppyPollDeadline: UInt64?
-    private var floppyConfigure: [UInt8]?
-    private var floppySpecifyRemaining = 0
-    private var floppyPerpendicularPending = false
-    private var interruptStatus: UInt32 = 0
+    var floppy: Floppy?
+    var floppyMainStatus: UInt8 = 0
+    var floppyDOR: UInt8 = 0
+    var floppyInterrupt = false
+    var floppyPollDeadline: UInt64?
+    var floppyConfigure: [UInt8]?
+    var floppySpecifyRemaining = 0
+    var floppyPerpendicularPending = false
+    var interruptStatus: UInt32 = 0
     /// The DSP and the board's side of it (`DSPBoard`).
-    private var dspBoard: DSPBoard
+    var dspBoard: DSPBoard
     /// Not hardware: see `ATCFrameCounts`.
     var atcFrameCounts: ATCFrameCounts {
         get { dspBoard.atcFrameCounts }
         set { dspBoard.atcFrameCounts = newValue }
     }
-    private var interruptMask: UInt32 = 0
+    var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
         case remoteInterrupt, opticalFloppySelect
@@ -157,9 +157,9 @@ struct BoardRegisters {
     private var systemControl2Reset: [UInt8] { turbo ? [0, 0, 0x10, 0x80] : [0, 0, 0, 0] }
     // Interrupt mask bits a turbo board always enables and reads back as zero
     // No manual consulted describes them; the ROM's own reads are the evidence.
-    private static let turboMaskZeroBits: UInt32 = 0xC22E_7600
+    static let turboMaskZeroBits: UInt32 = 0xC22E_7600
 
-    private var systemControl1: UInt32 {
+    var systemControl1: UInt32 {
         // Turbo boards report system type 4 here, with the slot bits set on a station;
         // the rest of their identity is in the TMC's register.
         if turbo { return color ? 0xF000_4000 : 0x0000_4000 }
@@ -222,7 +222,7 @@ struct BoardRegisters {
     }
 
     /// The 68030 board is the original cube; the others are its 68040 successors.
-    private var isCube030: Bool { model != .m68040 }
+    var isCube030: Bool { model != .m68040 }
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         guard contains(address) else { throw MachineError.unmapped(address, write: false) }
@@ -559,7 +559,7 @@ struct BoardRegisters {
 
     /// The DSP's interrupts to the CPU in the interrupt status register: NetBSD cpu.h
     /// NEXT_I_DSP_3 (bit 6, level 3) and NEXT_I_DSP_4 (bit 14, level 4).
-    private mutating func updateDSPInterrupt() {
+    mutating func updateDSPInterrupt() {
         let (level3, level4) = dspBoard.cpuInterrupts(scr2: systemControl2, bmapEnables: bmap[0x0C])
         interruptStatus &= ~(Self.dspLevel3 | Self.dspLevel4)
         if level3 { interruptStatus |= Self.dspLevel3 }
@@ -796,7 +796,7 @@ struct BoardRegisters {
         return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
-    private mutating func resetFloppy() {
+    mutating func resetFloppy() {
         floppy?.reset(interrupts: &interruptStatus)
         // Intel §2.2.1: "the RESET pin is a global reset and clears all registers except
         // those programmed by the SPECIFY command. The DOR Reset bit is enabled and must be
