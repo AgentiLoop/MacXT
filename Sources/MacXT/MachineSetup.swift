@@ -1,4 +1,5 @@
 import AppKit
+import NeXTdimension
 import SwiftUI
 
 // What MacXT remembers, and the machines to pick from.
