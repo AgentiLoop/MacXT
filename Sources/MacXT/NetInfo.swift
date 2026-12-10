@@ -164,16 +164,10 @@ struct NetInfoServer {
 
     private func netInfo(_ procedure: UInt32, _ reader: inout Reader) -> Outcome {
         switch procedure {
-        case 1: // STATISTICS: a checksum that tells clones whether they are up to date
-            var sum: UInt32 = 0
-            for directory in directories {
-                for property in directory.properties {
-                    sum &+= property.key.utf8.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
-                    for value in property.values {
-                        sum &+= value.utf8.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
-                    }
-                }
-            }
+        case 1: // STATISTICS: record identity checksum, not a hash of property text.
+            // Apple netinfo-208 common/dsstore.c: sum (ID + 1) * instance.
+            // identifier(_:) exposes instance 1 for every record in this read-only domain.
+            let sum = directories.indices.reduce(UInt32(0)) { $0 &+ UInt32($1 + 1) }
             return .result(Self.properties([("checksum", [String(sum)])]))
         case 2: return .result(Self.ok + Self.identifier(0)) // ROOT
         case 22: return .result(Self.networkRoot) // RPARENT: this domain has no parent

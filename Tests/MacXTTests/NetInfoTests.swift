@@ -77,16 +77,14 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     #expect(netInfo(10, id(0) + string("name") + string("users")) == long(5))
     #expect(netInfo(7, id(99)) == long(1))
     #expect(server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 8, id(0))) == accepted + long(3))
-    // The checksum is a number, and the same every time.
+    // Apple netinfo-208 common/dsstore.c: sum (record ID + 1) * instance.
+    // This read-only domain has IDs 0...8, all at instance 1: 1 + ... + 9 = 45.
     let statistics = try #require(netInfo(1))
-    var checksum: UInt32 = 0
-    for directory in server.directories {
-        for text in directory.properties.flatMap({ [$0.key] + $0.values }) {
-            checksum &+= text.utf8.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
-        }
-    }
-    #expect(statistics == long(1) + string("checksum") + long(1) + string(String(checksum)))
+    #expect(statistics == long(1) + string("checksum") + long(1) + string("45"))
     #expect(netInfo(1) == statistics)
+    let renamed = NetInfoServer(machine: "other", address: 0xC0A8_0709,
+                                gatewayName: "router", gateway: 0xC0A8_0701, nameServer: 0xC0A8_0735)
+    #expect(renamed.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 1)) == success + statistics)
 }
 
 @Test func netInfoDomainRelationshipsAndConfiguration() throws {
