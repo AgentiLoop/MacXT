@@ -90,6 +90,7 @@ func checkSuperChargerBoot(_ env: [String: String]) throws {
     let seconds = Int(env["MACXT_SC_SECONDS"] ?? "240") ?? 240
     try #require(seconds > 0)
     let second = machine.bus.instructions(forMicroseconds: 1_000_000)
+    machine.bus.clockSeconds = Int(Date().timeIntervalSince1970)
     let started = ProcessInfo.processInfo.systemUptime, clock = machine.bus.clockSeconds
     var inROM: [Int] = []
     var firstFileViewer: Int?
