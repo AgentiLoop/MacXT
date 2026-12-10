@@ -65,8 +65,7 @@ struct DSPBoard {
     private static let running: UInt8 = 0x80      // clear = the DSP is held in reset
     private static let blockEndIRQB: UInt8 = 0x40 // IRQB to the DSP when a DMA block ends
     private static let unpackedDMA: UInt8 = 0x20  // one longword of memory per 24-bit word
-    private static let modeB: UInt8 = 0x10        // MODB and MODA pins, inverted
-    private static let modeA: UInt8 = 0x08
+
     // SCR2 byte 1 (turbo boards): the TXD interrupt's enable.
     private static let txdInterruptEnable: UInt8 = 0x80
     // SCR2 byte 3: the DSP interrupt at level 4 instead of 3, and the memory switch.
