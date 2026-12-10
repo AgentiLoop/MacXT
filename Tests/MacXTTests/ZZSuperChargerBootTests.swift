@@ -85,6 +85,10 @@ func checkSuperChargerBoot(_ env: [String: String]) throws {
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: model,
                                   machine: MachineType(color: env["MACXT_SC_COLOR"] != nil, turbo: env["MACXT_SC_TURBO"] != nil),
                                   scsiTargets: targets, dimensionROM: board, floppyDrive: model == .m68040, speed: speed)
+    // Opt-in network smoke test; use only a disposable disk, as for other boot checks.
+    let network = env["MACXT_SC_NETWORK"] == "1" ? UserNetwork() : nil
+    machine.bus.network = network
+    defer { network?.stop() }
     let out = env["MACXT_SC_OUT"]
     if let out { try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true) }
     let seconds = Int(env["MACXT_SC_SECONDS"] ?? "240") ?? 240
