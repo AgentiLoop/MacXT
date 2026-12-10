@@ -89,6 +89,29 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     #expect(netInfo(1) == statistics)
 }
 
+@Test func netInfoDomainRelationshipsAndConfiguration() throws {
+    let custom = NetInfoServer(machine: "workstation", address: 0xC0A8_0709,
+                               gatewayName: "router", gateway: 0xC0A8_0701, nameServer: 0xC0A8_0735)
+    #expect(custom.directories.count == 9)
+    #expect(custom.directories[0].parent == nil)
+    #expect(custom.directories.map(\.children) == [[1, 5, 6], [2, 3, 4], [], [], [], [], [7, 8], [], []])
+    for (index, directory) in custom.directories.enumerated() {
+        for child in directory.children { #expect(custom.directories[child].parent == index) }
+        if let parent = directory.parent { #expect(custom.directories[parent].children.contains(index)) }
+    }
+    func values(_ index: Int, _ key: String) -> [String]? {
+        custom.directories[index].properties.first { $0.key == key }?.values
+    }
+    #expect(values(0, "master") == ["router/network"])
+    #expect(values(0, "trusted_networks") == ["192.168.7"])
+    #expect(values(2, "ip_address") == ["192.168.7.1"])
+    #expect(values(3, "name") == ["workstation"])
+    #expect(values(3, "serves") == ["workstation/local"])
+    #expect(values(4, "ip_address") == ["192.168.7.53"])
+    #expect(values(7, "nameserver") == ["192.168.7.53"])
+    #expect(values(8, "server") == ["router"] && values(8, "host") == ["router"])
+}
+
 @Test func netInfoAnswersCallsOverAConnection() {
     let first = rpcCall(program: 200_100_000, version: 2, procedure: 2)
     let second = rpcCall(0xAABB_CCDD, program: 200_100_000, version: 2, procedure: 22)
