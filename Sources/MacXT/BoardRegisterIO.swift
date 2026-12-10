@@ -1,3 +1,5 @@
+import MB8795Ethernet
+
 enum BoardRegisterIO {
     private static func tmcRegister(_ address: UInt32, board: BoardRegisters) -> UInt32? { board.turbo ? TMC.register(address) : nil }
 
@@ -102,7 +104,13 @@ enum BoardRegisterIO {
         if ESP.register(address) != nil {
             return try board.esp.readByte(at: address, interrupts: &board.interruptStatus)
         }
-        if Ethernet.register(address, turbo: board.turbo) != nil { return try board.ethernet.readByte(at: address, savedNibble: board.dma.ethernetSavedNibble) }
+        if Ethernet.register(address, turbo: board.turbo) != nil {
+            do {
+                return try board.ethernet.readByte(at: address, savedNibble: board.dma.ethernetSavedNibble)
+            } catch let error as MB8795Ethernet.Ethernet.BusError {
+                throw NeXTBusError(address: error.address, write: error.write)
+            }
+        }
         if (0x0201_A000..<0x0201_C000).contains(address) {
             let lane = Int(address & 3)
             if lane == 0 {
