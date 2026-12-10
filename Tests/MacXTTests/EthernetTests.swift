@@ -74,3 +74,79 @@ private func ethernetROM() -> Data {
     for _ in 0..<5_000 { try bus.tick() }
     #expect(try bus.readByte(at: 0x0200_6000) & 0x02 != 0)  // 16 collisions
 }
+
+@Test(arguments: MachineType.allCases)
+func ethernetResetDiscardsPendingLoopback(board: MachineType) throws {
+    var ethernet = Ethernet()
+    ethernet.turbo = board.isTurbo
+    var dma = DMAController()
+    dma.turbo = board.isTurbo
+    var interrupts: UInt32 = 0
+    var ram = [UInt8](repeating: 0xFF, count: 4096)
+    ethernet.writeByte(board.isTurbo ? 0x83 : 3, at: 0x0200_6005, interrupts: &interrupts)
+    ethernet.writeByte(board.isTurbo ? 0x82 : 0, at: 0x0200_6004, interrupts: &interrupts)
+    ethernet.writeByte(0, at: 0x0200_6006, interrupts: &interrupts)
+    try dma.writeLong(0x0400_0000, channel: 7, register: .current(0), interrupts: &interrupts)
+    try dma.writeLong(0x8400_0000 + (board.isTurbo ? 60 : 75), channel: 7, register: .current(1), interrupts: &interrupts)
+    try dma.writeLong(0x0001_0000, channel: 7, register: .csr, interrupts: &interrupts)
+    _ = try ethernet.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    ethernet.writeByte(0x80, at: 0x0200_6006, interrupts: &interrupts)
+    ethernet.writeByte(0, at: 0x0200_6006, interrupts: &interrupts)
+    try dma.writeLong(0x0400_0100, channel: 8, register: .current(0), interrupts: &interrupts)
+    try dma.writeLong(0x0400_0200, channel: 8, register: .current(1), interrupts: &interrupts)
+    try dma.writeLong(0x0001_0000, channel: 8, register: .csr, interrupts: &interrupts)
+    _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.readLong(channel: 8, register: .current(0)) == 0x0400_0100)
+    #expect(try ethernet.readByte(at: 0x0200_6002) & 0x80 == 0)
+}
+
+@Test(arguments: MachineType.allCases)
+func ethernetDMAFaultDoesNotConsumeQueuedDescriptor(board: MachineType) throws {
+    var dma = DMAController()
+    dma.turbo = board.isTurbo
+    var interrupts: UInt32 = 0
+    var ram = [UInt8](repeating: 0, count: 256)
+    for channel in [7, 8] {
+        try dma.writeLong(0x0500_0000, channel: channel, register: .current(0), interrupts: &interrupts)
+        try dma.writeLong(0x0500_0100, channel: channel, register: .current(1), interrupts: &interrupts)
+        try dma.writeLong(0x0400_0000, channel: channel, register: .current(2), interrupts: &interrupts)
+        try dma.writeLong(0x0400_0100, channel: channel, register: .current(3), interrupts: &interrupts)
+        try dma.writeLong(0x0003_0000, channel: channel, register: .csr, interrupts: &interrupts)
+        if channel == 7 {
+            var frame: [UInt8] = []
+            #expect(dma.ethernetTransmit(into: &frame, ram: ram, interrupts: &interrupts) == false)
+            #expect(frame.isEmpty)
+        } else {
+            var position = 0
+            try dma.ethernetReceive([UInt8](repeating: 0, count: 64), position: &position,
+                                   endOfChain: false, ram: &ram, interrupts: &interrupts)
+            #expect(position == 0)
+        }
+        #expect(dma.readLong(channel: channel, register: .current(0)) == 0x0500_0000)
+        #expect(dma.readLong(channel: channel, register: .csr) & 0x1B00_0000 == 0x1A00_0000)
+    }
+}
+
+@Test(arguments: MachineType.allCases)
+func ethernetPartialTransmitFaultDiscardsFrame(board: MachineType) throws {
+    var ethernet = Ethernet()
+    ethernet.turbo = board.isTurbo
+    var dma = DMAController()
+    dma.turbo = board.isTurbo
+    var interrupts: UInt32 = 0
+    var ram = [UInt8](repeating: 0xFF, count: 256)
+    ethernet.writeByte(board.isTurbo ? 0x83 : 3, at: 0x0200_6005, interrupts: &interrupts)
+    ethernet.writeByte(board.isTurbo ? 0x82 : 0, at: 0x0200_6004, interrupts: &interrupts)
+    ethernet.writeByte(0, at: 0x0200_6006, interrupts: &interrupts)
+    try dma.writeLong(0x0400_00C0, channel: 7, register: .current(0), interrupts: &interrupts)
+    try dma.writeLong(0x8400_0120, channel: 7, register: .current(1), interrupts: &interrupts)
+    try dma.writeLong(0x0001_0000, channel: 7, register: .csr, interrupts: &interrupts)
+    _ = try ethernet.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(try ethernet.readByte(at: 0x0200_6000) & 8 != 0)
+    try dma.writeLong(0x0400_0000, channel: 8, register: .current(0), interrupts: &interrupts)
+    try dma.writeLong(0x0400_0080, channel: 8, register: .current(1), interrupts: &interrupts)
+    try dma.writeLong(0x0001_0000, channel: 8, register: .csr, interrupts: &interrupts)
+    _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.readLong(channel: 8, register: .current(0)) == 0x0400_0000)
+    #expect(try ethernet.readByte(at: 0x0200_6002) & 0x80 == 0)
+}

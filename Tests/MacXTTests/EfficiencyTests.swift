@@ -21,7 +21,7 @@ import Testing
                         try dma.writeLong(chained ? 0x0003_0000 : 0x0001_0000, channel: 8,
                                           register: .csr, interrupts: &interrupts)
                         var expected = original, expectedNext = next, expectedPosition = initialPosition
-                        var fault = false
+                        var fault = next > limit
                         while expectedNext < limit && expectedPosition < packet.count {
                             let index = Int(expectedNext) - Int(base)
                             guard expected.indices.contains(index) else { fault = true; break }
@@ -29,17 +29,17 @@ import Testing
                             expectedPosition += 1
                             expectedNext += 1
                         }
-                        let savedLimit = expectedPosition == packet.count ? expectedNext : 0
-                        let nibble = turbo && expectedPosition == packet.count ? UInt8(expectedNext % 16) : 0
-                        if turbo && expectedPosition == packet.count && !chained {
+                        let finished = !fault && expectedPosition == packet.count
+                        let savedLimit = finished ? expectedNext : 0
+                        let nibble = turbo && finished ? UInt8(expectedNext % 16) : 0
+                        if turbo && finished && !chained {
                             expectedNext -= expectedNext % 16
                             if expectedNext < limit { expectedNext += 16 }
                         }
-                        // Exercise the receive end-of-chain marker as well as pointer chaining.
-                        if expectedPosition == packet.count { expectedNext |= 0x4000_0000 }
-                        if chained { expectedNext = base + 32 }
+                        if finished { expectedNext |= 0x4000_0000 }
+                        if chained && !fault { expectedNext = base + 32 }
                         let expectedCSR: UInt32 = 0x0800_0000 | (fault ? 0x1000_0000 : 0)
-                            | (chained && !fault ? 0x0100_0000 : 0)
+                            | (chained ? (fault ? 0x0200_0000 : 0x0100_0000) : 0)
                         var ram = original, position = initialPosition
                         try dma.ethernetReceive(packet, position: &position, endOfChain: true,
                                                 ram: &ram, interrupts: &interrupts)
@@ -62,18 +62,19 @@ import Testing
                         try dma.writeLong(chained ? 0x0003_0000 : 0x0001_0000, channel: 7,
                                           register: .csr, interrupts: &interrupts)
                         var expected = [UInt8](repeating: 0xA5, count: prefixCount)
-                        var expectedNext = next, fault = false
+                        var expectedNext = next, fault = next > limit
                         while expectedNext < limit && expected.count < 65_536 {
                             let index = Int(expectedNext) - Int(base)
                             guard original.indices.contains(index) else { fault = true; break }
                             expected.append(original[index])
                             expectedNext += 1
                         }
-                        if chained { expectedNext = base + 32 }
+                        fault = fault || expectedNext < limit
+                        if chained && !fault { expectedNext = base + 32 }
                         let expectedCSR: UInt32 = 0x0800_0000 | (fault ? 0x1000_0000 : 0)
-                            | (chained && !fault ? 0x0100_0000 : 0)
+                            | (chained ? (fault ? 0x0200_0000 : 0x0100_0000) : 0)
                         var actual = [UInt8](repeating: 0xA5, count: prefixCount)
-                        #expect(dma.ethernetTransmit(into: &actual, ram: original, interrupts: &interrupts) == true)
+                        #expect(dma.ethernetTransmit(into: &actual, ram: original, interrupts: &interrupts) == !fault)
                         #expect(actual == expected)
                         #expect(dma.readLong(channel: 7, register: .current(0)) == expectedNext)
                         #expect(dma.readLong(channel: 7, register: .csr) == expectedCSR)
