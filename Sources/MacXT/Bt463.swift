@@ -1,105 +1,87 @@
-/// Brooktree Bt463 RAMDAC host interface at $02018100–$02018103 on color boards: address
-/// low, address high, register data and palette data, with the chip's three-byte
-/// auto-increment. The four host registers and their order are what NeXTSTEP's driver
-/// writes and reads back here; Brooktree's own data sheet is not held by this project, so
-/// the palette's internal behaviour is modelled only as far as the guest exercises it. The
-/// board draws colour pixels
-/// straight from video memory, so nothing stored here changes
-/// the picture.
+/// Brooktree Bt463 MPU interface, 1991 Product Databook pp. 4-281–4-282,
+/// Table 2. The board maps C1:C0 to the low two bits of $02018100–$02018103.
+/// Palette, cursor and window accesses take three bytes; control accesses take one.
+/// Video still comes directly from board memory; these registers do not render it.
 struct Bt463 {
     private var address = 0
-    private var index = 0
-    private var windowTypeLatch: UInt32 = 0
-    private var windowTypes = [UInt32](repeating: 0, count: 16)
-    private var cursorColors = [UInt8](repeating: 0, count: 12)
-    private var registers = [UInt8](repeating: 0, count: 0x30)
-    private var palette = [UInt8](repeating: 0, count: 0x630)
+    private var component = 0
+    private var windowLatch: UInt32 = 0
+    // Register addresses index their stored words directly. Undefined locations are
+    // never accessed; zero initialization is emulator policy, not a power-on value.
+    private var words = [UInt32](repeating: 0, count: 0x310)
+    private var palette = [UInt8](repeating: 0, count: 528 * 3)
 
-    /// Steps through the three bytes of one entry, then to the next address.
-    private mutating func advance() {
-        index += 1
-        if index > 2 { advanceRegister() }
+    private var registerWidth: Int {
+        switch address {
+        case 0x100...0x101, 0x20E...0x20F, 0x300...0x30F: 3
+        case 0x200...0x203, 0x205...0x20D, 0x220: 1
+        default: 0
+        }
     }
 
-    private mutating func advanceRegister() {
-        index = 0
-        address = (address + 1) & 0x0FFF
+    private mutating func finish(width: Int) {
+        component += 1
+        if component >= width {
+            component = 0
+            address = (address + 1) & 0xFFF
+        }
+    }
+
+    // Both directions share the address decoder and sequencing. Invalid register
+    // reads return zero and hold the address, an explicit compatibility policy.
+    private mutating func transfer(_ value: UInt8?, palettePort: Bool) -> UInt8 {
+        if palettePort {
+            defer { finish(width: 3) }
+            guard address < 528 else { return 0 }
+            let offset = address * 3 + component
+            if let value { palette[offset] = value }
+            return palette[offset]
+        }
+        let width = registerWidth
+        guard width != 0 else { return 0 }
+        defer { finish(width: width) }
+        if address == 0x200 { return 0x2A }
+        if address == 0x220 { return 0x0A }
+        let shift = component * 8
+        if (0x300...0x30F).contains(address) {
+            // Latch on the first read; commit only on the third write. Increment on
+            // the third cycle follows the datasheet's Additional Information rule.
+            if let value {
+                if component == 0 { windowLatch = 0 }
+                windowLatch = (windowLatch & ~(0xFF << shift)) | UInt32(value) << shift
+                if component == 2 { words[address] = windowLatch }
+            } else if component == 0 {
+                windowLatch = words[address]
+            }
+            return UInt8(truncatingIfNeeded: windowLatch >> shift)
+        }
+        if let value {
+            let lane = width == 1 ? 0 : shift
+            words[address] = (words[address] & ~(0xFF << lane)) | UInt32(value) << lane
+        }
+        return UInt8(truncatingIfNeeded: words[address] >> (width == 1 ? 0 : shift))
     }
 
     mutating func readByte(_ register: UInt32) -> UInt8 {
         switch register & 3 {
-        case 0:
-            index = 0
-            return UInt8(address & 0xFF)
-        case 1:
-            index = 0
-            return UInt8(address >> 8 & 0x0F)
-        case 2:
-            let low = address & 0xFF
-            switch address & 0x0F00 {
-            case 0x0100: // cursor colors
-                guard low < 2 else { return 0 }
-                defer { advance() }
-                return cursorColors[(low & 1) * 3 + index]
-            case 0x0200: // control registers
-                if low == 0x20 { advanceRegister(); return 0x0A } // revision
-                guard low < 0x10 else { return 0 }
-                if low == 0 { advanceRegister(); return 0x2A } // ID
-                if low >= 0x0E { // input and output signature
-                    defer { advance() }
-                    return registers[low * 3 + index]
-                }
-                defer { advanceRegister() }
-                return registers[low * 3]
-            case 0x0300: // window type table, one 24-bit entry low byte first
-                guard low < 0x10 else { return 0 }
-                defer { advance() }
-                if index == 0 { windowTypeLatch = windowTypes[low] }
-                return UInt8(truncatingIfNeeded: windowTypeLatch >> (8 * UInt32(index)))
-            default: return 0
-            }
+        case 0, 1:
+            component = 0
+            return UInt8(truncatingIfNeeded: address >> ((register & 1) * 8))
         default:
-            defer { advance() }
-            return address < 0x210 ? palette[address * 3 + index] : 0
+            return transfer(nil, palettePort: register & 3 == 3)
         }
     }
 
     mutating func writeByte(_ value: UInt8, register: UInt32) {
         switch register & 3 {
         case 0:
-            address = address & 0x0F00 | Int(value)
-            index = 0
+            address = (address & 0xF00) | Int(value)
+            component = 0
         case 1:
-            address = address & 0x00FF | Int(value & 0x0F) << 8
-            index = 0
-        case 2:
-            let low = address & 0xFF
-            switch address & 0x0F00 {
-            case 0x0100:
-                guard low < 4 else { return }
-                cursorColors[(low & 3) * 3 + index] = value
-                advance()
-            case 0x0200:
-                guard low < 0x10 else { return }
-                if low == 0 { advanceRegister(); return } // ID is read only
-                if low >= 0x0E {
-                    registers[low * 3 + index] = value
-                    advance()
-                } else {
-                    registers[low * 3] = value
-                    advanceRegister()
-                }
-            case 0x0300:
-                guard low < 0x10 else { return }
-                if index == 0 { windowTypeLatch = 0 }
-                windowTypeLatch |= UInt32(value) << (8 * UInt32(index))
-                if index == 2 { windowTypes[low] = windowTypeLatch }
-                advance()
-            default: break
-            }
+            address = (address & 0x0FF) | (Int(value & 0x0F) << 8)
+            component = 0
         default:
-            if address < 0x210 { palette[address * 3 + index] = value }
-            advance()
+            _ = transfer(value, palettePort: register & 3 == 3)
         }
     }
 }
