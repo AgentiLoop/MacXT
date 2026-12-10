@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Testing
 import WebKit
-@testable import MacXT
+@testable import GuestBrowserHost
 
 @MainActor @Test func webFontsSwitchAndRestoreWithoutChangingPageContent() async throws {
     guard !NSScreen.screens.isEmpty else { return }
