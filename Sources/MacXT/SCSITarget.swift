@@ -126,10 +126,12 @@ struct SCSITarget {
     /// read of NeXTSTEP's driver for the board then has that size in it
     /// (`DimensionBoard.describingScreen(_:inDriver:)`). The image is not changed.
     var dimensionScreen: ScreenSize?
+    var transformRead: ((inout Data) -> Void)?
 
     private mutating func read(_ range: Range<Int>) -> Data? {
         guard var data = stored(range) else { return nil }
         if let dimensionScreen { DimensionBoard.describingScreen(dimensionScreen, inDriver: &data) }
+        transformRead?(&data)
         guard let clockTime else { return data }
         if rootSuperblock == nil { rootSuperblock = .some(labelledRootSuperblock()) }
         guard let start = rootSuperblock ?? nil, range.lowerBound <= start,
