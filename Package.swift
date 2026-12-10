@@ -11,7 +11,8 @@ let package = Package(
         .package(path: "../DSP"),
         .package(path: "Packages/MC68HC68T1"),
         .package(path: "Packages/EmulatorMedia"),
-        .package(path: "Packages/Intel82077")
+        .package(path: "Packages/Intel82077"),
+        .package(path: "Packages/SCSITargetKit")
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
@@ -21,7 +22,8 @@ let package = Package(
             .product(name: "MC68HC68T1", package: "MC68HC68T1"),
             .product(name: "EmulatorMedia", package: "EmulatorMedia"),
             .product(name: "EmulatorMediaHost", package: "EmulatorMedia"),
-            .product(name: "Intel82077", package: "Intel82077")
+            .product(name: "Intel82077", package: "Intel82077"),
+            .product(name: "SCSITargetKit", package: "SCSITargetKit")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
