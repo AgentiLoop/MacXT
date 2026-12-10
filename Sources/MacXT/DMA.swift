@@ -162,91 +162,88 @@ struct DMAController {
         return ram.indices.contains(index) ? index : nil
     }
 
-    /// COMPLETE, then chain to start/stop or disable.
-    private mutating func ethernetInterrupt(_ channel: Int, interrupts: inout UInt32) {
-        channels[channel].csr |= Self.complete
-        if channels[channel].csr & Self.singleUpdate != 0 {
-            channels[channel].current[0] = channels[channel].current[2]
-            channels[channel].current[1] = channels[channel].current[3]
-            if turbo { channels[channel].saved[0] = channels[channel].current[0] }
-            channels[channel].csr &= ~Self.singleUpdate
+    /// Finish one descriptor. Faults stop at the failing address without consuming
+    /// the queued descriptor; successful completion may advance to start/stop.
+    private mutating func finishEthernet(_ index: Int, fault: Bool, interrupts: inout UInt32) {
+        var channel = channels[index]
+        channel.csr |= Self.complete
+        if fault {
+            channel.csr = (channel.csr | Self.busException) & ~Self.enable
+        } else if channel.csr & Self.singleUpdate == 0 {
+            channel.csr &= ~Self.enable
         } else {
-            channels[channel].csr &= ~Self.enable
+            channel.current.replaceSubrange(0...1, with: channel.current[2...3])
+            channel.csr &= ~Self.singleUpdate
+            // Retained Turbo compatibility convention, not specified by nextdmareg.h.
+            if turbo { channel.saved[0] = channel.current[0] }
         }
-        interrupts |= Self.layout[channel].interrupt
+        channels[index] = channel
+        interrupts |= Self.layout[index].interrupt
     }
 
-    /// Turbo boards: the last received frame's end modulo 16 (Ethernet register 7), and
-    /// the receive channel's saved limit, which they read at $02004050 — the saved-limit
-    /// slot of the receive channel, `DD_SAVED_LIMIT` of `nextdmareg.h` at $02004000 +
-    /// $150 − $110, which is NetBSD's address; what the turbo boards keep there is theirs.
     private(set) var ethernetSavedNibble: UInt8 = 0
-    /// Set when the guest writes the CSR of an Ethernet channel: there may be a buffer
-    /// to fill or a frame to send. Cleared by whoever acts on it.
     var ethernetStarted = false
-    /// The receive channel is enabled and has the buffer after the current one too.
     var ethernetReceiveArmed: Bool {
         channels[Self.ethernetReceive].csr & (Self.enable | Self.singleUpdate) == Self.enable | Self.singleUpdate
     }
     var ethernetSavedLimit: UInt32 { channels[Self.ethernetReceive].saved[1] }
 
-    /// Appends next..limit (without its flag bits) to `buffer`,
-    /// up to 64 KiB. Nil when the channel is disabled; true when the limit carried EOP.
+    /// One bounded descriptor read. Pointer layout and completion flags follow
+    /// NetBSD sys/arch/next68k/dev/nextdmareg.h; the 64 KiB cap is emulator policy.
     mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool? {
-        let channel = Self.ethernetTransmit
-        guard channels[channel].csr & Self.enable != 0 else { return nil }
-        if buffer.isEmpty { channels[channel].saved[0] = channels[channel].current[0] }
-        let limit = channels[channel].current[1] & ~(Self.endOfPacket | Self.beginningOfPacket)
-        while channels[channel].current[0] < limit && buffer.count < 0x1_0000 {
-            guard let index = Self.ramIndex(channels[channel].current[0], ram: ram) else {
-                channels[channel].csr = (channels[channel].csr & ~Self.enable) | Self.complete | Self.busException
-                break
-            }
-            let count = min(Int(limit - channels[channel].current[0]), ram.count - index, 0x1_0000 - buffer.count)
-            buffer.append(contentsOf: ram[index..<index + count])
-            channels[channel].current[0] += UInt32(count)
-        }
-        let packetDone = channels[channel].current[1] & Self.endOfPacket != 0
-        ethernetInterrupt(channel, interrupts: &interrupts)
-        return packetDone
+        let index = Self.ethernetTransmit
+        let descriptor = channels[index]
+        guard descriptor.csr & Self.enable != 0 else { return nil }
+        let address = descriptor.current[0]
+        let limit = descriptor.current[1] & ~(Self.endOfPacket | Self.beginningOfPacket)
+        if buffer.isEmpty { channels[index].saved[0] = address }
+        let requested = limit >= address ? Int(limit - address) : 0
+        let start = Self.ramIndex(address, ram: ram)
+        let available = start.map { ram.count - $0 } ?? 0
+        let count = min(requested, available, max(0, 0x1_0000 - buffer.count))
+        if let start, count > 0 { buffer.append(contentsOf: ram[start..<start + count]) }
+        channels[index].current[0] = address + UInt32(count)
+        let fault = limit < address || count != requested
+        finishEthernet(index, fault: fault, interrupts: &interrupts)
+        return !fault && descriptor.current[1] & Self.endOfPacket != 0
     }
 
-    /// Stores `packet[position...]` from next up to limit and
-    /// advances `position`. Returns without effect when the channel is disabled.
+    /// One bounded descriptor write; saved-limit records the exact packet endpoint.
+    /// Turbo rounding and the chained-packet flag remain explicit compatibility
+    /// policy: no independently verified hardware description covers those details.
     mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool,
                                   ram: inout [UInt8], interrupts: inout UInt32) throws {
-        let channel = Self.ethernetReceive
-        guard channels[channel].csr & Self.enable != 0 else { return }
-        if channels[channel].current[0] % 16 != 0 || channels[channel].current[1] % 16 != 0 {
-            throw Unsupported.unalignedEthernetReceive // No documented behaviour to follow.
+        let index = Self.ethernetReceive
+        let descriptor = channels[index]
+        guard descriptor.csr & Self.enable != 0 else { return }
+        let address = descriptor.current[0], limit = descriptor.current[1]
+        guard address & 15 == 0, limit & 15 == 0 else { throw Unsupported.unalignedEthernetReceive }
+        if position == 0 { channels[index].saved[0] = address }
+        let requested = limit >= address ? min(Int(limit - address), packet.count - position) : 0
+        let start = Self.ramIndex(address, ram: ram)
+        let count = min(requested, start.map { ram.count - $0 } ?? 0)
+        if let start, count > 0 {
+            ram.replaceSubrange(start..<start + count, with: packet[position..<position + count])
         }
-        if position == 0 { channels[channel].saved[0] = channels[channel].current[0] }
-        while channels[channel].current[0] < channels[channel].current[1] && position < packet.count {
-            guard let index = Self.ramIndex(channels[channel].current[0], ram: ram) else {
-                channels[channel].csr = (channels[channel].csr & ~Self.enable) | Self.complete | Self.busException
-                break
-            }
-            let count = min(Int(channels[channel].current[1] - channels[channel].current[0]),
-                            ram.count - index, packet.count - position)
-            ram.replaceSubrange(index..<index + count, with: packet[position..<position + count])
-            position += count
-            channels[channel].current[0] += UInt32(count)
-        }
-        if position == packet.count {
-            channels[channel].saved[1] = channels[channel].current[0]
+        position += count
+        let endpoint = address + UInt32(count)
+        channels[index].current[0] = endpoint
+        let fault = limit < address || count != requested
+        if !fault && position == packet.count {
+            channels[index].saved[1] = endpoint
             if turbo {
-                // The next pointer moves on to the next 16-byte boundary unless chaining.
-                let nibble = channels[channel].current[0] % 16
-                ethernetSavedNibble = UInt8(nibble)
-                if channels[channel].csr & Self.singleUpdate == 0 {
-                    channels[channel].current[0] -= nibble
-                    if channels[channel].current[0] < channels[channel].current[1] { channels[channel].current[0] += 16 }
+                ethernetSavedNibble = UInt8(endpoint & 15)
+                if descriptor.csr & Self.singleUpdate == 0 {
+                    // Includes the historical extra burst on an aligned endpoint
+                    // below limit. Keep until hardware evidence resolves it.
+                    channels[index].current[0] = min(limit, (endpoint & ~15) + 16)
                 }
             }
-            if endOfChain { channels[channel].current[0] |= Self.beginningOfPacket }
+            if endOfChain { channels[index].current[0] |= Self.beginningOfPacket }
         }
-        ethernetInterrupt(channel, interrupts: &interrupts)
+        finishEthernet(index, fault: fault, interrupts: &interrupts)
     }
+
 
     private mutating func limitInterrupt(_ channel: Int, interrupts: inout UInt32) {
         channels[channel].limitInterrupt(interrupt: Self.layout[channel].interrupt, interrupts: &interrupts)
