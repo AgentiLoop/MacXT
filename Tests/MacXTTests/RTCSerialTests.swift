@@ -87,6 +87,55 @@ private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     #expect(throws: RTCSerial.Unsupported.powerDown) { try rtcByte(0x40, rtc: &rtc) }
 }
 
+// Motorola MC68HC68T1/D, Table 1: explicit valid hour encodings, including noon/midnight.
+@Test func rtcEveryHourEncodingAndWrite() throws {
+    let twelve: [UInt8] = [0x92, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x90, 0x91,
+                           0xB2, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xB0, 0xB1]
+    let twentyFour: [UInt8] = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x10, 0x11,
+                               0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20, 0x21, 0x22, 0x23]
+    for encodings in [twelve, twentyFour] {
+        for hour in 0..<24 {
+            var rtc = RTCSerial()
+            rtc.seconds = 0
+            rtc.reset()
+            _ = try rtcByte(0xB1, rtc: &rtc)
+            _ = try rtcByte(0, rtc: &rtc) // Stop while loading a complete date.
+            rtc.resetInterface()
+            _ = try rtcByte(0xA0, rtc: &rtc)
+            for byte: UInt8 in [0, 0, encodings[hour], 5, 1, 1, 0x70] {
+                _ = try rtcByte(byte, rtc: &rtc)
+            }
+            rtc.resetInterface()
+            _ = try rtcByte(0xB1, rtc: &rtc)
+            _ = try rtcByte(0x80, rtc: &rtc)
+            for elapsed in 0...24 {
+                rtc.seconds = elapsed * 3600
+                rtc.resetInterface()
+                rtc.startInterface()
+                _ = try rtcByte(0x22, rtc: &rtc)
+                #expect(try rtcByte(0, rtc: &rtc) == encodings[(hour + elapsed) % 24])
+                _ = try rtcByte(0, rtc: &rtc) // Day of week.
+                #expect(try rtcByte(0, rtc: &rtc) == UInt8(1 + (hour + elapsed) / 24))
+            }
+        }
+    }
+}
+
+@Test func rtcClockBurstWriteKeepsDirectionAcrossWrap() throws {
+    var rtc = RTCSerial()
+    rtc.seconds = 0
+    rtc.reset()
+    _ = try rtcByte(0xB1, rtc: &rtc)
+    _ = try rtcByte(0, rtc: &rtc) // Stop clock.
+    _ = try rtcByte(0, rtc: &rtc) // Interrupt control, then wrap to seconds.
+    _ = try rtcByte(0x42, rtc: &rtc)
+    _ = try rtcByte(0x17, rtc: &rtc)
+    rtc.resetInterface()
+    _ = try rtcByte(0x20, rtc: &rtc)
+    #expect(try rtcByte(0, rtc: &rtc) == 0x42)
+    #expect(try rtcByte(0, rtc: &rtc) == 0x17)
+}
+
 @Test(arguments: [1969, 1970, 2038, 2060, 2999, 3000, 3001])
 func rtcResetPreservesYear(year: Int) throws {
     var calendar = Calendar(identifier: .gregorian)
