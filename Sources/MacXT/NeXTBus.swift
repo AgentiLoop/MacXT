@@ -134,11 +134,7 @@ struct NeXTBus: M68KBus {
         Self.instructions(forMicroseconds: microseconds, speed: speed, turbo: turbo)
     }
 
-    private var clocks = 0
-    private var scsiClocks = 0
-    private var ethernetDue = 0
-    private var opticalDue = 0
-    private var microsecondDue = 0
+    private var timing: BusTiming
 
     /// The instructions that span `microseconds` of device time, rounded up.
     static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal, turbo: Bool = false) -> Int {
@@ -146,83 +142,9 @@ struct NeXTBus: M68KBus {
         return (microseconds * (turbo ? 33 : 25) + clocks - 1) / clocks
     }
 
-    /// Advances device time by one instruction and runs device events that fall due.
-    mutating func tick() throws {
-        // One 16-byte burst a tick at most, at a rate counted in device clocks — one
-        // burst every four, which is one an instruction at 1x — so that the Super
-        // Charger changes the processor's speed and not the disk's.
-        //
-        // Two bursts served inside one tick, with no instruction of the guest's between
-        // them, stop NeXTSTEP 3.3's driver dead. Measured on a NeXTcube Turbo with the
-        // Rev 3.3 v74 ROM: a burst every two clocks at 1x, which is two a tick, logs
-        // "sd0 (0,0): scsi_timer: timeout op:0x28" on the first large read of the boot,
-        // retries and never reaches the Workspace, while those very same 16.5 bursts a
-        // microsecond at Super Charger 2x — one a tick, an instruction being two clocks
-        // there — boot to the File Viewer in the usual 60 device seconds. The rate is
-        // not what the driver minds; being served twice without running in between is.
-        // A burst every clock (four a tick) happens to boot as well, so the fault is not
-        // simply "more than one": it is not understood, and this keeps the machine on
-        // the side of it that every measurement so far has found sound.
-        //
-        // The controller is left alone entirely while it has nothing in hand: this runs
-        // on every instruction, and a machine not using its disk was paying for it.
-        if !board.scsiQuiet {
-            scsiClocks += speed.deviceClocksPerInstruction
-            if scsiClocks >= Self.clocksPerInstruction {
-                scsiClocks -= Self.clocksPerInstruction
-                try board.scsiIO(ram: &ram)
-                if board.scsiQuiet { scsiClocks = 0 }
-            }
-        }
-        clocks += speed.deviceClocksPerInstruction
-        while clocks >= microsecondDue {
-            microsecondDue += baseCPUFrequencyMHz
-            board.advanceMicrosecond()
-            if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
-            if board.dspActive { board.dspMicrosecond(ram: &ram) }
-            if board.sccDMAActive { board.sccMicrosecond(ram: ram) }
-            if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
-        }
-        if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
-            opticalDue = clocks + (OpticalController.eccStepClocks * baseCPUFrequencyMHz + Self.clocksPerMicrosecond - 1) / Self.clocksPerMicrosecond
-        }
-        if let soon = board.ethernetPassWanted() { ethernetDue = min(ethernetDue, clocks + soon * baseCPUFrequencyMHz) }
-        guard clocks >= ethernetDue else { return }
-        ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * baseCPUFrequencyMHz
-    }
-
-    /// How many of the coming `tick` calls do nothing but count time: all those before
-    /// the next device event. None while the SCSI controller transfers data, which it
-    /// does a burst per instruction.
-    var quietInstructions: Int {
-        guard board.scsiQuiet else { return 0 }
-        var due = min(ethernetDue, microsecondDue + (board.quietMicroseconds - 1) * baseCPUFrequencyMHz)
-        if board.opticalECCPending { due = min(due, opticalDue) }
-        // The first tick to reach `due` runs the event.
-        let perInstruction = speed.deviceClocksPerInstruction
-        return max(1, (due - clocks + perInstruction - 1) / perInstruction) - 1
-    }
-
-    /// Advances device time by `count` instructions, exactly as that many `tick` calls.
-    mutating func advance(instructions count: Int) throws {
-        var left = count
-        while left > 0 {
-            let quiet = min(left, quietInstructions)
-            if quiet > 0 {
-                clocks += quiet * speed.deviceClocksPerInstruction
-                if clocks >= microsecondDue {
-                    let crossed = (clocks - microsecondDue) / baseCPUFrequencyMHz + 1
-                    microsecondDue += crossed * baseCPUFrequencyMHz
-                    board.pass(quietMicroseconds: crossed)
-                }
-                left -= quiet
-            }
-            if left > 0 {
-                try tick()
-                left -= 1
-            }
-        }
-    }
+    mutating func tick() throws { try timing.tick(board: &board, ram: &ram) }
+    var quietInstructions: Int { timing.quietInstructions(board: board) }
+    mutating func advance(instructions count: Int) throws { try timing.advance(instructions: count, board: &board, ram: &ram) }
 
     /// Advances device time for a batch of `count` instructions the CPU has run. A RESET
     /// instruction ends a batch: the devices are reset at its place, before its own tick.
@@ -243,6 +165,7 @@ struct NeXTBus: M68KBus {
          dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
         let turbo = requested || machine.isTurbo
         self.speed = speed
+        timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
         guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
         guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
         var scsiTargets = scsiTargets
@@ -279,47 +202,12 @@ struct NeXTBus: M68KBus {
         mirrorsDeviceSpace = model == .m68040
     }
 
-    /// The window this emulator does not decode and the guest touches anyway:
-    /// $0220_0000, which the ROM reads as a probe, and $0221_0000–3, which NeXTSTEP
-    /// writes once the Workspace is up. Reads give zero and writes are dropped.
-    ///
-    /// Every 68040 board does it, not only the turbo ones — a NeXTcube, a cube with a
-    /// NeXTdimension and a turbo cube all reach $0221_0000 with the same disk — so this
-    /// follows the mirror, which is what tells a 68040 from the 68030 board.
-    ///
-    /// This is a stopgap, and deliberately a narrow one. Folding the window down to the
-    /// device bank — as the 68040 boards' BMAP mirror at $0210_0000 is folded — was
-    /// tried both for the whole window and for the four bytes alone, on the theory that
-    /// they are `NEXT_P_BRIGHTNESS` reached with a BMAP base of $0020_0000. Both stop
-    /// the kernel at 233M instructions with a translation fault, where leaving the
-    /// accesses alone boots to the Workspace. Whatever is there, it is not the
-    /// brightness register, and halting the machine over it helps nobody.
     private func undecodedDeviceWindow(_ address: UInt32) -> Bool {
-        mirrorsDeviceSpace && (0x0220_0000..<0x0222_0000).contains(address)
+        BusMemory.undecodedDeviceWindow(address, mirrorsDeviceSpace: mirrorsDeviceSpace)
     }
 
-    /// The device-bank address a mirrored access reaches; other addresses are unchanged.
-    ///
-    /// NetBSD's `next68k/include/cpu.h` writes the registers behind the BMAP chip as
-    /// `NEXT_SLOT_ID_BMAP + $0200_6000` upwards — Ethernet, the DSP, the disk, SCSI, the
-    /// floppy, the timer, the SCC, the event counter, the brightness at $0201_0000 and
-    /// the memory timings — and gives that base as $0010_0000 on the 68040 boards. The
-    /// registers that are not behind the BMAP, the DMA channels at $0200_00xx among
-    /// them, keep their own addresses.
-    ///
-    /// Turbo boards touch $0220_0000 and $0221_0000–3, which this emulator does not
-    /// decode. Folding them down to the device bank was tried twice — the whole window,
-    /// and just the four bytes that look like `NEXT_P_BRIGHTNESS` with a BMAP base of
-    /// $0020_0000 — and both stop the kernel at 233M instructions with a translation
-    /// fault, where leaving them alone boots to the Workspace. So whatever lives there
-    /// is not the brightness register, and `undecodedDeviceWindow` below swallows the
-    /// accesses rather than guessing: a halt there stops a machine that otherwise runs.
     private func deviceAddress(_ address: UInt32) -> UInt32 {
-        if mirrorsDeviceSpace, (0x0210_0000..<0x0212_0000).contains(address) {
-            return address - 0x0010_0000
-        }
-
-        return address
+        BusMemory.deviceAddress(address, mirrorsDeviceSpace: mirrorsDeviceSpace)
     }
 
     /// A host key press or release; see `KMS.key`.
@@ -394,59 +282,17 @@ struct NeXTBus: M68KBus {
         nbicInterruptMask = 0
     }
 
-    /// NextBus slot ($Fsxxxxxx) and board ($s0000000, s = 2–7) spaces: nil when
-    /// `address` is outside them.
-    private func nextBusRegister(at address: UInt32) -> Int?? {
-        guard address >= 0xF000_0000 || (0x2000_0000..<0x8000_0000).contains(address) else { return nil }
-        guard address >> 24 == 0xF0, address & 0x00FF_FFFF >= 0x00FF_FFE8 else { return .some(nil) }
-        return .some(Int(address & 0x1F))
-    }
+    private func nextBusRegister(at address: UInt32) -> Int?? { BusMemory.nextBusRegister(at: address) }
 
-    // Non-turbo monochrome MWF apertures. Decode only
-    // the mapped VRAM span, not the holes between its four 16-MiB-spaced aliases.
     private func writeFunction(at address: UInt32) -> (target: UInt32, function: UInt32)? {
-        if (0x1000_0000..<0x2000_0000).contains(address) {
-            return (Self.ramBase | (address & 0x03FF_FFFF), (address >> 26) & 3)
-        }
-        if (0x0C00_0000..<0x1000_0000).contains(address), address & 0x00FF_FFFF < UInt32(video.count) {
-            return (Self.videoBase | (address & videoMask), (address >> 24) & 3)
-        }
-        return nil
-    }
-
-    // Arithmetic form of the MWF 4x4 pixel truth tables.
-    // Each two-bit lane is combined separately; no carry crosses pixel boundaries.
-    private static let writeFunctionNibbles: [UInt8] = (0..<1024).map { index in
-        let function = index >> 8
-        let old = UInt8((index >> 4) & 15), new = UInt8(index & 15)
-        var result: UInt8 = 0
-        for shift in stride(from: 0, to: 4, by: 2) {
-            let a = (old >> shift) & 3
-            let b = (new >> shift) & 3
-            let pixel: UInt8
-            switch function {
-            case 0: pixel = (a * b + 1) / 3
-            case 1: pixel = min(3, a + b)
-            case 2: pixel = (a * (3 - b) + 1) / 3
-            default: pixel = 3 - ((3 - a) * (3 - b) + 1) / 3
-            }
-            result |= pixel << shift
-        }
-        return result
+        BusMemory.writeFunction(at: address, videoCount: video.count, videoMask: videoMask)
     }
 
     private func combinedByte(old: UInt8, new: UInt8, function: UInt32) -> UInt8 {
-        let base = Int(function) << 8
-        return Self.writeFunctionNibbles[base | Int(old & 15) << 4 | Int(new & 15)]
-            | Self.writeFunctionNibbles[base | Int(old >> 4) << 4 | Int(new >> 4)] << 4
+        BusMemory.combinedByte(old: old, new: new, function: function)
     }
 
-    /// True where this machine maps nothing, which is a bus error: a station has only its
-    /// device bank outside memory, a turbo cube that and NextBus.
-    private func absent(_ device: UInt32) -> Bool {
-        guard color || turbo, !(0x0200_0000..<0x0202_0000).contains(device) else { return false }
-        return color || nextBusRegister(at: device) == nil
-    }
+    private func absent(_ device: UInt32) -> Bool { BusMemory.absent(device, color: color, turbo: turbo) }
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         if address < 0x0002_0000 { return rom[Int(address)] }
@@ -647,44 +493,8 @@ struct NeXTBus: M68KBus {
     /// The RGBA picture of this machine's video memory.
     func rgbaFrame() -> [UInt8] { Self.rgba(video: video, color: color, turbo: turbo, screen: screen) }
 
-    /// The RGBA picture of a copy of video memory. Monochrome: four pixels per byte, most
-    /// significant pixel first; zero is white. Color: one big-endian 16-bit word per
-    /// pixel, four bits each of red, green and blue from the top and four unused bits.
-    /// A row holds 1152 pixels, or just the 1120 shown on a turbo board, or the width of
-    /// another screen size.
     static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
                      screen: ScreenSize = .standard) -> [UInt8] {
-        let rowPixels = screen == .standard && !turbo ? colorVideoStride : screen.width
-        let videoWidth = screen.width, videoHeight = screen.height
-        var pixels = [UInt8](repeating: 255, count: videoWidth * videoHeight * 4)
-        pixels.withUnsafeMutableBufferPointer { output in
-            video.withUnsafeBufferPointer { source in
-                for y in 0..<videoHeight where color {
-                    var offset = y * videoWidth * 4
-                    var word = y * rowPixels * 2
-                    for _ in 0..<videoWidth {
-                        output[offset] = (source[word] >> 4) * 17
-                        output[offset + 1] = (source[word] & 0x0F) * 17
-                        output[offset + 2] = (source[word + 1] >> 4) * 17
-                        offset += 4
-                        word += 2
-                    }
-                }
-                for y in 0..<videoHeight where !color {
-                    var offset = y * videoWidth * 4
-                    for column in 0..<videoWidth / 4 {
-                        let packed = source[y * rowPixels / 4 + column]
-                        for pixel in 0..<4 {
-                            let shade = 255 - ((packed >> UInt8(6 - pixel * 2)) & 3) * 85
-                            output[offset] = shade
-                            output[offset + 1] = shade
-                            output[offset + 2] = shade
-                            offset += 4
-                        }
-                    }
-                }
-            }
-        }
-        return pixels
+        BusMemory.rgba(video: video, color: color, turbo: turbo, screen: screen)
     }
 }
