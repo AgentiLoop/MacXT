@@ -283,9 +283,9 @@ struct KMS {
                 for channel in 0..<2 {
                     var sample = copy == 1 && zeroFills ? 0 : Double(channel == 0 ? left : right)
                     if deemphasis {
-                        // First-order de-emphasis of pre-emphasized 44.1 kHz audio
-                        // (time constants 50 and 15 µs, the values the CD standard
-                        // specifies for pre-emphasized audio).
+                        // Legacy compatibility response. The hardware time constants
+                        // and an independent derivation of these coefficients have not
+                        // been established; do not treat this as a 50/15 µs model.
                         let output = sample * 0.45995451989513153057 + filterIn[channel] * -0.08782333709141937339
                             + filterOut[channel] * 0.62786881719628784282
                         filterIn[channel] = sample
