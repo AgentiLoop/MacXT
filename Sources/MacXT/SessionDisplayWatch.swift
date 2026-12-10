@@ -1,5 +1,13 @@
 import AppKit
 
+/// Machine > Show Display: which of the machine's screens the window shows, when it
+/// has a NeXTdimension board and so two of them. Automatic follows the one that
+/// was drawn on last: the boot console on the MegaPixel Display, then the board's.
+enum SessionScreen: String, CaseIterable, Identifiable {
+    case automatic = "Automatic", main = "MegaPixel Display", dimension = "NeXTdimension"
+    var id: String { rawValue }
+}
+
 @MainActor
 struct SessionDisplayWatch {
     // The watch of the picture (`watch`): the drawing steps counted at each of the last
