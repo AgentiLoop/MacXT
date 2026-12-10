@@ -1,0 +1,6 @@
+{
+  "Sources/MB8795Ethernet/Ethernet.swift": {
+    "source": "Sources/MacXT/Ethernet.swift",
+    "sha256": "52b731e09da60d7405bd5267df23dccaaeeddc329a671fe0a4dc55db8c8e9b4a"
+  }
+}
