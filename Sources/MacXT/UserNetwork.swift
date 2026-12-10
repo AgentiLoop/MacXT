@@ -365,37 +365,52 @@ final class UserNetwork: NetworkAttachment, @unchecked Sendable {
         }
     }
 
-    // BOOTP, in the form the request has: NeXT's own vendor area, DHCP's, or neither.
+    // RFC 951 packet fields; RFC 2132 option encoding. Addresses and the NeXT
+    // vendor reply are retained guest-compatibility policy, not protocol mandates.
     private func bootp(_ request: [UInt8]) {
-        guard request.count >= 236, request[0] == 1, request[1] == 1, request[2] == 6 else { return }
-        var reply = [UInt8](repeating: 0, count: 300)
-        reply[0] = 2; reply[1] = 1; reply[2] = 6
-        reply.replaceSubrange(4..<8, with: request[4..<8]) // transaction
-        reply.replaceSubrange(16..<20, with: Self.bytes(Self.guest))
-        reply.replaceSubrange(20..<24, with: Self.bytes(Self.gateway))
-        reply.replaceSubrange(24..<28, with: Self.bytes(Self.gateway))
-        reply.replaceSubrange(28..<44, with: request[28..<44]) // hardware address
-        reply.replaceSubrange(44..<44 + Self.gatewayName.utf8.count, with: Self.gatewayName.utf8)
-        reply.replaceSubrange(108..<236, with: request[108..<236]) // boot file, as asked
-        let vendor = request.count >= 240 ? Array(request[236..<240]) : []
-        if vendor == Array("NeXT".utf8) {
-            // Version 1, opcode 0: no question for the user.
-            reply.replaceSubrange(236..<241, with: Array("NeXT".utf8) + [1])
-        } else if vendor == [99, 130, 83, 99] {
-            // DHCP: an offer for a discover, an acknowledgement for a request.
-            var type: UInt8 = 0, index = 240
-            while index + 1 < request.count, request[index] != 255 {
-                if request[index] == 0 { index += 1; continue }
-                if request[index] == 53, index + 2 < request.count { type = request[index + 2] }
-                index += 2 + Int(request[index + 1])
+        guard request.count >= 236, request[0...2].elementsEqual([1, 1, 6]) else { return }
+        var vendor: [UInt8] = []
+        let cookie = Array(request.dropFirst(236).prefix(4))
+        if cookie == Array("NeXT".utf8) {
+            vendor = cookie + [1] // Version 1, opcode 0: no interactive question.
+        } else if cookie == [99, 130, 83, 99] {
+            var message: UInt8 = 0
+            var cursor = 240
+            while cursor < request.count {
+                let tag = request[cursor]
+                cursor += 1
+                if tag == 255 { break }
+                if tag == 0 { continue }
+                guard cursor < request.count else { return }
+                let count = Int(request[cursor])
+                cursor += 1
+                guard count <= request.count - cursor else { return }
+                if tag == 53 {
+                    guard count == 1 else { return }
+                    message = request[cursor]
+                }
+                cursor += count
             }
-            var options: [UInt8] = [99, 130, 83, 99]
-            if type == 1 || type == 3 { options += [53, 1, type == 1 ? 2 : 5] }
-            options += [54, 4] + Self.bytes(Self.gateway) + [1, 4] + Self.bytes(Self.mask)
-            options += [3, 4] + Self.bytes(Self.gateway) + [6, 4] + Self.bytes(Self.nameServer)
-            options += [51, 4] + Self.bytes(UInt32(86_400)) + [12, UInt8(Self.guestName.utf8.count)] + Self.guestName.utf8 + [255]
-            reply.replaceSubrange(236..<236 + options.count, with: options)
+            vendor = cookie
+            if message == 1 || message == 3 { vendor += [53, 1, message == 1 ? 2 : 5] }
+            let options: [(UInt8, [UInt8])] = [
+                (54, Self.bytes(Self.gateway)), (1, Self.bytes(Self.mask)),
+                (3, Self.bytes(Self.gateway)), (6, Self.bytes(Self.nameServer)),
+                (51, Self.bytes(UInt32(86_400))), (12, Array(Self.guestName.utf8))
+            ]
+            for (tag, bytes) in options { vendor += [tag, UInt8(bytes.count)] + bytes }
+            vendor.append(255)
         }
+        var reply = [UInt8](repeating: 0, count: max(300, 236 + vendor.count))
+        reply.replaceSubrange(0..<3, with: [2, 1, 6])
+        for field in [4..<8, 28..<44, 108..<236] {
+            reply.replaceSubrange(field, with: request[field])
+        }
+        for (offset, address) in [(16, Self.guest), (20, Self.gateway), (24, Self.gateway)] {
+            reply.replaceSubrange(offset..<offset + 4, with: Self.bytes(address))
+        }
+        reply.replaceSubrange(44..<44 + Self.gatewayName.utf8.count, with: Self.gatewayName.utf8)
+        reply.replaceSubrange(236..<236 + vendor.count, with: vendor)
         emitUDP(from: (Self.gateway, 67), to: (Self.guest, 68), reply)
         routeAnnouncementDue = .now()
     }
