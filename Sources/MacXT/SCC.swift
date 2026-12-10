@@ -181,7 +181,11 @@ struct SCC {
             switch value & 0xC0 {
             case 0x80: channelReset(0, interrupts: &interrupts)
             case 0x40: channelReset(1, interrupts: &interrupts)
-            case 0xC0: hardReset(interrupts: &interrupts)
+            case 0xC0:
+                hardReset(interrupts: &interrupts)
+                // Z8530 Technical Manual §7.1.10: software reset takes MIE,
+                // status-high and DLC from the command, unlike the reset pin.
+                write[0][9] = value & 0xDF
             default: break
             }
             checkInterrupt(&interrupts)
