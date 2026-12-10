@@ -64,34 +64,39 @@ struct SCC {
         }
     }
 
+    // Reset images from Zilog SCC/ESCC User's Manual, §2.3.7, Table 2-7.
+    // A mask selects the bits retained from the pre-reset register, not a sequence
+    // of commands written to the device. WR2 and the baud-rate constants survive.
+    private mutating func resetChannelState(_ channel: Int, hardware: Bool) {
+        let image: [(register: Int, retained: UInt8, value: UInt8)] = [
+            (0, 0, 0), (1, 0x24, 0), (3, 0xFE, 0), (4, 0xFB, 0x04),
+            (5, 0x61, 0), (10, hardware ? 0 : 0x60, 0),
+            (11, hardware ? 0 : 0xFF, hardware ? 0x08 : 0),
+            // The 1986 Z8530 Figure 3-8 specifies 0x20 for hardware reset;
+            // retain that NMOS behavior rather than the later table's 0x30.
+            (14, hardware ? 0xC0 : 0xC3, 0x20), (15, 0, 0xF8)
+        ]
+        for field in image {
+            write[channel][field.register] = write[channel][field.register] & field.retained | field.value
+        }
+        read[channel][0] = read[channel][0] & 0xB8 | 0x44
+        read[channel][1] = read[channel][1] & 0x01 | 0x06
+        read[channel][10] &= 0x40
+        // RR3 belongs to channel A and holds both channels' pending sources.
+        read[0][3] &= channel == 0 ? 0x07 : 0x38
+    }
+
     private mutating func channelReset(_ channel: Int, interrupts: inout UInt32) {
-        write[channel][0] = 0
-        write[channel][1] &= ~0xDB
-        write[channel][3] &= ~0x01
-        write[channel][4] |= 0x04
-        write[channel][5] &= ~0x9E
-        write[0][9] &= ~0x20
-        write[1][9] &= ~0x20
-        write[channel][10] &= ~0xCF
-        write[channel][14] = write[channel][14] & ~0x3C | 0x20
-        write[channel][15] = 0xF8
-        read[channel][0] = read[channel][0] & ~0xC7 | 0x44 // Tx empty, Tx underrun
-        read[channel][1] = 0x06
-        read[channel][3] = 0
-        read[channel][10] = 0
-        interrupts &= ~Self.interrupt
+        resetChannelState(channel, hardware: false)
+        write[0][9] &= 0xDF
+        checkInterrupt(&interrupts)
     }
 
     private mutating func hardReset(interrupts: inout UInt32) {
-        channelReset(0, interrupts: &interrupts)
-        channelReset(1, interrupts: &interrupts)
-        for channel in 0..<2 {
-            write[channel][9] = write[channel][9] & ~0xFC | 0xC0
-            write[channel][10] = 0
-            write[channel][11] = 0x08
-            write[channel][14] = write[channel][14] & ~0x3F | 0x20
-        }
-        interrupts &= ~Self.interrupt
+        for channel in 0..<2 { resetChannelState(channel, hardware: true) }
+        write[0][9] = write[0][9] & 0x03 | 0xC0
+        pointer = 0
+        checkInterrupt(&interrupts)
     }
 
     private mutating func receive(_ channel: Int, _ value: UInt8, interrupts: inout UInt32) {
