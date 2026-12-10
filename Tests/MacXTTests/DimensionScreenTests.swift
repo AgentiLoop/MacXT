@@ -168,15 +168,21 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     var plain = try SCSITarget(image: image, medium: .disk)
     #expect(read(&plain, block: 0, count: 8) == image)
     var disk = try SCSITarget(image: image, medium: .disk)
-    disk.dimensionScreen = .hd
+    disk.transformRead = { DimensionBoard.describingScreen(.hd, inDriver: &$0) }
     #expect(read(&disk, block: 0, count: 8) == expected && read(&disk, block: 3, count: 1) == expected[0x600..<0x800])
 
     let machine = try NeXTMachine(rom: hostROM(), model: .m68040, scsiTargets: [0: plain, 3: plain],
                                   dimensionROM: boardROM(), dimensionScreen: .hd)
-    #expect(machine.bus[scsiTarget: 0]?.dimensionScreen == .hd && machine.bus[scsiTarget: 3]?.dimensionScreen == .hd)
+    for id in [0, 3] {
+        var target = try #require(machine.bus[scsiTarget: id])
+        #expect(read(&target, block: 0, count: 8) == expected)
+        #expect(read(&target, block: 3, count: 1) == expected[0x600..<0x800])
+    }
     let standard = try NeXTMachine(rom: hostROM(), model: .m68040, scsiTargets: [0: plain], dimensionROM: boardROM())
-    #expect(standard.bus[scsiTarget: 0]?.dimensionScreen == nil)
+    var standardTarget = try #require(standard.bus[scsiTarget: 0])
+    #expect(read(&standardTarget, block: 0, count: 8) == image)
     // Without the board the size is nobody's.
     let alone = try NeXTMachine(rom: hostROM(), model: .m68040, scsiTargets: [0: plain], dimensionScreen: .hd)
-    #expect(alone.bus[scsiTarget: 0]?.dimensionScreen == nil && alone.bus.dimension == nil)
+    var aloneTarget = try #require(alone.bus[scsiTarget: 0])
+    #expect(read(&aloneTarget, block: 0, count: 8) == image && alone.bus.dimension == nil)
 }
