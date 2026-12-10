@@ -175,7 +175,13 @@ struct NeXTBus: M68KBus {
             // Scale the board's processor and its RAM/VRAM work, not its retrace clock.
             dimension?.instructionsPerMicrosecond *= speed.rawValue
             // The host's driver for the board is read from a disk.
-            if dimensionScreen != .standard { for id in scsiTargets.keys { scsiTargets[id]?.dimensionScreen = dimensionScreen } }
+            if dimensionScreen != .standard {
+                for id in scsiTargets.keys {
+                    scsiTargets[id]?.transformRead = { data in
+                        DimensionBoard.describingScreen(dimensionScreen, inDriver: &data)
+                    }
+                }
+            }
         }
         // A 64 KiB image occupies the lower half of the allocated ROM aperture.
         let image = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
