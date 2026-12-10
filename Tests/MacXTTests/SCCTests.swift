@@ -122,3 +122,27 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(try readRegister(&bus, controlA, 3) == 0)
     #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt == 0)
 }
+
+// §3.2.5: a channel reset affects only the selected channel. RR3 reports both.
+@Test(arguments: [controlA, controlB]) func sccChannelResetKeepsOtherPendingInterrupt(control: UInt32) throws {
+    var bus = try NeXTBus(rom: sccROM())
+    try writeRegister(&bus, controlA, 1, 0x02)
+    try writeRegister(&bus, controlB, 1, 0x02)
+    try writeRegister(&bus, controlA, 9, 0x08)
+    try bus.writeByte(0x41, at: dataA)
+    try bus.writeByte(0x42, at: 0x0201_8002)
+    #expect(try readRegister(&bus, controlA, 3) == 0x12)
+    try writeRegister(&bus, control, 9, control == controlA ? 0x88 : 0x48)
+    #expect(try readRegister(&bus, controlA, 3) == (control == controlA ? 0x02 : 0x10))
+    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt != 0)
+}
+
+@Test func sccHardwareResetClearsRegisterPointerAndPreservesOtherInterrupts() throws {
+    var scc = SCC()
+    var interrupts: UInt32 = .max
+    try scc.writeByte(12, at: controlA, interrupts: &interrupts)
+    scc.reset(interrupts: &interrupts)
+    #expect(scc.readByte(at: controlA, interrupts: &interrupts) == 0x44)
+    #expect(interrupts == UInt32.max & ~SCC.interrupt)
+    #expect(!scc.transmitRequest)
+}
