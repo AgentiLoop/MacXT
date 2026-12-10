@@ -146,3 +146,18 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(interrupts == UInt32.max & ~SCC.interrupt)
     #expect(!scc.transmitRequest)
 }
+
+// Software reset takes WR9 bits 4–2 from the command (§7.1.10), not the pin reset image.
+@Test func sccSoftwareResetUsesProgrammedInterruptControl() throws {
+    var bus = try NeXTBus(rom: sccROM())
+    try writeRegister(&bus, controlA, 9, 0xDC)
+    try writeRegister(&bus, controlA, 1, 0x02)
+    try bus.writeByte(0x41, at: dataA)
+    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt != 0)
+    #expect(try readRegister(&bus, controlB, 2) == 0x10)
+    bus.resetDevices()
+    try writeRegister(&bus, controlA, 1, 0x02)
+    try bus.writeByte(0x42, at: dataA)
+    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt == 0)
+    #expect(try readRegister(&bus, controlB, 2) == 0x08)
+}
