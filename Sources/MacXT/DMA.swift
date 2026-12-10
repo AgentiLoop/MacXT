@@ -1,3 +1,5 @@
+import MB8795Ethernet
+
 /// Fujitsu MB610313 DMA controller register storage: one CSR per channel at
 /// $02000000 + base and the next/limit/start/stop (plus saved and init) pointers at
 /// $02004000 + base.
@@ -25,7 +27,9 @@
 /// each of those drives its device — the order of its bursts, when it flushes, what it
 /// does with a partial one — is in no manual this project holds. Those places say what the
 /// channel does and name the test that holds it there.
-struct DMAController {
+struct DMAController: EthernetDMA {
+    var transmitBusException: Bool { channels[Self.ethernetTransmit].csr & Self.busException != 0 }
+
     enum Unsupported: Error, CustomStringConvertible {
         case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
         var description: String {
