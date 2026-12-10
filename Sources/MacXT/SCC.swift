@@ -1,6 +1,6 @@
 /// Z8530 SCC register subset at $02018000: channel B/A control, B/A data, clock select.
-/// The register set is Zilog's Z8530; this project does not hold that manual, so only what
-/// NeXTSTEP drives is modelled. The addresses are NetBSD's cpu.h ($02018000, clock at +4).
+/// Reset state follows Zilog's register tables; the remaining register subset models
+/// what NeXTSTEP drives. Addresses are NetBSD's cpu.h ($02018000, clock at +4).
 /// The decode mask
 /// $1E1FF repeats the registers every $200 bytes through $02019FFF. Transmitted bytes
 /// go nowhere unless local loopback (WR14 bit 4) returns them; a send is delayed by
