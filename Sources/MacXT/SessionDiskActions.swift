@@ -2,6 +2,10 @@ import AppKit
 
 @MainActor
 enum SessionDiskActions {
+    static func name(of url: URL?) -> String? {
+        url.map { $0.lastPathComponent + (FileManager.default.fileExists(atPath: $0.path) ? "" : " (missing)") }
+    }
+
     static func choose(_ title: String, in folder: String) -> URL? {
         let panel = NSOpenPanel()
         panel.title = title
@@ -95,5 +99,19 @@ enum SessionDiskActions {
         }
         return nil
     }()
+
+    static func insertBlankFloppy(bytes: Int, session: EmulatorSession, failed: (String) -> Void) {
+        let panel = NSSavePanel()
+        panel.title = "Save the new floppy disk image"
+        panel.nameFieldStringValue = "Floppy.img"
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Data(count: bytes).write(to: url)
+            session.insert(url, in: .floppy)
+        } catch {
+            failed("Could not create \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
 
 }
