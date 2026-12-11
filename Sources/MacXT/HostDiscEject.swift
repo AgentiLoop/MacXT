@@ -1,3 +1,4 @@
+import EmulatorMediaHost
 import DiskArbitration
 import Foundation
 
