@@ -169,6 +169,8 @@ public struct DimensionBoard: I860Bus {
 
     public private(set) var vramWrites = 0
     public private(set) var activity = 0
+    /// Set by any read of CSR0, cleared when a retrace change to it is reported as activity.
+    private var csr0Watched = false
     public var resetRequested = false
 
     public var csr0: UInt32 { controller.csr0 }
@@ -200,11 +202,23 @@ public struct DimensionBoard: I860Bus {
     }
 
     public mutating func displayBlank(_ blank: Bool) {
-        if blank { controller.csr0 |= 0x180 } else { controller.csr0 &= ~0x100 }
+        setCSR0(blank ? controller.csr0 | 0x180 : controller.csr0 & ~0x100)
     }
 
     public mutating func videoBlank(_ blank: Bool) {
-        if blank { controller.csr0 |= 0xC00 } else { controller.csr0 &= ~0x800 }
+        setCSR0(blank ? controller.csr0 | 0xC00 : controller.csr0 & ~0x800)
+    }
+
+    /// Retrace moves CSR0 behind the i860's back. Reading the controller is not activity, so a
+    /// change here is, but only when the guest has looked at CSR0 since the last change: that
+    /// wakes a guest asleep polling it and leaves any other sleeper alone.
+    private mutating func setCSR0(_ value: UInt32) {
+        guard value != controller.csr0 else { return }
+        controller.csr0 = value
+        if csr0Watched {
+            csr0Watched = false
+            activity &+= 1
+        }
     }
 
     // MARK: Memory views
@@ -280,8 +294,8 @@ public struct DimensionBoard: I860Bus {
             return T(ramdac.readByte(register)) << lane
         case .controller(let offset):
             guard width == 4 else { return 0 }
-            activity &+= 1
-            return T(truncatingIfNeeded: controller.read(offset))
+            if offset == 0 { csr0Watched = true }
+            return T(truncatingIfNeeded: controller.read(offset))   // no side effects: not activity
         case .nothing:
             return 0
         }
@@ -341,7 +355,7 @@ public struct DimensionBoard: I860Bus {
     @inline(__always)
     public mutating func readLong(at address: UInt32) -> UInt32 {
         guard address | 0xF000_0000 != 0xFF80_0000 else {
-            activity &+= 1
+            csr0Watched = true
             return controller.csr0
         }
         return readLongElsewhere(address)
