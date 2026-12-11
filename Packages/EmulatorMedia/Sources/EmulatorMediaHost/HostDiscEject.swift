@@ -1,27 +1,27 @@
-import EmulatorMediaHost
+// Legacy extraction from MacXT; see EXTRACTION.json.
 import DiskArbitration
 import Foundation
 
 /// Ejects only an optical medium selected from this Mac's drives, never an image file.
 @MainActor
-final class HostDiscEject {
+public final class HostDiscEject {
     private let session: DASession
     private let disk: DADisk
     private var continuation: CheckedContinuation<Void, any Error>?
 
-    init?(url: URL) throws {
+    public init?(url: URL) throws {
         guard url.path.hasPrefix("/dev/") else { return nil }
         guard let disc = HostDisc.inserted().first(where: { $0.url == url }),
               let session = DASessionCreate(kCFAllocatorDefault),
               let disk = DADiskCreateFromBSDName(kCFAllocatorDefault, session, disc.bsdName) else {
-            throw NSError(domain: "MacXT.CDEject", code: 1,
+            throw NSError(domain: "EmulatorMediaHost.CDEject", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "The selected optical disc is no longer available."])
         }
         self.session = session
         self.disk = disk
     }
 
-    func eject() async throws {
+    public func eject() async throws {
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             DASessionScheduleWithRunLoop(session, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
@@ -53,7 +53,7 @@ final class HostDiscEject {
         self.continuation = nil
         if let dissenter {
             let reason = DADissenterGetStatusString(dissenter) as String? ?? "The drive refused to eject (it may be in use)."
-            continuation?.resume(throwing: NSError(domain: "MacXT.CDEject", code: Int(DADissenterGetStatus(dissenter)),
+            continuation?.resume(throwing: NSError(domain: "EmulatorMediaHost.CDEject", code: Int(DADissenterGetStatus(dissenter)),
                                                    userInfo: [NSLocalizedDescriptionKey: reason]))
         } else {
             continuation?.resume()
