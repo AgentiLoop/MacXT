@@ -1,17 +1,16 @@
-// Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
 import Foundation
+import Darwin
 
-/// What a drive reads and writes: an image in memory, an image file, or a host device
-/// such as the disc in a CD-ROM drive (`/dev/rdiskN`). Files and devices are read in
-/// place; only image files are ever written.
+/// A fixed-size block store: bytes in memory, an image file, or a host raw device.
 public final class Media: @unchecked Sendable {
     public enum MediaError: Error, CustomStringConvertible {
-        case cannotOpen(String, String), empty(String)
+        case cannotOpen(String, String)
+        case empty(String)
 
         public var description: String {
             switch self {
-            case .cannotOpen(let path, let reason): "Could not open \(path): \(reason)"
-            case .empty(let path): "\(path) is empty"
+            case let .cannotOpen(path, why): "Could not open \(path): \(why)"
+            case let .empty(path): "\(path) is empty"
             }
         }
     }
@@ -19,92 +18,145 @@ public final class Media: @unchecked Sendable {
     public let url: URL?
     public let byteCount: Int
     public let isWritable: Bool
-    private let memory: Data
-    private let descriptor: Int32
-    // A device is read in whole blocks of this size; 1 for a file.
-    private let deviceBlock: Int
+
+    private let store: Store
 
     public init(data: Data) {
         url = nil
-        memory = data
         byteCount = data.count
         isWritable = false
-        descriptor = -1
-        deviceBlock = 1
+        store = .bytes(data)
     }
 
-    /// Opens the file or device at `url`, for writing too when `writable` is set and the
-    /// file allows it.
     public init(url: URL, writable: Bool = false) throws {
-        var descriptor: Int32 = -1
-        var opened = false
-        if writable {
-            descriptor = open(url.path, O_RDWR)
-            opened = descriptor >= 0
-        }
-        if descriptor < 0 { descriptor = open(url.path, O_RDONLY) }
-        guard descriptor >= 0 else { throw MediaError.cannotOpen(url.path, String(cString: strerror(errno))) }
-        var status = stat()
-        fstat(descriptor, &status)
-        var size = 0, block = 1
-        if status.st_mode & S_IFMT == S_IFCHR || status.st_mode & S_IFMT == S_IFBLK {
-            // DKIOCGETBLOCKSIZE and DKIOCGETBLOCKCOUNT of <sys/disk.h>.
-            var blockSize: UInt32 = 0, blockCount: UInt64 = 0
-            if ioctl(descriptor, 0x4004_6418, &blockSize) == 0, ioctl(descriptor, 0x4008_6419, &blockCount) == 0 {
-                block = Int(blockSize)
-                size = Int(blockCount) * (block == 2352 ? 2048 : block)
-            }
-            opened = false
-        } else {
-            size = Int(lseek(descriptor, 0, SEEK_END))
-        }
-        guard size > 0 else {
-            close(descriptor)
-            throw MediaError.empty(url.path)
+        let path = url.path
+        let handle = try Descriptor(path: path, wantWrite: writable)
+        let geometry = handle.geometry()
+        guard geometry.size > 0 else {
+            handle.release()
+            throw MediaError.empty(path)
         }
         self.url = url
-        memory = Data()
-        byteCount = size
-        isWritable = opened
-        self.descriptor = descriptor
-        deviceBlock = block
+        byteCount = geometry.size
+        isWritable = handle.writable && !geometry.isDevice
+        store = .descriptor(handle, unit: geometry.unit)
     }
 
-    deinit { if descriptor >= 0 { close(descriptor) } }
+    deinit {
+        if case let .descriptor(handle, _) = store { handle.release() }
+    }
 
-    /// The bytes of `range`, or nil when they cannot all be read.
     public func read(_ range: Range<Int>) -> Data? {
         guard range.lowerBound >= 0, range.upperBound <= byteCount else { return nil }
-        guard descriptor >= 0 else { return memory.subdata(in: range) }
-        if range.isEmpty { return Data() }
-        if deviceBlock == 2352 {
-            let first = range.lowerBound / 2048
-            let last = (range.upperBound + 2047) / 2048
-            var raw = Data(count: (last - first) * 2352)
-            let count = raw.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, $0.count, off_t(first * 2352)) }
-            guard count == raw.count else { return nil }
-            var data = Data(capacity: (last - first) * 2048)
-            for sector in stride(from: 0, to: raw.count, by: 2352) {
-                // Mode 1 sectors have a 16-byte header before their 2048 data bytes.
-                guard raw[sector] == 0, raw[sector + 11] == 0, raw[sector + 15] == 1,
-                      raw[(sector + 1)..<(sector + 11)].allSatisfy({ $0 == 0xFF }) else { return nil }
-                data.append(raw[(sector + 16)..<(sector + 2064)])
-            }
-            return data.subdata(in: (range.lowerBound - first * 2048)..<(range.upperBound - first * 2048))
+        switch store {
+        case let .bytes(data):
+            return Data(data[data.startIndex + range.lowerBound ..< data.startIndex + range.upperBound])
+        case _ where range.isEmpty:
+            return Data()
+        case let .descriptor(handle, unit) where unit == RawSector.size:
+            return RawSector.userData(of: handle, covering: range)
+        case let .descriptor(handle, unit):
+            let window = range.widened(to: unit)
+            guard let chunk = handle.pread(count: window.count, at: window.lowerBound) else { return nil }
+            return chunk.subdata(in: (range.lowerBound - window.lowerBound) ..< (range.upperBound - window.lowerBound))
         }
-        let start = range.lowerBound / deviceBlock * deviceBlock
-        let end = (range.upperBound + deviceBlock - 1) / deviceBlock * deviceBlock
-        var data = Data(count: end - start)
-        let count = data.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, end - start, off_t(start)) }
-        guard count == end - start else { return nil }
-        return start == range.lowerBound && end == range.upperBound
-            ? data : data.subdata(in: range.lowerBound - start..<range.upperBound - start)
     }
 
-    /// Stores `bytes` at `offset` of a writable image file.
     public func write(_ bytes: [UInt8], at offset: Int) -> Bool {
-        guard isWritable, offset >= 0, offset + bytes.count <= byteCount else { return false }
-        return pwrite(descriptor, bytes, bytes.count, off_t(offset)) == bytes.count
+        guard isWritable, offset >= 0, offset + bytes.count <= byteCount,
+              case let .descriptor(handle, _) = store else { return false }
+        return handle.pwrite(bytes, at: offset)
     }
 }
 
+// MARK: - Backing
+
+private enum Store {
+    case bytes(Data)
+    case descriptor(Descriptor, unit: Int)
+}
+
+private struct Geometry {
+    var size: Int
+    var unit: Int
+    var isDevice: Bool
+}
+
+/// Thin owner of a POSIX file descriptor.
+private final class Descriptor {
+    private(set) var fd: Int32
+    let writable: Bool
+
+    init(path: String, wantWrite: Bool) throws {
+        let rw = wantWrite ? open(path, O_RDWR) : -1
+        if rw >= 0 {
+            fd = rw
+            writable = true
+            return
+        }
+        let ro = open(path, O_RDONLY)
+        guard ro >= 0 else {
+            throw Media.MediaError.cannotOpen(path, String(cString: strerror(errno)))
+        }
+        fd = ro
+        writable = false
+    }
+
+    func release() {
+        if fd >= 0 { close(fd) }
+        fd = -1
+    }
+
+    func geometry() -> Geometry {
+        var info = stat()
+        let kind = fstat(fd, &info) == 0 ? info.st_mode & S_IFMT : 0
+        guard kind == S_IFCHR || kind == S_IFBLK else {
+            return Geometry(size: Int(lseek(fd, 0, SEEK_END)), unit: 1, isDevice: false)
+        }
+        var blockSize: UInt32 = 0
+        var blockCount: UInt64 = 0
+        guard ioctl(fd, 0x4004_6418, &blockSize) == 0, ioctl(fd, 0x4008_6419, &blockCount) == 0 else {
+            return Geometry(size: 0, unit: 1, isDevice: true)
+        }
+        let unit = Int(blockSize)
+        let visible = unit == RawSector.size ? RawSector.payload : unit
+        return Geometry(size: Int(blockCount) * visible, unit: unit, isDevice: true)
+    }
+
+    func pread(count: Int, at offset: Int) -> Data? {
+        var buffer = Data(count: count)
+        let got = buffer.withUnsafeMutableBytes { Darwin.pread(fd, $0.baseAddress, count, off_t(offset)) }
+        return got == count ? buffer : nil
+    }
+
+    func pwrite(_ bytes: [UInt8], at offset: Int) -> Bool {
+        bytes.withUnsafeBytes { Darwin.pwrite(fd, $0.baseAddress, bytes.count, off_t(offset)) } == bytes.count
+    }
+}
+
+/// Mode 1 raw CD sectors: 12 sync bytes, 3 address bytes, a mode byte, then 2048 user bytes.
+private enum RawSector {
+    static let size = 2352
+    static let payload = 2048
+    static let header = 16
+    static let sync: [UInt8] = [0x00] + Array(repeating: 0xFF, count: 10) + [0x00]
+
+    static func userData(of handle: Descriptor, covering range: Range<Int>) -> Data? {
+        let sectors = range.lowerBound / payload ..< (range.upperBound + payload - 1) / payload
+        guard let raw = handle.pread(count: sectors.count * size, at: sectors.lowerBound * size) else { return nil }
+        var cooked = Data(capacity: sectors.count * payload)
+        for start in stride(from: raw.startIndex, to: raw.endIndex, by: size) {
+            let sector = raw[start ..< start + size]
+            guard sector.prefix(sync.count).elementsEqual(sync), sector[start + 15] == 1 else { return nil }
+            cooked.append(sector[(start + header) ..< (start + header + payload)])
+        }
+        let skip = range.lowerBound - sectors.lowerBound * payload
+        return cooked.subdata(in: skip ..< skip + range.count)
+    }
+}
+
+private extension Range where Bound == Int {
+    func widened(to unit: Int) -> Range<Int> {
+        (lowerBound / unit) * unit ..< ((upperBound + unit - 1) / unit) * unit
+    }
+}
