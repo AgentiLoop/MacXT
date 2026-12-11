@@ -1,250 +1,297 @@
-// Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
 import Foundation
 
-/// The network administration that NeXTSTEP looks for when it starts on a network: a
-/// NetInfo domain "network" above the machine's own "local" one, with the remote
-/// procedure calls that find and read it. Without such a parent NeXTSTEP waits at
-/// startup ("Still searching for parent network administration (NetInfo) server").
-///
-/// The domain is read-only and holds what a machine alone on this network needs: its own
-/// name and address, the gateway's, and the name server to use, which NeXTSTEP's lookup
-/// service takes from /locations/resolver. It is served by three programs: the port
-/// mapper (100000: GETPORT, and CALLIT for the two broadcasts NeXTSTEP makes, the boot
-/// parameter program's WHOAMI and the binding program's BIND), the NetInfo binding
-/// program (200100001) and NetInfo itself (200100000, the procedures that read).
-/// The calls use Sun RPC with XDR (RFC 1057, RFC 1014). The procedure subset and
-/// domain configuration follow observed NeXTSTEP 3.3 startup and name lookups;
-/// they have not been fully checked against NeXT's protocol documentation.
-/// The STATISTICS checksum follows Apple's netinfo-208 common/dsstore.c;
-/// common/nistore.c maps its record serial to the NetInfo instance number.
+// MARK: - XDR (RFC 1014)
+
+/// Builds an XDR byte stream (calls chain): everything is a sequence of big-endian 32-bit units.
+private final class XDRWriter {
+    private(set) var bytes: [UInt8] = []
+
+    @discardableResult
+    func long(_ value: UInt32) -> Self {
+        bytes += withUnsafeBytes(of: value.bigEndian, Array.init)
+        return self
+    }
+
+    @discardableResult
+    func long(_ value: Int) -> Self { long(UInt32(truncatingIfNeeded: value)) }
+
+    @discardableResult
+    func opaque(_ data: [UInt8]) -> Self {
+        long(data.count)
+        bytes += data + Array(repeating: 0, count: (4 - data.count % 4) % 4)
+        return self
+    }
+
+    @discardableResult
+    func string(_ text: String) -> Self { opaque(Array(text.utf8)) }
+
+    @discardableResult
+    func strings(_ list: [String]) -> Self {
+        long(list.count)
+        list.forEach { string($0) }
+        return self
+    }
+
+    @discardableResult
+    func raw(_ data: [UInt8]) -> Self {
+        bytes += data
+        return self
+    }
+}
+
+/// Takes an XDR byte stream apart; every read fails (nil) rather than run off the end.
+private struct XDRReader {
+    let bytes: [UInt8]
+    var position = 0
+
+    init(_ bytes: [UInt8]) { self.bytes = bytes }
+
+    var rest: [UInt8] { Array(bytes[position...]) }
+
+    mutating func long() -> UInt32? {
+        guard bytes.count - position >= 4 else { return nil }
+        defer { position += 4 }
+        return bytes[position..<position + 4].reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    mutating func opaque() -> [UInt8]? {
+        guard let length = long().map(Int.init), length <= 4096, bytes.count - position >= length else { return nil }
+        let data = Array(bytes[position..<position + length])
+        position = min(bytes.count, position + (length + 3) & ~3)
+        return data
+    }
+
+    mutating func string() -> String? { opaque().map { String(decoding: $0, as: UTF8.self) } }
+}
+
+// MARK: - The server
+
+/// The read-only NetInfo "network" domain of the user-mode network, served over Sun RPC
+/// together with the port mapper, bootparams WHOAMI and the NetInfo binder — what a
+/// NeXTSTEP machine asks for when it starts up on a network.
 struct NetInfoServer {
-    /// The ports of the three programs, for UDP and TCP alike.
     static let portMapperPort: UInt16 = 111, bindingPort: UInt16 = 986, netInfoPort: UInt16 = 987
     static let ports: Set<UInt16> = [portMapperPort, bindingPort, netInfoPort]
 
-    private static let portMapper: UInt32 = 100_000, bootParameters: UInt32 = 100_026
-    private static let binding: UInt32 = 200_100_001, netInfo: UInt32 = 200_100_000
+    private enum Program: UInt32 {
+        case portMapper = 100_000
+        case bootParams = 100_026
+        case netInfo = 200_100_000
+        case binder = 200_100_001
 
-    /// A directory of the domain: its properties, each a key with values, in order.
+        var port: UInt16? {
+            switch self {
+            case .portMapper, .bootParams: NetInfoServer.portMapperPort
+            case .binder: NetInfoServer.bindingPort
+            case .netInfo: nil
+            }
+        }
+    }
+
+    /// What a procedure came to; each maps to an RPC accept status.
+    private enum Outcome {
+        case result([UInt8])        // 0 SUCCESS
+        case unavailable            // 1 PROG_UNAVAIL
+        case noSuchProcedure        // 3 PROC_UNAVAIL
+        case garbage                // 4 GARBAGE_ARGS
+    }
+
+    /// NetInfo status codes used here.
+    private enum Status: Int { case ok = 0, badID = 1, noDirectory = 5, noProperty = 6, networkRoot = 11 }
+
     struct Directory {
         var parent: Int?
         var children: [Int] = []
         var properties: [(key: String, values: [String])]
+
+        func values(_ key: String) -> [String]? { properties.first { $0.key == key }?.values }
     }
 
-    /// The domain's directories; a directory's ID is its index, and the root is 0.
-    private(set) var directories: [Directory]
-    private let machineName: String
-    private let router: UInt32
+    let directories: [Directory]
+    private let machine: String
+    private let gateway: UInt32
 
-    private static func dotted(_ address: UInt32) -> String {
-        [24, 16, 8, 0].map { String(address >> $0 & 0xFF) }.joined(separator: ".")
-    }
-
-    /// A fixed, read-only network domain. Names, record order, the /24 trust prefix
-    /// and resolver/NTP entries are guest configuration policy, not RPC requirements.
     init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32) {
-        machineName = machine
-        router = gateway
-        let hostAddress = Self.dotted(address), dnsAddress = Self.dotted(nameServer)
-        directories = [
-            Directory(properties: [("master", ["\(gatewayName)/network"]),
-                                   ("trusted_networks", [hostAddress.split(separator: ".").dropLast().joined(separator: ".")])]),
-            Directory(parent: 0, properties: [("name", ["machines"])]),
-            Directory(parent: 1, properties: [("name", [gatewayName]), ("ip_address", [Self.dotted(gateway)]), ("serves", ["./network"])]),
-            Directory(parent: 1, properties: [("name", [machine]), ("ip_address", [hostAddress]), ("serves", ["\(machine)/local"])]),
-            Directory(parent: 1, properties: [("name", ["dns"]), ("ip_address", [dnsAddress])]),
-            Directory(parent: 0, properties: [("name", ["mounts"])]),
-            Directory(parent: 0, properties: [("name", ["locations"])]),
-            Directory(parent: 6, properties: [("name", ["resolver"]), ("nameserver", [dnsAddress])]),
-            Directory(parent: 6, properties: [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])])
+        func dotted(_ a: UInt32, octets: Int = 4) -> String {
+            (0..<octets).map { String(a >> (24 - 8 * $0) & 0xFF) }.joined(separator: ".")
+        }
+        self.machine = machine
+        self.gateway = gateway
+        // (parent, properties) in ID order; children follow from the parents.
+        let layout: [(Int?, [(String, [String])])] = [
+            (nil, [("master", ["\(gatewayName)/network"]), ("trusted_networks", [dotted(address, octets: 3)])]),
+            (0, [("name", ["machines"])]),
+            (1, [("name", [gatewayName]), ("ip_address", [dotted(gateway)]), ("serves", ["./network"])]),
+            (1, [("name", [machine]), ("ip_address", [dotted(address)]), ("serves", ["\(machine)/local"])]),
+            (1, [("name", ["dns"]), ("ip_address", [dotted(nameServer)])]),
+            (0, [("name", ["mounts"])]),
+            (0, [("name", ["locations"])]),
+            (6, [("name", ["resolver"]), ("nameserver", [dotted(nameServer)])]),
+            (6, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])]),
         ]
-        for index in directories.indices {
-            if let parent = directories[index].parent { directories[parent].children.append(index) }
+        directories = layout.indices.map { id in
+            Directory(parent: layout[id].0,
+                      children: layout.indices.filter { layout[$0].0 == id },
+                      properties: layout[id].1.map { (key: $0.0, values: $0.1) })
         }
     }
 
-    // MARK: XDR
+    // MARK: RPC
 
-    private struct Reader {
-        let data: [UInt8]
-        var offset = 0
-        mutating func long() -> UInt32? {
-            guard offset + 4 <= data.count else { return nil }
-            defer { offset += 4 }
-            return data[offset..<offset + 4].reduce(0) { $0 << 8 | UInt32($1) }
-        }
-        mutating func opaque() -> [UInt8]? {
-            guard let length = long().map(Int.init), length <= 4096, offset + length <= data.count else { return nil }
-            defer { offset += (length + 3) & ~3 }
-            return Array(data[offset..<offset + length])
-        }
-        mutating func string() -> String? { opaque().map { String(decoding: $0, as: UTF8.self) } }
-    }
-
-    private static func long(_ value: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) } }
-    private static func long(_ value: Int) -> [UInt8] { long(UInt32(value)) }
-    private static func opaque(_ bytes: [UInt8]) -> [UInt8] {
-        long(bytes.count) + bytes + [UInt8](repeating: 0, count: (4 - bytes.count % 4) % 4)
-    }
-    private static func string(_ text: String) -> [UInt8] { opaque(Array(text.utf8)) }
-    private static func names(_ values: [String]) -> [UInt8] { long(values.count) + values.flatMap(string) }
-    private static func properties(_ list: [(key: String, values: [String])]) -> [UInt8] {
-        long(list.count) + list.flatMap { string($0.key) + names($0.values) }
-    }
-    // A directory's ID: its number and its instance, which never changes here.
-    private static func identifier(_ index: Int) -> [UInt8] { long(index) + long(1) }
-
-    // MARK: Calls
-
-    /// The reply to the remote procedure call `call`, or nil when it gets none: it is
-    /// not a call, or a broadcast for a program that is not here.
+    /// The reply to one RPC call message, or nil when the call deserves silence.
     func reply(to call: [UInt8]) -> [UInt8]? {
-        var reader = Reader(data: call)
-        guard let transaction = reader.long(), reader.long() == 0, reader.long() == 2,
-              let program = reader.long(), let version = reader.long(), let procedure = reader.long(),
-              reader.long() != nil, reader.opaque() != nil, reader.long() != nil, reader.opaque() != nil else { return nil }
-        // Accepted, with no verifier; then how it went and the result.
-        let accepted = Self.long(transaction) + Self.long(1) + Self.long(0) + Self.long(0) + Self.long(0)
-        let arguments = Array(call[reader.offset...])
-        if program == Self.portMapper, procedure == 5 {
-            // An indirect call: answered only when the program called has an answer.
-            var inner = Reader(data: arguments)
-            guard let program = inner.long(), let version = inner.long(), let procedure = inner.long(),
-                  let arguments = inner.opaque(),
-                  case .result(let result)? = perform(program, version, procedure, arguments) else { return nil }
-            return accepted + Self.long(0) + Self.long(Int(port(of: program))) + Self.opaque(result)
-        }
-        switch perform(program, version, procedure, arguments) {
-        case .result(let result)?: return accepted + Self.long(0) + result
-        case .noProcedure?: return accepted + Self.long(3)
-        case .garbage?: return accepted + Self.long(4)
-        case nil: return accepted + Self.long(1) // no such program
-        }
-    }
+        var message = XDRReader(call)
+        guard let xid = message.long(), message.long() == 0, message.long() == 2,
+              let programNumber = message.long(), message.long() != nil, let procedure = message.long(),
+              message.long() != nil, message.opaque() != nil,      // credentials
+              message.long() != nil, message.opaque() != nil       // verifier
+        else { return nil }
+        let header = XDRWriter()
+        header.long(xid).long(1).long(0).long(0).long(0)           // reply, accepted, null verifier
 
-    private enum Outcome { case result([UInt8]), noProcedure, garbage }
-
-    private func port(of program: UInt32) -> UInt16 {
-        switch program {
-        case Self.portMapper, Self.bootParameters: Self.portMapperPort
-        case Self.binding: Self.bindingPort
-        default: 0
+        if programNumber == Program.portMapper.rawValue && procedure == 5 {   // CALLIT
+            var forward = XDRReader(message.rest)
+            guard let target = forward.long(), forward.long() != nil, let inner = forward.long(),
+                  let arguments = forward.opaque(),
+                  case .result(let result) = perform(target, inner, arguments) else { return nil }
+            let port = Program(rawValue: target)?.port ?? 0
+            return header.long(0).long(Int(port)).opaque(result).bytes
+        }
+        switch perform(programNumber, procedure, message.rest) {
+        case .result(let result): return header.long(0).raw(result).bytes
+        case .unavailable: return header.long(1).bytes
+        case .noSuchProcedure: return header.long(3).bytes
+        case .garbage: return header.long(4).bytes
         }
     }
 
-    private func perform(_ program: UInt32, _ version: UInt32, _ procedure: UInt32, _ arguments: [UInt8]) -> Outcome? {
-        var reader = Reader(data: arguments)
+    private func perform(_ programNumber: UInt32, _ procedure: UInt32, _ arguments: [UInt8]) -> Outcome {
+        guard let program = Program(rawValue: programNumber) else { return .unavailable }
+        var input = XDRReader(arguments)
+        let out = XDRWriter()
         switch (program, procedure) {
-        case (Self.portMapper, 0), (Self.binding, 0), (Self.netInfo, 0): return .result([])
-        case (Self.portMapper, 3): // GETPORT: program, version, protocol, port
-            guard let program = reader.long() else { return .garbage }
-            return .result(Self.long(Int(port(of: program))))
-        case (Self.portMapper, _): return .noProcedure
-        case (Self.bootParameters, 1): // WHOAMI: the name, no domain, the router's address
-            return .result(Self.string(machineName) + Self.string("") + Self.long(1)
-                           + [24, 16, 8, 0].flatMap { Self.long(router >> $0 & 0xFF) })
-        case (Self.bootParameters, _): return .noProcedure
-        case (Self.binding, 3): // GETREGISTER: the ports of the domain with this tag
-            guard let tag = reader.string() else { return .garbage }
-            return .result(tag == "network" ? Self.long(0) + Self.long(Int(Self.netInfoPort)) + Self.long(Int(Self.netInfoPort))
-                           : Self.long(19)) // no such tag
-        case (Self.binding, 4): // LISTREG
-            return .result(Self.long(0) + Self.long(1) + Self.string("network") + Self.long(Int(Self.netInfoPort))
-                           + Self.long(Int(Self.netInfoPort)) + Self.long(0))
-        case (Self.binding, 8): // BIND: a child domain asks whether its parent is here
-            guard reader.long() != nil, reader.string() != nil, let tag = reader.string() else { return .garbage }
-            return tag == "network" ? .result(Self.long(0)) : nil
-        case (Self.binding, _): return .noProcedure
-        case (Self.netInfo, _): return netInfo(procedure, &reader)
-        default: return nil
+        case (.portMapper, 0), (.binder, 0), (.netInfo, 0):
+            return .result([])
+        case (.portMapper, 3):                                          // GETPORT
+            guard let asked = input.long() else { return .garbage }
+            return .result(out.long(Int(Program(rawValue: asked)?.port ?? 0)).bytes)
+        case (.bootParams, 1):                                          // WHOAMI
+            out.string(machine).string("").long(1)
+            for shift in stride(from: 24, through: 0, by: -8) { out.long(gateway >> UInt32(shift) & 0xFF) }
+            return .result(out.bytes)
+        case (.binder, 3):                                              // GETREGISTER
+            guard let tag = input.string() else { return .garbage }
+            return .result(tag == "network" ? out.long(0).long(987).long(987).bytes : out.long(19).bytes)
+        case (.binder, 4):                                              // LISTREG
+            return .result(out.long(0).long(1).string("network").long(987).long(987).long(0).bytes)
+        case (.binder, 8):                                              // BIND
+            guard input.long() != nil, input.string() != nil, let tag = input.string() else { return .garbage }
+            return tag == "network" ? .result(out.long(0).bytes) : .unavailable
+        case (.netInfo, _):
+            return netInfo(procedure, &input)
+        default:
+            return .noSuchProcedure
         }
     }
 
-    private static let ok = long(0), badID = long(1), noDirectory = long(5), noProperty = long(6), networkRoot = long(11)
+    // MARK: NetInfo procedures
 
-    private func netInfo(_ procedure: UInt32, _ reader: inout Reader) -> Outcome {
-        switch procedure {
-        case 1: // STATISTICS: record identity checksum, not a hash of property text.
-            // Apple netinfo-208 common/dsstore.c: sum (ID + 1) * instance.
-            // identifier(_:) exposes instance 1 for every record in this read-only domain.
-            let sum = directories.indices.reduce(UInt32(0)) { $0 &+ UInt32($1 + 1) }
-            return .result(Self.properties([("checksum", [String(sum)])]))
-        case 2: return .result(Self.ok + Self.identifier(0)) // ROOT
-        case 22: return .result(Self.networkRoot) // RPARENT: this domain has no parent
-        default: break
+    private func netInfo(_ procedure: UInt32, _ input: inout XDRReader) -> Outcome {
+        let out = XDRWriter()
+        func status(_ s: Status) -> Outcome { .result(XDRWriter().long(s.rawValue).bytes) }
+        func identify(_ id: Int) { out.long(id).long(1) }
+        func properties(of id: Int) {
+            out.long(directories[id].properties.count)
+            for property in directories[id].properties { out.string(property.key).strings(property.values) }
         }
-        // The others start with a directory's ID.
-        guard let index = reader.long().map(Int.init), reader.long() != nil else { return .garbage }
-        guard directories.indices.contains(index) else { return .result(Self.badID) }
-        let directory = directories[index]
-        func matching(_ key: String, _ value: String) -> [Int] {
-            directory.children.filter { child in
-                directories[child].properties.contains { $0.key == key && $0.values.contains(value) }
-            }
-        }
+
         switch procedure {
-        case 3: return .result(Self.ok + Self.identifier(index)) // SELF
-        case 4: // PARENT
-            guard let parent = directory.parent else { return .result(Self.networkRoot) }
-            return .result(Self.ok + Self.long(parent) + Self.identifier(index))
-        case 7: return .result(Self.ok + Self.identifier(index) + Self.properties(directory.properties)) // READ
-        case 9: // CHILDREN
-            return .result(Self.ok + Self.long(directory.children.count) + directory.children.flatMap { Self.long($0) }
-                           + Self.identifier(index))
-        case 10: // LOOKUP: the children that have this value for this key
-            guard let key = reader.string(), let value = reader.string() else { return .garbage }
-            let found = matching(key, value)
-            guard !found.isEmpty else { return .result(Self.noDirectory) }
-            return .result(Self.ok + Self.long(found.count) + found.flatMap { Self.long($0) } + Self.identifier(index))
-        case 11: // LIST: each child with its values for one key
-            guard let key = reader.string() else { return .garbage }
-            var result = Self.ok + Self.long(directory.children.count)
+        case 1:                                                         // STATISTICS
+            let checksum = directories.indices.reduce(0) { $0 + $1 + 1 }
+            return .result(out.long(1).string("checksum").strings([String(checksum)]).bytes)
+        case 2:                                                         // ROOT
+            out.long(Status.ok.rawValue); identify(0)
+            return .result(out.bytes)
+        case 22:                                                        // RPARENT
+            return status(.networkRoot)
+        default:
+            break
+        }
+
+        guard let number = input.long(), input.long() != nil else { return .garbage }
+        guard number < directories.count else { return status(.badID) }
+        let id = Int(number), directory = directories[id]
+        let withValue = { (key: String, value: String) in
+            directory.children.filter { directories[$0].values(key)?.contains(value) == true }
+        }
+        out.long(Status.ok.rawValue)
+
+        switch procedure {
+        case 3:                                                         // SELF
+            identify(id)
+        case 4:                                                         // PARENT
+            guard let parent = directory.parent else { return status(.networkRoot) }
+            out.long(parent); identify(id)
+        case 7:                                                         // READ
+            identify(id); properties(of: id)
+        case 9:                                                         // CHILDREN
+            out.long(directory.children.count)
+            directory.children.forEach { out.long($0) }
+            identify(id)
+        case 10:                                                        // LOOKUP
+            guard let key = input.string(), let value = input.string() else { return .garbage }
+            let found = withValue(key, value)
+            guard !found.isEmpty else { return status(.noDirectory) }
+            out.long(found.count)
+            found.forEach { out.long($0) }
+            identify(id)
+        case 11:                                                        // LIST
+            guard let key = input.string() else { return .garbage }
+            out.long(directory.children.count)
             for child in directory.children {
-                result += Self.long(child)
-                if let values = directories[child].properties.first(where: { $0.key == key })?.values {
-                    result += Self.long(1) + Self.names(values)
-                } else {
-                    result += Self.long(0)
-                }
+                out.long(child)
+                if let values = directories[child].values(key) { out.long(1).strings(values) } else { out.long(0) }
             }
-            return .result(result + Self.identifier(index))
-        case 14: // READPROP: the values of the property with this number
-            guard let number = reader.long().map(Int.init) else { return .garbage }
-            guard directory.properties.indices.contains(number) else { return .result(Self.noProperty) }
-            return .result(Self.ok + Self.names(directory.properties[number].values) + Self.identifier(index))
-        case 17: // LISTPROPS
-            return .result(Self.ok + Self.names(directory.properties.map(\.key)) + Self.identifier(index))
-        case 28: // LOOKUPREAD: the first such child's ID and properties
-            guard let key = reader.string(), let value = reader.string() else { return .garbage }
-            guard let found = directory.children.first(where: { child in
-                directories[child].properties.contains { $0.key == key && $0.values.contains(value) }
-            }) else { return .result(Self.noDirectory) }
-            return .result(Self.ok + Self.identifier(found) + Self.properties(directories[found].properties))
-        default: return .noProcedure // everything that would change the domain
+            identify(id)
+        case 14:                                                        // READPROP
+            guard let index = input.long() else { return .garbage }
+            guard index < directory.properties.count else { return status(.noProperty) }
+            out.strings(directory.properties[Int(index)].values)
+            identify(id)
+        case 17:                                                        // LISTPROPS
+            out.strings(directory.properties.map(\.key))
+            identify(id)
+        case 28:                                                        // LOOKUPREAD
+            guard let key = input.string(), let value = input.string() else { return .garbage }
+            guard let child = withValue(key, value).first else { return status(.noDirectory) }
+            identify(child); properties(of: child)
+        default:
+            return .noSuchProcedure
         }
+        return .result(out.bytes)
     }
 
-    // MARK: Over TCP
+    // MARK: Record marking (RFC 1057 §10)
 
-    /// Takes the bytes of a connection and returns the replies to the calls that are
-    /// complete in `buffer`, each call and reply a record with its four-byte mark.
+    /// Answers every complete record at the front of `buffer` and removes it; a partial
+    /// record is left for later, and a record not marked last (or too long) ends the input.
     func replies(in buffer: inout [UInt8]) -> [UInt8] {
-        var output: [UInt8] = []
-        var offset = 0
-        while buffer.count - offset >= 4 {
-            let mark = buffer[offset..<offset + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-            let length = Int(mark & 0x7FFF_FFFF)
-            // Calls in several fragments, or absurdly long, are not expected here.
-            guard mark & 0x8000_0000 != 0, length <= 65_536 else { offset = buffer.count; break }
-            guard buffer.count - offset >= 4 + length else { break }
-            if let reply = reply(to: Array(buffer[offset + 4..<offset + 4 + length])) {
-                output.append(contentsOf: Self.long(UInt32(reply.count) | 0x8000_0000))
-                output.append(contentsOf: reply)
+        let output = XDRWriter()
+        var used = 0
+        while buffer.count - used >= 4 {
+            var mark = XDRReader(Array(buffer[used..<used + 4]))
+            let word = mark.long()!, length = Int(word & 0x7FFF_FFFF)
+            guard word & 0x8000_0000 != 0, length <= 65_536 else {
+                used = buffer.count
+                break
             }
-            offset += 4 + length
+            guard buffer.count - used - 4 >= length else { break }
+            if let answer = reply(to: Array(buffer[used + 4..<used + 4 + length])) {
+                output.long(UInt32(answer.count) | 0x8000_0000).raw(answer)
+            }
+            used += 4 + length
         }
-        if offset > 0 { buffer.removeFirst(offset) }
-        return output
+        buffer.removeFirst(used)
+        return output.bytes
     }
 }
