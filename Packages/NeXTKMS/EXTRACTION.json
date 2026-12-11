@@ -1,0 +1,7 @@
+{
+  "Sources\/NeXTKMS\/KMS.swift" : {
+    "extracted_sha256" : "63e37811a5bfe053b0885b52c6767b2ffff3096bfd4777dddb755aa8569ba55d",
+    "sha256" : "33cce6392a0ebba365c3034937dcaa9f429c09c3cba68cc700a1efbae86eac3f",
+    "source" : "Sources\/MacXT\/KMS.swift"
+  }
+}
