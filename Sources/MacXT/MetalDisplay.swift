@@ -4,9 +4,6 @@ import SwiftUI
 
 import EmulatorDisplay
 
-typealias FrameGate = EmulatorDisplay.FrameGate
-typealias DisplayError = EmulatorDisplay.DisplayError
-
 @MainActor
 final class MetalDisplay: EmulatorDisplay.MetalDisplay {
     init(device: any MTLDevice) throws {
@@ -135,7 +132,6 @@ final class GuestView: MTKView {
     @objc private func windowResignedKey(_ notification: Notification) { releaseInput(); releaseKeys() }
     // A menu was opened, or another application came to the front.
     @objc private func keyboardTaken(_ notification: Notification) { releaseKeys() }
-
 
     /// NeXT key codes by macOS virtual key code, as the keyboard sends them.
     private static let keyCodes: [UInt16: UInt8] = [
