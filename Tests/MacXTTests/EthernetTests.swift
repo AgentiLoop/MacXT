@@ -1,3 +1,4 @@
+import MB8795Ethernet
 import Foundation
 import Testing
 @testable import MacXT
