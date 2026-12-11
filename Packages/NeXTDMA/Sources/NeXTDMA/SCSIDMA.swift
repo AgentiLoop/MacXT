@@ -1,168 +1,173 @@
-struct SCSIDMA {
-    // SCSI receive staging: bursts are 16 bytes; explicit flush writes one longword.
-    // How the SCSI channel drives the chip is not in NetBSD's headers; the behaviour
-    // here is what the SCSI driver requires: whole bursts while the device keeps taking
-    // them, and a flush when it stops.
-    private var scsiFIFO: [UInt8] = []
-    private var scsiOffset = 0
-    private var scsiBurstReady = false
-    var scsiToMemory = false
+/// The SCSI channel's burst buffer: up to 16 bytes, the first burst possibly starting `offset`
+/// bytes in, and a flag saying a whole burst is waiting to move.
+struct SCSIBurst {
+    var bytes: [UInt8] = []
+    var offset = 0
+    var ready = false
+    var toMemory = false
 
-    mutating func initializeSCSI(offset: Int = 0) {
-        scsiFIFO.removeAll(keepingCapacity: true)
-        scsiOffset = offset
-        scsiBurstReady = false
+    var fill: Int { offset + bytes.count }
+
+    mutating func restart(offset: Int) {
+        bytes = []
+        self.offset = offset
+        ready = false
     }
 
-    private func scsiEnabled(channel: DMAController.Channel) throws -> Bool {
-        guard channel.csr & DMAController.enable != 0, scsiToMemory else { return false }
-        guard channel.current[0] & 3 == 0, channel.current[1] & 15 == 0 else {
-            throw DMAController.Unsupported.unalignedSCSI
-        }
+    /// After a burst moved out completely, the next one starts at offset 0.
+    mutating func settleIfEmpty() {
+        if bytes.isEmpty { restart(offset: 0) }
+    }
+}
+
+/// SCSI and floppy traffic through DMA channel 0.
+extension DMAController {
+    private var scsiChannel: Channel {
+        get { channels[Port.scsi] }
+        set { channels[Port.scsi] = newValue }
+    }
+
+    private func checkSCSIAlignment() throws {
+        guard scsiChannel.next & 3 == 0, scsiChannel.limit & 15 == 0 else { throw Unsupported.unalignedSCSI }
+    }
+
+    /// True when the channel is set up to move device data into memory.
+    private func receiving() throws -> Bool {
+        guard scsiChannel.enabled, scsi.toMemory else { return false }
+        try checkSCSIAlignment()
         return true
     }
 
-    private mutating func storeSCSIWord(channel: inout DMAController.Channel, ram: inout [UInt8], interrupts: inout UInt32) -> Bool {
-        let address = channel.current[0]
-        guard address < channel.current[1] else { return false }
-        guard let index = DMAController.ramIndex(address, ram: ram), index + 4 <= ram.count else {
-            channel.csr = (channel.csr & ~DMAController.enable) | DMAController.complete | DMAController.busException
-            channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
+    /// Writes the burst's first long to memory.
+    private mutating func storeWord(ram: inout [UInt8], interrupts: inout UInt32) -> Bool {
+        guard scsiChannel.next < scsiChannel.limit else { return false }
+        guard let at = Self.index(scsiChannel.next, span: 4, in: ram.count) else {
+            scsiChannel.busFault()
+            reachLimit(Port.scsi, &interrupts)
             return false
         }
-        ram.replaceSubrange(index..<index + 4, with: scsiFIFO.prefix(4))
-        scsiFIFO.removeFirst(4)
-        channel.current[0] += 4
+        ram.replaceSubrange(at ..< at + 4, with: scsi.bytes.prefix(4))
+        scsi.bytes.removeFirst(4)
+        scsiChannel.next += 4
         return true
     }
 
-    /// Services at most one burst per bus tick, including a retained full burst after
-    /// the ESP has finished. Returns true on a new full burst for the ESP status latch.
-    mutating func scsiReceive(channel: inout DMAController.Channel, nextByte: () -> UInt8?, ram: inout [UInt8],
-                              interrupts: inout UInt32) throws -> Bool {
-        guard try scsiEnabled(channel: channel) else { return false }
+    private mutating func storeWords(ram: inout [UInt8], interrupts: inout UInt32) {
+        while scsi.bytes.count >= 4, storeWord(ram: &ram, interrupts: &interrupts) {}
+    }
+
+    /// Reads one long from memory into the burst; false (after a bus fault) if out of RAM.
+    private mutating func loadWord(ram: [UInt8]) -> Bool {
+        guard let at = Self.index(scsiChannel.next, span: 4, in: ram.count) else {
+            scsiChannel.busFault()
+            return false
+        }
+        scsi.bytes += ram[at ..< at + 4]
+        scsiChannel.next += 4
+        return true
+    }
+
+    private mutating func offer(_ accept: (UInt8) -> Bool) {
+        while let first = scsi.bytes.first, accept(first) { scsi.bytes.removeFirst() }
+    }
+
+    // MARK: ESP
+
+    public mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws -> Bool {
+        guard try receiving() else { return false }
         var filled = false
-        if !scsiBurstReady {
-            while scsiOffset + scsiFIFO.count < 16, let byte = nextByte() { scsiFIFO.append(byte) }
-            if scsiOffset + scsiFIFO.count == 16 { scsiBurstReady = true; filled = true }
-        }
-        if scsiBurstReady {
-            while scsiFIFO.count >= 4 {
-                if !storeSCSIWord(channel: &channel, ram: &ram, interrupts: &interrupts) { break }
+        if !scsi.ready {
+            while scsi.fill < 16, let byte = nextByte() { scsi.bytes.append(byte) }
+            if scsi.fill == 16 {
+                scsi.ready = true
+                filled = true
             }
-            if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
         }
-        channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
+        if scsi.ready {
+            storeWords(ram: &ram, interrupts: &interrupts)
+            scsi.settleIfEmpty()
+        }
+        reachLimit(Port.scsi, &interrupts)
         return filled
     }
 
-    /// Memory to the device: at most one 16-byte burst per bus tick.
-    /// `accept` returns false once the device takes no more. The transfer
-    /// follows the SCSI phase, not the channel's direction bit. Returns true on a new
-    /// full burst for the ESP status latch.
-    mutating func scsiSend(channel: inout DMAController.Channel, accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
-        guard channel.csr & DMAController.enable != 0 else { return false }
-        guard channel.current[0] & 3 == 0, channel.current[1] & 15 == 0 else { throw DMAController.Unsupported.unalignedSCSI }
+    public mutating func scsiSend(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
+        guard scsiChannel.enabled else { return false }
+        try checkSCSIAlignment()
         var filled = false
-        if !scsiBurstReady {
-            while channel.current[0] < channel.current[1] && scsiOffset + scsiFIFO.count < 16 {
-                guard let index = DMAController.ramIndex(channel.current[0], ram: ram), index + 4 <= ram.count else {
-                    channel.csr = (channel.csr & ~DMAController.enable) | DMAController.complete | DMAController.busException
-                    break
-                }
-                scsiFIFO.append(contentsOf: ram[index..<index + 4])
-                channel.current[0] += 4
+        if !scsi.ready {
+            while scsiChannel.next < scsiChannel.limit, scsi.fill < 16, loadWord(ram: ram) {}
+            if scsi.fill == 16 {
+                scsi.ready = true
+                filled = true
             }
-            if scsiOffset + scsiFIFO.count == 16 { scsiBurstReady = true; filled = true }
         }
-        if scsiBurstReady {
-            while let byte = scsiFIFO.first, accept(byte) { scsiFIFO.removeFirst() }
-            if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
+        if scsi.ready {
+            offer(accept)
+            scsi.settleIfEmpty()
         }
-        channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
+        reachLimit(Port.scsi, &interrupts)
         return filled
     }
 
-    /// The floppy controller's use of the SCSI channel, toward memory (the floppy_select
-    /// path): whole 16-byte bursts for as long as
-    /// `nextByte` fills them and the channel has room. A burst the channel has no room for
-    /// stays in the FIFO.
-    mutating func floppyToMemory(channel: inout DMAController.Channel, nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
-        guard channel.csr & DMAController.enable != 0 else { return }
-        guard channel.current[0] & 3 == 0, channel.current[1] & 15 == 0 else { throw DMAController.Unsupported.unalignedSCSI }
-        while channel.csr & DMAController.enable != 0 {
-            if !scsiBurstReady {
-                while scsiFIFO.count < 16, let byte = nextByte() { scsiFIFO.append(byte) }
-                guard scsiFIFO.count == 16 else { break }
-                scsiBurstReady = true
-            }
-            while scsiFIFO.count >= 4 {
-                if !storeSCSIWord(channel: &channel, ram: &ram, interrupts: &interrupts) { break }
-            }
-            guard scsiFIFO.isEmpty else { break }
-            scsiBurstReady = false
-        }
-        channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
+    public var scsiIdle: Bool {
+        let ch = scsiChannel
+        guard ch.enabled else { return true }
+        return scsi.bytes.isEmpty && !scsi.ready && !ch.state.contains(.complete) && ch.next != ch.limit
+            && ch.next & 3 == 0 && ch.limit & 15 == 0
     }
 
-    /// The same from memory: bursts of 16 bytes, each handed on
-    /// while `accept` takes them. A burst already taken from memory is handed on even
-    /// after the channel has finished.
-    mutating func floppyFromMemory(channel: inout DMAController.Channel, accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
-        guard channel.csr & DMAController.enable != 0 || scsiBurstReady else { return }
-        guard channel.current[0] & 3 == 0, channel.current[1] & 15 == 0 else { throw DMAController.Unsupported.unalignedSCSI }
-        while (channel.csr & DMAController.enable != 0 && channel.current[0] < channel.current[1]) || scsiBurstReady {
-            if !scsiBurstReady {
-                while channel.current[0] < channel.current[1] && scsiFIFO.count < 16 {
-                    guard let index = DMAController.ramIndex(channel.current[0], ram: ram), index + 4 <= ram.count else {
-                        channel.csr = (channel.csr & ~DMAController.enable) | DMAController.complete | DMAController.busException
-                        break
-                    }
-                    scsiFIFO.append(contentsOf: ram[index..<index + 4])
-                    channel.current[0] += 4
-                }
-                guard scsiFIFO.count == 16 else { break }
-                scsiBurstReady = true
-            }
-            while let byte = scsiFIFO.first, accept(byte) { scsiFIFO.removeFirst() }
-            guard scsiFIFO.isEmpty else { break }
-            scsiBurstReady = false
-        }
-        channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
-    }
-
-    /// True while `scsiReceive` would change nothing with no byte arriving from the
-    /// controller: the channel is off, or on with its FIFO empty and nothing to report.
-    func scsiIdle(channel: DMAController.Channel) -> Bool {
-        if channel.csr & DMAController.enable == 0 { return true }
-        return scsiFIFO.isEmpty && !scsiBurstReady && channel.csr & DMAController.complete == 0
-            && channel.current[0] != channel.current[1]
-            && channel.current[0] & 3 == 0 && channel.current[1] & 15 == 0
-    }
-
-    /// Flush strobe pads a short word with zeros; even an empty FIFO writes a zero
-    /// word while enabled. Neither padding nor flushing consumes the ESP count.
-    /// A turbo board instead writes up to one 16-byte burst a byte at a time, zeros once
-    /// the FIFO is empty, with no alignment rule — the turbo channel's own flush.
-    mutating func scsiFlush(channel: inout DMAController.Channel, turbo: Bool, ram: inout [UInt8], interrupts: inout UInt32) throws {
+    public mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
         if turbo {
-            guard channel.csr & DMAController.enable != 0, scsiToMemory else { return }
-            for _ in 0..<16 where channel.current[0] < channel.current[1] {
-                guard let index = DMAController.ramIndex(channel.current[0], ram: ram) else {
-                    channel.csr = (channel.csr & ~DMAController.enable) | DMAController.complete | DMAController.busException
+            guard scsiChannel.enabled, scsi.toMemory else { return }
+            for _ in 0..<16 where scsiChannel.next < scsiChannel.limit {
+                guard let at = Self.index(scsiChannel.next, in: ram.count) else {
+                    scsiChannel.busFault()
                     break
                 }
-                ram[index] = scsiFIFO.isEmpty ? 0 : scsiFIFO.removeFirst()
-                channel.current[0] += 1
+                ram[at] = scsi.bytes.isEmpty ? 0 : scsi.bytes.removeFirst()
+                scsiChannel.next += 1
             }
-            if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
-            channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
-            return
+        } else {
+            guard try receiving(), scsiChannel.next < scsiChannel.limit else { return }
+            if scsi.bytes.count < 4 { scsi.bytes += Array(repeating: 0, count: 4 - scsi.bytes.count) }
+            _ = storeWord(ram: &ram, interrupts: &interrupts)
         }
-        guard try scsiEnabled(channel: channel), channel.current[0] < channel.current[1] else { return }
-        while scsiFIFO.count < 4 { scsiFIFO.append(0) }
-        _ = storeSCSIWord(channel: &channel, ram: &ram, interrupts: &interrupts)
-        if scsiFIFO.isEmpty { scsiOffset = 0; scsiBurstReady = false }
-        channel.limitInterrupt(interrupt: DMAController.scsiInterrupt, interrupts: &interrupts)
+        scsi.settleIfEmpty()
+        reachLimit(Port.scsi, &interrupts)
+    }
+
+    // MARK: Floppy
+
+    public mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard scsiChannel.enabled else { return }
+        try checkSCSIAlignment()
+        while scsiChannel.enabled {
+            if !scsi.ready {
+                while scsi.bytes.count < 16, let byte = nextByte() { scsi.bytes.append(byte) }
+                guard scsi.bytes.count == 16 else { break }
+                scsi.ready = true
+            }
+            storeWords(ram: &ram, interrupts: &interrupts)
+            guard scsi.bytes.isEmpty else { break }
+            scsi.ready = false
+        }
+        reachLimit(Port.scsi, &interrupts)
+    }
+
+    public mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
+        guard scsiChannel.enabled || scsi.ready else { return }
+        try checkSCSIAlignment()
+        while (scsiChannel.enabled && scsiChannel.next < scsiChannel.limit) || scsi.ready {
+            if !scsi.ready {
+                while scsiChannel.next < scsiChannel.limit, scsi.bytes.count < 16, loadWord(ram: ram) {}
+                guard scsi.bytes.count == 16 else { break }
+                scsi.ready = true
+            }
+            offer(accept)
+            guard scsi.bytes.isEmpty else { break }
+            scsi.ready = false
+        }
+        reachLimit(Port.scsi, &interrupts)
     }
 }
