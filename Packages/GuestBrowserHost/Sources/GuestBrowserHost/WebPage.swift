@@ -1,13 +1,38 @@
-// Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
 import AppKit
 import WebKit
 
-/// A web page out of sight: a WebKit view in a window that is never on a screen.
+/// A web page rendered off-screen on the Mac for the guest's WebBrowser: WebKit in a window
+/// placed far outside every screen, driven by synthetic events and photographed on demand.
 @MainActor
 final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
-    // The window never has the Mac's keyboard, but says it does: WebKit shows the text
-    // cursor and reports focus to the page only in a key window.
-    private final class Window: NSWindow {
+    nonisolated static let home = "https://duckduckgo.com/lite/"
+
+    let view: WKWebView
+    private(set) var nextFonts = false
+
+    var onTitle: ((String) -> Void)?
+    var onAddress: ((String) -> Void)?
+    var onStatus: ((String) -> Void)?
+    var onProgress: ((Double) -> Void)?
+    var onHistory: ((_ back: Bool, _ forward: Bool) -> Void)?
+    /// The page saved a file; it goes to the guest.
+    var onDownload: ((_ name: String, _ data: Data) -> Void)?
+    /// The page asks for a file; the guest answers with `provideFile`.
+    var onFileRequest: (() -> Void)?
+
+    private let window: Hideaway
+    private var size: (width: Int, height: Int)
+    private var observations: [NSKeyValueObservation] = []
+    private var taking = false
+    private var eventNumber = 0
+    private var fileAnswer: (([URL]?) -> Void)?
+    private var downloads: [ObjectIdentifier: URL] = [:]
+
+    // MARK: The window nobody sees
+
+    /// Borderless, off every screen, never key or main yet claiming to be both, so WebKit
+    /// keeps drawing, animating and handling keys as if the user were looking at it.
+    private final class Hideaway: NSWindow {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
         override var isKeyWindow: Bool { true }
@@ -15,164 +40,51 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         override var occlusionState: NSWindow.OcclusionState { .visible }
     }
 
-    // WebKit hands a key the page has no use for back to the application ([NSApp
-    // sendEvent:]), which looks through every menu of the Mac for its shortcut, chooses
-    // the item that has it, and passes the key on to a window. The machine's keys are for
-    // the page alone: an event for a page's window ends here. The Mac's own keyboard
-    // never has such a window.
-    private static var windowNumbers: Set<Int> = []
-    private static let returnedKeys: Any? = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+    /// Window numbers of every page; their key events stop here (see `keyGuard`).
+    private static var pageWindows = Set<Int>()
+    /// Keys WebKit passes back up the responder chain must not reach the Mac's menus.
+    private static let keyGuard: Any? = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
         let number = event.windowNumber
-        return MainActor.assumeIsolated { windowNumbers.contains(number) } ? nil : event
+        let ours = MainActor.assumeIsolated { WebPage.pageWindows.contains(number) }
+        return ours ? nil : event
     }
-
-    private let window: NSWindow
-    let view: WKWebView
-    private(set) var size: (width: Int, height: Int)
-    private var eventNumber = 0
-    private var observations: [NSKeyValueObservation] = []
-    private var downloads: [ObjectIdentifier: URL] = [:]
-    private var fileRequest: (([URL]?) -> Void)?
-    private var snapshotting = false
-    private(set) var nextFonts = false
-
-    // Only font family and text smoothing change. Removing the stylesheet restores
-    // the page's own cascade; sizes, weights, images and icon pseudo-elements stay intact.
-    private static let fontMode = """
-        (() => {
-            let enabled = false, pending = false;
-            const attribute = 'data-macxt-font', style = document.createElement('style');
-            const families = {sans: 'Helvetica, sans-serif', serif: 'Times, serif', mono: 'Courier, monospace'};
-            style.textContent = Object.entries(families).map(([kind, family]) =>
-                '[' + attribute + '="' + kind + '"] {font-family:' + family + ' !important;-webkit-font-smoothing:none !important;}').join('');
-            const update = () => {
-                pending = false;
-                if (!enabled || !document.documentElement) return;
-                if (!style.isConnected) document.documentElement.appendChild(style);
-                style.sheet.disabled = true;
-                const choices = Array.from(document.querySelectorAll('*')).filter(e => e !== style).map(e => {
-                    const family = getComputedStyle(e).fontFamily.toLowerCase();
-                    const text = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('');
-                    if (/icon|awesome|symbol|dingbat|material/.test(family) || /[\\uE000-\\uF8FF]/.test(text)) return [e, null];
-                    const kind = /monospace|courier|menlo|monaco|consolas|ohlfs/.test(family) ? 'mono'
-                        : /sans|arial|helvetica|system|roboto|inter/.test(family) ? 'sans'
-                        : /serif|times|georgia|palatino|baskerville/.test(family) ? 'serif' : 'sans';
-                    return [e, kind];
-                });
-                for (const [e, kind] of choices) {
-                    if (kind) e.setAttribute(attribute, kind); else e.removeAttribute(attribute);
-                }
-                style.sheet.disabled = false;
-            };
-            const observer = new MutationObserver(() => {
-                if (!pending && enabled) { pending = true; setTimeout(update, 50); }
-            });
-            const set = value => {
-                enabled = value === true;
-                observer.disconnect();
-                if (enabled) {
-                    update();
-                    observer.observe(document, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class', 'style']});
-                } else {
-                    style.remove();
-                    document.querySelectorAll('[' + attribute + ']').forEach(e => e.removeAttribute(attribute));
-                }
-                for (const frame of document.querySelectorAll('iframe, frame'))
-                    frame.contentWindow?.postMessage({macxtFonts: enabled}, '*');
-            };
-            globalThis.macxtSetFonts = set;
-            addEventListener('message', event => {
-                if (event.source === parent && window !== parent && typeof event.data?.macxtFonts === 'boolean') set(event.data.macxtFonts);
-                if (event.data?.macxtFontQuery === true) {
-                    for (const frame of document.querySelectorAll('iframe, frame'))
-                        if (frame.contentWindow === event.source) event.source.postMessage({macxtFonts:enabled}, '*');
-                }
-            });
-            if (window !== parent) parent.postMessage({macxtFontQuery:true}, '*');
-        })();
-        """
-
-    private func installScripts() {
-        let controller = view.configuration.userContentController
-        controller.removeAllUserScripts()
-        controller.addUserScript(WKUserScript(source: WebPageScripts.selectMenus, injectionTime: .atDocumentStart,
-                                              forMainFrameOnly: false, in: .defaultClient))
-        controller.addUserScript(WKUserScript(source: Self.fontMode + "\nmacxtSetFonts(\(nextFonts));",
-                                              injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
-    }
-
-    func setNextFonts(_ enabled: Bool) {
-        nextFonts = enabled
-        installScripts()
-        let script = """
-            if (typeof globalThis.macxtSetFonts !== 'function') {
-                \(Self.fontMode)
-            }
-            globalThis.macxtSetFonts(\(enabled));
-            """
-        view.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
-            guard let self, self.nextFonts == enabled else { return }
-            switch result {
-            case .success:
-                self.onStatus?(enabled ? "NeXT fonts applied." : "Mac fonts restored.")
-            case .failure:
-                self.onStatus?("Could not change fonts. Reload the page and try again.")
-            }
-        }
-    }
-
-    /// Told of the page's title, address, status line, progress (0 to 1) and history.
-    var onTitle: ((String) -> Void)?
-    var onAddress: ((String) -> Void)?
-    var onStatus: ((String) -> Void)?
-    var onProgress: ((Double) -> Void)?
-    var onHistory: ((_ back: Bool, _ forward: Bool) -> Void)?
-    /// A file the page had to download instead of showing.
-    var onDownload: ((_ name: String, _ data: Data) -> Void)?
-    /// The page asks for a file; answer with `provideFile`.
-    var onFileRequest: (() -> Void)?
-
-    static let home = "https://duckduckgo.com/lite/"
 
     init(width: Int, height: Int) {
         size = (width, height)
-        // Far from every screen.
-        window = Window(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height), styleMask: .borderless,
-                        backing: .buffered, defer: false)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)
-        super.init()
-        installScripts()
-        // Pages are asked for their light form: it suits the machine's display, and
-        // dark grays dither to patterns that take longer to send.
         view.appearance = NSAppearance(named: .aqua)
+        window = Hideaway(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+        super.init()
+        _ = Self.keyGuard
         window.isReleasedWhenClosed = false
         window.contentView = view
         window.orderFrontRegardless()
         window.makeFirstResponder(view)
-        _ = Self.returnedKeys
-        Self.windowNumbers.insert(window.windowNumber)
+        Self.pageWindows.insert(window.windowNumber)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+
         view.navigationDelegate = self
         view.uiDelegate = self
+        installScripts()
         observations = [
-            view.observe(\.title) { [weak self] view, _ in MainActor.assumeIsolated { self?.onTitle?(view.title ?? "") } },
-            view.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.onAddress?(view.url?.absoluteString ?? "") } },
-            view.observe(\.estimatedProgress) { [weak self] view, _ in MainActor.assumeIsolated { self?.onProgress?(view.estimatedProgress) } },
-            view.observe(\.canGoBack) { [weak self] view, _ in MainActor.assumeIsolated { self?.onHistory?(view.canGoBack, view.canGoForward) } },
-            view.observe(\.canGoForward) { [weak self] view, _ in MainActor.assumeIsolated { self?.onHistory?(view.canGoBack, view.canGoForward) } },
+            view.observe(\.title) { [weak self] v, _ in MainActor.assumeIsolated { self?.onTitle?(v.title ?? "") } },
+            view.observe(\.url) { [weak self] v, _ in MainActor.assumeIsolated { self?.onAddress?(v.url?.absoluteString ?? "") } },
+            view.observe(\.estimatedProgress) { [weak self] v, _ in MainActor.assumeIsolated { self?.onProgress?(v.estimatedProgress) } },
+            view.observe(\.canGoBack) { [weak self] v, _ in MainActor.assumeIsolated { self?.onHistory?(v.canGoBack, v.canGoForward) } },
+            view.observe(\.canGoForward) { [weak self] v, _ in MainActor.assumeIsolated { self?.onHistory?(v.canGoBack, v.canGoForward) } },
         ]
     }
 
     func close() {
-        observations = []
-        fileRequest?(nil)
-        fileRequest = nil
+        observations.removeAll()
+        answerFileRequest(nil)
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
-        Self.windowNumbers.remove(window.windowNumber)
+        Self.pageWindows.remove(window.windowNumber)
         window.orderOut(nil)
         window.contentView = nil
     }
@@ -183,14 +95,16 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
     }
 
-    /// Turns what was typed into an address: a full one as it is, "example.com" over
-    /// https, anything else a search.
+    // MARK: Addresses
+
+    /// What the guest typed as a URL: kept when it already is one, a DuckDuckGo search when
+    /// it looks like words, else an https address.
     nonisolated static func address(_ typed: String) -> URL? {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
+        if text.isEmpty { return nil }
         if text.contains("://") || text.hasPrefix("about:") || text.hasPrefix("data:") { return URL(string: text) }
         if text.contains(" ") || !text.contains(".") {
-            guard var search = URLComponents(string: "https://duckduckgo.com/lite/") else { return nil }
+            var search = URLComponents(string: home)!
             search.queryItems = [URLQueryItem(name: "q", value: text)]
             return search.url
         }
@@ -198,227 +112,326 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     }
 
     func go(to typed: String) {
-        guard let url = Self.address(typed) else { return }
-        view.load(URLRequest(url: url))
+        if let url = Self.address(typed) { view.load(URLRequest(url: url)) }
     }
 
-    // MARK: Picture
+    // MARK: Pictures
 
-    /// The page's picture as `size` pixels of four bytes (red, green, blue, unused), top
-    /// row first; nil if it cannot be had, or while another is being taken.
+    /// The page as width × height RGBX pixels on white, top row first; nil while another
+    /// snapshot is being taken or on failure.
     func snapshot(_ completion: @escaping ([UInt8]?) -> Void) {
-        guard !snapshotting else { return completion(nil) }
-        snapshotting = true
+        guard !taking else { return completion(nil) }
+        taking = true
         let (width, height) = size
-        let configuration = WKSnapshotConfiguration()
-        configuration.snapshotWidth = NSNumber(value: width)
-        view.takeSnapshot(with: configuration) { [weak self] image, _ in
-            MainActor.assumeIsolated {
-                self?.snapshotting = false
-                guard let image = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                      let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
-                      let data = context.data else { return completion(nil) }
-                context.interpolationQuality = .high
-                context.setFillColor(CGColor(gray: 1, alpha: 1))
-                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-                completion(Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: width * height * 4)))
-            }
+        let settings = WKSnapshotConfiguration()
+        settings.snapshotWidth = NSNumber(value: width)
+        view.takeSnapshot(with: settings) { [weak self] image, _ in
+            self?.taking = false
+            completion(image.flatMap { Self.pixels(of: $0, width: width, height: height) })
         }
     }
 
-    // MARK: Input
+    private static func pixels(of image: NSImage, width: Int, height: Int) -> [UInt8]? {
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(bounds)
+        context.interpolationQuality = .high
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = context.data else { return nil }
+        return Array(UnsafeRawBufferPointer(start: data, count: width * height * 4))
+    }
 
-    /// A mouse event at `x`, `y` from the page's top left: 0 move, 1 down, 2 up, 3 drag.
+    // MARK: Scrolling
+
+    /// JavaScript finding what scrolls: an open in-page menu too long for its box, the
+    /// document, a scrollable box under the middle of the view, else the root.
+    private static let scroller = """
+        (() => {
+          const tall = e => e && e.scrollHeight > e.clientHeight + 1;
+          const menu = document.querySelector('macxt-select-list');
+          if (tall(menu)) return menu;
+          const root = document.scrollingElement || document.documentElement;
+          if (tall(root)) return root;
+          for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e; e = e.parentElement) {
+            const overflow = getComputedStyle(e).overflowY;
+            if ((overflow === 'auto' || overflow === 'scroll') && tall(e)) return e;
+          }
+          return root;
+        })()
+        """
+
+    func scrollMetrics(_ completion: @escaping ((top: Int, height: Int, view: Int)?) -> Void) {
+        view.evaluateJavaScript("(s => [s.scrollTop, s.scrollHeight, s.clientHeight])(\(Self.scroller))") { result, _ in
+            guard let numbers = result as? [NSNumber], numbers.count == 3 else { return completion(nil) }
+            completion((numbers[0].intValue, numbers[1].intValue, numbers[2].intValue))
+        }
+    }
+
+    /// The guest's scroller: by lines (40 px), by pages, or to a fraction (of 65,535).
+    func scroll(kind: Int, value: Int) {
+        let move: String
+        switch kind {
+        case 0: move = "s.scrollBy({top: \(value) * 40, behavior: 'instant'})"
+        case 1: move = "s.scrollBy({top: \(value) * Math.max(40, s.clientHeight - 40), behavior: 'instant'})"
+        case 2: move = "s.scrollTo({top: (s.scrollHeight - s.clientHeight) * \(value) / 65535, behavior: 'instant'})"
+        default: return
+        }
+        view.evaluateJavaScript("(s => { \(move); })(\(Self.scroller))")
+    }
+
+    /// A pixel-precise scroll wheel turned at (x, y) in the view.
+    func scroll(dx: Int, dy: Int, x: Int, y: Int) {
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                  wheel1: Int32(clamping: -dy), wheel2: Int32(clamping: -dx), wheel3: 0) else { return }
+        let frame = window.frame, screenTop = NSScreen.screens.first?.frame.maxY ?? 0
+        wheel.location = CGPoint(x: frame.minX + CGFloat(x), y: screenTop - (frame.maxY - CGFloat(y)))
+        if let event = NSEvent(cgEvent: wheel) { view.scrollWheel(with: event) }
+    }
+
+    // MARK: Mouse and keys
+
     func mouse(kind: Int, x: Int, y: Int, clicks: Int) {
         let types: [NSEvent.EventType] = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged]
         guard types.indices.contains(kind) else { return }
         eventNumber += 1
         guard let event = NSEvent.mouseEvent(with: types[kind], location: NSPoint(x: x, y: size.height - y), modifierFlags: [],
                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                                             context: nil, eventNumber: eventNumber, clickCount: max(1, clicks), pressure: kind == 2 ? 0 : 1) else { return }
+                                             context: nil, eventNumber: eventNumber, clickCount: max(1, clicks),
+                                             pressure: kind == 2 ? 0 : 1) else { return }
         switch kind {
-        // WebKit takes no "moved" from a window the pointer is not over, but takes the
-        // same event as the move of a drag.
-        case 0: view.mouseDragged(with: event)
         case 1: view.mouseDown(with: event)
         case 2: view.mouseUp(with: event)
         default: view.mouseDragged(with: event)
         }
     }
 
-    /// The part of the page that scrolls: a menu that is open (`selectMenus`) and longer
-    /// than its room, else the page itself, or else the scrolling box in the middle of the
-    /// view.
-    private static let scroller = """
-        const scroller = (() => {
-            const menu = document.querySelector('macxt-select-list');
-            if (menu && menu.scrollHeight > menu.clientHeight + 1) return menu;
-            const root = document.scrollingElement || document.documentElement;
-            if (root.scrollHeight > root.clientHeight + 1) return root;
-            for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== root; e = e.parentElement) {
-                const overflow = getComputedStyle(e).overflowY;
-                if ((overflow === 'auto' || overflow === 'scroll') && e.scrollHeight > e.clientHeight + 1) return e;
+    /// NeXT arrow keys in the symbol set: function-key character, Mac key code, direction.
+    private static let arrows: [Int: (character: Int, code: UInt16, dx: Int, dy: Int)] = [
+        0xAC: (NSLeftArrowFunctionKey, 123, -40, 0), 0xAD: (NSUpArrowFunctionKey, 126, 0, -40),
+        0xAE: (NSRightArrowFunctionKey, 124, 40, 0), 0xAF: (NSDownArrowFunctionKey, 125, 0, 40),
+    ]
+
+    /// ASCII the guest sends that is not printable: Mac character and key code.
+    private static let controls: [Int: (character: Int, code: UInt16)] = [
+        13: (13, 36), 3: (13, 36), 127: (0x7F, 51), 8: (0x7F, 51), 9: (9, 48), 25: (0x19, 48), 27: (27, 53),
+    ]
+
+    func key(down: Bool, set: Int, character: Int, flags: Int) {
+        let modifierBits: [(Int, NSEvent.ModifierFlags)] = [(1, .shift), (2, .control), (4, .option), (8, .command)]
+        let modifiers = NSEvent.ModifierFlags(modifierBits.filter { flags & $0.0 != 0 }.map(\.1))
+        if set == 1 {
+            guard let arrow = Self.arrows[character] else { return }
+            let text = String(UnicodeScalar(UInt16(arrow.character))!)
+            let arrowFlags = modifiers.union([.function, .numericPad])
+            guard modifiers.isEmpty else { return send(down, text, arrow.code, arrowFlags) }
+            guard down else { return }
+            // In a text field the arrow moves the cursor; elsewhere it scrolls what scrolls.
+            let script = """
+                (() => {
+                  const e = document.activeElement;
+                  if (e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return true;
+                  \(Self.scroller).scrollBy({left: \(arrow.dx), top: \(arrow.dy), behavior: 'instant'});
+                  return false;
+                })()
+                """
+            view.evaluateJavaScript(script) { [weak self] editing, _ in
+                guard (editing as? Bool) == true else { return }
+                self?.send(true, text, arrow.code, arrowFlags)
+                self?.send(false, text, arrow.code, arrowFlags)
             }
-            return root;
+            return
+        }
+        guard set == 0 else { return }
+        if let control = Self.controls[character] {
+            send(down, String(UnicodeScalar(UInt8(control.character))), control.code, modifiers)
+        } else if (32...126).contains(character) {
+            send(down, String(UnicodeScalar(UInt8(character))), 0xFF, modifiers)
+        }
+    }
+
+    private func send(_ down: Bool, _ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) {
+        guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                           context: nil, characters: text, charactersIgnoringModifiers: text.lowercased(),
+                                           isARepeat: false, keyCode: code) else { return }
+        if down { view.keyDown(with: event) } else { view.keyUp(with: event) }
+    }
+
+    // MARK: Page scripts and NeXT fonts
+
+    /// Defines `macxtSetFonts(enabled)`: with it on, every element is marked sans, serif or
+    /// mono after the font it asked for (icon fonts and private-use glyphs left alone) and a
+    /// style sheet puts Helvetica, Times and Courier there, unsmoothed, as on a NeXT. Child
+    /// frames follow their parent.
+    private static let fontMode = """
+        (() => {
+          if (typeof globalThis.macxtSetFonts === 'function') return;
+          const mark = 'data-macxt-font';
+          const sheet = document.createElement('style');
+          sheet.textContent = [['sans', 'Helvetica, sans-serif'], ['serif', 'Times, serif'], ['mono', 'Courier, monospace']]
+            .map(([kind, family]) => `[${mark}="${kind}"] { font-family: ${family} !important; -webkit-font-smoothing: none !important; }`)
+            .join('\\n');
+          const kinds = [[/icon|awesome|symbol|dingbat|material/, null], [/mono|courier|menlo|monaco|consolas|ohlfs/, 'mono'],
+                         [/sans|arial|helvetica|system|roboto|inter/, 'sans'], [/serif|times|georgia|palatino|baskerville/, 'serif']];
+          const privateUse = /[\\uE000-\\uF8FF]/;
+          const kindOf = element => {
+            const own = Array.from(element.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.data).join('');
+            if (privateUse.test(own)) return null;
+            const family = getComputedStyle(element).fontFamily.toLowerCase();
+            const found = kinds.find(([pattern]) => pattern.test(family));
+            return found ? found[1] : 'sans';
+          };
+          let on = false, pending = 0;
+          const tag = () => {
+            const fresh = Array.from(document.querySelectorAll('*')).filter(e => e !== sheet && !e.hasAttribute(mark));
+            const decided = fresh.map(e => [e, kindOf(e)]);
+            for (const [element, kind] of decided) if (kind) element.setAttribute(mark, kind);
+            if (!sheet.isConnected) (document.head || document.documentElement).appendChild(sheet);
+          };
+          const watcher = new MutationObserver(() => {
+            clearTimeout(pending);
+            pending = setTimeout(() => { if (on) tag(); }, 50);
+          });
+          const tellFrames = () => {
+            for (const frame of document.querySelectorAll('iframe, frame')) frame.contentWindow?.postMessage({ macxtFonts: on }, '*');
+          };
+          globalThis.macxtSetFonts = enabled => {
+            on = !!enabled;
+            clearTimeout(pending);
+            if (on) {
+              tag();
+              watcher.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] });
+            } else {
+              watcher.disconnect();
+              sheet.remove();
+              for (const element of document.querySelectorAll(`[${mark}]`)) element.removeAttribute(mark);
+            }
+            tellFrames();
+          };
+          addEventListener('message', event => {
+            if (event.source === parent && window !== parent && typeof event.data?.macxtFonts === 'boolean') macxtSetFonts(event.data.macxtFonts);
+            if (event.data?.macxtFontQuery === true)
+              for (const frame of document.querySelectorAll('iframe, frame'))
+                if (frame.contentWindow === event.source) event.source.postMessage({ macxtFonts: on }, '*');
+          });
+          if (window !== parent) parent.postMessage({ macxtFontQuery: true }, '*');
         })();
         """
 
-    /// Where the part that scrolls is: its top, its height and the height of its view.
-    func scrollMetrics(_ completion: @escaping ((top: Int, height: Int, view: Int)?) -> Void) {
-        view.evaluateJavaScript("(() => { \(Self.scroller) return [scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight] })()") { result, _ in
-            MainActor.assumeIsolated {
-                guard let values = result as? [NSNumber], values.count == 3 else { return completion(nil) }
-                completion((values[0].intValue, values[1].intValue, values[2].intValue))
+    private func installScripts() {
+        let scripts = view.configuration.userContentController
+        scripts.removeAllUserScripts()
+        scripts.addUserScript(WKUserScript(source: WebPageScripts.selectMenus, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        scripts.addUserScript(WKUserScript(source: Self.fontMode + "\nmacxtSetFonts(\(nextFonts));",
+                                           injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+    }
+
+    func setNextFonts(_ enabled: Bool) {
+        nextFonts = enabled
+        installScripts()
+        view.evaluateJavaScript(Self.fontMode + "\nmacxtSetFonts(\(enabled)); true") { [weak self] _, error in
+            guard let self else { return }
+            if error == nil {
+                self.onStatus?(enabled ? "NeXT fonts applied." : "Mac fonts restored.")
+            } else if self.nextFonts == enabled {
+                self.onStatus?("Could not change fonts. Reload the page and try again.")
             }
         }
-    }
-
-    /// The scroller: by `value` lines (kind 0) or pages (1), or to `value` 65535ths of
-    /// the way down (2).
-    func scroll(kind: Int, value: Int) {
-        let script: String
-        switch kind {
-        case 0: script = "scroller.scrollBy({top: \(value) * 40, behavior: 'instant'})"
-        case 1: script = "scroller.scrollBy({top: \(value) * Math.max(40, scroller.clientHeight - 40), behavior: 'instant'})"
-        case 2: script = "scroller.scrollTo({top: (scroller.scrollHeight - scroller.clientHeight) * \(value) / 65535, behavior: 'instant'})"
-        default: return
-        }
-        view.evaluateJavaScript("(() => { \(Self.scroller) \(script); return 0 })()")
-    }
-
-    /// Scrolls what is under the pointer by `dx`, `dy` pixels, down and right positive.
-    func scroll(dx: Int, dy: Int, x: Int, y: Int) {
-        guard let source = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0) else { return }
-        // Where the pointer is, in the window's place on the (flipped) desktop.
-        let frame = window.frame, top = NSScreen.screens.first?.frame.maxY ?? 0
-        source.location = CGPoint(x: frame.minX + CGFloat(x), y: top - frame.maxY + CGFloat(y))
-        if let event = NSEvent(cgEvent: source) { view.scrollWheel(with: event) }
-    }
-
-    /// A key of the machine's keyboard: `character` in NeXT's ASCII set (0) or its
-    /// symbol set (1), where the arrow keys are; `flags` are 1 shift, 2 control,
-    /// 4 alternate, 8 command.
-    func key(down: Bool, set: Int, character: Int, flags: Int) {
-        var modifiers: NSEvent.ModifierFlags = []
-        if flags & 1 != 0 { modifiers.insert(.shift) }
-        if flags & 2 != 0 { modifiers.insert(.control) }
-        if flags & 4 != 0 { modifiers.insert(.option) }
-        if flags & 8 != 0 { modifiers.insert(.command) }
-        var text: String, code: UInt16 = 0xFF
-        if set == 1 {
-            // Left, up, right, down in the symbol set.
-            let arrows: [Int: (Int, UInt16)] = [0xAC: (NSLeftArrowFunctionKey, 123), 0xAD: (NSUpArrowFunctionKey, 126),
-                                                0xAE: (NSRightArrowFunctionKey, 124), 0xAF: (NSDownArrowFunctionKey, 125)]
-            guard let arrow = arrows[character], let scalar = Unicode.Scalar(arrow.0) else { return }
-            text = String(Character(scalar))
-            code = arrow.1
-            modifiers.insert([.function, .numericPad])
-            // In a field the key moves the cursor, as the Mac's own arrow keys. Elsewhere it
-            // scrolls a line at once: WebKit animates the scrolling of its arrow keys, and
-            // the animation does not run in a window that is on no screen.
-            if flags == 0 {
-                guard down else { return }
-                let line: [Int: (Int, Int)] = [0xAC: (-40, 0), 0xAD: (0, -40), 0xAE: (40, 0), 0xAF: (0, 40)]
-                guard let delta = line[character] else { return }
-                let script = "(() => { const e = document.activeElement; if (e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return true; "
-                    + "\(Self.scroller) scroller.scrollBy({left: \(delta.0), top: \(delta.1), behavior: 'instant'}); return false })()"
-                let event = (text, code, modifiers)
-                view.evaluateJavaScript(script) { [weak self] editing, _ in
-                    MainActor.assumeIsolated {
-                        guard editing as? Bool == true else { return }
-                        self?.send(down: true, event.0, code: event.1, modifiers: event.2)
-                        self?.send(down: false, event.0, code: event.1, modifiers: event.2)
-                    }
-                }
-                return
-            }
-        } else {
-            switch character {
-            case 13, 3: text = "\r"; code = 36
-            case 127, 8: text = "\u{7F}"; code = 51
-            case 9: text = "\t"; code = 48
-            case 25: text = "\u{19}"; code = 48 // back tab
-            case 27: text = "\u{1B}"; code = 53
-            case 32..<127: text = String(Character(Unicode.Scalar(UInt8(character))))
-            default: return
-            }
-        }
-        send(down: down, text, code: code, modifiers: modifiers)
-    }
-
-    private func send(down: Bool, _ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags) {
-        guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
-                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                                           characters: text, charactersIgnoringModifiers: text.lowercased(), isARepeat: false, keyCode: code) else { return }
-        if down { view.keyDown(with: event) } else { view.keyUp(with: event) }
     }
 
     // MARK: Files
 
-    /// The file the page asked for, or nil for none.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        answerFileRequest(nil)
+        guard let ask = onFileRequest else { return completionHandler(nil) }
+        fileAnswer = completionHandler
+        ask()
+    }
+
+    private func answerFileRequest(_ urls: [URL]?) {
+        let answer = fileAnswer
+        fileAnswer = nil
+        answer?(urls)
+    }
+
+    /// The guest's answer to a file request: its name and contents, or nil for none.
     func provideFile(name: String, data: Data?) {
-        guard let fileRequest else { return }
-        self.fileRequest = nil
-        guard let data else { return fileRequest(nil) }
+        guard fileAnswer != nil else { return }
+        guard let data else { return answerFileRequest(nil) }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-upload-\(UUID().uuidString)", isDirectory: true)
-        let url = folder.appendingPathComponent((name as NSString).lastPathComponent.isEmpty ? "file" : (name as NSString).lastPathComponent)
+        let last = (name as NSString).lastPathComponent
+        let file = folder.appendingPathComponent(last.isEmpty ? "file" : last)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: url)
-            fileRequest([url])
+            try data.write(to: file)
+            answerFileRequest([file])
         } catch {
-            fileRequest(nil)
+            answerFileRequest(nil)
         }
     }
 
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
-                 completionHandler: @escaping @MainActor ([URL]?) -> Void) {
-        fileRequest?(nil)
-        guard let onFileRequest else { return completionHandler(nil) }
-        fileRequest = completionHandler
-        onFileRequest()
-    }
+    // MARK: Downloads
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         navigationResponse.canShowMIMEType ? .allow : .download
     }
 
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-download-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(suggestedFilename.isEmpty ? "download" : suggestedFilename)
-        downloads[ObjectIdentifier(download)] = url
-        onStatus?("Downloading \(url.lastPathComponent)…")
-        return url
+        let file = folder.appendingPathComponent(suggestedFilename.isEmpty ? "download" : suggestedFilename)
+        downloads[ObjectIdentifier(download)] = file
+        onStatus?("Downloading \(file.lastPathComponent)…")
+        return file
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        guard let url = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
-        if let data = try? Data(contentsOf: url) { onDownload?(url.lastPathComponent, data) }
-        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        guard let file = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        if let data = try? Data(contentsOf: file) { onDownload?(file.lastPathComponent, data) }
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        if let url = downloads.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        if let file = downloads.removeValue(forKey: ObjectIdentifier(download)) {
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        }
         onStatus?("Download failed: \(error.localizedDescription)")
     }
 
-    // A link that wants a new window opens in this one.
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
-                 windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
+    // MARK: Navigation
+
+    /// Links that want a new window open in this one.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        webView.load(navigationAction.request)
         return nil
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: Error) { onStatus?(error.localizedDescription) }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?, withError error: Error) {
-        // A download that takes a navigation's place reports it as cancelled.
-        if (error as NSError).code != NSURLErrorCancelled, (error as NSError).code != 102 { onStatus?(error.localizedDescription) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        onStatus?(error.localizedDescription)
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) { onStatus?("") }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let failure = error as NSError
+        if failure.code == NSURLErrorCancelled || failure.code == 102 { return }   // 102: frame load interrupted
+        onStatus?(error.localizedDescription)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onStatus?("") }
 }
