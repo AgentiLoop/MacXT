@@ -1,3 +1,4 @@
+import Intel82077
 import MB8795Ethernet
 import NeXTKMS
 
@@ -28,7 +29,7 @@ import NeXTKMS
 /// each of those drives its device — the order of its bursts, when it flushes, what it
 /// does with a partial one — is in no manual this project holds. Those places say what the
 /// channel does and name the test that holds it there.
-struct DMAController: EthernetDMA, SoundOutputDMA {
+struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA {
     var transmitBusException: Bool { channels[Self.ethernetTransmit].csr & Self.busException != 0 }
 
     enum Unsupported: Error, CustomStringConvertible {
