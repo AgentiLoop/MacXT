@@ -10,8 +10,12 @@ describes observable behaviour, state and interfaces only. It contains no source
 Status: complete. Part A = machine core (Parts 2–4), Part B = application layer
 (Parts 5–8), Part 9 = test-suite survey.
 
-Scope of evidence: derived by reading all 20 source files listed below and the 57 test files
-(MacXT HEAD 4bc92e2). Every device package used has its own `Packages/<Name>/CLEANROOM_SPEC.md`; the
+Scope of evidence: derived by reading all 20 source files listed below and the 57 tracked test files
+(MacXT HEAD 4bc92e2). Re-verified 2026-12-11 against HEAD 1f53b49: `Sources/MacXT` and
+`Package.swift` are unchanged since 4bc92e2 and every line count in Part 1 still matches; the
+22 device packages have since been rewritten from their own clean-room specs (originals kept
+beside them as `Packages/<Name>_org`, not referenced by `Package.swift`) with the interfaces
+this document relies on unchanged. Every device package used has its own `Packages/<Name>/CLEANROOM_SPEC.md`; the
 68040 core is `../M68K`, the i860 `../I860`, the DSP56001 `../DSP`, each with its own
 specification. Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the
 source states; register *behaviour* not documented there was fitted to what the NeXT ROMs,
@@ -51,7 +55,7 @@ host-side `MachineError` that stops the emulation.
 | `MachineSetup.swift` | 339 | B | `ROMKind`, `MachineSetup`, `SavedMachine`, `MachinePreset`, `MachineStore` (user defaults), saved-machine operations, machine menu views. |
 | `MetalDisplay.swift` | 269 | B | App subclass of the EmulatorDisplay renderer, window scales, `GuestView` (keyboard map, modifiers, mouse capture), `MetalScreen`. |
 | `DisplayWatchdog.swift` | 91 | B | `DiagnosticLog` (per-process log file and `sample` captures) and `MainThreadWatch` (main-thread hang detector). |
-| `Tests/MacXTTests/*.swift` | 57 files, 10,147 lines | — | Surveyed in Part 9. |
+| `Tests/MacXTTests/*.swift` | 57 tracked files, 10,147 lines (61 / 11,042 with four untracked local ZZ diagnostics) | — | Surveyed in Part 9. |
 
 ---
 
@@ -990,7 +994,8 @@ Activates the app on appear.
 ---
 
 ## Part 9 — Test-suite survey (`Tests/MacXTTests`, Swift Testing)
-57 files. Many tests are parameterised over `CPUModel.allCases` (only 68040 after the
+57 tracked files (ZZSuperChargerBoot and ZZTmp030 are the tracked ZZ files; ZZColorExplore,
+ZZDarkForest, ZZDimensionBench and ZZIdleSoak exist only as untracked local files). Many tests are parameterised over `CPUModel.allCases` (only 68040 after the
 narrowing in 2.1), `MachineType.allCases` and `MachineSpeed.allCases`. Tests gated by an
 environment variable need private images and are skipped otherwise.
 
