@@ -2,6 +2,7 @@ import EmulatorAudio
 import EmulatorMedia
 import MB8795Ethernet
 import NeXTdimension
+import class NeXTdimension.Dimension
 import SCSITargetKit
 import Foundation
 import M68K
