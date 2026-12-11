@@ -1,0 +1,7 @@
+{
+  "Sources\/Z8530\/SCC.swift" : {
+    "extracted_sha256" : "14ff3313e83ec75c8eaeed2a76b8ce7e30ed96f2ac827b0f3f9afbfd996c2d0b",
+    "sha256" : "9b10a92e38ef81b41762e05b0842d95e2e56a12da12251d97ef9d9942f8a5330",
+    "source" : "Sources\/MacXT\/SCC.swift"
+  }
+}
