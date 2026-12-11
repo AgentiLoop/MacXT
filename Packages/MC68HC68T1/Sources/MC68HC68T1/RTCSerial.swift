@@ -16,7 +16,7 @@ import Foundation
 ///   The year register holds years since 1900 in BCD, the decade carrying on past 99,
 ///   so 2026 reads $C6.
 /// - The chip's interrupt pin is not connected on this board. The alarm, periodic interrupt,
-///   watchdog and power sense are latched without effect.
+///   watchdog and power sense have no effect; alarm writes are ignored.
 public struct RTCSerial {
     // Standalone chip tests start blank; a machine supplies its ROM for cold-start defaults.
     // RAM remains volatile between sessions, but reset preserves guest writes.
@@ -69,7 +69,6 @@ public struct RTCSerial {
     }
     private var offset = 0
     private var time = [UInt8](repeating: 0, count: 7)
-    private var alarm = [UInt8](repeating: 0, count: 3)
     private var status: UInt8 = 0
     private var clockControl: UInt8 = 0x80 // RTC_Reset starts the clock.
     private var interruptControl: UInt8 = 0
@@ -172,7 +171,6 @@ public struct RTCSerial {
             let masks: [UInt8] = [0xFF, 0xFF, 0xBF, 0x07, 0xFF, 0xFF, 0xFF]
             time[Int(address - 0x20)] = value & masks[Int(address - 0x20)]
             if clockControl & Self.start != 0 { setTime() }
-        case 0x28...0x2A: alarm[Int(address - 0x28)] = address == 0x2A ? value & 0x3F : value
         case 0x31:
             let started = value & ~clockControl & Self.start != 0
             clockControl = value
