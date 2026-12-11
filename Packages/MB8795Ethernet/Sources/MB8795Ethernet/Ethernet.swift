@@ -170,11 +170,11 @@ public struct Ethernet {
 
     private func accepts(_ frame: [UInt8]) -> Bool {
         guard frame.count >= 6 else { return false }
-        let destination = Array(frame[0..<6])
+        let destination = frame[0..<6]
         let broadcast = destination.allSatisfy { $0 == 0xFF }
         if turbo {
             guard rxMode & 0x80 != 0 else { return false }
-            return rxMode & 0x01 != 0 || broadcast || (rxMode & 0x02 != 0 && destination == nodeID)
+            return rxMode & 0x01 != 0 || broadcast || (rxMode & 0x02 != 0 && destination.elementsEqual(nodeID))
         }
         let compared = rxMode & 0x10 != 0 ? 5 : 6
         let own = destination.prefix(compared).elementsEqual(nodeID.prefix(compared))
@@ -191,8 +191,9 @@ public struct Ethernet {
 
     private mutating func enqueue(_ frame: [UInt8]) {
         guard incoming == nil, accepts(frame) else { return }
-        let padding = max(4, 64 - frame.count)
-        incoming = Reception(bytes: frame + [UInt8](repeating: 0, count: padding))
+        var padded = frame
+        padded.append(contentsOf: repeatElement(0, count: max(4, 64 - frame.count)))
+        incoming = Reception(bytes: padded)
         txStatus |= Self.txBusy
     }
 

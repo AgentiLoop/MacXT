@@ -109,7 +109,8 @@ public struct Floppy {
     private var results: [UInt8] = []
     private var work = Work.idle
 
-    private var geometry: Geometry { Geometry(bytes: disk?.byteCount) }
+    /// Worked out once per insert or eject, not on every sector.
+    private var geometry = Geometry(bytes: nil)
     private var driveZeroSelected: Bool { dor & 3 == 0 }
 
     public init() {}
@@ -119,12 +120,14 @@ public struct Floppy {
     public mutating func insert(_ disk: Media) throws {
         guard Self.sizes.contains(disk.byteCount) else { throw ImageError.size(disk.byteCount) }
         self.disk = disk
+        geometry = Geometry(bytes: disk.byteCount)
         motor = false
         (cylinder, head, sector) = (0, 0, 0)
     }
 
     public mutating func eject() {
         disk = nil
+        geometry = Geometry(bytes: nil)
         motor = false
     }
 

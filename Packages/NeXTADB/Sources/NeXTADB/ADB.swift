@@ -34,10 +34,15 @@ private struct Flags: OptionSet {
 public struct ADB {
     public static let interrupt: UInt32 = 0x0000_2000
 
-    private var store: [Slot: UInt32] = [:]
+    /// One long per slot, indexed by offset / 8 ($80 and $88 fold onto 16 and 17): no hashing per access.
+    private var cells = [UInt32](repeating: 0, count: 18)
+    private subscript(slot: Slot) -> UInt32 {
+        get { cells[Int(slot.rawValue >> 3)] }
+        set { cells[Int(slot.rawValue >> 3)] = newValue }
+    }
     private var flags: Flags {
-        get { Flags(rawValue: store[.state, default: 0]) }
-        set { store[.state] = newValue.rawValue }
+        get { Flags(rawValue: self[.state]) }
+        set { self[.state] = newValue.rawValue }
     }
 
     public init() {}
@@ -46,21 +51,21 @@ public struct ADB {
 
     public func readLong(_ register: UInt32) -> UInt32? {
         guard let slot = Slot(rawValue: register), slot.readable else { return nil }
-        return store[slot, default: 0]
+        return self[slot]
     }
 
     public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool {
         guard let slot = Slot(rawValue: register), slot.writable else { return false }
         var raised = false
         switch slot {
-        case .pending: store[.pending, default: 0] &= ~value
-        case .softSet: store[.pending, default: 0] |= value
-        case .bitCount: store[.bitCount] = value & 0x7F
+        case .pending: self[.pending] &= ~value
+        case .softSet: self[.pending] |= value
+        case .bitCount: self[.bitCount] = value & 0x7F
         case .control: raised = perform(value)
-        default: store[slot] = value
+        default: self[slot] = value
         }
         if slot.touchesLine || raised {
-            let live = store[.pending, default: 0] & store[.mask, default: 0] != 0
+            let live = self[.pending] & self[.mask] != 0
             interrupts = live ? interrupts | Self.interrupt : interrupts & ~Self.interrupt
         }
         return true
@@ -68,7 +73,7 @@ public struct ADB {
 
     private mutating func raise(_ causes: UInt32) {
         let allowed = flags.contains(.polling) ? causes & ~Cause.access : causes
-        store[.pending, default: 0] |= allowed
+        self[.pending] |= allowed
     }
 
     /// The control register's commands; true when one of them raised a cause.
