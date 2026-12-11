@@ -1,3 +1,4 @@
+import I860
 import Intel82077
 import MB8795Ethernet
 import NeXTdimension
@@ -45,6 +46,7 @@ private let noOptions = ["MacXT"]
         first.atcSoundFix = false
         first.networkSpeed = 1000
         first.superCharger = .double
+        first.i860Model = .xp
         first.screen = .main
         #expect(first.notice == nil)
 
@@ -53,7 +55,7 @@ private let noOptions = ["MacXT"]
         #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
         #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
-        #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.superCharger == .double)
+        #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.superCharger == .double && second.i860Model == .xp)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
 
@@ -204,6 +206,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
         session.atcSoundFix = enabled
         session.networkSpeed = 2500
         session.superCharger = speed
+        session.i860Model = enabled ? .xp : .xr
         session.screen = .dimension
         let expected = MachineSetup(model: .m68030, machine: .cubeTurbo, rom: rom.path,
                                     dimension: board.path, screen: .hd, hardDisk: disk.path,
@@ -211,7 +214,8 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
                                     realSpeed: enabled, cdDrive: enabled, network: enabled,
                                     sound: enabled, display: .dimension,
                                     atcSoundFix: enabled ? nil : false, networkSpeed: 2500,
-                                    superCharger: speed == .normal ? nil : speed.rawValue)
+                                    superCharger: speed == .normal ? nil : speed.rawValue,
+                                    i860XP: enabled ? true : nil)
         session.save(named: "All settings")
         #expect(store.machines == [SavedMachine(name: "All settings", setup: expected)])
         // Leave a different configuration selected, with all drives empty.
@@ -229,6 +233,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
         #expect(reopened.limitsSpeed == enabled && reopened.networkOn == enabled)
         #expect(reopened.soundOn == enabled && reopened.atcSoundFix == enabled)
         #expect(reopened.networkSpeed == 2500 && reopened.superCharger == speed)
+        #expect(reopened.i860Model == (enabled ? .xp : .xr))
         #expect(reopened.setup == expected && store.last == saved)
         #expect(!reopened.hasMachine && !reopened.running)
         let nextLaunch = EmulatorSession(store: store, arguments: noOptions)
@@ -237,7 +242,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
         reopened.select(try #require(reopened.machines.first { $0.name == "Empty" }))
         #expect(reopened.hardDiskURL == nil && reopened.cdURL == nil && reopened.floppyURL == nil)
         #expect(!reopened.floppyLocked && reopened.dimensionURL == nil && reopened.romURL == nil)
-        #expect(reopened.superCharger == .normal && reopened.setup == MachineSetup())
+        #expect(reopened.superCharger == .normal && reopened.i860Model == .xr && reopened.setup == MachineSetup())
         // Saving under the same name replaces the entire snapshot, including empty drives.
         reopened.save(named: saved.name)
         #expect(store.machines.count == 2)
