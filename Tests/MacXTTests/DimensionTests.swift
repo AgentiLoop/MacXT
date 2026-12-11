@@ -1,3 +1,5 @@
+import NeXTdimension
+import SCSITargetKit
 import CoreGraphics
 import Foundation
 import I860
