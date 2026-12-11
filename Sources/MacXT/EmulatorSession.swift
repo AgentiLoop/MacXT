@@ -417,6 +417,7 @@ final class EmulatorSession: ObservableObject {
                 let info = SystemInfoReport(machine: machine)
                 network.addService(port: SystemInfoReport.port) { SystemInfoService(report: info) }
                 network.addService(port: SystemInfoReport.clipboardPort) { SystemInfoClipboardService(report: info) }
+                network.addService(port: PostScriptPrintService.port) { PostScriptPrintService() }
                 self.network = network
                 machine.bus.network = network
             }
