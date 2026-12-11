@@ -1,0 +1,7 @@
+{
+  "Sources/EmulatorAudio/SoundOutput.swift": {
+    "extracted_sha256": "9e218db62b24966d1dfcfda0445b9c9a3026a23a76fb33872df261d0a48fe3e5",
+    "sha256": "7c8a2615df96b1f17e603ff94ea1227ce01401c9f0feed9527263ea859b2392e",
+    "source": "Sources/MacXT/SoundOutput.swift"
+  }
+}
