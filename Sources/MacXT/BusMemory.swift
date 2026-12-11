@@ -1,3 +1,4 @@
+import NeXTdimension
 import Foundation
 
 /// Address decoding, memory-write functions and video conversion for the CPU bus.
