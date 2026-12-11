@@ -1,5 +1,0 @@
-import GuestBrowserHost
-
-typealias WebBrowserProtocol = GuestBrowserHost.WebBrowserProtocol
-typealias WebBrowserService = GuestBrowserHost.WebBrowserService
-typealias WebHostServer = GuestBrowserHost.WebHostServer
