@@ -79,13 +79,14 @@ public struct OpticalController {
         set { control[5] = newValue }
     }
 
+    // Changed in place: no copy of the buffer out and back per field.
     private var input: Buffer {
         get { buffers[inputIndex] }
-        set { buffers[inputIndex] = newValue }
+        _modify { yield &buffers[inputIndex] }
     }
     private var output: Buffer {
         get { buffers[1 - inputIndex] }
-        set { buffers[1 - inputIndex] = newValue }
+        _modify { yield &buffers[1 - inputIndex] }
     }
     private mutating func swapBuffers() { inputIndex = 1 - inputIndex }
 

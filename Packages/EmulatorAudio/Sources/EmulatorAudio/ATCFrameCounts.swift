@@ -61,6 +61,7 @@ public struct ATCFrameCounts {
         case .passive:
             return byte
         case .header(var bytes, let header):
+            stage = .passive        // let go of the enum's copy so the append happens in place
             bytes.append(byte)
             stage = readHeader(bytes, header)
             return byte
