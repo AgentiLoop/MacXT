@@ -69,9 +69,16 @@ private final class ServicePeer: StreamPeer, @unchecked Sendable {
 
     func open(on queue: DispatchQueue, _ ready: @escaping @Sendable (Bool) -> Void) {
         self.queue = queue
-        service.opened(send: { [weak self] data in queue.async { self?.deliver(data, last: false) } },
-                       close: { [weak self] in queue.async { self?.deliver(nil, last: true) } })
+        let me = Unretained(self)
+        service.opened(send: { data in queue.async { me.peer?.deliver(data, last: false) } },
+                       close: { queue.async { me.peer?.deliver(nil, last: true) } })
         queue.async { ready(true) }
+    }
+
+    /// Lets the service's callbacks outlive the connection without keeping it alive.
+    private struct Unretained: @unchecked Sendable {
+        weak var peer: ServicePeer?
+        init(_ peer: ServicePeer) { self.peer = peer }
     }
 
     private func deliver(_ data: Data?, last: Bool) {
