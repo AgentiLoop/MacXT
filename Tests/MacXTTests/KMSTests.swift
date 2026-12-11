@@ -1,3 +1,5 @@
+import EmulatorAudio
+import NeXTKMS
 import Foundation
 import Testing
 @testable import MacXT
