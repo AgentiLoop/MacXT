@@ -1,159 +1,168 @@
-// Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
 import Foundation
 import I860
 
-/// A NeXTdimension board in a NextBus slot: its memory and devices, its i860, and the
-/// time they keep. The host's processor reaches `board` through the bus; the machine
-/// calls `advance` with the time that passed for it.
+/// One of the board's two retrace signals: it flips between showing and blanking every
+/// half period, the first flip coming at 1 ms.
+private struct Beam {
+    let halfPeriod: UInt64
+    var due: UInt64 = 1_000_000
+    var blanking = false
+
+    init(hertz: UInt64) { halfPeriod = 1_000_000_000 / (2 * hertz) }
+
+    /// If the beam's moment has come, returns whether it now blanks and moves on.
+    mutating func flip(at clock: UInt64) -> Bool? {
+        guard clock >= due else { return nil }
+        defer { blanking.toggle(); due += halfPeriod }
+        return blanking
+    }
+}
+
+/// What is known about a guest that may be spinning in an idle loop.
+private struct IdleWatch {
+    var asleep = false
+    var activityWhenAsleep = 0
+    var interruptWhenAsleep = false
+    var quietRuns = 0
+    var quietRunsBeforeLooking = 2
+
+    /// A wake-up is assumed to have happened late in the period it was noticed in.
+    static let wakeAllowance = 2_700
+    static let longestLoop = 64
+}
+
+/// A NeXTdimension in a slot: its board and its i860, kept in step with machine time.
 ///
-/// A class, so that the bus refers to the board instead of holding it: read from an
-/// optional structure, a single flag of it costs a copy of the processor and all.
-/// Like the rest of a machine it is used from one thread at a time.
+/// The i860 runs `instructionsPerMicrosecond` instructions for each microsecond of machine
+/// time; the board's display (68 Hz) and video (60 Hz) retrace signals are raised on the way.
+/// When the guest is seen to loop in place without touching the board, it is left asleep
+/// until the board or its interrupt line changes. Use from one thread at a time.
 public final class Dimension: @unchecked Sendable {
     public var cpu = I860XR()
     public var board: DimensionBoard
-
-    /// i860 instructions per microsecond of machine time: a 33 MHz processor taken to
-    /// execute an instruction a clock.
     public var instructionsPerMicrosecond = 33
-    // Machine time in nanoseconds, and what is owed to the i860 in thousandths of an
-    // instruction.
+
+    /// True when a bigger-than-standard screen was asked for but the loaded ND kernel could
+    /// not be adjusted to it.
+    public private(set) var kernelRefusesScreen = false
+    public private(set) var idleInstructions = 0
+    public var idle: Bool { watch.asleep }
+
     private var clock: UInt64 = 0
-    private var owed = 0
-    // The display blanks 68 times a second and the video output 60 times, each for
-    // half its period, first 1 ms after reset.
-    private static let displayHalfPeriod: UInt64 = 1_000_000_000 / 136
-    private static let videoHalfPeriod: UInt64 = 1_000_000_000 / 120
-    private var displayDue: UInt64 = 1_000_000
-    private var videoDue: UInt64 = 1_000_000
-    private var displayBlank = false
-    private var videoBlank = false
+    private var owedThousandths = 0
+    private var display = Beam(hertz: 68)
+    private var video = Beam(hertz: 60)
+    private var watch = IdleWatch()
+    private var kernelWantsScreen: Bool
 
     public init(rom: Data, slot: Int = 2, banks: [Int]? = nil, screen: ScreenSize = .standard) {
         board = DimensionBoard(rom: rom, slot: slot, banks: banks ?? DimensionBoard.banks(screen), screen: screen)
-        kernelNeedsScreen = screen != .standard
+        kernelWantsScreen = screen != .standard
         cpu.reset()
     }
 
-    // With another screen than NeXT's own, the i860's kernel is told of it when it
-    // starts: the processor has then left the boot ROM's CS8 mode, and the host has
-    // loaded the kernel before it let the processor go.
-    private var kernelNeedsScreen: Bool
-    /// Set when the kernel that was loaded is not one whose screen can be changed.
-    public private(set) var kernelRefusesScreen = false
+    /// Time until the next retrace event.
+    public var nanosecondsToRetrace: Int { Int(min(display.due, video.due) - clock) }
 
-    /// Advances the board by `nanoseconds` of machine time: the i860 runs its share of
-    /// instructions, and the retrace signals change when they are due. Returns the
-    /// instructions the i860 executed: none while it idles.
-    @discardableResult
-    public func advance(nanoseconds: Int) -> Int {
-        var remaining = UInt64(max(0, nanoseconds))
-        var worked = 0
-        while remaining > 0 {
-            let slice = min(remaining, min(displayDue, videoDue) - clock)
-            clock += slice
-            remaining -= slice
-            owed += Int(slice) * instructionsPerMicrosecond
-            let instructions = owed / 1000
-            owed %= 1000
-            worked += run(instructions: instructions)
-            if clock >= displayDue {
-                board.displayBlank(displayBlank)
-                displayBlank.toggle()
-                displayDue += Self.displayHalfPeriod
-            }
-            if clock >= videoDue {
-                board.videoBlank(videoBlank)
-                videoBlank.toggle()
-                videoDue += Self.videoHalfPeriod
-            }
-        }
-        return worked
-    }
-
-    /// Machine time, in nanoseconds, until a retrace signal next changes.
-    public var nanosecondsToRetrace: Int { Int(min(displayDue, videoDue) - clock) }
-
-    /// The machine's reset button: the i860 and the board's registers, not its memory.
+    /// The reset button: registers and processor, not memory.
     public func reset() {
         board.resetRegisters()
         cpu.reset()
-        kernelNeedsScreen = board.screen != .standard
-        idle = false
-        quietCalls = 0
+        kernelWantsScreen = board.screen != .standard
+        watch.asleep = false
+        watch.quietRuns = 0
     }
 
-    /// Instructions passed over instead of executed while the i860 sat in an idle loop.
-    public private(set) var idleInstructions = 0
-    // The i860 is in a loop that only reads main memory and returns to the very same
-    // state, as its kernel is while it has nothing to do: until the board's memory or
-    // devices change (`activity`) or the INT pin does, running it changes nothing.
-    public private(set) var idle = false
-    private var idleActivity = 0
-    private var idleInterrupt = false
-    // Calls in a row that changed nothing on the board, and how many it takes before
-    // the processor is watched for such a loop.
-    private var quietCalls = 0
-    private var quietNeeded = 2
-    private static let longestIdleLoop = 64
-    // The most an idling processor that something has woken runs in the call that finds
-    // it woken. What woke it happened somewhere in the time the call covers; it is
-    // taken to have happened near the end, as the processor was idle until then.
-    private static let mostAfterWaking = 2700
+    // MARK: Time
 
-    /// Runs the i860 for `count` instructions; a reset the board asked for is applied
-    /// where it was asked. While the processor idles, the instructions are counted
-    /// but not executed. Returns the instructions executed.
+    /// Moves machine time on, running the i860 and raising retrace on the way. Returns the
+    /// instructions really executed (time spent asleep does not count).
+    @discardableResult
+    public func advance(nanoseconds: Int) -> Int {
+        var remaining = UInt64(max(nanoseconds, 0))
+        var executed = 0
+        while remaining > 0 {
+            let slice = min(remaining, min(display.due, video.due) - clock)
+            clock += slice
+            remaining -= slice
+            owedThousandths += Int(slice) * instructionsPerMicrosecond
+            executed += run(instructions: owedThousandths / 1000)
+            owedThousandths %= 1000
+            if let blank = display.flip(at: clock) { board.displayBlank(blank) }
+            if let blank = video.flip(at: clock) { board.videoBlank(blank) }
+        }
+        return executed
+    }
+
+    // MARK: Execution
+
+    /// Runs up to `count` instructions, or none while the guest is asleep in an idle loop.
     @discardableResult
     public func run(instructions count: Int) -> Int {
-        var count = count
-        if idle {
-            if board.activity == idleActivity && board.interruptRequest == idleInterrupt && !board.resetRequested {
+        var budget = count
+        if watch.asleep {
+            guard somethingHappenedWhileAsleep else {
                 idleInstructions += count
                 return 0
             }
-            idle = false
-            if count > Self.mostAfterWaking {
-                idleInstructions += count - Self.mostAfterWaking
-                count = Self.mostAfterWaking
-            }
+            watch.asleep = false
+            let skipped = max(0, budget - IdleWatch.wakeAllowance)
+            idleInstructions += skipped
+            budget -= skipped
         }
-        if kernelNeedsScreen, cpu[.dirbase] & 0x80 == 0 {
-            kernelNeedsScreen = false
+        if kernelWantsScreen && cpu[.dirbase] & 0x80 == 0 {   // CS8 off: the kernel is in RAM
+            kernelWantsScreen = false
             kernelRefusesScreen = !board.describeScreenToKernel()
         }
-        let before = board.activity
-        var left = count
-        while true {
+
+        let activityBefore = board.activity
+        let done = execute(budget)
+        if board.activity != activityBefore || cpu.isHalted {
+            watch.quietRuns = 0
+        } else {
+            watch.quietRuns += 1
+            if watch.quietRuns >= watch.quietRunsBeforeLooking { lookForIdleLoop(since: activityBefore) }
+        }
+        return done
+    }
+
+    private var somethingHappenedWhileAsleep: Bool {
+        board.activity != watch.activityWhenAsleep
+            || board.interruptRequest != watch.interruptWhenAsleep
+            || board.resetRequested
+    }
+
+    /// Runs the processor for `budget` instructions, taking any reset the guest asks for.
+    private func execute(_ budget: Int) -> Int {
+        var left = budget
+        repeat {
             if board.resetRequested {
                 board.resetRequested = false
                 cpu.reset()
-                kernelNeedsScreen = board.screen != .standard
+                kernelWantsScreen = board.screen != .standard
             }
             guard left > 0, !cpu.isHalted else { break }
             left -= cpu.run(memory: &board, instructions: left)
-        }
-        guard board.activity == before, !cpu.isHalted else {
-            quietCalls = 0
-            return count - left
-        }
-        quietCalls += 1
-        guard quietCalls >= quietNeeded else { return count - left }
-        // Watch for the state to come round again within a short loop.
+        } while true
+        return budget - left
+    }
+
+    /// Steps the processor a few cycles at a time: if it comes back to exactly the state it
+    /// started in without touching the board, it is looping in place and can sleep.
+    private func lookForIdleLoop(since activity: Int) {
         let start = cpu
-        for _ in 0..<Self.longestIdleLoop {
+        for _ in 0..<IdleWatch.longestLoop {
             cpu.cycle(memory: &board)
-            guard board.activity == before else { break }
+            guard board.activity == activity else { break }
             if cpu.hasSameState(as: start) {
-                idle = true
-                idleActivity = before
-                idleInterrupt = board.interruptRequest
-                quietNeeded = 2
-                return count - left
+                watch.asleep = true
+                watch.activityWhenAsleep = board.activity
+                watch.interruptWhenAsleep = board.interruptRequest
+                watch.quietRunsBeforeLooking = 2
+                return
             }
         }
-        quietCalls = 0
-        quietNeeded = min(quietNeeded * 2, 64)
-        return count - left
+        watch.quietRuns = 0
+        watch.quietRunsBeforeLooking = min(2 * watch.quietRunsBeforeLooking, IdleWatch.longestLoop)
     }
 }
