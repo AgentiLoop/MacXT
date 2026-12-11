@@ -30,7 +30,7 @@ $FFFFFFFF.
 | `Package.swift` | 14 | SwiftPM manifest: tools 6.0, macOS 14+, library `NeXTdimension`, test target `NeXTdimensionTests`. Depends on `../../../I860` (product `I860`) and `../Bt463RAMDAC`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/NeXTdimension/Dimension.swift` | 493 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
-| `Sources/NeXTdimension/DimensionExecution.swift` | 159 | `Dimension` class: board + `I860XR`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
+| `Sources/NeXTdimension/DimensionExecution.swift` | 159 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
 | `Sources/NeXTdimension/DimensionMemory.swift` | 55 | Internal `DimensionMemory`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
 | `Sources/NeXTdimension/ScreenSize.swift` | 100 | `ScreenSize`; `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
@@ -38,8 +38,8 @@ $FFFFFFFF.
 | `Tests/NeXTdimensionTests/ScreenTests.swift` | 16 | Swift Testing; see Part 4. |
 
 From I860: protocol `I860Bus` — byte/word/long read and write, `readBootByte(at:)`,
-`interruptRequest` (INT pin), `needsAttention` (makes `I860XR.run` return after the cycle that
-set it). Class/struct `I860XR` members used: `init()`, `reset()`, `run(memory:instructions:)
+`interruptRequest` (INT pin), `needsAttention` (makes `I860.run` return after the cycle that
+set it). Class/struct `I860` members used: `init()`, `reset()`, `run(memory:instructions:)
 -> Int` (executed count), `cycle(memory:)`, `isHalted`, `executed: UInt64`,
 `hasSameState(as:)`, control-register subscript (`[.dirbase]`, `[.epsr]`); it is a value
 type (copied to snapshot state). From Bt463RAMDAC: `Bt463()`, `readByte(_ register: UInt32)
@@ -91,7 +91,7 @@ spaces); `option` = "WxH".
 
 | Member | Behaviour |
 |---|---|
-| `var cpu: I860XR`, `var board: DimensionBoard` | |
+| `var cpu: I860`, `var board: DimensionBoard` | |
 | `var instructionsPerMicrosecond = 33` | |
 | `init(rom: Data, slot: Int = 2, banks: [Int]? = nil, screen: ScreenSize = .standard)` | Board with banks ?? banks(screen); kernel-screen flag := screen ≠ standard; cpu.reset(). |
 | `private(set) var kernelRefusesScreen: Bool` | |

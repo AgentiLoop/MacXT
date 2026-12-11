@@ -38,7 +38,7 @@ private struct IdleWatch {
 /// When the guest is seen to loop in place without touching the board, it is left asleep
 /// until the board or its interrupt line changes. Use from one thread at a time.
 public final class Dimension: @unchecked Sendable {
-    public var cpu = I860XR()
+    public var cpu = I860()
     public var board: DimensionBoard
     public var instructionsPerMicrosecond = 33
 
