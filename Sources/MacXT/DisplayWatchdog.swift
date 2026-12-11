@@ -1,27 +1,8 @@
 import Foundation
 
-/// How often each step of drawing a frame was taken (`MetalDisplay.draw`). In a report of
-/// a picture that stands still, the step that no longer counts up is where drawing stops.
-struct DrawingStages: Equatable {
-    var draws = 0
-    var gateClosed = 0
-    var noDrawable = 0
-    var noPass = 0
-    var failed = 0
-    var committed = 0
-    // Counted by `FrameGate`: frames Metal reported finished, those of them with an
-    // error, and frames no longer waited for.
-    var finished = 0
-    var errors = 0
-    var givenUp = 0
-    var lastError: String?
+import EmulatorDisplay
 
-    var description: String {
-        "draw called \(draws) | last frame still out \(gateClosed) | no drawable \(noDrawable) | no render pass \(noPass)"
-            + " | setup failed \(failed) | committed \(committed) | finished \(finished) | finished with an error \(errors)"
-            + " | given up \(givenUp)" + (lastError.map { " | last error: \($0)" } ?? "")
-    }
-}
+typealias DrawingStages = EmulatorDisplay.DrawingStages
 
 /// Decides when a picture that stands still is worth a report. Asked once a second by a
 /// timer that does not depend on drawing, with `behind` true while the machine has a
