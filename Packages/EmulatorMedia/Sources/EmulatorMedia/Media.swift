@@ -58,6 +58,8 @@ public final class Media: @unchecked Sendable {
         case let .descriptor(handle, unit):
             let window = range.widened(to: unit)
             guard let chunk = handle.pread(count: window.count, at: window.lowerBound) else { return nil }
+            // An image file's read is already the range asked for: no second copy.
+            if window == range { return chunk }
             return chunk.subdata(in: (range.lowerBound - window.lowerBound) ..< (range.upperBound - window.lowerBound))
         }
     }

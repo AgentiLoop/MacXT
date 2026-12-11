@@ -84,7 +84,10 @@ public struct ESP {
     private let is53C90A: Bool
     private var slots = [SCSITarget?](repeating: nil, count: 8)
     private var selected = 0
-    private var reply: SCSITarget.Reply?
+    private var reply: SCSITarget.Reply? { didSet { dataIn = reply.map { [UInt8]($0.data) } ?? [] } }
+    /// The reply's DATA IN bytes as a plain array: read a byte at a time on every burst,
+    /// where indexing `Data` through the optional reply cost the disk path measurably.
+    private var dataIn: [UInt8] = []
     private var offset = 0
     private var block: [UInt8] = []
     private var expected = 0
@@ -392,14 +395,13 @@ public struct ESP {
         raise(&interrupts)
     }
 
-    // Optional chaining reads the reply in place; `map` copied it on every byte.
-    private var remainingIn: Int { (reply?.data.count ?? offset) - offset }
+    private var remainingIn: Int { reply == nil ? 0 : dataIn.count - offset }
 
     private mutating func nextDataByte() -> UInt8 {
-        guard let data = reply?.data, offset < data.count else { return 0 }
-        let byte = data[data.startIndex + offset]
+        guard offset < dataIn.count else { return 0 }
+        let byte = dataIn[offset]
         offset += 1
-        if remainingIn == 0 { phase = Phase.status.rawValue }
+        if offset == dataIn.count { phase = Phase.status.rawValue }
         return byte
     }
 

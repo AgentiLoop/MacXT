@@ -60,7 +60,10 @@ let package = Package(
             .product(name: "NeXTOpticalController", package: "NeXTOpticalController"),
             .product(name: "NeXTDMA", package: "NeXTDMA"),
             .product(name: "NeXTdimension", package: "NeXTdimension")
-        ]),
+        ],
+        // The emulation loop touches the machine's stored properties every instruction;
+        // run-time exclusivity checks there cost about 10% of emulation speed.
+        swiftSettings: [.unsafeFlags(["-enforce-exclusivity=unchecked"])]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
 )

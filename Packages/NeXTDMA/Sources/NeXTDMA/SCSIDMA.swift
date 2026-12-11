@@ -9,7 +9,8 @@ struct SCSIBurst {
     var fill: Int { offset + bytes.count }
 
     mutating func restart(offset: Int) {
-        bytes = []
+        // Keeps its storage: a burst a tick must not free and reallocate the buffer.
+        bytes.removeAll(keepingCapacity: true)
         self.offset = offset
         ready = false
     }
@@ -22,9 +23,10 @@ struct SCSIBurst {
 
 /// SCSI and floppy traffic through DMA channel 0.
 extension DMAController {
+    // Changed in place: no copy of the channel (and its pointer arrays) per update.
     private var scsiChannel: Channel {
         get { channels[Port.scsi] }
-        set { channels[Port.scsi] = newValue }
+        _modify { yield &channels[Port.scsi] }
     }
 
     private func checkSCSIAlignment() throws {
