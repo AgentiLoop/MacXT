@@ -1,120 +1,133 @@
+import AppKit
 import EmulatorMedia
 import Intel82077
 import SCSITargetKit
-import AppKit
+
+/// Small AppKit helpers for alerts and panels.
+@MainActor
+private enum Dialog {
+    /// Runs a two-button alert; true when the first button was chosen.
+    static func ask(_ heading: String, _ detail: String, yes: String, no: String, accessory: NSView? = nil) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = heading
+        alert.informativeText = detail
+        [yes, no].forEach { alert.addButton(withTitle: $0) }
+        if let accessory {
+            alert.accessoryView = accessory
+            alert.window.initialFirstResponder = accessory
+        }
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    static func fail(_ error: Error) { NSAlert(error: error).runModal() }
+
+    static func saveLocation(_ title: String, suggesting name: String, in folder: URL? = nil) -> URL? {
+        let panel = NSSavePanel()
+        panel.title = title
+        panel.nameFieldStringValue = name
+        if let folder { panel.directoryURL = folder }
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    static func home(_ folder: String) -> URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folder)
+    }
+}
 
 @MainActor
 enum SessionDiskActions {
     static func name(of url: URL?) -> String? {
-        url.map { $0.lastPathComponent + (FileManager.default.fileExists(atPath: $0.path) ? "" : " (missing)") }
+        guard let url else { return nil }
+        let present = FileManager.default.fileExists(atPath: url.path)
+        return url.lastPathComponent + (present ? "" : " (missing)")
     }
 
     static func choose(_ title: String, in folder: String) -> URL? {
         let panel = NSOpenPanel()
-        panel.title = title
-        // The panel shows its message above the files; its title it does not show.
-        panel.message = title
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folder)
+        (panel.title, panel.message) = (title, title)
+        panel.directoryURL = Dialog.home(folder)
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         return panel.runModal() == .OK ? panel.url : nil
     }
+
     static func newBlankHardDisk(session: EmulatorSession) {
-        let size = NSAlert()
-        size.messageText = "New Blank Hard Disk Image"
-        size.informativeText = "Size in MiB (16–2048). 1024 MiB is 1 GiB. The OPENSTEP installer must initialize the new disk."
-        let field = NSTextField(string: "1024")
-        field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
-        size.accessoryView = field
-        size.addButton(withTitle: "Continue")
-        size.addButton(withTitle: "Cancel")
-        size.window.initialFirstResponder = field
-        guard size.runModal() == .alertFirstButtonReturn else { return }
-        guard let mebibytes = Int(field.stringValue), (16...2048).contains(mebibytes) else {
-            NSAlert(error: DiskImageTools.ImageError.invalidSize).runModal()
-            return
+        let sizeField = NSTextField(string: "1024")
+        sizeField.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
+        let proceed = Dialog.ask("New Blank Hard Disk Image",
+                                 "Size in MiB (16–2048). 1024 MiB is 1 GiB. The OPENSTEP installer must initialize the new disk.",
+                                 yes: "Continue", no: "Cancel", accessory: sizeField)
+        guard proceed else { return }
+        guard let size = Int(sizeField.stringValue), 16...2048 ~= size else {
+            return Dialog.fail(DiskImageTools.ImageError.invalidSize)
         }
-        let panel = NSSavePanel()
-        panel.title = "Save a new hard disk image (existing files will not be replaced)"
-        panel.nameFieldStringValue = "openstep-hd.img"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let target = Dialog.saveLocation("Save a new hard disk image (existing files will not be replaced)",
+                                               suggesting: "openstep-hd.img") else { return }
         do {
-            try DiskImageTools.createBlankHardDisk(at: url, mebibytes: mebibytes)
-            let offer = NSAlert()
-            offer.messageText = "Hard disk image created"
-            offer.informativeText = "\(url.path)\n\nUse this disk for the next Start? The current machine and its disk will not be changed."
-            offer.addButton(withTitle: "Use for Next Start")
-            offer.addButton(withTitle: "Not Now")
-            if offer.runModal() == .alertFirstButtonReturn { session.hardDiskURL = url }
-        } catch { NSAlert(error: error).runModal() }
+            try DiskImageTools.createBlankHardDisk(at: target, mebibytes: size)
+        } catch {
+            return Dialog.fail(error)
+        }
+        if Dialog.ask("Hard disk image created",
+                      target.path + "\n\nUse this disk for the next Start? The current machine and its disk will not be changed.",
+                      yes: "Use for Next Start", no: "Not Now") {
+            session.hardDiskURL = target
+        }
     }
 
     static func createBootableOpenStepCD(session: EmulatorSession, setCreating: @escaping (Bool) -> Void) {
-        guard let source = choose("Choose the OPENSTEP 4.2 User CD image (original stays unchanged)", in: "Downloads") else { return }
-        do { try DiskImageTools.validateOpenStepCD(at: source) }
-        catch { NSAlert(error: error).runModal(); return }
-        let panel = NSSavePanel()
-        panel.title = "Save a bootable CD copy (existing files will not be replaced)"
-        panel.nameFieldStringValue = source.deletingPathExtension().lastPathComponent + "-m68k-boot.iso"
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        guard let original = choose("Choose the OPENSTEP 4.2 User CD image (original stays unchanged)", in: "Downloads") else { return }
+        do { try DiskImageTools.validateOpenStepCD(at: original) } catch { return Dialog.fail(error) }
+        let suggested = original.deletingPathExtension().lastPathComponent + "-m68k-boot.iso"
+        guard let copy = Dialog.saveLocation("Save a bootable CD copy (existing files will not be replaced)",
+                                             suggesting: suggested) else { return }
         setCreating(true)
         Task {
-            defer { setCreating(false) }
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    try DiskImageTools.createBootableOpenStepCopy(from: source, to: destination)
+                    try DiskImageTools.createBootableOpenStepCopy(from: original, to: copy)
                 }.value
-                let offer = NSAlert()
-                offer.messageText = "Bootable OPENSTEP CD copy created"
-                offer.informativeText = "\(destination.path)\n\nThe original is unchanged. Insert this copy? This replaces the CD in the current machine, if it has a CD-ROM drive.\n\nWith a hard disk at SCSI ID 0 and a Turbo ROM, boot at NeXT> using:\nbsd(1,0,0)sdmach rootdev=sd1"
-                offer.addButton(withTitle: "Insert Copy")
-                offer.addButton(withTitle: "Not Now")
-                if offer.runModal() == .alertFirstButtonReturn { session.insert(destination, in: .cdROM) }
-            } catch { NSAlert(error: error).runModal() }
+                let note = [copy.path,
+                            "The original is unchanged. Insert this copy? This replaces the CD in the current machine, if it has a CD-ROM drive.",
+                            "With a hard disk at SCSI ID 0 and a Turbo ROM, boot at NeXT> using:\nbsd(1,0,0)sdmach rootdev=sd1"]
+                    .joined(separator: "\n\n")
+                if Dialog.ask("Bootable OPENSTEP CD copy created", note, yes: "Insert Copy", no: "Not Now") {
+                    session.insert(copy, in: .cdROM)
+                }
+            } catch {
+                Dialog.fail(error)
+            }
+            setCreating(false)
         }
     }
 
-
-
-    /// Opens what `drive` is to hold and checks that the drive takes it.
     static func media(at url: URL, for drive: NeXTMachine.Drive, locked: Bool = false) throws -> Media {
-        let media = try Media(url: url, writable: drive == .floppy && !locked)
-        switch drive {
-        case .cdROM: _ = try SCSITarget(cdROMDrive: media)
-        case .floppy:
-            var floppy = Floppy()
-            try floppy.insert(media)
+        let opened = try Media(url: url, writable: !locked && drive == .floppy)
+        if drive == .cdROM {
+            _ = try SCSITarget(cdROMDrive: opened)
+        } else {
+            var scratch = Floppy()
+            try scratch.insert(opened)
         }
-        return media
+        return opened
     }
 
-    /// The floppy disk image with MacXT's applications for the guest (the WebBrowser for
-    /// NeXTSTEP): in the application's resources, or for a build run from the source
-    /// folder, in its Guest folder.
-    static let toolsDisk: URL? = {
-        if let url = Bundle.main.url(forResource: "MacXTTools", withExtension: "img") { return url }
-        var folder = Bundle.main.executableURL?.deletingLastPathComponent()
-        for _ in 0..<5 {
-            guard let current = folder else { break }
-            let url = current.appendingPathComponent("Guest/MacXTTools.img")
-            if FileManager.default.fileExists(atPath: url.path) { return url }
-            folder = current.deletingLastPathComponent()
-        }
-        return nil
+    static let toolsDisk: URL? = Bundle.main.url(forResource: "MacXTTools", withExtension: "img") ?? {
+        guard let start = Bundle.main.executableURL?.deletingLastPathComponent() else { return nil }
+        let candidates = sequence(first: start) { $0.deletingLastPathComponent() }
+            .prefix(5)
+            .map { $0.appendingPathComponent("Guest/MacXTTools.img") }
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }()
 
     static func insertBlankFloppy(bytes: Int, session: EmulatorSession, failed: (String) -> Void) {
-        let panel = NSSavePanel()
-        panel.title = "Save the new floppy disk image"
-        panel.nameFieldStringValue = "Floppy.img"
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let target = Dialog.saveLocation("Save the new floppy disk image", suggesting: "Floppy.img",
+                                               in: Dialog.home("Documents")) else { return }
         do {
-            try Data(count: bytes).write(to: url)
-            session.insert(url, in: .floppy)
+            try Data(count: bytes).write(to: target)
         } catch {
-            failed("Could not create \(url.lastPathComponent): \(error.localizedDescription)")
+            return failed("Could not create \(target.lastPathComponent): \(error.localizedDescription)")
         }
+        session.insert(target, in: .floppy)
     }
-
 }
