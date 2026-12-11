@@ -1,3 +1,5 @@
+import NeXTdimension
+import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXT
