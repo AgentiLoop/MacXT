@@ -34,16 +34,6 @@ import NeXTdimension
 //    in. `describeScreenToKernel` changes those five instructions in the board's
 //    memory when the i860 starts the kernel (`Dimension.run`).
 
-/// The guest screen in pixels. The boards' own is 1120 by 832. Any other size is something
-/// no NeXT had. The 68040 boards can be given one: NeXTSTEP reads a turbo board's screen
-/// size from the display counts of the turbo memory controller (`TMC.screen`), and has
-/// a non-turbo board's built into its kernel, where it is changed. The ROM's own
-/// description of the display is changed in the machine's copy of the ROM
-/// (`NeXTBus.describingScreen`), video memory grows to hold the picture, and the kernel
-/// is told of that as it is loaded (`NeXTBus.extendKernelVideoMemory`). A NeXTdimension
-/// board can be given one too (`DimensionBoard.screen`).
-typealias ScreenSize = NeXTdimension.ScreenSize
-
 extension NeXTBus {
     private static func rowBytes(_ screen: ScreenSize, color: Bool) -> Int { color ? screen.width * 2 : screen.width / 4 }
     // Rows of video memory the ROM describes after the picture: to line 910, or 936 on turbo boards.
