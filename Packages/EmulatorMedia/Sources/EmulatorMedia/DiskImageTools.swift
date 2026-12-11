@@ -1,12 +1,13 @@
+// Legacy extraction from MacXT; see EXTRACTION.json.
 import Foundation
 import Darwin
 
 /// Image creation never replaces a file, including a symlink to an existing image.
-enum DiskImageTools {
-    enum ImageError: Error, LocalizedError {
+public enum DiskImageTools {
+    public enum ImageError: Error, LocalizedError {
         case unsupported, invalidSize
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .unsupported:
                 "Unsupported CD image. This tool requires the verified OPENSTEP 4.2 User CD layout, its backup disk label, and its m68k boot loader. No repair was made."
@@ -16,14 +17,14 @@ enum DiskImageTools {
         }
     }
 
-    static func createBlankHardDisk(at url: URL, mebibytes: Int) throws {
+    public static func createBlankHardDisk(at url: URL, mebibytes: Int) throws {
         guard (16...2048).contains(mebibytes) else { throw ImageError.invalidSize }
         try create(at: url) { output in
             try output.truncate(atOffset: UInt64(mebibytes) * 1024 * 1024)
         }
     }
 
-    static func createBootableOpenStepCopy(from source: URL, to destination: URL) throws {
+    public static func createBootableOpenStepCopy(from source: URL, to destination: URL) throws {
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let label = try repairedLabel(in: input)
@@ -37,7 +38,7 @@ enum DiskImageTools {
         }
     }
 
-    static func validateOpenStepCD(at url: URL) throws {
+    public static func validateOpenStepCD(at url: URL) throws {
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
         _ = try repairedLabel(in: input)
