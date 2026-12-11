@@ -1,3 +1,4 @@
+import NeXTOpticalController
 import OpticalECC
 import Foundation
 import Testing
@@ -53,7 +54,7 @@ private func opticalROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     var bus = try NeXTBus(rom: opticalROM())
     try bus.writeLong(0x2001, at: 0x0200_7000)
     for value in UInt16(0)...255 where value & 2 != 0 {
-        #expect(throws: BoardRegisters.UnsupportedControl.opticalFloppySelect) {
+        #expect(throws: OpticalController.Unsupported.floppySelect) {
             try bus.writeByte(UInt8(value), at: 0x0201_2004)
         }
         #expect(try bus.readLong(at: 0x0200_7000) == 0x2001)

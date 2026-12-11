@@ -1,3 +1,4 @@
+import NeXTOpticalController
 import NeXTTurboMemoryController
 import NeXTPrinterInterface
 import NeXTADB

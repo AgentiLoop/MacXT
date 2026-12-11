@@ -1,3 +1,4 @@
+import NeXTOpticalController
 import Bt463RAMDAC
 import NeXTTurboMemoryController
 import NeXTPrinterInterface
@@ -110,18 +111,9 @@ struct BoardRegisters {
     var interruptMask: UInt32 = 0
 
     enum UnsupportedControl: Error, CustomStringConvertible {
-        case remoteInterrupt, opticalFloppySelect
+        case remoteInterrupt
 
-        var description: String {
-            if case .opticalFloppySelect = self { return "Unimplemented optical control: floppy select" }
-            return "Unimplemented SCR2 control: \(selfName)"
-        }
-        private var selfName: String {
-            switch self {
-            case .remoteInterrupt: "remote interrupt"
-            case .opticalFloppySelect: "optical/floppy select"
-            }
-        }
+        var description: String { "Unimplemented SCR2 control: remote interrupt" }
     }
 
     /// The NextBus slots' interrupt request (NetBSD's NEXT_I_REMOTE, level 5), as a board's NBIC

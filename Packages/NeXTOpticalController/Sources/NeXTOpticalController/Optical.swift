@@ -1,5 +1,12 @@
 import OpticalECC
 
+/// The DMA channel that moves sectors between memory and the ECC buffers (the board's
+/// optical disk channel at $50).
+public protocol OpticalDMA {
+    mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws
+    mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws
+}
+
 /// Optical storage processor (OSP) registers at $02012000–$02012016 with no optical drive
 /// connected, and its two-buffer ECC engine. No NeXT or Canon manual for this device is
 /// held by this project, so what is modelled is only what NeXTSTEP's driver and the ROM
@@ -7,28 +14,34 @@ import OpticalECC
 /// and the formatter's disk modes never run, so only the memory-to-buffer ECC paths that
 /// the ROM self-test uses can complete. Registers read zero after board reset, which is
 /// this emulation's choice and not a documented reset value.
-struct OpticalController {
-    enum Unsupported: Error, CustomStringConvertible {
-        case eccBufferState
-        var description: String { "Unimplemented optical ECC buffer state" }
+public struct OpticalController {
+    public enum Unsupported: Error, CustomStringConvertible {
+        case eccBufferState, floppySelect
+        public var description: String {
+            switch self {
+            case .eccBufferState: "Unimplemented optical ECC buffer state"
+            case .floppySelect: "Unimplemented optical control: floppy select"
+            }
+        }
     }
 
     // Interrupt status bit, named in NetBSD's next68k/include/cpu.h.
-    static let interrupt: UInt32 = 0x0000_2000
+    public static let interrupt: UInt32 = 0x0000_2000
     // ECC steps are scheduled 250 CPU cycles apart, which is soon enough that the driver
     // never finds the engine idle when it expects it busy.
-    static let eccStepClocks = 250
+    public static let eccStepClocks = 250
 
-    static let dataSize = 1024, diskSize = 1296
+    public static let dataSize = 1024, diskSize = 1296
     private static let eccDone: UInt8 = 0x08, dataError: UInt8 = 0x80
     private static let csr2Toggle: UInt8 = 0x04, csr2Clear: UInt8 = 0x08, csr2Blocks: UInt8 = 0x10
     private static let csr2Mode: UInt8 = 0x20, csr2Disabled: UInt8 = 0x40
 
     /// One ECC buffer: the bytes, the fill count and the transfer limit.
-    struct Buffer {
-        var data = [UInt8](repeating: 0, count: OpticalController.diskSize)
-        var size = 0
-        var limit = OpticalController.dataSize
+    public struct Buffer {
+        public var data = [UInt8](repeating: 0, count: OpticalController.diskSize)
+        public var size = 0
+        public var limit = OpticalController.dataSize
+        public init() {}
     }
 
     private enum Mode { case read, write }
@@ -48,11 +61,13 @@ struct OpticalController {
     private var mode = Mode.read
     private var state = State.done
     private var repeatBlock = false
-    private(set) var eccPending = false
+    public private(set) var eccPending = false
+
+    public init() {}
 
     /// The canonical register offset for an address in the block, which repeats every $20
     /// bytes through $02013FFF.
-    static func register(_ address: UInt32) -> Int? {
+    public static func register(_ address: UInt32) -> Int? {
         guard (0x0201_2000..<0x0201_4000).contains(address), address & 0x1F <= 0x16 else { return nil }
         return Int(address & 0x1F)
     }
@@ -61,12 +76,12 @@ struct OpticalController {
     private var errorStatus: UInt8 { get { control[4] } set { control[4] = newValue } }
     private var eccCount: UInt8 { get { control[5] } set { control[5] = newValue } }
 
-    mutating func reset(interrupts: inout UInt32) {
+    public mutating func reset(interrupts: inout UInt32) {
         self = OpticalController()
         interrupts &= ~Self.interrupt
     }
 
-    func readByte(_ register: Int) -> UInt8 {
+    public func readByte(_ register: Int) -> UInt8 {
         switch register {
         case 0: track.high
         case 1: track.low
@@ -78,7 +93,7 @@ struct OpticalController {
         }
     }
 
-    mutating func writeByte(_ value: UInt8, register: Int, interrupts: inout UInt32) throws {
+    public mutating func writeByte(_ value: UInt8, register: Int, interrupts: inout UInt32) throws {
         switch register {
         case 0: track.high = value
         case 1: track.low = value
@@ -89,7 +104,7 @@ struct OpticalController {
         case 4:
             // GPO selects the floppy on the 68030 Computer, which is not modeled. RESET
             // (bit 0) starts or stops drives, and none are connected.
-            if value & 2 != 0 { throw BoardRegisters.UnsupportedControl.opticalFloppySelect }
+            if value & 2 != 0 { throw Unsupported.floppySelect }
             status &= ~(value & 0xFC)
         case 5: mask = value
         case 6:
@@ -194,7 +209,7 @@ struct OpticalController {
     }
 
     /// One ECC step. `eccPending` stays set while more steps follow.
-    mutating func eccStep(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
+    public mutating func eccStep<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard eccPending else { return }
         eccPending = false
         switch state {

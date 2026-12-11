@@ -1,3 +1,4 @@
+import NeXTOpticalController
 import Foundation
 
 struct BusTiming {
