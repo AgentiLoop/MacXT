@@ -1,9 +1,5 @@
 import Foundation
 
-import EmulatorDisplay
-
-typealias DrawingStages = EmulatorDisplay.DrawingStages
-
 /// Decides when a picture that stands still is worth a report. Asked once a second by a
 /// timer that does not depend on drawing, with `behind` true while the machine has a
 /// picture to show and no frame was presented since the last time.
