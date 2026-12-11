@@ -1,3 +1,4 @@
+import OpticalECC
 import Foundation
 import Testing
 @testable import MacXT
