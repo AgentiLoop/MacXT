@@ -1,0 +1,228 @@
+# NeXTKMS — Clean-Room Behavioural Specification
+
+Subject: the Swift package at `Packages/NeXTKMS/` (library product `NeXTKMS`), the NeXT
+keyboard/mouse/sound ("monitor", KMS) interface at $0200E000: command/data registers, the
+keyboard and mouse record path, sound output timing and the volume control logic.
+Audience: an implementation team that must NOT read the existing source. This document
+describes observable behaviour, state and interfaces only. It contains no source code.
+
+Scope of evidence: derived by reading `Sources/NeXTKMS/KMS.swift` (MacXT HEAD 855fa71) and the
+package's test file. NetBSD `next68k/include/cpu.h` documents the address (NEXT_P_MON) and
+interrupt bits; no NeXT manual for the monitor chip is held, so modelled commands are those
+NeXTSTEP and the ROM issue. Policy choices are marked **[compat]**.
+
+Notation: bit 0 is least significant. Long registers are big-endian: lane n of a long is bits
+(31 − 8n)…(24 − 8n).
+
+---
+
+## Part 1 — File inventory
+
+| File | Lines | Responsibility |
+|---|---|---|
+| `Package.swift` | 13 | SwiftPM manifest: tools 6.0, macOS 14+, library `NeXTKMS`, test target `NeXTKMSTests`. Depends on `../EmulatorAudio` (for `SoundBuffer`). |
+| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
+| `Sources/NeXTKMS/KMS.swift` | 369 | `SoundOutputDMA` protocol and the `KMS` value type: registers, command dispatch (CPU→interface and loopback), keyboard/mouse device emulation, sound output loop, volume control, de-emphasis filter, sample conversion. Imports Foundation and EmulatorAudio. |
+| `Tests/NeXTKMSTests/KMSTests.swift` | 43 | Swift Testing; see Part 4. |
+
+From EmulatorAudio: `SoundBuffer` (class) with `static let rate = 44_100` and
+`append(_ samples: [Int16])` (interleaved stereo).
+
+---
+
+## Part 2 — Public interface (must match exactly)
+
+### 2.1 `public protocol SoundOutputDMA`
+`mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>` — the next
+buffer of sound-out DMA as a range of RAM indices; empty when the channel has nothing.
+(NeXTDMA's `DMAController` conforms.)
+
+### 2.2 `public struct KMS`
+
+| Member | Behaviour |
+|---|---|
+| `init()` | All state zero/false; gains 1.0; revision 0; no sink. |
+| `enum Unsupported: Error, CustomStringConvertible` | `command(UInt8, UInt32)` → "Unimplemented KMS command $XX (data $XXXXXXXX)" (uppercase hex, 2 and 8 digits); `keyboardReset` → "Unimplemented keyboard-initiated CPU reset". |
+| `static let keyMouseInterrupt: UInt32 = 0x0000_0008` | |
+| `static let monitorInterrupt: UInt32 = 0x0000_0010` | |
+| `static let soundOverrunInterrupt: UInt32 = 0x0000_0100` | |
+| `static let nmiInterrupt: UInt32 = 0x8000_0000` | |
+| `var revision: UInt8` | 0 on non-turbo, 1 on turbo boards (set by the consumer). |
+| `private(set) var soundOutActive: Bool` | |
+| `var sink: SoundBuffer?` | Receives played stereo frames at 44.1 kHz. |
+| `mutating func readByte(at offset: UInt32, interrupts:) -> UInt8` | 3.2. |
+| `mutating func writeByte(_ value: UInt8, at offset: UInt32, interrupts:) throws` | 3.3. |
+| `mutating func writeData(_ value: UInt32, interrupts:) throws` | 3.4 — aligned long write to $0200E004. |
+| `mutating func reset()` | 3.5 with a discarded interrupt word. |
+| `var soundOutQuietMicroseconds: Int` | max(1, sound wait counter). |
+| `mutating func passSoundOut(quietMicroseconds count: Int)` | If sound out active: wait counter −= count. |
+| `mutating func soundOutMicrosecond<DMA: SoundOutputDMA>(dma:, ram:, interrupts:)` | 3.9. |
+| `mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool, interrupts:) throws` | 3.7. |
+| `mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool, interrupts:)` | 3.7. |
+| `var recordPending: Bool` | Key/mouse CSR bit 6 set (record not yet read). |
+
+`interrupts` is the board interrupt-status word; only the four bits above are changed.
+
+---
+
+## Part 3 — Detailed behaviour (KMS.swift)
+
+### 3.1 State
+
+Byte registers: sound CSR (offset 0), key/mouse CSR (1), transmit CSR (2), command status
+(3, read). Command byte (3, write). Data long (last written data). Key/mouse data long
+(received record). Scratch long ($0200E00C). Device address; poll mask (32 bits); device data
+[16] longs. Sound: active flag, mode (command bits $30), wait counter, remainder. Volume:
+muted, de-emphasis, attenuation[2], gain[2] (Double, start 1.0), shift register (16-bit),
+bit count, last control byte. Filter: input[2], output[2] (Double).
+
+Transmit CSR bit 1 = interface enabled (out of reset); bit 0 = direction (1 = commands
+"from the interface", i.e. loopback, 3.6).
+
+### 3.2 readByte(offset AND $F)
+
+| Off | Value |
+|---|---|
+| 0, 1, 2, 3 | sound CSR, key/mouse CSR, transmit CSR, command status |
+| 4–7 | lane (off − 4) of the data long |
+| 8–11 | lane (off − 8) of the key/mouse data; also clears key/mouse CSR bits 7–6 and the key/mouse interrupt (acknowledge) |
+| 12–15 | lane (off − 12) of the scratch long |
+
+### 3.3 writeByte(value, offset AND $F)
+
+- 0: sound CSR bits 7 and 3 := value's bits 7 and 3. If value bit 5 and sound out is not
+  active: clear CSR bits 6–5 and the overrun interrupt. If value bit 1: clear CSR bits 2–1 and
+  the overrun interrupt.
+- 1: value bit 5 → clear key/mouse CSR bits 7–5 and key/mouse interrupt; bit 4 → clear CSR
+  bit 4 and the NMI interrupt; bit 1 → clear CSR bits 3–1 and the monitor interrupt.
+- 2: if transmit bit 1 was set and value bit 1 is clear: reset (3.5). Then transmit CSR :=
+  value AND 3.
+- 3: command := value.
+- 4–7: writeData(value × $01010101) (byte replicated to four lanes). May throw.
+- 8–11: ignored.
+- 12–15: the corresponding lane of the scratch long := value.
+
+### 3.4 writeData(value)
+
+data := value. If transmit bit 0 set: loopback dispatch (3.6); else CPU command (3.6). May
+throw.
+
+### 3.5 Reset (internal, with interrupts)
+
+All four CSR bytes 0; sound out inactive; command 0; data 0; key/mouse data 0; device address
+0; poll mask 0; device data all 0; clear the key/mouse, overrun, monitor and NMI interrupts.
+Kept: scratch, revision, sink, volume/filter state, sound mode/wait. **[compat]**
+
+### 3.6 Command dispatch
+
+**CPU → interface** (transmit bit 0 clear). Ignored unless transmit bit 1 is set.
+- $FF with data $FFFFFFFF: reset.
+- $C6: poll mask := data.
+- $C5: keyboard/mouse access (3.8).
+- $C7: if sound out active, play one frame from the four data bytes (3.10).
+- $C4: volume control access with the data's top byte (3.11).
+- $C2 and revision > 0: shift := $700 | top byte; count := 11; store volume; then shift :=
+  0, count := 0.
+- Otherwise kind := command AND $C7:
+  - kind $07 (sound out): command bit 3 set → start: if not already active, zero the filter
+    state; active := true; mode := command AND $30; wait := 1; remainder := 0. Bit 3 clear →
+    sound CSR bits 6–5 cleared, inactive.
+  - kind $03 (sound in): bit 3 set → throw `command(command, data)`; clear → sound CSR bits
+    2–1 cleared.
+  - anything else ignored ($C2 on revision 0 included).
+
+**Loopback** (transmit bit 0 set). Ignored unless transmit bit 1 set.
+- $C6: receive(data) (3.7; may throw).
+- $0F: command status := $0F; sound CSR |= $20; set overrun interrupt.
+- $C7, $07: throw `command(command, data)`.
+- others ignored.
+
+### 3.7 Records
+
+**receive(value)** — a record arriving for the CPU:
+1. By value AND $7000FFFF: $1000A825 → throw `keyboardReset`. $10008826, $10009026,
+   $10009826 → set the NMI interrupt and stop (no record). (Keyboard "magic" combinations.)
+2. key/mouse data := value; if CSR bit 6 is already set (unread), set bit 5 (overrun — the
+   previous record is lost); CSR |= $C0; set the key/mouse interrupt.
+
+Polled check: a device number d matches if any of the six nibbles of the poll mask at bit
+positions 28, 24, 20, 16, 12, 8 equals d.
+
+**key(keycode, modifiers, down)**: keycode $58 (power) → ignored entirely. d := device
+address AND $0E. device data[d] := $8000 | (modifiers AND $7F) << 8 | ($80 if release) |
+(keycode AND $7F). Modifier bits from 0: control, left shift, right shift, left command,
+right command, left alternate, right alternate. If transmit bit 1 is set and d is polled:
+receive(record | ($10 | d) << 24) (may throw).
+
+**mouse(dx, dy, left, right)**: x := (−clamp(dx, −63…63)) AND $7F; y likewise from dy.
+d := (device address AND $0E) | 1. device data[d] := y << 9 | ($100 if right button UP) |
+x << 1 | (1 if left button UP). If transmit bit 1 set and d polled: receive(record | d << 24)
+(errors ignored).
+
+### 3.8 Keyboard/mouse access ($C5)
+
+request := data bits 31–24; argument := bits 23–16; device := request AND $F.
+- request $0F: device address := 0, poll mask := 0, device data all 0.
+- request $EF: device address := argument AND $0E on revision 0; 0 on revision ≥ 1.
+- else if request bit 4 set, by request bits 7–5:
+  - 0 (user poll): receive(device data[device] | $20000000).
+  - 7 (version): receive(($0102 if device odd else $0101) | revision << 16 | $20000000) and
+    STOP (no further record).
+  - other: nothing.
+- Finally (all paths except version): receive($70000000) — the "no response" record. So a
+  user poll leaves the no-response record as the latest data with overrun set. **[compat]**
+
+### 3.9 soundOutMicrosecond(dma, ram, interrupts)
+
+1. Not active → return.
+2. wait −= 1; if wait > 0 → return.
+3. wait := 100.
+4. Transmit bit 1 clear → return (nothing reaches the CPU in reset).
+5. command status := $07 (sound out request); sound CSR |= $40.
+6. range := dma.soundOut(ram, interrupts).
+7. Non-empty: frames := (range length / 4) × (2 if mode bit $10 else 1); remainder +=
+   frames × 1,000,000; wait := remainder / 44,100; remainder := remainder mod 44,100; play
+   RAM[range] (3.10).
+8. Empty: command status := $0F (underrun); sound CSR |= $20; set the overrun interrupt.
+
+(One 4-byte frame → wait 22 µs.)
+
+### 3.10 play(bytes)
+
+No sink → nothing. Each complete 4-byte group is a frame: left = signed big-endian 16-bit of
+bytes 0–1, right = bytes 2–3 (trailing partial frame ignored). copies := 2 if mode bit $10
+else 1; zero-fill := mode bit $20. For each copy, for channel left then right:
+1. x := 0 if (copy = 2nd and zero-fill) else the channel's sample.
+2. If de-emphasis: y := 0.45995451989513153057·x − 0.08782333709141937339·x_prev +
+   0.62786881719628784282·y_prev (per-channel state; x_prev := x, y_prev := y); x := y.
+   **[compat]** coefficients are legacy, not a derived 50/15 µs model.
+3. x := 0 if muted, else round(x × gain[channel]) (nearest, ties away from zero).
+4. Clamp to −32768…32767; append.
+Then one `sink.append` with all interleaved samples of the call.
+
+### 3.11 Volume control (serial)
+
+volume control access(v): muted := v bit 4; de-emphasis := v bit 3. Then:
+- v bit 0 (strobe) set: store volume.
+- else if the previous control byte had bit 0 set (strobe falling): shift := 0, count := 0.
+- else if v bit 2 (clock) set and the previous byte's bit 2 clear (rising): shift := shift
+  << 1 | v bit 1 (data); count += 1.
+Finally remember v as the previous control byte.
+
+store volume: requires count = 11 and shift bits 10–8 = 111. level := min(shift AND $3F, 43).
+Bit 6 selects channel 0 (left), bit 7 channel 1 (right); for each selected: attenuation :=
+level; gain := 1 if level 0, 0 if level 43, else 10^(−0.1 × level) (2 dB steps).
+
+---
+
+## Part 4 — Test file (surveyed by name/comment)
+
+| Test | Behaviour pinned |
+|---|---|
+| `keyboardRecordAcknowledgesOnlyItsInterrupt` | With the interface enabled and poll mask 0 (device 0 polled via zero nibbles), a key press of $4A gives record $1000804A, sets only the key/mouse bit (other interrupt bits preserved), and reading data lanes 8–11 acknowledges it. |
+| `soundRequestsRespectTimingAndUnderrun` | Command $0F starts sound out; the first microsecond requests DMA; one frame waits 22 µs; after passing 21 quiet µs the next tick requests again, an empty buffer raises the overrun interrupt and waits 100 µs; after reset no more requests. |
+
+## Part 5 — Not modelled
+Sound input and CODEC DMA (throw), the keyboard-initiated reset (throws), the power key,
+keyboard LEDs and other device register writes, real keyboard/mouse timing, analog filter
+accuracy.
