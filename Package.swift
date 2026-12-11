@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
     dependencies: [
+        .package(path: "Packages/EmulatorAudio"),
         .package(path: "../M68K"),
         .package(path: "../I860"),
         .package(path: "../DSP"),
@@ -21,6 +22,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
+            .product(name: "EmulatorAudio", package: "EmulatorAudio"),
             .product(name: "M68K", package: "M68K"),
             .product(name: "I860", package: "I860"),
             .product(name: "DSP", package: "DSP"),
