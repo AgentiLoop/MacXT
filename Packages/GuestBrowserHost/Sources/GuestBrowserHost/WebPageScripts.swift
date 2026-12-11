@@ -7,8 +7,8 @@ enum WebPageScripts {
     /// if there is more room there) and pressing it again closes it; letting go over a
     /// usable row chooses that row. Up and down arrows step through usable options, space
     /// opens and closes, Return and Escape close. Losing focus, scrolling elsewhere or
-    /// resizing closes the list. The open list is a `macxt-select-list` element, which is
-    /// how the page scroller finds it when it is too long for its box.
+    /// resizing closes the list. The open list is a `macxt-select-list` element (how the
+    /// page scroller finds it) and each row, choice or group label, is a `macxt-option` element.
     static let selectMenus = """
         (() => {
           if (globalThis.__macxtMenus) return;
@@ -32,8 +32,8 @@ enum WebPageScripts {
             select.dispatchEvent(new Event('change', { bubbles: true }));
           }
 
-          function row(text, styles) {
-            const r = document.createElement('macxt-select-row');
+          function row(tag, text, styles) {
+            const r = document.createElement(tag);
             r.textContent = text;
             Object.assign(r.style, { display: 'block', padding: '2px 8px', whiteSpace: 'pre', cursor: 'default' }, styles);
             return r;
@@ -53,10 +53,10 @@ enum WebPageScripts {
               const options = child instanceof HTMLOptGroupElement ? [child, ...child.children] : [child];
               for (const item of options) {
                 if (item instanceof HTMLOptGroupElement) {
-                  list.appendChild(row(item.label, { fontWeight: 'bold', color: '#444' }));
+                  list.appendChild(row('macxt-option', item.label, { fontWeight: 'bold', color: '#444' }));
                 } else if (item instanceof HTMLOptionElement) {
                   const chosen = item.index === select.selectedIndex;
-                  const r = row(item.label || item.text, !usable(item) ? { color: '#888' } : chosen ? { background: 'black', color: 'white' } : {});
+                  const r = row('macxt-option', item.label || item.text, !usable(item) ? { color: '#888' } : chosen ? { background: 'black', color: 'white' } : {});
                   r.macxtIndex = item.index;
                   if (usable(item)) {
                     r.addEventListener('mouseenter', () => { r.style.background = 'black'; r.style.color = 'white'; });
@@ -80,7 +80,7 @@ enum WebPageScripts {
 
             list.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); }, true);
             list.addEventListener('mouseup', e => {
-              const r = e.target.closest?.('macxt-select-row');
+              const r = e.target.closest?.('macxt-option');
               if (r && r.macxtIndex !== undefined && usable(select.options[r.macxtIndex])) {
                 choose(select, r.macxtIndex);
                 state.swallowClick = true;
