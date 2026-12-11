@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+import EmulatorMedia
 
 @Suite struct DiskImageToolsTests {
     private func folder() throws -> URL {
