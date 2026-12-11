@@ -205,6 +205,13 @@ final class EmulatorSession: ObservableObject {
             superCharger = speed
         }
         dimensionURL = path(after: "--dimension")
+        if let index = arguments.firstIndex(of: "--i860"), arguments.indices.contains(index + 1) {
+            switch arguments[index + 1].lowercased() {
+            case "xp": i860Model = .xp
+            case "xr": i860Model = .xr
+            default: break
+            }
+        }
         if let index = arguments.firstIndex(of: "--screen"), arguments.indices.contains(index + 1) {
             screenSizeChoice = ScreenSize.all.first { $0.option == arguments[index + 1] } ?? .standard
         }

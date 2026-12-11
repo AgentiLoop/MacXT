@@ -2,6 +2,7 @@
 // user-defaults store and machine menu views, written from CLEANROOM_SPEC.md (Part 7) only.
 
 import AppKit
+import I860
 import NeXTdimension
 import SwiftUI
 
@@ -307,6 +308,11 @@ struct MachineItems: View {
                 ForEach(MachineType.allCases) { Text($0.rawValue).tag($0) }
             }
             check("NeXTdimension Board", on: { session.dimensionURL != nil }, act: session.setBoard)
+            Picker("i860", selection: $session.i860Model) {
+                Text("i860 XR").tag(I860Model.xr)
+                Text("i860 XP").tag(I860Model.xp)
+            }
+            .disabled(session.dimensionURL == nil)
         }
     }
 }
@@ -318,7 +324,7 @@ struct MachineList: View {
     @Environment(\.dismiss) private var dismiss
 
     private func boardLabel(_ setup: MachineSetup) -> String {
-        setup.machine.rawValue + (setup.dimension != nil ? " with NeXTdimension" : "")
+        setup.machine.rawValue + (setup.dimension != nil ? " with NeXTdimension" + (setup.i860XP == true ? " (i860 XP)" : "") : "")
     }
 
     var body: some View {
