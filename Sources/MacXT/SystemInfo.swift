@@ -1,3 +1,4 @@
+import UserModeNetwork
 import AppKit
 
 /// A snapshot of the running machine, not the settings for its next start.
