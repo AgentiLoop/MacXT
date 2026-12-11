@@ -1,3 +1,5 @@
+import OpticalECC
+
 /// Optical storage processor (OSP) registers at $02012000–$02012016 with no optical drive
 /// connected, and its two-buffer ECC engine. No NeXT or Canon manual for this device is
 /// held by this project, so what is modelled is only what NeXTSTEP's driver and the ROM
@@ -256,7 +258,3 @@ struct OpticalController {
         eccPending = true
     }
 }
-
-import OpticalECC
-
-typealias ReedSolomon = OpticalECC.ReedSolomon
