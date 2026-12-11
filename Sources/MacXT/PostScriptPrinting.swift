@@ -192,6 +192,61 @@ final class PostScriptPrintService: GuestService, @unchecked Sendable {
     deinit { if ownsSlot { Self.slots.signal() } }
 }
 
+/// HP JetDirect (raw socket, port 9100): the stream is the PostScript job. A job ends at a
+/// Control-D, which is answered with one, or when the guest closes the connection.
+final class RawPostScriptPrintService: GuestService, @unchecked Sendable {
+    static let port: UInt16 = 9100
+    private let queue = DispatchQueue(label: "MacXT JetDirect receiver")
+    private let submit: PostScriptPrintService.Submit
+    private var job = Data()
+    private var failed = false
+    private var send: (@Sendable (Data) -> Void)?
+    private var close: (@Sendable () -> Void)?
+
+    init(submit: @escaping PostScriptPrintService.Submit = HostPostScriptPrinter.submit) { self.submit = submit }
+
+    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
+        queue.sync { self.send = send; self.close = close }
+    }
+
+    func received(_ data: Data) {
+        queue.sync {
+            guard !failed else { return }
+            guard job.count + data.count <= PostScriptPrintService.maximumJobBytes else {
+                failed = true
+                job = Data()
+                close?()
+                return
+            }
+            job.append(data)
+            if job.last == 4, flush() { send?(Data([4])) }
+        }
+    }
+
+    /// Submits what has arrived if it is PostScript; true if it was.
+    private func flush() -> Bool {
+        var body = job[...]
+        job = Data()
+        while body.first == 4 { body = body.dropFirst() }
+        while body.last == 4 { body = body.dropLast() }
+        guard body.starts(with: [0x25, 0x21]) else {
+            if !body.isEmpty { NSLog("MacXT JetDirect: discarded %d bytes that are not PostScript", body.count) }
+            return false
+        }
+        submit(PostScriptJob(data: Data(body), title: "NeXT PostScript", copies: 1)) { _ in }
+        return true
+    }
+
+    func drained() {}
+    func closed() {
+        queue.sync {
+            if !failed { _ = flush() }
+            failed = true
+            send = nil; close = nil
+        }
+    }
+}
+
 /// Runs outside the network queue. No shell and no guest-controlled host paths.
 enum HostPostScriptPrinter {
     private static let slots = DispatchSemaphore(value: 4)

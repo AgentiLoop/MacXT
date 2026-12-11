@@ -183,3 +183,25 @@ private func printTransfer(controlFirst: Bool = false, control: Data = printCont
                               "-n", "2", "-t", job.title, "--", "/tmp/private/job.ps"])
     }
 }
+
+@Test func jetDirectRawSubmitsOnControlDAndOnClose() {
+    final class Box: @unchecked Sendable {
+        let lock = NSLock(); var jobs: [Data] = []; var replies: [UInt8] = []
+    }
+    let box = Box()
+    let submit: PostScriptPrintService.Submit = { job, done in box.lock.withLock { box.jobs.append(job.data) }; done(true) }
+    let service = RawPostScriptPrintService(submit: submit)
+    service.opened(send: { d in box.lock.withLock { box.replies += d } }, close: {})
+    service.received(Data([4]) + printPS.prefix(10))
+    service.received(printPS.dropFirst(10) + Data([4]))
+    #expect(box.jobs == [printPS])
+    #expect(box.replies == [4])
+    service.received(printPS)
+    service.closed()
+    #expect(box.jobs == [printPS, printPS])
+    let other = RawPostScriptPrintService(submit: submit)
+    other.opened(send: { _ in }, close: {})
+    other.received(Data("not postscript".utf8))
+    other.closed()
+    #expect(box.jobs.count == 2)
+}
