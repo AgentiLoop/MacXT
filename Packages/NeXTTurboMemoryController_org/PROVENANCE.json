@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTTurboMemoryController/TMC.swift": {
+    "source": "Sources/MacXT/TMC.swift",
+    "sha256": "bb5356dee9d4c29cc6737800eb71c93d0964e318ec2ce2000c51fed27e3c85a1",
+    "kind": "adapted legacy source",
+    "extracted_sha256": "9e0c5e6394e690381e673357b964779e4912e1a7a6ea53bc216a773638ecda1f"
+  },
+  "Tests/NeXTTurboMemoryControllerTests/TMCTests.swift": {
+    "kind": "new extraction boundary tests",
+    "extracted_sha256": "eaadfdf609e300e7f4d95da68ef85adaab4bd0ec98a6195cc675f28187049bc7"
+  }
+}
