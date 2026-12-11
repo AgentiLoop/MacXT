@@ -1,3 +1,4 @@
+import NeXTdimension
 import Foundation
 import Testing
 import zlib
