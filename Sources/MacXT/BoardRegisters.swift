@@ -1,3 +1,12 @@
+import EmulatorAudio
+import EmulatorMedia
+import Intel82077
+import MB8795Ethernet
+import MC68HC68T1
+import NCR53C90
+import NeXTKMS
+import NeXTdimension
+import SCSITargetKit
 import DSP
 
 /// Startup register subset for non-turbo boards: monochrome, or color when `color` is set.
