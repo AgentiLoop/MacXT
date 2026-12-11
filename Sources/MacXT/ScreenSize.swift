@@ -8,7 +8,7 @@ import NeXTdimension
 // 1. The size itself. NeXTSTEP 3.3 takes a turbo board's screen size from the display
 //    counts of the turbo memory controller, the low 12 bits of the timing registers
 //    $02200088 (width in units of four pixels) and $0220008C (height), and so does
-//    OPENSTEP 4.2. `TMC.screen` answers there (TMC.swift). The non-turbo boards have no such registers: their
+//    OPENSTEP 4.2. `TMC.displaySize` answers there (NeXTTurboMemoryController). The non-turbo boards have no such registers: their
 //    kernel has 1120 by 832 built in, in the instructions that describe the screen.
 //    `extendKernelVideoMemory` changes those while the kernel is being loaded.
 // 2. The ROM describes the display itself, with built-in sizes. `describingScreen`

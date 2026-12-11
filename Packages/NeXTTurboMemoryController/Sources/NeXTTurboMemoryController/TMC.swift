@@ -1,19 +1,17 @@
-import NeXTdimension
-
 /// Turbo memory controller registers at $02200000–$0220FFFF: the turbo boards' own
 /// system control register 1, a control register, the NMI register and the video
 /// interrupt and timing registers. No NeXT manual for the turbo memory controller is held
 /// by this project, so the registers modelled are those the ROM and NeXTSTEP read back,
 /// each pinned by a test and by the headless boots. The ADB registers at $02208000
 /// are not modeled and are not decoded here.
-struct TMC {
-    static let videoInterrupt: UInt32 = 0x0000_2000
-    static let nmiInterrupt: UInt32 = 0x8000_0000
+public struct TMC {
+    public static let videoInterrupt: UInt32 = 0x0000_2000
+    public static let nmiInterrupt: UInt32 = 0x8000_0000
 
     /// 33 MHz CPU, a memory speed of 100 ns, CPU type 8 (cube),
     /// 4 (monochrome station) or 5 (color station), slot bits set on a station and
     /// every unused bit 1.
-    let systemControl1: UInt32
+    public let systemControl1: UInt32
     private var control: UInt32 = 0x0D17_038F
     private var nmi: UInt8 = 0
     private var videoControl: UInt8 = 0
@@ -24,15 +22,16 @@ struct TMC {
     /// display counts, the low 12 bits of the two timing registers: the width in units of
     /// four pixels and the height (kernel mk-171.9, $04097EF6 for color and $040975F0 for
     /// monochrome, read from a memory dump). Another size than the boards' own is always
-    /// read back there, whatever timing the guest writes.
-    var screen = ScreenSize.standard
+    /// read back there, whatever timing the guest writes. Nil keeps the boards' own
+    /// 1120 by 832 timing.
+    public var displaySize: (width: Int, height: Int)?
 
-    init(station: Bool, color: Bool) {
+    public init(station: Bool, color: Bool) {
         systemControl1 = 0x0FFF_0F08 | 0xD7 | (station ? 0xF000_0000 | (color ? 0x5000 : 0x4000) : 0x8000)
     }
 
     /// The register offset for addresses in the controller's bank, ADB excluded.
-    static func register(_ address: UInt32) -> UInt32? {
+    public static func register(_ address: UInt32) -> UInt32? {
         guard address >> 16 == 0x0220, address & 0xFF00 != 0x8000 else { return nil }
         return address & 0xFFFF
     }
@@ -47,21 +46,21 @@ struct TMC {
     }
 
     /// Registers not modelled read zero, as do offsets beyond them.
-    func readByte(_ offset: UInt32) -> UInt8 {
+    public func readByte(_ offset: UInt32) -> UInt8 {
         switch offset {
         case 0..<4: return byte(systemControl1, offset)
         case 16..<20: return byte(control, offset)
         case 35: return nmi
         case 128: return videoControl
         case 136..<140:
-            return byte(screen == .standard ? horizontal : horizontal & ~0xFFF | UInt32(screen.width / 4), offset)
+            return byte(displaySize.map { horizontal & ~0xFFF | UInt32($0.width / 4) } ?? horizontal, offset)
         case 140..<144:
-            return byte(screen == .standard ? vertical : vertical & ~0xFFF | UInt32(screen.height), offset)
+            return byte(displaySize.map { vertical & ~0xFFF | UInt32($0.height) } ?? vertical, offset)
         default: return 0
         }
     }
 
-    mutating func writeByte(_ value: UInt8, offset: UInt32, interrupts: inout UInt32) {
+    public mutating func writeByte(_ value: UInt8, offset: UInt32, interrupts: inout UInt32) {
         switch offset {
         case 18: control = merged(control, value & ~0x04, offset) // no parity memory
         case 16..<20: control = merged(control, value, offset)
@@ -79,17 +78,17 @@ struct TMC {
         }
     }
 
-    mutating func videoRetrace(interrupts: inout UInt32) {
+    public mutating func videoRetrace(interrupts: inout UInt32) {
         guard videoControl & 2 != 0 else { return }
         videoControl |= 1
         interrupts |= Self.videoInterrupt
     }
 
     /// Resets the controller.
-    mutating func reset() {
-        let screen = screen
+    public mutating func reset() {
+        let displaySize = displaySize
         self = TMC(systemControl1: systemControl1)
-        self.screen = screen
+        self.displaySize = displaySize
     }
 
     private init(systemControl1: UInt32) { self.systemControl1 = systemControl1 }

@@ -1,3 +1,4 @@
+import NeXTTurboMemoryController
 import NeXTPrinterInterface
 import NeXTADB
 import NeXTHardclock
@@ -157,7 +158,7 @@ struct BoardRegisters {
         var ignored: UInt32 = 0
         ethernet.reset(interrupts: &ignored)
         tmc = TMC(station: color, color: color)
-        tmc.screen = screen
+        tmc.displaySize = screen == .standard ? nil : (screen.width, screen.height)
         rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
         esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
         systemControl2 = systemControl2Reset
