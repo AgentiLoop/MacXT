@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTOpticalController/Optical.swift": {
+    "source": "Sources/MacXT/Optical.swift",
+    "sha256": "ec4c77fa8e66dcf801adc788dc2832b15226a36a6a7db22dd49203af761efe4a",
+    "kind": "adapted legacy source",
+    "extracted_sha256": "9876dc80cfbc3d61730eef1e5b9c0f922997534681e69aebb09b9bb21fef7853"
+  },
+  "Tests/NeXTOpticalControllerTests/OpticalTests.swift": {
+    "kind": "new extraction boundary tests",
+    "extracted_sha256": "505c37e0dacca75eec887660bdb2209ce90e62f3507f3be8b4b108747b14b6bf"
+  }
+}
