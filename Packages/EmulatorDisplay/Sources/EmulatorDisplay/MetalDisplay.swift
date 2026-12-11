@@ -204,8 +204,9 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
             picture = resized
         }
         pixels.withUnsafeBytes {
+            guard let base = $0.baseAddress, $0.count >= width * height * 4 else { return }
             picture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
-                            withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+                            withBytes: base, bytesPerRow: width * 4)
         }
         hasUnshownPicture = true
     }
@@ -272,7 +273,8 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
 
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         bytes.withUnsafeMutableBytes {
-            target.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            guard let base = $0.baseAddress else { return }
+            target.getBytes(base, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
         return bytes
     }

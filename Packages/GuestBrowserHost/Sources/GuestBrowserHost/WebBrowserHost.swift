@@ -114,7 +114,8 @@ private final class Session: @unchecked Sendable {
     // MARK: Sending
 
     private func send(_ letter: Character, _ bytes: [UInt8] = []) {
-        service?.transmit([letter.asciiValue!] + bytes)
+        guard let code = letter.asciiValue else { return }
+        service?.transmit([code] + bytes)
     }
 
     private static func word(_ v: Int) -> [UInt8] { [UInt8(truncatingIfNeeded: v >> 8), UInt8(truncatingIfNeeded: v)] }

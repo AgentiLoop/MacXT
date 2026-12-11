@@ -188,11 +188,13 @@ public struct SCC {
         let base = self[.a].write[2]
         guard side == .b else { return base }
         let high = masterControl & 0x10 != 0
-        let order = [Side.a, .b].flatMap { s in Source.allCases.map { (s, $0) } }
-        guard let (s, source) = order.first(where: { pending & $0.1.bit($0.0) != 0 }) else {
-            return base | (high ? 0x60 : 0x06)
+        // Highest priority first: channel A before B, receive, transmit, status.
+        for s in Side.allCases {
+            for source in Source.allCases where pending & source.bit(s) != 0 {
+                let code = source.vectorCode(s)
+                return base | (high ? code.high : code.low)
+            }
         }
-        let code = source.vectorCode(s)
-        return base | (high ? code.high : code.low)
+        return base | (high ? 0x60 : 0x06)
     }
 }

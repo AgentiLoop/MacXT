@@ -37,18 +37,20 @@ final class DimensionMemory: @unchecked Sendable {
         guard total > 0 else { return [] }
         return [UInt8](unsafeUninitializedCapacity: total) { out, count in
             // Rows copied whole (or black when blanked), then each pixel's fourth byte raised.
-            let base = UnsafeMutableRawPointer(out.baseAddress!)
+            guard let first = out.baseAddress else { return }
+            let base = UnsafeMutableRawPointer(first)
             if enabled {
                 vram.withUnsafeBytes { source in
+                    precondition((screen.height - 1) * strideBytes + shownBytes <= source.count, "video memory too small")
+                    guard let from = source.baseAddress else { return }
                     for row in 0..<screen.height {
-                        precondition(row * strideBytes + shownBytes <= source.count, "video memory too small")
-                        (base + row * shownBytes).copyMemory(from: source.baseAddress! + row * strideBytes, byteCount: shownBytes)
+                        (base + row * shownBytes).copyMemory(from: from + row * strideBytes, byteCount: shownBytes)
                     }
                 }
             } else {
                 base.initializeMemory(as: UInt8.self, repeating: 0, count: total)
             }
-            var alpha = out.baseAddress! + 3
+            var alpha = first + 3
             for _ in 0..<total / 4 { alpha.pointee = 255; alpha += 4 }
             count = total
         }

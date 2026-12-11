@@ -89,7 +89,8 @@ private final class ServicePeer: StreamPeer, @unchecked Sendable {
     }
 
     private func handOver() {
-        let reader = pendingRead!, data = outgoing
+        guard let reader = pendingRead else { return }
+        let data = outgoing
         pendingRead = nil
         outgoing = Data()
         reader(data, ended, false)

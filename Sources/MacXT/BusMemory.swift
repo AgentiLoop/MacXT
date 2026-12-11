@@ -93,11 +93,13 @@ enum BusMemory {
         precondition(video.count >= (color ? last * 2 : (last + 3) / 4), "video memory is smaller than the screen")
         let count = width * height
         return [UInt8](unsafeUninitializedCapacity: count * 4) { bytes, made in
-            let pixels = UnsafeMutableRawPointer(bytes.baseAddress!).bindMemory(to: UInt32.self, capacity: count)
+            guard let out = bytes.baseAddress else { return }
+            let pixels = UnsafeMutableRawPointer(out).bindMemory(to: UInt32.self, capacity: count)
             video.withUnsafeBufferPointer { source in
+                guard let first = source.baseAddress else { return }
                 let plot = color ? colorRow : grayRow
                 for row in 0..<height {
-                    plot(source.baseAddress!, row * pitch, pixels + row * width, width)
+                    plot(first, row * pitch, pixels + row * width, width)
                 }
             }
             made = count * 4

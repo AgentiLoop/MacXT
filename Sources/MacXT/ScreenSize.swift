@@ -14,7 +14,7 @@ private func be32(_ n: Int) -> [UInt8] {
 /// "2A3C 0020" → [0x2A, 0x3C, 0x00, 0x20]; spaces are only for reading.
 private func hex(_ text: String) -> [UInt8] {
     let digits = Array(text.filter { !$0.isWhitespace })
-    return stride(from: 0, to: digits.count, by: 2).map { UInt8(String(digits[$0...$0 + 1]), radix: 16)! }
+    return stride(from: 0, to: digits.count, by: 2).map { UInt8(String(digits[$0...$0 + 1]), radix: 16) ?? 0 }
 }
 
 /// Word-aligned positions where `needle` occurs inside `hay`, inspected in place.

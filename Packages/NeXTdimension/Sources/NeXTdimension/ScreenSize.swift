@@ -35,7 +35,9 @@ public extension DimensionBoard {
     /// never less than the board's 4 MiB.
     static func videoMemoryBytes(_ screen: ScreenSize) -> Int {
         let wanted = rowPixels(screen) * 4 * screen.height + 16
-        return sequence(first: 4 << 20) { $0 << 1 }.first { $0 >= wanted }!
+        var size = 4 << 20
+        while size < wanted { size <<= 1 }
+        return size
     }
 
     static func banks(_ screen: ScreenSize) -> [Int] {

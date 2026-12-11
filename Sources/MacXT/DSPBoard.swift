@@ -108,7 +108,7 @@ struct DSPBoard {
     mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
         dsp.run(clocks: Rates.dspClocksPerMicrosecond)
         let unpacked = control.contains(.unpacked)
-        let link = DMALink(board: self, unpacked: unpacked)
+        let link = DMALink(turbo: turbo, unpacked: unpacked)
         for _ in 0..<Rates.dmaBytesPerMicrosecond {
             guard dsp.dmaRequest, dma.dspReady else { break }
             if dsp.dmaAddressCounter == 0 { dsp.dmaAddressCounter = link.wordBytes(dmaMode: dsp.dmaMode) }
@@ -126,9 +126,11 @@ struct DSPBoard {
         let unpackedOnTurbo: Bool
         let padsWords: Bool
 
-        init(board: DSPBoard, unpacked: Bool) {
-            unpackedOnTurbo = unpacked && board.turbo
-            padsWords = unpacked && !board.turbo
+        /// Takes the board's turbo flag rather than the board: passing `self` from a
+        /// mutating method copied the whole DSP every microsecond.
+        init(turbo: Bool, unpacked: Bool) {
+            unpackedOnTurbo = unpacked && turbo
+            padsWords = unpacked && !turbo
         }
 
         func wordBytes(dmaMode: Int) -> Int { unpackedOnTurbo ? 4 : 4 - dmaMode }

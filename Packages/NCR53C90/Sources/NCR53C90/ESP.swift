@@ -392,10 +392,11 @@ public struct ESP {
         raise(&interrupts)
     }
 
-    private var remainingIn: Int { reply.map { $0.data.count - offset } ?? 0 }
+    // Optional chaining reads the reply in place; `map` copied it on every byte.
+    private var remainingIn: Int { (reply?.data.count ?? offset) - offset }
 
     private mutating func nextDataByte() -> UInt8 {
-        let data = reply!.data
+        guard let data = reply?.data, offset < data.count else { return 0 }
         let byte = data[data.startIndex + offset]
         offset += 1
         if remainingIn == 0 { phase = Phase.status.rawValue }
@@ -487,27 +488,26 @@ public struct ESP {
     private mutating func deviceReceive(_ byte: UInt8) {
         block.append(byte)
         expected -= 1
-        guard var target = slots[selected] else {
+        // The target is asked and written in place, not copied out for every byte.
+        guard let blockSize = slots[selected]?.blockSize else {
             reply?.status = 2
             expected = 0
             phase = Phase.status.rawValue
             return
         }
-        guard block.count == target.blockSize else { return }
-        let stored = target.write(block)
-        slots[selected] = target
-        if !stored {
+        guard block.count == blockSize else { return }
+        if slots[selected]?.write(block) != true {
             reply?.status = 2
             expected = 0
         }
-        block = []
+        block.removeAll(keepingCapacity: true)
         if expected == 0 { phase = Phase.status.rawValue }
     }
 
     public mutating func dmaWritePrologue() -> Bool {
-        while !fifo.isEmpty, counter > 0, phase == Phase.dataOut.rawValue {
+        while counter > 0, phase == Phase.dataOut.rawValue, let byte = fifo.pop() {
             counter -= 1
-            deviceReceive(fifo.pop()!)
+            deviceReceive(byte)
         }
         return dmaControl & Control.dmaMode != 0
     }

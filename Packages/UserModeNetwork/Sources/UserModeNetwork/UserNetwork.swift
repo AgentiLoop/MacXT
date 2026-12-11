@@ -324,7 +324,7 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
         case Self.gateway: return NWEndpoint.Host(gatewayHost)
         case Self.nameServer: return NWEndpoint.Host(hostNameServer)
         case _ where Self.isLocal(address): return nil
-        default: return .ipv4(IPv4Address(Data(Self.bytes(address)))!)
+        default: return IPv4Address(Data(Self.bytes(address))).map { .ipv4($0) }
         }
     }
 

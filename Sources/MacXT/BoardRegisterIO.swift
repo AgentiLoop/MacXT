@@ -140,7 +140,7 @@ private extension Port {
         case .eventCounter(let lane):
             if lane == 0 {
                 let elapsed = UInt32(truncatingIfNeeded: b.microseconds - b.eventCounterStart) & 0xF_FFFF
-                b.eventCounter = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: elapsed >> $0) }
+                for i in 0..<4 { b.eventCounter[i] = UInt8(truncatingIfNeeded: elapsed >> (24 - 8 * i)) }
             }
             return b.eventCounter[lane]
         case .hardclock(let r):
@@ -299,8 +299,8 @@ private enum SystemControl2 {
 // MARK: - Floppy controller block
 
 private enum FloppyRegisters {
-    private static func identity(_ r: UInt32, _ b: BoardRegisters) -> UInt8? {
-        switch (r, b.turbo, b.color) {
+    private static func identity(_ r: UInt32, turbo: Bool, color: Bool) -> UInt8? {
+        switch (r, turbo, color) {
         case (3, true, true): 0x03
         case (3, true, false): 0x00
         case (3, false, _): 0x03
@@ -312,15 +312,15 @@ private enum FloppyRegisters {
     }
 
     static func read(_ r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
-        if var drive = b.floppy {
-            if let id = identity(r, b) { return id }
-            let value = drive.read(r, interrupts: &b.interruptStatus)
-            b.floppy = drive
-            return value
+        // Through optional chaining the drive is changed in place; a copy written back
+        // would duplicate its buffers on every access.
+        if b.floppy != nil {
+            if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
+            return b.floppy?.read(r, interrupts: &b.interruptStatus) ?? 0
         }
         if r == 8 { return b.isCube030 ? 0x00 : 0x04 }
         if b.isCube030 { throw NeXTBusError(address: a, write: false) }
-        if let id = identity(r, b) { return id }
+        if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
         switch r {
         case 0: return b.floppyInterrupt ? 0x82 : 0x02
         case 1: return 0xC0
@@ -336,9 +336,9 @@ private enum FloppyRegisters {
     }
 
     static func write(_ v: UInt8, to r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws {
-        if var drive = b.floppy {
-            defer { b.floppy = drive }
-            try drive.write(v, to: r, now: b.microseconds, interrupts: &b.interruptStatus)
+        if b.floppy != nil {
+            let now = b.microseconds
+            try b.floppy?.write(v, to: r, now: now, interrupts: &b.interruptStatus)
             return
         }
         if r == 8 {

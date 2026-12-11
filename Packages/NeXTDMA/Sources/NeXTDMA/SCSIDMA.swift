@@ -46,7 +46,7 @@ extension DMAController {
             reachLimit(Port.scsi, &interrupts)
             return false
         }
-        ram.replaceSubrange(at ..< at + 4, with: scsi.bytes.prefix(4))
+        for i in 0..<4 { ram[at + i] = scsi.bytes[i] }
         scsi.bytes.removeFirst(4)
         scsiChannel.next += 4
         return true

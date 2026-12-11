@@ -154,7 +154,7 @@ public struct KMS {
         case 0xFF where data == 0xFFFF_FFFF: reset(&interrupts)
         case 0xC6: pollMask = data
         case 0xC5: try deviceAccess(&interrupts)
-        case 0xC7: if soundOutActive { play(bytes(of: data)) }
+        case 0xC7: if soundOutActive { play(bytes(of: data)[...]) }
         case 0xC4: volume.control(top)
         case 0xC2 where revision > 0: volume.direct(top)
         case let op where op & 0xC7 == 0x07:
@@ -272,20 +272,22 @@ public struct KMS {
         let frames = range.count / 4 * (soundMode & 0x10 != 0 ? 2 : 1)
         remainder += frames * 1_000_000
         (wait, remainder) = remainder.quotientAndRemainder(dividingBy: SoundBuffer.rate)
-        play(Array(ram[range]))
+        play(ram[range])
     }
 
-    private mutating func play(_ bytes: [UInt8]) {
+    /// Takes the samples in place: no copy of the buffer, no array per frame.
+    private mutating func play(_ bytes: ArraySlice<UInt8>) {
         guard let sink else { return }
         let copies = soundMode & 0x10 != 0 ? 2 : 1
         let silenceRepeat = soundMode & 0x20 != 0
         var out: [Int16] = []
         out.reserveCapacity(bytes.count / 4 * 2 * copies)
-        for frame in stride(from: 0, through: bytes.count - 4, by: 4) {
-            let samples = [frame, frame + 2].map { Double(Int16(bitPattern: UInt16(bytes[$0]) << 8 | UInt16(bytes[$0 + 1]))) }
+        func sample(_ at: Int) -> Double { Double(Int16(bitPattern: UInt16(bytes[at]) << 8 | UInt16(bytes[at + 1]))) }
+        for frame in stride(from: bytes.startIndex, through: bytes.endIndex - 4, by: 4) {
+            let left = sample(frame), right = sample(frame + 2)
             for copy in 0..<copies {
                 for channel in 0..<2 {
-                    var x = copy == 1 && silenceRepeat ? 0 : samples[channel]
+                    var x = copy == 1 && silenceRepeat ? 0 : channel == 0 ? left : right
                     if volume.deemphasis { x = filters[channel].apply(x) }
                     x = volume.muted ? 0 : (x * volume.gain[channel]).rounded()
                     out.append(Int16(min(max(x, -32768), 32767)))
@@ -306,20 +308,20 @@ private struct VolumeControl {
     var gain = [1.0, 1.0]
     private var shift: UInt16 = 0
     private var count = 0
-    private var previous: UInt8 = 0
+    private var priorControl: UInt8 = 0
 
     mutating func control(_ v: UInt8) {
         muted = v & 0x10 != 0
         deemphasis = v & 0x08 != 0
         if v & 1 != 0 {
             latch()
-        } else if previous & 1 != 0 {
+        } else if priorControl & 1 != 0 {
             (shift, count) = (0, 0)
-        } else if v & 4 != 0, previous & 4 == 0 {
+        } else if v & 4 != 0, priorControl & 4 == 0 {
             shift = shift << 1 | UInt16(v >> 1 & 1)
             count += 1
         }
-        previous = v
+        priorControl = v
     }
 
     mutating func direct(_ byte: UInt8) {

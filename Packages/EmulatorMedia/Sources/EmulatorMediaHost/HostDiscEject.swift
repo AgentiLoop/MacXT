@@ -29,8 +29,9 @@ public final class HostDiscEject {
             // The retained self travels through Disk Arbitration and is balanced in `settle`.
             let token = Unmanaged.passRetained(self).toOpaque()
             DADiskUnmount(disk, DADiskUnmountOptions(kDADiskUnmountOptionWhole), { _, dissenter, token in
-                let me = Unmanaged<HostDiscEject>.fromOpaque(token!).takeUnretainedValue()
-                MainActor.assumeIsolated { me.unmounted(refusal: dissenter, token: token!) }
+                guard let token else { return }
+                let me = Unmanaged<HostDiscEject>.fromOpaque(token).takeUnretainedValue()
+                MainActor.assumeIsolated { me.unmounted(refusal: dissenter, token: token) }
             }, token)
         }
     }
@@ -38,7 +39,8 @@ public final class HostDiscEject {
     private func unmounted(refusal: DADissenter?, token: UnsafeMutableRawPointer) {
         if let refusal { return settle(refusal) }
         DADiskEject(disk, DADiskEjectOptions(kDADiskEjectOptionDefault), { _, dissenter, token in
-            let me = Unmanaged<HostDiscEject>.fromOpaque(token!).takeUnretainedValue()
+            guard let token else { return }
+            let me = Unmanaged<HostDiscEject>.fromOpaque(token).takeUnretainedValue()
             MainActor.assumeIsolated { me.settle(dissenter) }
         }, token)
     }

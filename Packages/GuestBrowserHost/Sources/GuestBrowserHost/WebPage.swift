@@ -104,7 +104,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         if text.isEmpty { return nil }
         if text.contains("://") || text.hasPrefix("about:") || text.hasPrefix("data:") { return URL(string: text) }
         if text.contains(" ") || !text.contains(".") {
-            var search = URLComponents(string: home)!
+            guard var search = URLComponents(string: home) else { return nil }
             search.queryItems = [URLQueryItem(name: "q", value: text)]
             return search.url
         }
@@ -228,7 +228,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         let modifiers = NSEvent.ModifierFlags(modifierBits.filter { flags & $0.0 != 0 }.map(\.1))
         if set == 1 {
             guard let arrow = Self.arrows[character] else { return }
-            let text = String(UnicodeScalar(UInt16(arrow.character))!)
+            guard let scalar = UnicodeScalar(UInt16(arrow.character)) else { return }
+            let text = String(scalar)
             let arrowFlags = modifiers.union([.function, .numericPad])
             guard modifiers.isEmpty else { return send(down, text, arrow.code, arrowFlags) }
             guard down else { return }

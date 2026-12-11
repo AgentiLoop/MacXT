@@ -9,6 +9,16 @@ private enum Word: UInt32, CaseIterable {
         self = word
     }
 
+    /// Slot of the word in `TMC.words`.
+    var index: Int {
+        switch self {
+        case .identity: 0
+        case .control: 1
+        case .horizontal: 2
+        case .vertical: 3
+        }
+    }
+
     /// Bit position of `offset`'s byte within the word, big-endian.
     func shift(for offset: UInt32) -> UInt32 { (3 - (offset - rawValue)) * 8 }
 
@@ -41,7 +51,8 @@ public struct TMC {
     public let systemControl1: UInt32
     public var displaySize: (width: Int, height: Int)?
 
-    private var words: [Word: UInt32] = [:]
+    /// Indexed by `Word.index`: a fixed array, no hashing and no optional to unwrap.
+    private var words = [UInt32](repeating: 0, count: 4)
     private var nmi: UInt8 = 0
     private var video: UInt8 = 0
 
@@ -56,7 +67,7 @@ public struct TMC {
     }
 
     public mutating func reset() {
-        for word in Word.allCases { words[word] = word.resetValue }
+        for word in Word.allCases { words[word.index] = word.resetValue }
         nmi = 0
         video = 0
     }
@@ -64,9 +75,9 @@ public struct TMC {
     private func visible(_ word: Word) -> UInt32 {
         switch (word, displaySize) {
         case (.identity, _): return systemControl1
-        case (.horizontal, let size?): return words[word]! & ~0xFFF | UInt32(size.width / 4)
-        case (.vertical, let size?): return words[word]! & ~0xFFF | UInt32(size.height)
-        default: return words[word]!
+        case (.horizontal, let size?): return words[word.index] & ~0xFFF | UInt32(size.width / 4)
+        case (.vertical, let size?): return words[word.index] & ~0xFFF | UInt32(size.height)
+        default: return words[word.index]
         }
     }
 
@@ -94,7 +105,7 @@ public struct TMC {
             // No parity memory: that control bit never sticks.
             let byte = offset == 18 ? value & ~0x04 : value
             let shift = word.shift(for: offset)
-            words[word] = words[word]! & ~(0xFF << shift) | UInt32(byte) << shift
+            words[word.index] = words[word.index] & ~(0xFF << shift) | UInt32(byte) << shift
         }
     }
 

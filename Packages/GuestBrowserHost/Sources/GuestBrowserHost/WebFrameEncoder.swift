@@ -154,9 +154,27 @@ public struct WebFrameEncoder {
             return y + shift
         }
         func rowsEqual(_ y: Int, _ other: Int) -> Bool {
-            picture.withUnsafeBytes { new in
-                old!.withUnsafeBytes { was in
-                    memcmp(new.baseAddress! + y * stride, was.baseAddress! + other * stride, stride) == 0
+            guard let old else { return false }
+            return picture.withUnsafeBytes { new in
+                old.withUnsafeBytes { was in
+                    guard let n = new.baseAddress, let w = was.baseAddress else { return new.count == was.count }
+                    return memcmp(n + y * stride, w + other * stride, stride) == 0
+                }
+            }
+        }
+        /// First and one-past-last differing unit of two rows; nil when they are equal.
+        /// Scans bytes from both ends instead of comparing every unit as a slice.
+        func differingUnits(_ a: Int, _ b: Int) -> (first: Int, last: Int)? {
+            guard let old else { return (0, unitsPerRow) }
+            let span = unitsPerRow * unitBytes
+            return picture.withUnsafeBufferPointer { new in
+                old.withUnsafeBufferPointer { was in
+                    var low = 0
+                    while low < span, new[a + low] == was[b + low] { low += 1 }
+                    guard low < span else { return nil }
+                    var high = span - 1
+                    while new[a + high] == was[b + high] { high -= 1 }
+                    return (low / unitBytes, high / unitBytes + 1)
                 }
             }
         }
@@ -185,16 +203,10 @@ public struct WebFrameEncoder {
             var left = unitsPerRow, right = 0
             for y in row..<end {
                 guard let other = counterpart(y, shift) else { left = 0; right = unitsPerRow; break }
-                let a = y * stride, b = other * stride
-                var first: Int?, last = 0
-                for u in 0..<unitsPerRow {
-                    let range = u * unitBytes..<(u + 1) * unitBytes
-                    if !picture[a + range.lowerBound..<a + range.upperBound].elementsEqual(old![b + range.lowerBound..<b + range.upperBound]) {
-                        if first == nil { first = u }
-                        last = u + 1
-                    }
+                if let units = differingUnits(y * stride, other * stride) {
+                    left = min(left, units.first)
+                    right = max(right, units.last)
                 }
-                if let first { left = min(left, first); right = max(right, last) }
             }
             if right > left {
                 let x = left * unitPixels, w = min(right * unitPixels, width) - x

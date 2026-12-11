@@ -279,8 +279,9 @@ struct NetInfoServer {
         let output = XDRWriter()
         var used = 0
         while buffer.count - used >= 4 {
-            var mark = XDRReader(Array(buffer[used..<used + 4]))
-            let word = mark.long()!, length = Int(word & 0x7FFF_FFFF)
+            let word = UInt32(buffer[used]) << 24 | UInt32(buffer[used + 1]) << 16
+                | UInt32(buffer[used + 2]) << 8 | UInt32(buffer[used + 3])
+            let length = Int(word & 0x7FFF_FFFF)
             guard word & 0x8000_0000 != 0, length <= 65_536 else {
                 used = buffer.count
                 break

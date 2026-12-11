@@ -35,7 +35,12 @@ enum MachineType: String, CaseIterable, Identifiable {
     var isTurbo: Bool { traits.turbo }
 
     init(color: Bool, turbo: Bool) {
-        self = Self.allCases.first { $0.traits == (color, turbo) }!
+        switch (color, turbo) {
+        case (false, false): self = .cube
+        case (true, false): self = .colorStation
+        case (false, true): self = .cubeTurbo
+        case (true, true): self = .colorStationTurbo
+        }
     }
 }
 

@@ -339,11 +339,19 @@ struct NeXTBus: M68KBus {
         throw MachineError.unmapped(address, write: false)
     }
 
-    // Words and longs that lie wholly in RAM or video memory, which most do, are read
+    /// Offset into the ROM of an access of `size` bytes lying wholly in either ROM window.
+    @inline(__always) private func romOffset(_ address: UInt32, size: UInt32) -> Int? {
+        if address <= 0x0002_0000 - size { return Int(address) }
+        let high = address &- 0x0100_0000
+        return high <= 0x0002_0000 - size ? Int(high) : nil
+    }
+
+    // Words and longs that lie wholly in RAM, ROM or video memory, which most do, are read
     // and written in one step; the others go byte by byte through the full decoding.
     mutating func readWord(at address: UInt32) throws -> UInt16 {
         let offset = Int(address &- Self.ramBase)
         if offset < ram.count - 1 { return UInt16(ram[offset]) << 8 | UInt16(ram[offset + 1]) }
+        if let at = romOffset(address, size: 2) { return UInt16(rom[at]) << 8 | UInt16(rom[at + 1]) }
         if videoRange.contains(address) {
             let offset = Int(address & videoMask)
             if offset < video.count - 1 { return UInt16(video[offset]) << 8 | UInt16(video[offset + 1]) }
@@ -360,6 +368,9 @@ struct NeXTBus: M68KBus {
         if offset < ram.count - 3 {
             return UInt32(ram[offset]) << 24 | UInt32(ram[offset + 1]) << 16
                 | UInt32(ram[offset + 2]) << 8 | UInt32(ram[offset + 3])
+        }
+        if let at = romOffset(address, size: 4) {
+            return UInt32(rom[at]) << 24 | UInt32(rom[at + 1]) << 16 | UInt32(rom[at + 2]) << 8 | UInt32(rom[at + 3])
         }
         if videoRange.contains(address) {
             let offset = Int(address & videoMask)
