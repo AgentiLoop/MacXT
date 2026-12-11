@@ -1,4 +1,5 @@
 import MB8795Ethernet
+import NCR53C90
 
 enum BoardRegisterIO {
     private static func tmcRegister(_ address: UInt32, board: BoardRegisters) -> UInt32? { board.turbo ? TMC.register(address) : nil }
