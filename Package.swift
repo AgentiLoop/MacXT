@@ -23,6 +23,7 @@ let package = Package(
         .package(path: "Packages/UserModeNetwork"),
         .package(path: "Packages/GuestBrowserHost"),
         .package(path: "Packages/PostScriptPrinting"),
+        .package(path: "Packages/NeXTHardclock"),
         .package(path: "Packages/NeXTdimension")
     ],
     targets: [
@@ -45,6 +46,7 @@ let package = Package(
             .product(name: "UserModeNetwork", package: "UserModeNetwork"),
             .product(name: "GuestBrowserHost", package: "GuestBrowserHost"),
             .product(name: "PostScriptPrinting", package: "PostScriptPrinting"),
+            .product(name: "NeXTHardclock", package: "NeXTHardclock"),
             .product(name: "NeXTdimension", package: "NeXTdimension")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])

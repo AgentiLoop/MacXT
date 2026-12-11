@@ -1,3 +1,4 @@
+import NeXTHardclock
 import EmulatorAudio
 import EmulatorMedia
 import Intel82077

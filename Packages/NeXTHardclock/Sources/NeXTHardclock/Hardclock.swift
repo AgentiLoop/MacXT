@@ -8,8 +8,8 @@
 /// - reads of an enabled counter subtract the elapsed time from the stored
 ///   count each time, so repeated reads count down twice. Here a read reports the time
 ///   remaining and leaves the stored count alone.
-struct Hardclock {
-    static let interrupt: UInt32 = 0x2000_0000
+public struct Hardclock {
+    public static let interrupt: UInt32 = 0x2000_0000
     private static let enable: UInt8 = 0x80, load: UInt8 = 0x40
 
     private var csr: UInt8 = 0
@@ -17,17 +17,19 @@ struct Hardclock {
     private var counter: UInt16 = 0xFFFF
     private var lastTime: UInt64 = 0
     /// The time at which the count runs out, while the timer runs.
-    private(set) var deadline: UInt64?
+    public private(set) var deadline: UInt64?
+
+    public init() {}
 
     /// Reset clears the CSR and sets the counter to $FFFF; the latch keeps its value.
-    mutating func reset() {
+    public mutating func reset() {
         csr = 0
         counter = 0xFFFF
         deadline = nil
     }
 
     /// The register (0, 1 or 4) an address selects, or nil outside the block.
-    static func register(_ address: UInt32) -> Int? {
+    public static func register(_ address: UInt32) -> Int? {
         guard (0x0201_6000..<0x0201_8000).contains(address) else { return nil }
         let register = Int(address & 7)
         return [0, 1, 4].contains(register) ? register : nil
@@ -39,7 +41,7 @@ struct Hardclock {
         return elapsed > UInt64(counter) ? 0 : counter - UInt16(elapsed)
     }
 
-    mutating func readByte(_ register: Int, now: UInt64, interrupts: inout UInt32) -> UInt8 {
+    public mutating func readByte(_ register: Int, now: UInt64, interrupts: inout UInt32) -> UInt8 {
         switch register {
         case 0: return UInt8(remaining(now: now) >> 8)
         case 1: return UInt8(truncatingIfNeeded: remaining(now: now))
@@ -49,7 +51,7 @@ struct Hardclock {
         }
     }
 
-    mutating func writeByte(_ value: UInt8, register: Int, now: UInt64, interrupts: inout UInt32) {
+    public mutating func writeByte(_ value: UInt8, register: Int, now: UInt64, interrupts: inout UInt32) {
         switch register {
         case 0: latch = latch & 0x00FF | UInt16(value) << 8
         case 1: latch = latch & 0xFF00 | UInt16(value)
@@ -73,7 +75,7 @@ struct Hardclock {
     }
 
     /// Hardclock_Interrupt_Handler when the count runs out by `now`.
-    mutating func advance(now: UInt64, interrupts: inout UInt32) {
+    public mutating func advance(now: UInt64, interrupts: inout UInt32) {
         guard let due = deadline, now >= due else { return }
         interrupts |= Self.interrupt
         counter = latch
