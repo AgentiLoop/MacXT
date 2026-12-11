@@ -1,3 +1,4 @@
+import NeXTPrinterInterface
 import NeXTADB
 import NeXTHardclock
 import MB8795Ethernet

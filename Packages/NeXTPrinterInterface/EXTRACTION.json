@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTPrinterInterface/Printer.swift": {
+    "source": "Sources/MacXT/Printer.swift",
+    "sha256": "191412da0ae6a127c0381607c227a8723d7b86bf5b6becee9fb09b313c26fc05",
+    "kind": "adapted legacy source",
+    "extracted_sha256": "58a7773f3b8a75a484a959b610ece5ec1948696f472243f301d09e3738f0810b"
+  },
+  "Tests/NeXTPrinterInterfaceTests/PrinterTests.swift": {
+    "kind": "new extraction boundary tests",
+    "extracted_sha256": "0521d38e2f0b5cd88afda1e25c724eb43e1d3bc6de0ae29dd421e5a2bb250c25"
+  }
+}

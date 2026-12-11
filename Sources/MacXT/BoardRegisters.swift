@@ -1,3 +1,4 @@
+import NeXTPrinterInterface
 import NeXTADB
 import NeXTHardclock
 import EmulatorAudio

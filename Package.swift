@@ -25,6 +25,7 @@ let package = Package(
         .package(path: "Packages/PostScriptPrinting"),
         .package(path: "Packages/NeXTHardclock"),
         .package(path: "Packages/NeXTADB"),
+        .package(path: "Packages/NeXTPrinterInterface"),
         .package(path: "Packages/NeXTdimension")
     ],
     targets: [
@@ -49,6 +50,7 @@ let package = Package(
             .product(name: "PostScriptPrinting", package: "PostScriptPrinting"),
             .product(name: "NeXTHardclock", package: "NeXTHardclock"),
             .product(name: "NeXTADB", package: "NeXTADB"),
+            .product(name: "NeXTPrinterInterface", package: "NeXTPrinterInterface"),
             .product(name: "NeXTdimension", package: "NeXTdimension")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])

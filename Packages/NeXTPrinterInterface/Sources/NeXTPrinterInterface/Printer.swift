@@ -6,17 +6,17 @@
 /// loopback work, commands to the printer go nowhere without power-ready, and nothing
 /// is ever received from one.
 /// A looped-back data request would start printer DMA, which is not modeled.
-struct Printer {
-    enum Unsupported: Error, CustomStringConvertible {
+public struct Printer {
+    public enum Unsupported: Error, CustomStringConvertible {
         case dataRequest
-        var description: String { "Unimplemented printer DMA data request" }
+        public var description: String { "Unimplemented printer DMA data request" }
     }
 
     // Interrupt status bit, named in NetBSD's next68k/include/cpu.h.
-    static let interrupt: UInt32 = 0x0000_0800
+    public static let interrupt: UInt32 = 0x0000_0800
 
     /// Offset 0–7 for addresses that decode to a printer register.
-    static func register(_ address: UInt32) -> UInt32? {
+    public static func register(_ address: UInt32) -> UInt32? {
         guard (0x0200_F000..<0x0201_0000).contains(address), address & 0xF < 8 else { return nil }
         return address & 0xF
     }
@@ -31,7 +31,9 @@ struct Printer {
     private var command: UInt8 = 0
     private var data: UInt32 = 0
 
-    mutating func readByte(_ register: UInt32, interrupts: inout UInt32) -> UInt8 {
+    public init() {}
+
+    public mutating func readByte(_ register: UInt32, interrupts: inout UInt32) -> UInt8 {
         switch register {
         case 0: return dma
         case 1: return printer
@@ -47,7 +49,7 @@ struct Printer {
 
     /// A byte write; one written to the data register is replicated to all four lanes
     /// one command per long write, as the driver issues them.
-    mutating func writeByte(_ value: UInt8, register: UInt32, interrupts: inout UInt32) throws {
+    public mutating func writeByte(_ value: UInt8, register: UInt32, interrupts: inout UInt32) throws {
         switch register {
         case 0:
             dma = dma & ~0x88 | value & 0x88
@@ -69,7 +71,7 @@ struct Printer {
     }
 
     /// The aligned long write to $0200F004 that sends one command with its data.
-    mutating func writeData(_ value: UInt32, interrupts: inout UInt32) throws {
+    public mutating func writeData(_ value: UInt32, interrupts: inout UInt32) throws {
         // Without loopback the command goes to the absent printer.
         guard transmit & Self.loopback != 0, transmit & Self.transmitEnable != 0 else { return }
         switch command {
@@ -88,7 +90,7 @@ struct Printer {
     }
 
     /// A board reset, and the same when the transmitter is disabled.
-    mutating func reset(interrupts: inout UInt32) {
+    public mutating func reset(interrupts: inout UInt32) {
         dma = 0; printer = 0; transmit = 0; commandStatus = 0
         command = 0; data = 0
         interrupts &= ~Self.interrupt

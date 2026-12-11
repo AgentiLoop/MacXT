@@ -1,3 +1,4 @@
+import NeXTPrinterInterface
 import Foundation
 import Testing
 @testable import MacXT
