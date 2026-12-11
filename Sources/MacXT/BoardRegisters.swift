@@ -1,3 +1,4 @@
+import NeXTDMA
 import NeXTOpticalController
 import Bt463RAMDAC
 import NeXTTurboMemoryController

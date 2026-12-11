@@ -29,6 +29,7 @@ let package = Package(
         .package(path: "Packages/NeXTTurboMemoryController"),
         .package(path: "Packages/Bt463RAMDAC"),
         .package(path: "Packages/NeXTOpticalController"),
+        .package(path: "Packages/NeXTDMA"),
         .package(path: "Packages/NeXTdimension")
     ],
     targets: [
@@ -57,6 +58,7 @@ let package = Package(
             .product(name: "NeXTTurboMemoryController", package: "NeXTTurboMemoryController"),
             .product(name: "Bt463RAMDAC", package: "Bt463RAMDAC"),
             .product(name: "NeXTOpticalController", package: "NeXTOpticalController"),
+            .product(name: "NeXTDMA", package: "NeXTDMA"),
             .product(name: "NeXTdimension", package: "NeXTdimension")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])

@@ -30,12 +30,12 @@ import NeXTKMS
 /// each of those drives its device — the order of its bursts, when it flushes, what it
 /// does with a partial one — is in no manual this project holds. Those places say what the
 /// channel does and name the test that holds it there.
-struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
-    var transmitBusException: Bool { channels[Self.ethernetTransmit].csr & Self.busException != 0 }
+public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
+    public var transmitBusException: Bool { channels[Self.ethernetTransmit].csr & Self.busException != 0 }
 
-    enum Unsupported: Error, CustomStringConvertible {
+    public enum Unsupported: Error, CustomStringConvertible {
         case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
-        var description: String {
+        public var description: String {
             switch self {
             case .memoryToMemory: "Unimplemented DMA memory-to-memory transfer"
             case .unalignedEthernetReceive: "Unimplemented unaligned Ethernet receive DMA buffer"
@@ -45,7 +45,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
         }
     }
 
-    enum Register { case csr, saved(Int), current(Int), initial }
+    public enum Register { case csr, saved(Int), current(Int), initial }
 
     // base, has saved pointers, has init register, interrupt status bit.
     private static let layout: [(base: UInt32, saved: Bool, initial: Bool, interrupt: UInt32)] = [
@@ -65,7 +65,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     private static let soundOut = 1, video = 9, r2m = 10, m2r = 11
     private var soundOutSent = false
     /// Set on turbo boards, whose CSR commands and SCSI flush differ.
-    var turbo = false
+    public var turbo = false
 
     struct Channel {
         var csr: UInt32 = 0
@@ -93,34 +93,39 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     private var opticalFIFO = [UInt8](repeating: 0, count: 16)
     private var opticalFIFOSize = 0, opticalFIFOLimit = 0
     private static let optical = 2
-    static var scsiInterrupt: UInt32 { layout[0].interrupt }
+    public static var scsiInterrupt: UInt32 { layout[0].interrupt }
     private var scsi = SCSIDMA()
 
-    mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8],
+    /// Main memory, the only DMA target modeled: NetBSD next68k's NEXT_P_MAINMEM.
+    public static let ramBase: UInt32 = 0x0400_0000
+
+    public init() {}
+
+    public mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8],
                               interrupts: inout UInt32) throws -> Bool {
         try scsi.scsiReceive(channel: &channels[0], nextByte: nextByte, ram: &ram, interrupts: &interrupts)
     }
 
-    mutating func scsiSend(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
+    public mutating func scsiSend(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
         try scsi.scsiSend(channel: &channels[0], accept: accept, ram: ram, interrupts: &interrupts)
     }
 
-    mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
+    public mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
         try scsi.floppyToMemory(channel: &channels[0], nextByte: nextByte, ram: &ram, interrupts: &interrupts)
     }
 
-    mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
+    public mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
         try scsi.floppyFromMemory(channel: &channels[0], accept: accept, ram: ram, interrupts: &interrupts)
     }
 
-    var scsiIdle: Bool { scsi.scsiIdle(channel: channels[0]) }
+    public var scsiIdle: Bool { scsi.scsiIdle(channel: channels[0]) }
 
-    mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
+    public mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
         try scsi.scsiFlush(channel: &channels[0], turbo: turbo, ram: &ram, interrupts: &interrupts)
     }
 
     /// The channel and register at a device-bank address ($02000000–$0201FFFF), if any.
-    static func register(at address: UInt32) -> (channel: Int, register: Register)? {
+    public static func register(at address: UInt32) -> (channel: Int, register: Register)? {
         guard (0x0200_0000..<0x0202_0000).contains(address), address & 3 == 0 else { return nil }
         let offset = (address - 0x0200_0000) & 0x1_EFFF
         for (index, channel) in layout.enumerated() {
@@ -135,7 +140,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
         return nil
     }
 
-    func readLong(channel: Int, register: Register) -> UInt32 {
+    public func readLong(channel: Int, register: Register) -> UInt32 {
         switch register {
         case .csr: channels[channel].csr
         case .saved(let index): channels[channel].saved[index]
@@ -144,7 +149,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
         }
     }
 
-    mutating func writeLong(_ value: UInt32, channel: Int, register: Register, interrupts: inout UInt32) throws {
+    public mutating func writeLong(_ value: UInt32, channel: Int, register: Register, interrupts: inout UInt32) throws {
         switch register {
         case .saved(let index): channels[channel].saved[index] = value
         case .current(let index): channels[channel].current[index] = value
@@ -165,7 +170,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     /// The RAM index of a DMA address, or nil where a real channel would
     /// bus-error. Only main memory is a DMA target here.
     static func ramIndex(_ address: UInt32, ram: [UInt8]) -> Int? {
-        let index = Int(address) - Int(NeXTBus.ramBase)
+        let index = Int(address) - Int(Self.ramBase)
         return ram.indices.contains(index) ? index : nil
     }
 
@@ -188,16 +193,16 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
         interrupts |= Self.layout[index].interrupt
     }
 
-    private(set) var ethernetSavedNibble: UInt8 = 0
-    var ethernetStarted = false
-    var ethernetReceiveArmed: Bool {
+    public private(set) var ethernetSavedNibble: UInt8 = 0
+    public var ethernetStarted = false
+    public var ethernetReceiveArmed: Bool {
         channels[Self.ethernetReceive].csr & (Self.enable | Self.singleUpdate) == Self.enable | Self.singleUpdate
     }
-    var ethernetSavedLimit: UInt32 { channels[Self.ethernetReceive].saved[1] }
+    public var ethernetSavedLimit: UInt32 { channels[Self.ethernetReceive].saved[1] }
 
     /// One bounded descriptor read. Pointer layout and completion flags follow
     /// NetBSD sys/arch/next68k/dev/nextdmareg.h; the 64 KiB cap is emulator policy.
-    mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool? {
+    public mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool? {
         let index = Self.ethernetTransmit
         let descriptor = channels[index]
         guard descriptor.csr & Self.enable != 0 else { return nil }
@@ -218,7 +223,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     /// One bounded descriptor write; saved-limit records the exact packet endpoint.
     /// Turbo rounding and the chained-packet flag remain explicit compatibility
     /// policy: no independently verified hardware description covers those details.
-    mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool,
+    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool,
                                   ram: inout [UInt8], interrupts: inout UInt32) throws {
         let index = Self.ethernetReceive
         let descriptor = channels[index]
@@ -273,7 +278,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     }
 
     /// Memory to the ECC buffer in 16-byte bursts, on the optical disk channel at $50.
-    mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {
+    public mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {
         guard try opticalPrologue() else { return }
         let c = Self.optical
         transfer: while channels[c].current[0] < channels[c].current[1] {
@@ -302,7 +307,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     }
 
     /// The ECC buffer to memory in 16-byte bursts, on the optical disk channel at $50.
-    mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8],
+    public mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8],
                                interrupts: inout UInt32) throws {
         guard try opticalPrologue() else { return }
         let c = Self.optical
@@ -335,7 +340,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     /// One sound-out request, in the order the sound driver expects: first the interrupt
     /// for the buffer handed over last time, then up to 2048 bytes from next toward limit.
     /// Returns where in `ram` the bytes taken are; an empty range when there were none.
-    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
+    public mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
         let channel = Self.soundOut
         if soundOutSent {
             soundOutSent = false
@@ -359,7 +364,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     private static let dsp = 6
 
     /// The DSP channel is enabled with bytes left before its limit.
-    var dspReady: Bool {
+    public var dspReady: Bool {
         channels[Self.dsp].csr & Self.enable != 0 && channels[Self.dsp].current[0] < channels[Self.dsp].current[1]
     }
 
@@ -370,7 +375,7 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     /// channel's interrupt. The register sequence is the User's Manual's (10.2.3.2.6,
     /// quoted in DSPBoard.swift). How the board pairs that with its own channel is in no
     /// manual consulted; `dspDMAToMemory` and `dspUnpackedDMALayout` hold it.
-    mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8],
+    public mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8],
                           interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
         let c = Self.dsp
         guard dspReady else { return (0, false) }
@@ -391,14 +396,14 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     private var sccToMemory = false
 
     /// The SCC channel is enabled toward the device with bytes left before its limit.
-    var sccTransmitReady: Bool {
+    public var sccTransmitReady: Bool {
         channels[Self.scc].csr & Self.enable != 0 && !sccToMemory
             && channels[Self.scc].current[0] < channels[Self.scc].current[1]
     }
 
     /// The next byte from memory for the SCC's transmitter, nil on a bus error. The last
     /// byte before the limit ends the block as `dspByte` does.
-    mutating func sccTransmitByte(ram: [UInt8], interrupts: inout UInt32) -> UInt8? {
+    public mutating func sccTransmitByte(ram: [UInt8], interrupts: inout UInt32) -> UInt8? {
         let c = Self.scc
         guard sccTransmitReady else { return nil }
         guard let index = Self.ramIndex(channels[c].current[0], ram: ram) else {
@@ -414,14 +419,14 @@ struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     /// arms it by writing $EA to the video channel's limit register and releases it by
     /// clearing COMPLETE through the CSR. No documentation consulted describes the
     /// convention; other limit values are not modelled.
-    mutating func videoRetrace(interrupts: inout UInt32) {
+    public mutating func videoRetrace(interrupts: inout UInt32) {
         guard channels[Self.video].current[1] == 0xEA else { return }
         channels[Self.video].csr |= Self.complete
         interrupts |= Self.layout[Self.video].interrupt
     }
 
     /// DMA_Reset: every CSR clears; pointers keep their values.
-    mutating func reset() {
+    public mutating func reset() {
         for index in channels.indices { channels[index].csr = 0 }
         soundOutSent = false
         scsi.initializeSCSI()

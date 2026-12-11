@@ -1,3 +1,4 @@
+import NeXTDMA
 import Foundation
 import Testing
 @testable import MacXT

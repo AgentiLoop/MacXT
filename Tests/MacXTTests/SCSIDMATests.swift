@@ -1,3 +1,4 @@
+import NeXTDMA
 import SCSITargetKit
 import Foundation
 import Testing

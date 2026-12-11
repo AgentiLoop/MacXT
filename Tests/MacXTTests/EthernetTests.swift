@@ -1,3 +1,4 @@
+import NeXTDMA
 import MB8795Ethernet
 import Foundation
 import Testing
