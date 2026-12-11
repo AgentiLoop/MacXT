@@ -90,6 +90,9 @@ public struct ESP {
     private var dataIn: [UInt8] = []
     private var offset = 0
     private var block: [UInt8] = []
+    /// The selected target's block size, taken at selection: asking the target for it
+    /// on every DATA OUT byte copied the target out of its slot each time.
+    private var selectedBlockSize: Int?
     private var expected = 0
 
     private var dmaActive = false
@@ -126,7 +129,11 @@ public struct ESP {
 
     public subscript(target id: Int) -> SCSITarget? {
         get { slots.indices.contains(id) ? slots[id] : nil }
-        set { if (0...6).contains(id) { slots[id] = newValue } }
+        set {
+            guard (0...6).contains(id) else { return }
+            slots[id] = newValue
+            if id == selected { selectedBlockSize = newValue?.blockSize }
+        }
     }
 
     public mutating func reset(interrupts: inout UInt32) {
@@ -384,6 +391,7 @@ public struct ESP {
         var device = target
         let answer = device.execute(cdb)
         slots[id] = device
+        selectedBlockSize = device.blockSize
         reply = answer
         offset = 0
         block = []
@@ -490,8 +498,8 @@ public struct ESP {
     private mutating func deviceReceive(_ byte: UInt8) {
         block.append(byte)
         expected -= 1
-        // The target is asked and written in place, not copied out for every byte.
-        guard let blockSize = slots[selected]?.blockSize else {
+        // The target is written in place, not copied out for every byte.
+        guard let blockSize = selectedBlockSize else {
             reply?.status = 2
             expected = 0
             phase = Phase.status.rawValue

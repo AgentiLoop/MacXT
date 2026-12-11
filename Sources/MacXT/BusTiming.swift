@@ -88,12 +88,13 @@ struct BusTiming {
     // MARK: Quiet stretches
 
     /// Instructions that can pass before any device needs more than its microsecond count
-    /// moved on. A busy SCSI path allows none: it bursts every instruction.
+    /// moved on. A busy SCSI path allows only those before its next burst: none at 1×,
+    /// where it bursts every instruction, three at 4×.
     func quietInstructions(board: BoardRegisters) -> Int {
-        guard board.scsiQuiet else { return 0 }
         var until = min(due.ethernet, due.microsecond + clocks(microseconds: board.quietMicroseconds - 1))
         if board.opticalECCPending { until = min(until, due.optical) }
-        let ticks = (until - now + step - 1) / step
+        var ticks = (until - now + step - 1) / step
+        if !board.scsiQuiet { ticks = min(ticks, (Self.clocksPerBurst - scsiCredit + step - 1) / step) }
         return max(1, ticks) - 1
     }
 
@@ -113,9 +114,11 @@ struct BusTiming {
         }
     }
 
-    /// Jumps over instructions in which only whole microseconds go by.
+    /// Jumps over instructions in which only whole microseconds go by, and SCSI credit
+    /// short of a burst builds up.
     private mutating func skip(_ instructions: Int, board: inout BoardRegisters) {
         now += instructions * step
+        if !board.scsiQuiet { scsiCredit += instructions * step }
         guard now >= due.microsecond else { return }
         let crossed = (now - due.microsecond) / baseCPUFrequencyMHz + 1
         due.microsecond += crossed * baseCPUFrequencyMHz
