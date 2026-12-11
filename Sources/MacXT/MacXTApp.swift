@@ -1,3 +1,8 @@
+import GuestBrowserHost
+import Intel82077
+import MB8795Ethernet
+import NeXTdimension
+import SCSITargetKit
 import AppKit
 import MetalKit
 import SwiftUI
