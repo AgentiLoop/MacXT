@@ -1,3 +1,6 @@
+import Intel82077
+import MB8795Ethernet
+import NeXTdimension
 import Foundation
 import Testing
 @testable import MacXT
