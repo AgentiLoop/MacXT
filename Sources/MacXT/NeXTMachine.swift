@@ -1,3 +1,6 @@
+// Clean-room NeXT machine: CPU and bus, input queueing, media changes, batched run loop with
+// idle skipping, NeXTdimension sync and shutdown detection, written from CLEANROOM_SPEC.md (3.8) only.
+
 import EmulatorMedia
 import NeXTdimension
 import SCSITargetKit

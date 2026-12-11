@@ -1,3 +1,6 @@
+// Clean-room board side of the DSP56001: host port, SCR2 DSP bits, memory switch, DMA bytes
+// and CPU interrupt routing, written from CLEANROOM_SPEC.md (3.7) only.
+
 import DSP
 import EmulatorAudio
 import NeXTDMA

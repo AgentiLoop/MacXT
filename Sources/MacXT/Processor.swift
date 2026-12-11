@@ -1,3 +1,6 @@
+// Clean-room CPU model choices and the thin 68040 processor wrapper for MacXT,
+// written from CLEANROOM_SPEC.md (2.1) only.
+
 import M68K
 
 /// The processor families a saved setup may name. Only the 68040 can be chosen today; the

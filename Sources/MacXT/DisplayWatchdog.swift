@@ -1,3 +1,6 @@
+// Clean-room per-process diagnostic log with sample captures and the main-thread hang
+// detector, written from CLEANROOM_SPEC.md (6.9) only.
+
 import Foundation
 import EmulatorDisplay
 

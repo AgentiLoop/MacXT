@@ -1,3 +1,6 @@
+// Clean-room machine setup persistence: ROM kinds, setups, saved machines, presets, the
+// user-defaults store and machine menu views, written from CLEANROOM_SPEC.md (Part 7) only.
+
 import AppKit
 import NeXTdimension
 import SwiftUI

@@ -1,3 +1,6 @@
+// Clean-room NeXT motherboard state: on-board devices, interrupt status/mask and CPU level,
+// SCR1/SCR2, BMAP, device time and reset, written from CLEANROOM_SPEC.md (3.4) only.
+
 import Bt463RAMDAC
 import DSP
 import EmulatorAudio

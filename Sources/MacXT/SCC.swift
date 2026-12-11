@@ -1,3 +1,6 @@
+// Clean-room NeXT board glue for the Z8530 serial controller: address decode, clock byte
+// and interrupt routing, written from CLEANROOM_SPEC.md (3.6) only.
+
 import Z8530
 
 /// The NeXT board's view of its Z8530: where the chip sits in the register space, the

@@ -1,3 +1,6 @@
+// Clean-room guest services on gateway ports 3334/3335: system report, clipboard copy,
+// uptime and speed benchmark, written from CLEANROOM_SPEC.md (3.10) only.
+
 import AppKit
 import Foundation
 import NeXTdimension

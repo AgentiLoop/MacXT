@@ -1,3 +1,6 @@
+// Clean-room larger-screen support: video memory sizing, ROM display-description patch with
+// CRC fix, early-globals move and kernel patches, written from CLEANROOM_SPEC.md (3.9) only.
+
 import Foundation
 import NeXTdimension
 

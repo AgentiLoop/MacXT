@@ -1,3 +1,6 @@
+// Clean-room window model: setup mapping, command-line options, start/pause/reset, media rules,
+// network services and display refresh, written from CLEANROOM_SPEC.md (6.1-6.7) only.
+
 import EmulatorAudio
 import EmulatorDisplay
 import EmulatorMediaHost

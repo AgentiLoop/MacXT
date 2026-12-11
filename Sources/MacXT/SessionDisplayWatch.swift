@@ -1,3 +1,6 @@
+// Clean-room Show Display screen choice and the once-a-second watch for lost frames and a
+// frozen picture, written from CLEANROOM_SPEC.md (6.9) only.
+
 import AppKit
 import EmulatorDisplay
 

@@ -1,3 +1,6 @@
+// Clean-room MacXT entry point (--cpu, --web-host, --probe-rom), SwiftUI scene, menus and
+// toolbar, written from CLEANROOM_SPEC.md (8.1-8.3) only.
+
 import GuestBrowserHost
 import Intel82077
 import MB8795Ethernet

@@ -1,3 +1,6 @@
+// Clean-room NeXT system bus: ROM/RAM/video maps, NBIC, NeXTdimension slot, device dispatch
+// and device-time exactness, written from CLEANROOM_SPEC.md (3.1, 3.2) only.
+
 import EmulatorAudio
 import EmulatorMedia
 import MB8795Ethernet

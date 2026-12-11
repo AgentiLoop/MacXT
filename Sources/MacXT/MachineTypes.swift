@@ -1,3 +1,6 @@
+// Clean-room machine speed, board type, bus error and machine error types for MacXT,
+// written from CLEANROOM_SPEC.md (2.2) only.
+
 import M68K
 
 /// The Super Charger setting: how many times faster than the board's own clock the CPU runs.

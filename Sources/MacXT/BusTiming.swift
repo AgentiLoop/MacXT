@@ -1,3 +1,6 @@
+// Clean-room per-instruction device timing: SCSI bursts, microsecond ticks, optical ECC steps,
+// Ethernet passes and quiet-time fast-forward, written from CLEANROOM_SPEC.md (3.3) only.
+
 import NeXTOpticalController
 
 /// Device time, counted in board clocks (25 or 33 per microsecond). The CPU core is untimed:

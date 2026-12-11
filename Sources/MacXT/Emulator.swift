@@ -1,3 +1,6 @@
+// Clean-room emulation thread: pacing, input and media queues, finished-picture publication
+// and guest-ejection counting, written from CLEANROOM_SPEC.md (Part 5) only.
+
 import EmulatorAudio
 import EmulatorMedia
 import Foundation

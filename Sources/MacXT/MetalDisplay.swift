@@ -1,3 +1,6 @@
+// Clean-room Metal renderer subclass, window scales and the guest view's keyboard, modifier
+// and mouse-capture handling, written from CLEANROOM_SPEC.md (8.4, 8.5) only.
+
 import EmulatorDisplay
 import MetalKit
 import NeXTdimension

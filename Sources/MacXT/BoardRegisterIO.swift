@@ -1,3 +1,6 @@
+// Clean-room byte read/write decode of the NeXT board register space, including the
+// drive-less floppy controller subset, written from CLEANROOM_SPEC.md (3.5) only.
+
 import MB8795Ethernet
 import MC68HC68T1
 import NCR53C90

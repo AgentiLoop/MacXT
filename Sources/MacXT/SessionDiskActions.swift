@@ -1,3 +1,6 @@
+// Clean-room disk dialogs: new hard disk, bootable OPENSTEP CD copy, blank floppy, media
+// validation and Tools disk lookup, written from CLEANROOM_SPEC.md (6.8) only.
+
 import AppKit
 import EmulatorMedia
 import Intel82077
