@@ -1,3 +1,5 @@
+import EmulatorMedia
+import Intel82077
 import Foundation
 import Testing
 @testable import MacXT
