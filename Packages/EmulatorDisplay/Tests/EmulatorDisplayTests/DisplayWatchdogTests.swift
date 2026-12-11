@@ -1,6 +1,5 @@
 import EmulatorDisplay
 import Testing
-@testable import MacXT
 
 @Test func displayWatchdogReportsAPictureThatStandsStillOnce() {
     var watchdog = DisplayWatchdog()
