@@ -312,14 +312,14 @@ suppressed. Blur of the select, scrolling elsewhere, or resize closes it.
 
 | Test | Behaviour pinned |
 |---|---|
-| `webFramesAreConvertedToTheMachinesPixels` | Exact bytes for black/85/170/white grays and colours in each format. |
-| `webRunLengthCodingRoundTrips` | Encoding decodes back for units 1, 2, 8 with long, short, single runs and runs longer than 129. |
-| `webFramesSendOnlyWhatChanged` (all depths) | First picture sent whole; unchanged picture → empty; a small change → one narrow rectangle then e. |
-| `webScrolledPagesMoveWhatIsShown` (all depths) | A scroll is sent as c plus only the new rows. |
-| `webLowerColorModesReduceScrollingPayload` | Payload size ordering across depths after a 13-row scroll. |
-| `webMessagesAreTakenWhenComplete` | messageLength for each letter, incomplete U/P, P with no file, unknown letter 0. |
-| `webAddressesComeFromWhatIsTyped` | Host-only → https, full URL kept after trimming, words → DuckDuckGo Lite search. |
-| `webTextSmoothingIsTakenAwayInPart` | T length; sharpening moves a middle gray toward the nearer extreme by the removed share, ends unchanged. |
+| `webFramesAreConvertedToTheMachinesPixels` | 0/85/170/255 grays → bytes $05 $AF per row; flat 128 gray dithers to 16 pixels each of levels 1 and 2, identically every time; colour R/G/B/white → F0 0F 0F 0F 00 FF FF FF; trueColor copies with alpha $FF; color256 → E0 1C 03 FF; thousands → F800 07E0 001F FFFF; rowBytes per depth. |
+| `webRunLengthCodingRoundTrips` | Units 1, 2, 8 decode back and shrink; empty → empty; [5,6] unit 2 → [0,5,6]; 129 repeats of a 2-byte unit → [255,3,3]. |
+| `webFramesSendOnlyWhatChanged` (all depths, 96×70) | First picture: bands y 0 (48 rows) and 48 (22 rows), full width, small for flat white; same picture → empty; one pixel at (70,40) → one rectangle x 70 (gray 68, width 4) width 1, height 1; changes across a band → one 64×32 rectangle at (32,0); invalidate resends everything. |
+| `webScrolledPagesMoveWhatIsShown` (all depths, 64×70) | Scroll 10 → "c 00 0A" + only rows 60–69; scroll −3 → "c FF FD" + rows 0–2; a wrong scroll guess sends rectangles only (no c). |
+| `webLowerColorModesReduceScrollingPayload` | 256×96 noisy page scrolled 13 rows: c + exactly 13 new rows; color256 less than a third of trueColor, color and thousands less than two thirds. |
+| `webMessagesAreTakenWhenComplete` | messageLength per letter; U needs its length; P with a 3-byte name and size 65,536 → 65,546; P with size $FFFFFFFF → 7; "z" and "G" → 0. |
+| `webAddressesComeFromWhatIsTyped` | example.com → https; trimmed full URL kept; "next computer" and "nextstep" → DuckDuckGo Lite query; about:blank kept; blank → nil. |
+| `webTextSmoothingIsTakenAwayInPart` | Black/128/white row: middle 128 at 100, 129 at 99, 191 at 50, 255 at 0; ends unchanged. |
 | `publicServiceRegistration` | The service registers on a UserNetwork at port 3333. |
 
 ## Part 7 — Not modelled
