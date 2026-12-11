@@ -1,3 +1,5 @@
+import EmulatorAudio
+import EmulatorMedia
 import Foundation
 
 /// Runs one machine on its own thread for the window app. The window sends input and
