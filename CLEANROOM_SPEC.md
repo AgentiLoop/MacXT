@@ -15,7 +15,7 @@ Scope of evidence: derived by reading all 20 source files listed below and the 5
 `Package.swift` are unchanged since 4bc92e2 and every line count in Part 1 still matches; the
 22 device packages have since been rewritten from their own clean-room specs (originals kept
 beside them as `Packages/<Name>_org`, not referenced by `Package.swift`) with the interfaces
-this document relies on unchanged. Every device package used has its own `Packages/<Name>/CLEANROOM_SPEC.md`; the
+this document relies on unchanged. Every device module used has its own `Packages/<Parent>/<Name>/CLEANROOM_SPEC.md` (the five parent packages and what each module depends on are in `Packages/README.md`); the
 68040 core is `../M68K`, the i860 `../I860`, the DSP56001 `../DSP`, each with its own
 specification. Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the
 source states; register *behaviour* not documented there was fitted to what the NeXT ROMs,
@@ -34,7 +34,7 @@ host-side `MachineError` that stops the emulation.
 
 | File | Lines | Part | Responsibility |
 |---|---|---|---|
-| `Package.swift` (root) | — | — | Tools 6.0, macOS 14+, executable `MacXT`, test target `MacXTTests`. Depends on all 22 `Packages/*` plus `../M68K`, `../I860`, `../DSP` (and the `EmulatorMediaHost` product). |
+| `Package.swift` (root) | — | — | Tools 6.0, macOS 14+, executable `MacXT`, test target `MacXTTests`. Depends on the five parent packages `Packages/MacXTHost`, `MacXTChips`, `MacXTBoard`, `MacXTDimension`, `MacXTServices` (23 library products, including `EmulatorMediaHost`) plus `../M68K`, `../I860`, `../DSP`. Built with `-enforce-exclusivity=unchecked`. |
 | `Processor.swift` | 42 | A | `CPUModel` (only 68040 selectable) and `Processor`, a thin wrapper over the M68K library's `MC68040`. |
 | `MachineTypes.swift` | 58 | A | `MachineSpeed` (1×/2×/4×), `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. |
 | `SCC.swift` | 56 | A | NeXT address decode, clock byte and interrupt routing around the Z8530 package. |
