@@ -1,3 +1,6 @@
+import EmulatorMedia
+import Intel82077
+import SCSITargetKit
 import AppKit
 
 @MainActor
