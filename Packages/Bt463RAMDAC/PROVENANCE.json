@@ -6,7 +6,10 @@
     "extracted_sha256": "9ae018b0f36ef58405433c8bddfed8042c1749651310e91f6d1681d50117db32"
   },
   "Tests/Bt463RAMDACTests/Bt463Tests.swift": {
-    "kind": "new extraction boundary tests",
+    "source": "Tests/MacXTTests/ColorStationTests.swift",
+    "sha256": "a233ffafa3bb78412e1962b25ca58b702dfe05c3ad57dc9fb9be813d5d984978",
+    "kind": "moved legacy tests",
+    "selection": "bt463AddressCyclesAndPaletteBoundary and bt463CursorAndWindowTransactions",
     "extracted_sha256": "9855104ca37baa3609fecbfcbbd6387c288e786373d81dd0690bef89e6774f98"
   }
 }
