@@ -332,7 +332,8 @@ public final class RawPostScriptPrintService: GuestService, @unchecked Sendable 
 
     /// Submits what has arrived if it is PostScript; the buffer is emptied either way.
     private func flush() -> Bool {
-        let bytes = [UInt8](pending)
+        // Trimmed in place: a job of up to 32 MiB is not copied to an array and back.
+        let bytes = pending
         pending = Data()
         guard let first = bytes.firstIndex(where: { $0 != 0x04 }),
               let last = bytes.lastIndex(where: { $0 != 0x04 }) else { return false }
@@ -341,7 +342,7 @@ public final class RawPostScriptPrintService: GuestService, @unchecked Sendable 
             NSLog("MacXT JetDirect: discarded %d bytes that are not PostScript", body.count)
             return false
         }
-        submit(PostScriptJob(data: Data(body), title: defaultTitle, copies: 1)) { _ in }
+        submit(PostScriptJob(data: body, title: defaultTitle, copies: 1)) { _ in }
         return true
     }
 }
