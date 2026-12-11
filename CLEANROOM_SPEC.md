@@ -618,7 +618,7 @@ offset `at`; searching continues after the pattern. rowLongs = width / 16.
   actor copy the report; send "OK\n" or "ERROR\n"; close. After finishing, input is ignored;
   closed() drops the callbacks.
 - `SystemInfoBenchmark`: ROM of 128 KiB zeros with reset vectors SSP $04010000, PC
-  $01000100 and at $100 the loop ADDQ.L #1,$04000200; BRA.S −8. For each speed: three
+  $00000100 and at $100 the loop ADDQ.L #1,$04000200; BRA.S −8. For each speed: three
   fresh machines; run 20,000 instructions (skipping idle); note the RAM counter and the
   event counter long at $0201A000; run 2,000,000 and time the host; require the instruction
   count, no idle instructions, counter + 1,000,000 and an advancing event counter (else
