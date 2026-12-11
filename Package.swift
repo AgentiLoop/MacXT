@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
     dependencies: [
+        .package(path: "Packages/OpticalECC"),
         .package(path: "Packages/Z8530"),
         .package(path: "Packages/EmulatorAudio"),
         .package(path: "../M68K"),
@@ -23,6 +24,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
+            .product(name: "OpticalECC", package: "OpticalECC"),
             .product(name: "Z8530", package: "Z8530"),
             .product(name: "EmulatorAudio", package: "EmulatorAudio"),
             .product(name: "M68K", package: "M68K"),
