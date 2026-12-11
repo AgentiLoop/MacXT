@@ -1,3 +1,4 @@
+import EmulatorDisplay
 import AppKit
 
 /// Machine > Show Display: which of the machine's screens the window shows, when it
