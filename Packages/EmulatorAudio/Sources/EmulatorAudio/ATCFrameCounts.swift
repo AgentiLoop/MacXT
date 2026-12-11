@@ -1,99 +1,110 @@
-// Legacy extraction from MacXT; see EXTRACTION.json.
-/// The ATC Sound Fix, by Todd Bruss.
-///
-/// A compatibility filter, not hardware: it can change bytes that DMA carries from
-/// memory to the DSP, which the real board passes through unchanged.
-///
-/// Each frame of an ATC-compressed sound starts with a byte count and an exponent.
-/// NeXT's DSP decoder (SoundKit `atd_dsp/atd_spec.asm`, `process_spectrum`) reads the
-/// two as one word, ends the sound when the word is $FF or less, that is when the count
-/// is zero, and otherwise reads the frame by its exponent and presence bits. Some sounds
-/// NeXT shipped, DarkForest's among them, have a zero count in every frame, so the
-/// decoder plays nothing.
-///
-/// While `enabled`, a zero count reaches the DSP as $FF, which the decoder only compares
-/// against $FF. The filter acts on a stream only if, after the DSP is started or reset,
-/// it is carried in 16-bit words and begins with the header of a mono ATC sound (format
-/// 19, compression method 2); only inside that sound's data; and only on bytes it has
-/// located as frame starts. At the first frame that does not fit the format, or the end
-/// of the data, it stops changing anything until the DSP is started again. Memory and
-/// disks are not changed.
+// Clean-room ATC sound fix, written from CLEANROOM_SPEC.md only.
+//
+// Watches 16-bit sound DMA heading for the DSP. In an ATC-compressed .snd stream, a frame
+// whose count byte is zero is sent to the DSP as $FF instead.
+
+/// The 24-byte Sun/NeXT .snd header, read big-endian.
+private struct SoundHeader {
+    let location: Int
+    let size: Int
+
+    init?(_ b: [UInt8]) {
+        func long(_ at: Int) -> Int { b[at..<at + 4].reduce(0) { $0 << 8 | Int($1) } }
+        guard long(0) == 0x2E73_6E64,      // ".snd"
+              long(12) == 19,              // compressed
+              long(20) == 1,               // mono
+              (24...1024).contains(long(4)),
+              long(8) >= 20, long(8) < 0x7FFF_FFFF
+        else { return nil }
+        location = long(4)
+        size = long(8)
+    }
+
+    var end: Int { location + size }
+    /// Header bytes collected before frames begin: the data location plus the
+    /// 20-byte compression subheader.
+    var preamble: Int { location + 20 }
+}
+
+/// One ATC frame being walked byte by byte.
+private struct Frame {
+    let start: Int
+    var count: UInt8 = 0
+    var presenceBits = 0
+    /// Known once the exponent or the presence bytes have been seen.
+    var size: Int?
+}
+
 public struct ATCFrameCounts {
-    public init(enabled: Bool = true) { self.enabled = enabled }
+    private enum Stage {
+        case header([UInt8], SoundHeader?)
+        case frames(end: Int, Frame)
+        case passive
+    }
 
-    public var enabled = true
-    private enum State { case header, frames, passive }
-    private var state = State.header
-    private var header: [UInt8] = []
+    public var enabled: Bool
+    private var stage = Stage.header([], nil)
     private var position = 0
-    private var dataEnd = 0
-    private var frameStart = 0
-    private var frameSize = 0
-    private var presenceBits = 0
-    private var count: UInt8 = 0
 
-    /// A new stream: the DSP was started or reset.
+    public init(enabled: Bool = true) {
+        self.enabled = enabled
+    }
+
     public mutating func restart() {
         self = ATCFrameCounts(enabled: enabled)
     }
 
-    /// The byte to give the DSP for `byte`, the next one from memory.
     public mutating func pass(_ byte: UInt8, sixteenBitWords: Bool) -> UInt8 {
         defer { position += 1 }
-        if !enabled || !sixteenBitWords { state = .passive }
-        switch state {
-        case .passive: return byte
-        case .header:
-            readHeader(byte)
+        if !enabled || !sixteenBitWords { stage = .passive }
+        switch stage {
+        case .passive:
             return byte
-        case .frames:
-            return frameByte(byte)
+        case .header(var bytes, let header):
+            bytes.append(byte)
+            stage = readHeader(bytes, header)
+            return byte
+        case .frames(let end, var frame):
+            guard position < end else { stage = .passive; return byte }
+            let result = step(&frame, byte)
+            if case .frames = stage { stage = .frames(end: end, frame) }
+            return result
         }
     }
 
-    private static func long(_ bytes: [UInt8], _ offset: Int) -> Int {
-        bytes[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
-    }
-
-    private mutating func readHeader(_ byte: UInt8) {
-        header.append(byte)
-        if header.count == 24 {
-            // magic, data location, data size, format, sampling rate, channels
-            let location = Self.long(header, 4), size = Self.long(header, 8)
-            guard Self.long(header, 0) == 0x2E73_6E64, Self.long(header, 12) == 19, Self.long(header, 20) == 1,
-                  (24...1024).contains(location), size >= 20, size < 0x7FFF_FFFF else { state = .passive; return }
-            dataEnd = location + size
+    private func readHeader(_ bytes: [UInt8], _ known: SoundHeader?) -> Stage {
+        if bytes.count == 24 {
+            guard let header = SoundHeader(bytes) else { return .passive }
+            return .header(bytes, header)
         }
-        // The compression subheader: original size, method, ...
-        guard header.count > 24, header.count == Self.long(header, 4) + 20 else { return }
-        guard Self.long(header, header.count - 16) == 2 else { state = .passive; return }
-        state = .frames
-        frameStart = header.count
-        header = []
+        guard let header = known, bytes.count > 24, bytes.count == header.preamble else {
+            return .header(bytes, known)
+        }
+        let method = bytes[(bytes.count - 16)...].prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        guard method == 2 else { return .passive }
+        return .frames(end: header.end, Frame(start: position + 1))
     }
 
-    private mutating func frameByte(_ byte: UInt8) -> UInt8 {
-        guard position < dataEnd else { state = .passive; return byte }
-        let offset = position - frameStart
+    /// Advance through one byte of a frame; may switch to passive or begin the next frame.
+    private mutating func step(_ frame: inout Frame, _ byte: UInt8) -> UInt8 {
+        let offset = position - frame.start
         var result = byte
         switch offset {
         case 0:
-            count = byte
+            frame.count = byte
             if byte == 0 { result = 0xFF }
         case 1:
-            if byte > 16 { state = .passive }
-            if byte == 16 { frameSize = 2 }
+            if byte > 16 { stage = .passive; return byte }
+            if byte == 16 { frame.size = 2 }
         case 22...53:
-            presenceBits += byte.nonzeroBitCount
-            if offset == 53 { frameSize = 54 + 2 * ((presenceBits + 3) / 4) }
-        default: break
+            frame.presenceBits += byte.nonzeroBitCount
+            if offset == 53 { frame.size = 54 + 2 * ((frame.presenceBits + 3) / 4) }
+        default:
+            break
         }
-        if frameSize != 0 && offset == frameSize - 1 {
-            // A count that is there must agree; otherwise this is not the format.
-            if count != 0 && Int(count) != frameSize { state = .passive }
-            frameStart = position + 1
-            frameSize = 0
-            presenceBits = 0
+        if let size = frame.size, offset == size - 1 {
+            if frame.count != 0 && Int(frame.count) != size { stage = .passive; return result }
+            frame = Frame(start: position + 1)
         }
         return result
     }
