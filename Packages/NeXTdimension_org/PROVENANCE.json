@@ -1,0 +1,24 @@
+{
+  "Sources/NeXTdimension/Dimension.swift": {
+    "source": "Sources/MacXT/Dimension.swift",
+    "sha256": "e5cad39c5e55740620609893b71b7f967fea29e976184a5632ee76590fe66ac9"
+  },
+  "Sources/NeXTdimension/DimensionExecution.swift": {
+    "source": "Sources/MacXT/DimensionExecution.swift",
+    "sha256": "9f627bb78c98aa69083600fb6fc43c81bf28fe556ccb9406124d01f05b9573d1"
+  },
+  "Sources/NeXTdimension/DimensionMemory.swift": {
+    "source": "Sources/MacXT/DimensionMemory.swift",
+    "sha256": "970e3e9c48d0348564ef7dd6b6116266e1a6eb4f484ef21ed441d5ffc47c4492"
+  },
+  "Sources/NeXTdimension/Bt463.swift": {
+    "source": "Sources/MacXT/Bt463.swift",
+    "sha256": "daf09d6cb68a49eaa93a190241ba6146084a0f0c4d4af2650a8f98a9d85d91be",
+    "removed": "Duplicate of MacXT's Bt463.swift; replaced by the shared Bt463RAMDAC package (Packages/Bt463RAMDAC).",
+    "kind": "removed duplicate"
+  },
+  "Sources/NeXTdimension/ScreenSize.swift": {
+    "source": "Sources/MacXT/ScreenSize.swift",
+    "sha256": "95e11aadf64b65d9575cec95f2ccd706aa68927eaf0f2a7ed6dfdf4215b6e798"
+  }
+}
