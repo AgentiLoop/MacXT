@@ -1,5 +1,6 @@
 // Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
 import Foundation
+import Bt463RAMDAC
 import I860
 
 

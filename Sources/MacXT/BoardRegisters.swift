@@ -1,3 +1,4 @@
+import Bt463RAMDAC
 import NeXTTurboMemoryController
 import NeXTPrinterInterface
 import NeXTADB

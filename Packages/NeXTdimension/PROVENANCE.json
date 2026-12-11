@@ -13,7 +13,9 @@
   },
   "Sources/NeXTdimension/Bt463.swift": {
     "source": "Sources/MacXT/Bt463.swift",
-    "sha256": "daf09d6cb68a49eaa93a190241ba6146084a0f0c4d4af2650a8f98a9d85d91be"
+    "sha256": "daf09d6cb68a49eaa93a190241ba6146084a0f0c4d4af2650a8f98a9d85d91be",
+    "removed": "Duplicate of MacXT's Bt463.swift; replaced by the shared Bt463RAMDAC package (Packages/Bt463RAMDAC).",
+    "kind": "removed duplicate"
   },
   "Sources/NeXTdimension/ScreenSize.swift": {
     "source": "Sources/MacXT/ScreenSize.swift",

@@ -2,7 +2,7 @@
 /// Table 2. The board maps C1:C0 to the low two bits of $02018100–$02018103.
 /// Palette, cursor and window accesses take three bytes; control accesses take one.
 /// Video still comes directly from board memory; these registers do not render it.
-struct Bt463 {
+public struct Bt463 {
     private var address = 0
     private var component = 0
     private var windowLatch: UInt32 = 0
@@ -10,6 +10,8 @@ struct Bt463 {
     // never accessed; zero initialization is emulator policy, not a power-on value.
     private var words = [UInt32](repeating: 0, count: 0x310)
     private var palette = [UInt8](repeating: 0, count: 528 * 3)
+
+    public init() {}
 
     private var registerWidth: Int {
         switch address {
@@ -62,7 +64,7 @@ struct Bt463 {
         return UInt8(truncatingIfNeeded: words[address] >> (width == 1 ? 0 : shift))
     }
 
-    mutating func readByte(_ register: UInt32) -> UInt8 {
+    public mutating func readByte(_ register: UInt32) -> UInt8 {
         switch register & 3 {
         case 0, 1:
             component = 0
@@ -72,7 +74,7 @@ struct Bt463 {
         }
     }
 
-    mutating func writeByte(_ value: UInt8, register: UInt32) {
+    public mutating func writeByte(_ value: UInt8, register: UInt32) {
         switch register & 3 {
         case 0:
             address = (address & 0xF00) | Int(value)
