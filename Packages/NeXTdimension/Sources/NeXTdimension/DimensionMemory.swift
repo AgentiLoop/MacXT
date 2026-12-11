@@ -1,28 +1,19 @@
-// Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
 import Foundation
 
-/// A NeXTdimension board's main memory (four banks 16 MiB apart, whatever is in them)
-/// and its video memory: two blocks, allocated once and addressed directly, as these
-/// are read and written for nearly every instruction the board's processor executes.
+/// The board's two big memories. Copies of a `DimensionBoard` share one of these, so
+/// snapshots of the board are cheap and all see the same bytes.
 final class DimensionMemory: @unchecked Sendable {
-    static let ramBytes = 64 << 20
-    /// 4 MiB on NeXT's board; more for a bigger screen (`DimensionBoard.videoMemoryBytes`).
+    /// Main memory is addressed as four 16 MiB banks whether or not they are fitted.
+    static let ramBytes = 4 * 16 << 20
+
     let vramBytes: Int
     let ram: UnsafeMutableRawPointer
     let vram: UnsafeMutableRawPointer
 
     init(vramBytes: Int) {
         self.vramBytes = vramBytes
-        // Zero, and no page of it is taken from the Mac before the guest writes to it.
-        guard let ram = calloc(Self.ramBytes, 1) else {
-            fatalError("Cannot allocate NeXTdimension RAM")
-        }
-        guard let vram = calloc(vramBytes, 1) else {
-            free(ram)
-            fatalError("Cannot allocate NeXTdimension video memory")
-        }
-        self.ram = ram
-        self.vram = vram
+        ram = Self.zeroedBlock(Self.ramBytes)
+        vram = Self.zeroedBlock(vramBytes)
     }
 
     deinit {
@@ -30,26 +21,36 @@ final class DimensionMemory: @unchecked Sendable {
         free(vram)
     }
 
-    /// The RGBA picture of a copy of video memory: 32 bits a pixel, red first, in rows
-    /// of which the screen's width is shown (of 1152 pixels the first 1120, on NeXT's
-    /// own screen). Black while the board
-    /// blanks its display.
-    static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
-        let width = screen.width, height = screen.height, videoRowPixels = DimensionBoard.rowPixels(screen)
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        pixels.withUnsafeMutableBytes { output in
-            guard let outputBase = output.baseAddress else { return }
-            vram.withUnsafeBytes { source in
-                for y in 0..<height {
-                    let row = outputBase + y * width * 4
-                    if enabled, let sourceBase = source.baseAddress {
-                        row.copyMemory(from: sourceBase + y * videoRowPixels * 4, byteCount: width * 4)
-                    }
-                    let alpha = row.assumingMemoryBound(to: UInt8.self)
-                    for x in 0..<width { alpha[x * 4 + 3] = 255 }
-                }
-            }
+    private static func zeroedBlock(_ bytes: Int) -> UnsafeMutableRawPointer {
+        guard let block = calloc(bytes, 1) else {
+            fatalError("NeXTdimension: cannot allocate \(bytes) bytes of board memory")
         }
-        return pixels
+        return block
+    }
+
+    /// The visible picture as RGBA: each row starts a full video-memory row apart, a blanked
+    /// display is black, and every pixel is opaque.
+    static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
+        let shownBytes = screen.width * 4
+        let strideBytes = DimensionBoard.rowPixels(screen) * 4
+        let total = shownBytes * screen.height
+        guard total > 0 else { return [] }
+        return [UInt8](unsafeUninitializedCapacity: total) { out, count in
+            // Rows copied whole (or black when blanked), then each pixel's fourth byte raised.
+            let base = UnsafeMutableRawPointer(out.baseAddress!)
+            if enabled {
+                vram.withUnsafeBytes { source in
+                    for row in 0..<screen.height {
+                        precondition(row * strideBytes + shownBytes <= source.count, "video memory too small")
+                        (base + row * shownBytes).copyMemory(from: source.baseAddress! + row * strideBytes, byteCount: shownBytes)
+                    }
+                }
+            } else {
+                base.initializeMemory(as: UInt8.self, repeating: 0, count: total)
+            }
+            var alpha = out.baseAddress! + 3
+            for _ in 0..<total / 4 { alpha.pointee = 255; alpha += 4 }
+            count = total
+        }
     }
 }
