@@ -1,116 +1,140 @@
-/// Cross-interleaved Reed-Solomon (36,32) code over GF(2^8) (field polynomial $11D,
-/// generator roots 1, 2, 4 and 8) used for optical-disk sectors: 32 rows of 32 data
-/// bytes become 36 rows of 36, with 4 check bytes per column and then per row. Layout
-/// and correction counts are those the driver reads back; the arithmetic here is a
-/// Peterson decoder that corrects up to two errors per codeword.
-public enum ReedSolomon {
-    private static let tables: (exp: [UInt8], log: [Int]) = {
-        var exp = [UInt8](repeating: 0, count: 512), log = [Int](repeating: 0, count: 256)
-        var value = 1
-        for power in 0..<255 {
-            exp[power] = UInt8(value)
-            log[value] = power
-            value <<= 1
-            if value & 0x100 != 0 { value ^= 0x11D }
+// Clean-room Reed–Solomon (36,32) code over GF(2^8) for the NeXT optical drive,
+// written from CLEANROOM_SPEC.md only.
+
+/// An element of GF(2^8) under the field polynomial $11D.
+private struct GF: Equatable {
+    var bits: UInt8
+
+    static let zero = GF(bits: 0)
+
+    /// α^i for i in 0..<255, and the matching logarithms (log 0 kept as 0).
+    private static let tables: (exp: [UInt8], log: [UInt8]) = {
+        var exp = [UInt8](repeating: 0, count: 255)
+        var log = [UInt8](repeating: 0, count: 256)
+        var x: UInt16 = 1
+        for i in 0..<255 {
+            exp[i] = UInt8(x)
+            log[Int(x)] = UInt8(i)
+            x <<= 1
+            if x & 0x100 != 0 { x ^= 0x11D }
         }
-        for power in 255..<512 { exp[power] = exp[power - 255] }
         return (exp, log)
     }()
 
+    /// α^e, with e taken modulo 255.
+    static func alpha(_ e: Int) -> GF {
+        let m = ((e % 255) + 255) % 255
+        return GF(bits: tables.exp[m])
+    }
+
+    var log: Int { Int(Self.tables.log[Int(bits)]) }
+
+    static func + (a: GF, b: GF) -> GF { GF(bits: a.bits ^ b.bits) }
+    static func += (a: inout GF, b: GF) { a = a + b }
+
+    static func * (a: GF, b: GF) -> GF {
+        a == .zero || b == .zero ? .zero : alpha(a.log + b.log)
+    }
+
+    /// Division by zero is deliberately unguarded: a / 0 yields a.
+    static func / (a: GF, b: GF) -> GF {
+        a == .zero ? .zero : alpha(a.log - b.log)
+    }
+}
+
+/// A 36-byte codeword seen through a strided window of a larger buffer.
+/// Index k is the coefficient of x^(35−k).
+private struct Window {
+    static let length = 36
+    static let dataLength = 32
+    let offset: Int
+    let step: Int
+
+    func index(_ k: Int) -> Int { offset + k * step }
+
+    /// The codeword byte holding the coefficient of x^power.
+    func index(power: Int) -> Int { index(Self.length - 1 - power) }
+}
+
+public enum ReedSolomon {
+    /// Generator (x+1)(x+α)(x+α²)(x+α³) without its leading x^4 term.
+    private static let generator: [GF] = [0x0F, 0x36, 0x78, 0x40].map { GF(bits: $0) }
+
+    private static let side = Window.length            // 36 × 36 block
+    private static let dataRows = Window.dataLength    // 32 data rows / columns
+
     public static func multiply(_ a: UInt8, _ b: UInt8) -> UInt8 {
-        a == 0 || b == 0 ? 0 : tables.exp[tables.log[Int(a)] + tables.log[Int(b)]]
+        (GF(bits: a) * GF(bits: b)).bits
     }
 
     public static func divide(_ a: UInt8, _ b: UInt8) -> UInt8 {
-        a == 0 ? 0 : tables.exp[tables.log[Int(a)] + 255 - tables.log[Int(b)]]
+        (GF(bits: a) / GF(bits: b)).bits
     }
 
-    private static func power(_ exponent: Int) -> UInt8 { tables.exp[exponent % 255] }
-
-    // (x+1)(x+2)(x+4)(x+8), highest degree first after the implicit leading 1.
-    private static let generator: [UInt8] = {
-        var poly: [UInt8] = [1]
-        for root in [1, 2, 4, 8] as [UInt8] {
-            var next = poly + [0]
-            for index in poly.indices { next[index + 1] ^= multiply(poly[index], root) }
-            poly = next
-        }
-        return Array(poly.dropFirst())
-    }()
-
-    private static func indices(_ offset: Int, _ step: Int) -> [Int] { (0..<36).map { offset + $0 * step } }
-
-    /// Writes the four check bytes of the codeword at `offset` with stride `step`.
     public static func encode(_ sector: inout [UInt8], offset: Int, step: Int) {
-        let at = indices(offset, step)
-        var remainder: [UInt8] = [0, 0, 0, 0]
-        for index in at[0..<32] {
-            let feedback = sector[index] ^ remainder[0]
-            remainder = Array(remainder.dropFirst()) + [0]
-            for term in 0..<4 { remainder[term] ^= multiply(feedback, generator[term]) }
+        let w = Window(offset: offset, step: step)
+        var remainder = [GF](repeating: .zero, count: generator.count)
+        for k in 0..<Window.dataLength {
+            let feedback = GF(bits: sector[w.index(k)]) + remainder[0]
+            remainder.removeFirst()
+            remainder.append(.zero)
+            for t in remainder.indices { remainder[t] += feedback * generator[t] }
         }
-        for term in 0..<4 { sector[at[32 + term]] = remainder[term] }
+        for (t, r) in remainder.enumerated() { sector[w.index(Window.dataLength + t)] = r.bits }
     }
 
-    /// Corrects the codeword in place: the number of corrected bytes, or nil if it is
-    /// uncorrectable.
     public static func decode(_ sector: inout [UInt8], offset: Int, step: Int) -> Int? {
-        let at = indices(offset, step)
-        // S_j = c(2^j); byte k is the coefficient of x^(35-k).
-        var syndrome: [UInt8] = [0, 0, 0, 0]
-        for (k, index) in at.enumerated() where sector[index] != 0 {
-            for j in 0..<4 { syndrome[j] ^= multiply(sector[index], power(j * (35 - k))) }
+        let w = Window(offset: offset, step: step)
+        let s = (0..<4).map { j in
+            (0..<Window.length).reduce(GF.zero) { sum, power in
+                sum + GF(bits: sector[w.index(power: power)]) * GF.alpha(j * power)
+            }
         }
-        if syndrome.allSatisfy({ $0 == 0 }) { return 0 }
-        let (s0, s1, s2, s3) = (syndrome[0], syndrome[1], syndrome[2], syndrome[3])
-        let determinant = multiply(s0, s2) ^ multiply(s1, s1)
-        if determinant == 0 {
-            // One error: S_{j+1} = S_j * X for its locator X = 2^e.
-            guard s0 != 0, s1 != 0 else { return nil }
-            let locator = divide(s1, s0)
-            guard divide(s2, s1) == locator, divide(s3, s2) == locator else { return nil }
-            let position = tables.log[Int(locator)]
-            guard position < 36 else { return nil }
-            sector[at[35 - position]] ^= s0
-            return 1
+        if s.allSatisfy({ $0 == .zero }) { return 0 }
+
+        // Each fix is (power of x, error value).
+        let fixes: [(Int, GF)]
+        let d = s[0] * s[2] + s[1] * s[1]
+        if d == .zero {
+            guard s[0] != .zero, s[1] != .zero else { return nil }
+            let x = s[1] / s[0]
+            guard s[2] / s[1] == x, s[3] / s[2] == x, x.log < Window.length else { return nil }
+            fixes = [(x.log, s[0])]
+        } else {
+            let l1 = (s[0] * s[3] + s[1] * s[2]) / d
+            let l2 = (s[1] * s[3] + s[2] * s[2]) / d
+            let roots = (0..<Window.length).filter { e in
+                let x = GF.alpha(e)
+                return x * x + l1 * x + l2 == .zero
+            }
+            guard roots.count == 2 else { return nil }
+            let x1 = GF.alpha(roots[0]), x2 = GF.alpha(roots[1])
+            let y1 = (s[1] + s[0] * x2) / (x1 + x2)
+            fixes = [(roots[0], y1), (roots[1], s[0] + y1)]
         }
-        // Two errors: X^2 + L1 X + L2 = 0 from S_{j+2} + L1 S_{j+1} + L2 S_j = 0.
-        let l1 = divide(multiply(s0, s3) ^ multiply(s1, s2), determinant)
-        let l2 = divide(multiply(s1, s3) ^ multiply(s2, s2), determinant)
-        let roots = (0..<36).filter { e in
-            let x = power(e)
-            return multiply(x, x) ^ multiply(l1, x) ^ l2 == 0
-        }
-        guard roots.count == 2 else { return nil }
-        let x1 = power(roots[0]), x2 = power(roots[1])
-        let y1 = divide(s1 ^ multiply(s0, x2), x1 ^ x2)
-        let y2 = s0 ^ y1
-        sector[at[35 - roots[0]]] ^= y1
-        sector[at[35 - roots[1]]] ^= y2
-        return 2
+        for (power, value) in fixes { sector[w.index(power: power)] ^= value.bits }
+        return fixes.count
     }
 
-    /// Encodes in place: 1024 data bytes at the front of a 1296-byte buffer become a full sector.
     public static func encodeSector(_ sector: inout [UInt8]) {
-        for row in stride(from: 31, to: 0, by: -1) {
-            sector.replaceSubrange(36 * row..<36 * row + 32, with: sector[32 * row..<32 * row + 32])
+        for row in stride(from: dataRows - 1, through: 1, by: -1) {
+            moveRow(&sector, from: row * dataRows, to: row * side)
         }
-        for column in 0..<32 { encode(&sector, offset: column, step: 36) }
-        for row in 0..<36 { encode(&sector, offset: 36 * row, step: 1) }
+        for column in 0..<dataRows { encode(&sector, offset: column, step: side) }
+        for row in 0..<side { encode(&sector, offset: row * side, step: 1) }
     }
 
-    /// Decodes in place: rows (uncorrectable rows are left to the columns), then columns; on
-    /// success the data is compacted to the front 1024 bytes. Nil if uncorrectable.
     public static func decodeSector(_ sector: inout [UInt8]) -> Int? {
-        var corrected = 0
-        for row in 0..<36 { corrected += decode(&sector, offset: 36 * row, step: 1) ?? 0 }
-        for column in 0..<32 {
-            guard let count = decode(&sector, offset: column, step: 36) else { return nil }
-            corrected += count
+        var total = (0..<side).reduce(0) { $0 + (decode(&sector, offset: $1 * side, step: 1) ?? 0) }
+        for column in 0..<dataRows {
+            guard let fixed = decode(&sector, offset: column, step: side) else { return nil }
+            total += fixed
         }
-        for row in 1..<32 {
-            sector.replaceSubrange(32 * row..<32 * row + 32, with: sector[36 * row..<36 * row + 32])
-        }
-        return corrected
+        for row in 1..<dataRows { moveRow(&sector, from: row * side, to: row * dataRows) }
+        return total
+    }
+
+    private static func moveRow(_ sector: inout [UInt8], from: Int, to: Int) {
+        sector.replaceSubrange(to..<to + dataRows, with: sector[from..<from + dataRows])
     }
 }
