@@ -1,90 +1,121 @@
 import NeXTOpticalController
-import Foundation
 
+/// Device time, counted in board clocks (25 or 33 per microsecond). The CPU core is untimed:
+/// every instruction is worth `deviceClocksPerInstruction` clocks, and the devices are
+/// brought up to date one instruction (`tick`) or one quiet stretch (`advance`) at a time.
 struct BusTiming {
     let speed: MachineSpeed
     let baseCPUFrequencyMHz: Int
-    private var clocks = 0
-    private var scsiClocks = 0
-    private var ethernetDue = 0
-    private var opticalDue = 0
-    private var microsecondDue = 0
 
-    /// Advances device time by one instruction and runs device events that fall due.
-    mutating func tick(board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        // One 16-byte burst a tick at most, at a rate counted in device clocks — one
-        // burst every four, which is one an instruction at 1x — so that the Super
-        // Charger changes the processor's speed and not the disk's.
-        //
-        // Two bursts served inside one tick, with no instruction of the guest's between
-        // them, stop NeXTSTEP 3.3's driver dead. Measured on a NeXTcube Turbo with the
-        // Rev 3.3 v74 ROM: a burst every two clocks at 1x, which is two a tick, logs
-        // "sd0 (0,0): scsi_timer: timeout op:0x28" on the first large read of the boot,
-        // retries and never reaches the Workspace, while those very same 16.5 bursts a
-        // microsecond at Super Charger 2x — one a tick, an instruction being two clocks
-        // there — boot to the File Viewer in the usual 60 device seconds. The rate is
-        // not what the driver minds; being served twice without running in between is.
-        // A burst every clock (four a tick) happens to boot as well, so the fault is not
-        // simply "more than one": it is not understood, and this keeps the machine on
-        // the side of it that every measurement so far has found sound.
-        //
-        // The controller is left alone entirely while it has nothing in hand: this runs
-        // on every instruction, and a machine not using its disk was paying for it.
-        if !board.scsiQuiet {
-            scsiClocks += speed.deviceClocksPerInstruction
-            if scsiClocks >= NeXTBus.clocksPerInstruction {
-                scsiClocks -= NeXTBus.clocksPerInstruction
-                try board.scsiIO(ram: &ram)
-                if board.scsiQuiet { scsiClocks = 0 }
-            }
-        }
-        clocks += speed.deviceClocksPerInstruction
-        while clocks >= microsecondDue {
-            microsecondDue += baseCPUFrequencyMHz
-            board.advanceMicrosecond()
-            if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
-            if board.dspActive { board.dspMicrosecond(ram: &ram) }
-            if board.sccDMAActive { board.sccMicrosecond(ram: ram) }
-            if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
-        }
-        if clocks >= opticalDue, try board.opticalECCStep(ram: &ram) {
-            opticalDue = clocks + (OpticalController.eccStepClocks * baseCPUFrequencyMHz + NeXTBus.clocksPerMicrosecond - 1) / NeXTBus.clocksPerMicrosecond
-        }
-        if let soon = board.ethernetPassWanted() { ethernetDue = min(ethernetDue, clocks + soon * baseCPUFrequencyMHz) }
-        guard clocks >= ethernetDue else { return }
-        ethernetDue = clocks + (try board.ethernetIO(ram: &ram) ?? 500) * baseCPUFrequencyMHz
+    /// Clocks since the machine was built.
+    private var now = 0
+    /// Clocks gathered toward the next SCSI DMA burst.
+    private var scsiCredit = 0
+    /// When each periodic duty is next owed.
+    private var due = Deadlines()
+
+    private struct Deadlines {
+        var microsecond = 0
+        var ethernet = 0
+        var optical = 0
     }
 
-    /// How many of the coming `tick` calls do nothing but count time: all those before
-    /// the next device event. None while the SCSI controller transfers data, which it
-    /// does a burst per instruction.
+    /// A SCSI burst costs this many device clocks, one per instruction at 1×.
+    private static let clocksPerBurst = 4
+    /// Ethernet's pace when the chip names none, in microseconds.
+    private static let ethernetIdlePace = 500
+
+    init(speed: MachineSpeed, baseCPUFrequencyMHz: Int) {
+        self.speed = speed
+        self.baseCPUFrequencyMHz = baseCPUFrequencyMHz
+    }
+
+    private var step: Int { speed.deviceClocksPerInstruction }
+
+    private func clocks(microseconds: Int) -> Int { microseconds * baseCPUFrequencyMHz }
+
+    // MARK: One instruction
+
+    mutating func tick(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        try serveSCSI(board: &board, ram: &ram)
+        now += step
+        while now >= due.microsecond {
+            due.microsecond += baseCPUFrequencyMHz
+            try microsecond(board: &board, ram: &ram)
+        }
+        try serveOptical(board: &board, ram: &ram)
+        try serveEthernet(board: &board, ram: &ram)
+    }
+
+    /// At most one burst a tick: a second burst with no guest instruction between them
+    /// stalls NeXTSTEP 3.3's SCSI driver.
+    private mutating func serveSCSI(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        guard !board.scsiQuiet else { return }
+        scsiCredit += step
+        guard scsiCredit >= Self.clocksPerBurst else { return }
+        scsiCredit -= Self.clocksPerBurst
+        try board.scsiIO(ram: &ram)
+        if board.scsiQuiet { scsiCredit = 0 }
+    }
+
+    /// Everything that happens once a microsecond.
+    private func microsecond(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        board.advanceMicrosecond()
+        if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
+        if board.dspActive { board.dspMicrosecond(ram: &ram) }
+        if board.sccDMAActive { board.sccMicrosecond(ram: ram) }
+        if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
+    }
+
+    private mutating func serveOptical(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        guard now >= due.optical, try board.opticalECCStep(ram: &ram) else { return }
+        let stepClocks = OpticalController.eccStepClocks * baseCPUFrequencyMHz
+        due.optical = now + (stepClocks + 24) / 25
+    }
+
+    private mutating func serveEthernet(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        if let soon = board.ethernetPassWanted() {
+            due.ethernet = min(due.ethernet, now + clocks(microseconds: soon))
+        }
+        guard now >= due.ethernet else { return }
+        let pace = try board.ethernetIO(ram: &ram) ?? Self.ethernetIdlePace
+        due.ethernet = now + clocks(microseconds: pace)
+    }
+
+    // MARK: Quiet stretches
+
+    /// Instructions that can pass before any device needs more than its microsecond count
+    /// moved on. A busy SCSI path allows none: it bursts every instruction.
     func quietInstructions(board: BoardRegisters) -> Int {
         guard board.scsiQuiet else { return 0 }
-        var due = min(ethernetDue, microsecondDue + (board.quietMicroseconds - 1) * baseCPUFrequencyMHz)
-        if board.opticalECCPending { due = min(due, opticalDue) }
-        // The first tick to reach `due` runs the event.
-        let perInstruction = speed.deviceClocksPerInstruction
-        return max(1, (due - clocks + perInstruction - 1) / perInstruction) - 1
+        var until = min(due.ethernet, due.microsecond + clocks(microseconds: board.quietMicroseconds - 1))
+        if board.opticalECCPending { until = min(until, due.optical) }
+        let ticks = (until - now + step - 1) / step
+        return max(1, ticks) - 1
     }
 
-    /// Advances device time by `count` instructions, exactly as that many `tick` calls.
+    /// Moves device time on by `count` instructions with the same outcome as `count` ticks.
     mutating func advance(instructions count: Int, board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        var left = count
-        while left > 0 {
-            let quiet = min(left, quietInstructions(board: board))
+        var remaining = count
+        while remaining > 0 {
+            let quiet = min(remaining, quietInstructions(board: board))
             if quiet > 0 {
-                clocks += quiet * speed.deviceClocksPerInstruction
-                if clocks >= microsecondDue {
-                    let crossed = (clocks - microsecondDue) / baseCPUFrequencyMHz + 1
-                    microsecondDue += crossed * baseCPUFrequencyMHz
-                    board.pass(quietMicroseconds: crossed)
-                }
-                left -= quiet
+                skip(quiet, board: &board)
+                remaining -= quiet
             }
-            if left > 0 {
+            if remaining > 0 {
                 try tick(board: &board, ram: &ram)
-                left -= 1
+                remaining -= 1
             }
         }
+    }
+
+    /// Jumps over instructions in which only whole microseconds go by.
+    private mutating func skip(_ instructions: Int, board: inout BoardRegisters) {
+        now += instructions * step
+        guard now >= due.microsecond else { return }
+        let crossed = (now - due.microsecond) / baseCPUFrequencyMHz + 1
+        due.microsecond += crossed * baseCPUFrequencyMHz
+        board.pass(quietMicroseconds: crossed)
     }
 }
