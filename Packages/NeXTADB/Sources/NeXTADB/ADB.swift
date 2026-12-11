@@ -4,8 +4,8 @@
 /// project, so only the timeout path NeXTSTEP exercises is modelled, pinned by a test.
 /// The registers are longs; a register that does not exist is a bus error, as is any
 /// byte or word write.
-struct ADB {
-    static let interrupt: UInt32 = 0x0000_2000 // shared with the turbo video interrupt
+public struct ADB {
+    public static let interrupt: UInt32 = 0x0000_2000 // shared with the turbo video interrupt
 
     private var interruptStatus: UInt32 = 0
     private var interruptMask: UInt32 = 0
@@ -15,15 +15,17 @@ struct ADB {
     private var bitCount: UInt32 = 0
     private var data: [UInt32] = [0, 0]
 
+    public init() {}
+
     // Interrupt bits and status bits.
     private static let reject: UInt32 = 0x01, access: UInt32 = 0x04, busReset: UInt32 = 0x08
     private static let request: UInt32 = 0x02, timeout: UInt32 = 0x04, dataPending: UInt32 = 0x08
     private static let resetting: UInt32 = 0x10, accessing: UInt32 = 0x20, polling: UInt32 = 0x40
 
-    static func contains(_ address: UInt32) -> Bool { address & 0xFFFF_FF00 == 0x0220_8000 }
+    public static func contains(_ address: UInt32) -> Bool { address & 0xFFFF_FF00 == 0x0220_8000 }
 
     /// The long at `register` ($00–$FC), or nil where there is none.
-    func readLong(_ register: UInt32) -> UInt32? {
+    public func readLong(_ register: UInt32) -> UInt32? {
         switch register {
         case 0x00: interruptStatus
         case 0x08: interruptMask
@@ -38,7 +40,7 @@ struct ADB {
     }
 
     /// False where there is no register to write.
-    mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool {
+    public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool {
         var raised = false
         switch register {
         case 0x00: interruptStatus &= ~value

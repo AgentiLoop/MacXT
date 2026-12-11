@@ -1,3 +1,4 @@
+import NeXTADB
 import NeXTHardclock
 import MB8795Ethernet
 import NCR53C90
