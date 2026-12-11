@@ -1,66 +1,83 @@
-import UserModeNetwork
 import AppKit
+import Foundation
+import NeXTdimension
+import UserModeNetwork
 
-/// A snapshot of the running machine, not the settings for its next start.
+/// A plain-text description of a machine as built, for the guest's System Info app.
 struct SystemInfoReport: Sendable {
     static let port: UInt16 = 3334
     static let clipboardPort: UInt16 = 3335
+
     let text: String
 
     init(machine: NeXTMachine) {
         let bus = machine.bus
-        let fpu: String
-        switch machine.model {
-        case .m68000, .m68020: fpu = "None configured"
-        case .m68030: fpu = "Motorola 68882 (emulated)"
-        case .m68040: fpu = "68040 integrated FPU (emulated)"
-        }
-        var lines = [
-            "MacXT System Info",
-            "by Todd Bruss",
-            "CPU: Motorola \(machine.model.rawValue)",
-            "Board: \(MachineType(color: bus.color, turbo: bus.turbo).rawValue)",
-            "Super Charger: \(bus.speed.rawValue)x (running machine)",
-            "CPU timing: \(bus.cpuFrequencyMHz) MHz equivalent",
-            "Timing model: 4 clocks/instruction; not measured CPU MHz",
-            "Instruction budget: \(Double(bus.instructionsPerSecond) / 1_000_000) million/device second",
-            "RAM: \(bus.ram.count / (1024 * 1024)) MiB installed",
-            "RAM speed: \(bus.speed.rawValue)x CPU transfer budget (not physical MHz)",
-            "FPU: \(fpu)",
-            "FPU speed: no independent clock model",
-            "Video RAM (CPU board): \(bus.video.count / 1024) KiB",
-            "Screen (CPU board): \(bus.screen.width) x \(bus.screen.height)",
-            "Screen colors (CPU board): \(bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")",
-            "Video RAM speed: \(bus.speed.rawValue)x CPU transfer budget",
-            "Network speed: \(bus.networkSpeed) Mb/s (configured link)",
-            "Bus speed: \(bus.speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed",
-            "Device timing: 1 microsecond ticks (unchanged by Super Charger)"
-        ]
+        let factor = "\(bus.speed.rawValue)x"
+        var sheet = Sheet()
+        sheet.add("MacXT System Info")
+        sheet.add("by Todd Bruss")
+        sheet.add("CPU", "Motorola 68040")
+        sheet.add("Board", MachineType(color: bus.color, turbo: bus.turbo).rawValue)
+        sheet.add("Super Charger", "\(factor) (running machine)")
+        sheet.add("CPU timing", "\(bus.cpuFrequencyMHz) MHz equivalent")
+        sheet.add("Timing model", "4 clocks/instruction; not measured CPU MHz")
+        sheet.add("Instruction budget", "\(Double(bus.instructionsPerSecond) / 1_000_000) million/device second")
+        sheet.add("RAM", "\(bus.ram.count >> 20) MiB installed")
+        sheet.add("RAM speed", "\(factor) CPU transfer budget (not physical MHz)")
+        sheet.add("FPU", Self.fpu(machine.model))
+        sheet.add("FPU speed", "no independent clock model")
+        sheet.add("Video RAM (CPU board)", "\(bus.video.count >> 10) KiB")
+        sheet.add("Screen (CPU board)", Self.size(bus.screen))
+        sheet.add("Screen colors (CPU board)", bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")
+        sheet.add("Video RAM speed", "\(factor) CPU transfer budget")
+        sheet.add("Network speed", "\(bus.networkSpeed) Mb/s (configured link)")
+        sheet.add("Bus speed", "\(factor) CPU/NextBus transfer budget; device clocks fixed")
+        sheet.add("Device timing", "1 microsecond ticks (unchanged by Super Charger)")
         if let board = bus.dimension?.board {
-            lines += ["NeXTdimension: Intel i860; \(bus.speed.rawValue)x CPU/RAM/VRAM work budget",
-                      "NeXTdimension video RAM: \(board.vramBytes / 1024) KiB",
-                      "NeXTdimension screen: \(board.screen.width) x \(board.screen.height)",
-                      "NeXTdimension colors: 16,777,216 colors (24-bit)"]
+            sheet.add("NeXTdimension", "Intel i860; \(factor) CPU/RAM/VRAM work budget")
+            sheet.add("NeXTdimension video RAM", "\(board.vramBytes >> 10) KiB")
+            sheet.add("NeXTdimension screen", Self.size(board.screen))
+            sheet.add("NeXTdimension colors", "16,777,216 colors (24-bit)")
         }
-        lines.append("Disk speed: SCSI DMA at its own rate, unchanged by Super Charger")
-        text = lines.joined(separator: "\n") + "\n"
+        sheet.add("Disk speed", "SCSI DMA at its own rate, unchanged by Super Charger")
+        text = sheet.text
+    }
+
+    private struct Sheet {
+        private(set) var text = ""
+        mutating func add(_ line: String) { text += line + "\n" }
+        mutating func add(_ label: String, _ value: String) { add(label + ": " + value) }
+    }
+
+    private static func size(_ screen: ScreenSize) -> String { "\(screen.width) x \(screen.height)" }
+
+    private static func fpu(_ model: CPUModel) -> String {
+        switch model {
+        case .m68040: "68040 integrated FPU (emulated)"
+        case .m68030: "Motorola 68882 (emulated)"
+        case .m68000, .m68020: "None configured"
+        }
     }
 }
 
-/// One bounded, read-only UTF-8 report per connection to the private gateway.
+/// Port 3334: the report, once, then the connection ends.
 final class SystemInfoService: GuestService {
     private let report: SystemInfoReport
+
     init(report: SystemInfoReport) { self.report = report }
+
     func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
         send(Data(report.text.utf8))
         close()
     }
+
     func received(_ data: Data) {}
     func drained() {}
     func closed() {}
 }
 
-/// A fixed 68040 workload in isolated machines, never the user's running guest.
+/// A fixed workload run on fresh, isolated machines at each Super Charger speed, checking
+/// that guest time shrinks by the speed factor.
 enum SystemInfoBenchmark {
     static let instructions = 2_000_000
 
@@ -70,42 +87,37 @@ enum SystemInfoBenchmark {
         let hostSeconds: Double
     }
 
+    struct Failure: Error {}
+
+    private static let warmUp = 20_000
+    private static let repeats = 3
+    private static let counterAddress = 0x200
+
+    /// Reset vectors, then `ADDQ.L #1,$04000200` and a short branch back to it, at $100.
+    private static let rom: Data = {
+        var image = [UInt8](repeating: 0, count: 128 * 1024)
+        let vectors: [UInt8] = [0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00]
+        let loop: [UInt8] = [0x52, 0xB9, 0x04, 0x00, 0x02, 0x00, 0x60, 0xF8]
+        image.replaceSubrange(0..<8, with: vectors)
+        image.replaceSubrange(0x100..<0x108, with: loop)
+        return Data(image)
+    }()
+
     static func run() throws -> [Sample] {
-        var rom = Data(repeating: 0, count: 128 * 1024)
-        rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
-        // ADDQ.L #1,$04000200; BRA.S back. Every pair changes RAM.
-        rom.replaceSubrange(0x100..<0x108, with: [0x52, 0xB9, 4, 0, 2, 0, 0x60, 0xF8])
-        var samples: [Sample] = []
-        for speed in MachineSpeed.allCases {
-            var guests: [Double] = [], hosts: [Double] = []
-            for _ in 0..<3 {
-                let machine = try NeXTMachine(rom: rom, model: .m68040, speed: speed)
-                try machine.run(instructions: 20_000, skippingIdle: true)
-                let counter = try machine.bus.readLong(at: 0x0400_0200)
-                let before = try machine.bus.readLong(at: 0x0201_A000)
-                let started = ProcessInfo.processInfo.systemUptime
-                try machine.run(instructions: instructions, skippingIdle: true)
-                let host = ProcessInfo.processInfo.systemUptime - started
-                let after = try machine.bus.readLong(at: 0x0201_A000)
-                guard machine.instructions == instructions + 20_000,
-                      machine.idleInstructions == 0,
-                      try machine.bus.readLong(at: 0x0400_0200) == counter + UInt32(instructions / 2),
-                      after > before, host > 0 else {
-                    throw NSError(domain: "SystemInfoBenchmark", code: 1)
-                }
-                guests.append(Double(after - before) / 1_000_000)
-                hosts.append(host)
-            }
-            samples.append(Sample(speed: speed.rawValue, guestSeconds: guests.sorted()[1], hostSeconds: hosts.sorted()[1]))
+        try MachineSpeed.allCases.map { speed in
+            let trials = try (0..<repeats).map { _ in try trial(speed) }
+            return Sample(speed: speed.rawValue,
+                          guestSeconds: median(trials.map(\.guest)),
+                          hostSeconds: median(trials.map(\.host)))
         }
-        return samples
     }
 
     static func text() throws -> String {
         let samples = try run()
-        let baseline = samples[0]
-        let verified = samples.dropFirst().allSatisfy {
-            abs(baseline.guestSeconds / $0.guestSeconds - Double($0.speed)) <= Double($0.speed) * 0.15
+        guard let base = samples.first else { throw Failure() }
+        let verified = samples.dropFirst().allSatisfy { sample in
+            let ratio = base.guestSeconds / sample.guestSeconds
+            return abs(ratio - Double(sample.speed)) <= 0.15 * Double(sample.speed)
         }
         var lines = [verified ? "CPU speed verified" : "CPU speed not verified",
                      "2,000,000 instructions; isolated 68040/25 MHz board.",
@@ -113,75 +125,99 @@ enum SystemInfoBenchmark {
         for sample in samples {
             lines.append(String(format: "%dx: %.4f guest s, %.4f host s; guest %.2fx, host %.2fx",
                                 sample.speed, sample.guestSeconds, sample.hostSeconds,
-                                baseline.guestSeconds / sample.guestSeconds, baseline.hostSeconds / sample.hostSeconds))
+                                base.guestSeconds / sample.guestSeconds, base.hostSeconds / sample.hostSeconds))
         }
         lines.append("Guest ratios verify timing, not host acceleration or all apps.")
-        return lines.joined(separator: "\n") + "\n"
+        return lines.map { $0 + "\n" }.joined()
     }
+
+    private static func trial(_ speed: MachineSpeed) throws -> (guest: Double, host: Double) {
+        let machine = try NeXTMachine(rom: rom, model: .m68040, speed: speed)
+        try machine.run(instructions: warmUp, skippingIdle: true)
+        let counter = loopCount(machine), ticks = try eventCounter(machine), executed = machine.instructions
+        let started = ProcessInfo.processInfo.systemUptime
+        try machine.run(instructions: instructions, skippingIdle: true)
+        let host = ProcessInfo.processInfo.systemUptime - started
+        let elapsed = try eventCounter(machine) &- ticks
+        guard machine.instructions - executed == instructions, machine.idleInstructions == 0,
+              loopCount(machine) == counter &+ UInt32(instructions / 2), elapsed > 0 else { throw Failure() }
+        return (Double(elapsed) / 1_000_000, host)
+    }
+
+    private static func loopCount(_ machine: NeXTMachine) -> UInt32 {
+        machine.bus.ram[counterAddress..<counterAddress + 4].reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    private static func eventCounter(_ machine: NeXTMachine) throws -> UInt32 {
+        try machine.bus.readLong(at: 0x0201_A000)
+    }
+
+    private static func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
 }
 
-/// Only COPY copies the host report; BENCH runs a bounded, isolated workload.
+/// Port 3335: one short command — COPY puts the report on the Mac's clipboard, TIME answers
+/// the host's uptime, BENCH runs `SystemInfoBenchmark`. Anything else ends the connection.
 final class SystemInfoClipboardService: GuestService {
+    private enum Command: String, CaseIterable {
+        case copy = "COPY\n", time = "TIME\n", bench = "BENCH\n"
+    }
+
+    private static let longest = 6
+
     private let report: SystemInfoReport
     private let copy: @MainActor @Sendable (String) -> Bool
-    private var command = Data()
-    private var finished = false
-    private var send: (@Sendable (Data) -> Void)?
-    private var close: (@Sendable () -> Void)?
+    private var typed = Data()
+    private var done = false
+    private var reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)?
 
     init(report: SystemInfoReport, copy: @escaping @MainActor @Sendable (String) -> Bool = { text in
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        return pasteboard.setString(text, forType: .string)
+        let board = NSPasteboard.general
+        board.clearContents()
+        return board.setString(text, forType: .string)
     }) {
         self.report = report
         self.copy = copy
     }
 
     func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
-        self.send = send
-        self.close = close
+        reply = (send, close)
     }
 
     func received(_ data: Data) {
-        guard !finished else { return }
-        let expected = Data("COPY\n".utf8)
-        let timing = Data("TIME\n".utf8)
-        let benchmark = Data("BENCH\n".utf8)
-        guard data.count <= benchmark.count - command.count else {
-            finished = true
-            close?()
-            return
+        guard !done, let reply else { return }
+        guard typed.count + data.count <= Self.longest else { return finish(reply, with: nil) }
+        typed += data
+        let text = String(decoding: typed, as: UTF8.self)
+        guard Command.allCases.contains(where: { $0.rawValue.utf8.starts(with: typed) }) else {
+            return finish(reply, with: nil)
         }
-        command.append(data)
-        guard [expected, timing, benchmark].contains(where: { $0.starts(with: command) }) else {
-            finished = true
-            close?()
-            return
-        }
-        if command == timing || command == benchmark {
-            finished = true
-            let text: String
-            if command == timing {
-                text = String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime)
-            } else {
-                do { text = try SystemInfoBenchmark.text() }
-                catch { text = "CPU speed not verified: isolated workload failed.\n" }
+        guard let command = Command(rawValue: text) else { return }
+        switch command {
+        case .time:
+            finish(reply, with: String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime))
+        case .bench:
+            let answer = (try? SystemInfoBenchmark.text()) ?? "CPU speed not verified: isolated workload failed.\n"
+            finish(reply, with: answer)
+        case .copy:
+            done = true
+            let copy = self.copy, text = report.text
+            Task { @MainActor in
+                reply.send(Data((copy(text) ? "OK\n" : "ERROR\n").utf8))
+                reply.close()
             }
-            send?(Data(text.utf8))
-            close?()
-            return
-        }
-        guard command == expected else { return }
-        finished = true
-        let text = report.text, copy = copy, send = send, close = close
-        Task { @MainActor in
-            let success = copy(text)
-            send?(Data((success ? "OK\n" : "ERROR\n").utf8))
-            close?()
         }
     }
 
+    private func finish(_ reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void), with answer: String?) {
+        done = true
+        if let answer { reply.send(Data(answer.utf8)) }
+        reply.close()
+    }
+
     func drained() {}
-    func closed() { finished = true; send = nil; close = nil }
+
+    func closed() {
+        done = true
+        reply = nil
+    }
 }
