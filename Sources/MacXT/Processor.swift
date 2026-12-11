@@ -1,42 +1,73 @@
 import M68K
 
-// Legacy identifiers remain decodable so saved setups can report an unsupported CPU.
-enum CPUModel: String, CaseIterable, Identifiable {
-    case m68000 = "68000", m68020 = "68020", m68030 = "68030", m68040 = "68040"
-    static let allCases: [CPUModel] = [.m68040]
+/// The processor families a saved setup may name. Only the 68040 can be chosen today; the
+/// older names stay decodable so setups written by earlier versions still load.
+enum CPUModel: String, Identifiable {
+    case m68000 = "68000"
+    case m68020 = "68020"
+    case m68030 = "68030"
+    case m68040 = "68040"
+
     var id: String { rawValue }
 }
 
-/// MacXT runs only the MC68040; instruction semantics belong to the CPU library.
+extension CPUModel: CaseIterable {
+    /// What the app offers: a single choice.
+    static var allCases: [CPUModel] { [.m68040] }
+}
+
+/// The CPU of a NeXT board: a 68040 core driven through the board's bus.
 struct Processor {
-    var m68040 = MC68040()
+    /// D0–D7, A0–A7 (A7 as the current stack pointer) and the status register.
+    struct Registers: Equatable, CustomStringConvertible {
+        var data: [UInt32]
+        var address: [UInt32]
+        var status: UInt16
+
+        var description: String {
+            let hex = { (letter: String, values: [UInt32]) in
+                values.indices.map { "\(letter)\($0)=$" + String(values[$0], radix: 16, uppercase: true) }
+            }
+            return (hex("D", data) + hex("A", address) + ["SR=$" + String(status, radix: 16, uppercase: true)])
+                .joined(separator: " ")
+        }
+    }
+
+    var m68040: MC68040
 
     init(_ model: CPUModel) {
         precondition(model == .m68040, "MacXT supports only the 68040.")
+        m68040 = MC68040()
     }
 
     var programCounter: UInt32 { m68040.programCounter }
-
-    var registerSnapshot: (data: [UInt32], address: [UInt32], status: UInt16) {
-        ((0..<8).map { m68040[data: $0] }, (0..<8).map { m68040[address: $0] }, m68040.statusRegister)
-    }
-
     var isStopped: Bool { m68040.isStopped }
 
-    mutating func reset(memory: inout NeXTBus) throws {
-        try m68040.reset(memory: &memory)
+    var registerSnapshot: Registers {
+        let core = m68040
+        return Registers(data: (0..<8).map { core[data: $0] },
+                         address: (0..<8).map { core[address: $0] },
+                         status: core.statusRegister)
     }
 
-    @discardableResult mutating func step(memory: inout NeXTBus) throws -> UInt32 {
-        try m68040.step(memory: &memory)
+    mutating func reset(memory bus: inout NeXTBus) throws {
+        try m68040.reset(memory: &bus)
+    }
+
+    /// One instruction; answers where the CPU went next.
+    @discardableResult @inline(__always)
+    mutating func step(memory bus: inout NeXTBus) throws -> UInt32 {
+        try m68040.step(memory: &bus)
         return m68040.programCounter
     }
 
-    mutating func run(memory: inout NeXTBus, instructions count: Int, executed: inout Int) throws {
-        try m68040.run(memory: &memory, instructions: count, executed: &executed)
+    @inline(__always)
+    mutating func run(memory bus: inout NeXTBus, instructions limit: Int, executed done: inout Int) throws {
+        try m68040.run(memory: &bus, instructions: limit, executed: &done)
     }
 
-    mutating func interrupt(level: Int, memory: inout NeXTBus) throws {
-        _ = try m68040.interrupt(level: level, memory: &memory)
+    @discardableResult
+    mutating func interrupt(level: Int, memory bus: inout NeXTBus) throws -> Bool {
+        try m68040.interrupt(level: level, memory: &bus)
     }
 }
