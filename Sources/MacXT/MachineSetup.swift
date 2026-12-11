@@ -48,6 +48,7 @@ struct MachineSetup: Codable, Equatable {
     var cdDrive = true, network = true, sound = true
     var display: EmulatorSession.Screen = .automatic
     var atcSoundFix: Bool? = nil, networkSpeed: Int? = nil, superCharger: Int? = nil
+    var i860XP: Bool? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -55,6 +56,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, realSpeed, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case superCharger = "superTurbo"
+        case i860XP
     }
 }
 

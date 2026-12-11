@@ -7,6 +7,7 @@ import EmulatorMediaHost
 import GuestBrowserHost
 import MB8795Ethernet
 import MC68HC68T1
+import I860
 import NeXTdimension
 import PostScriptPrinting
 import SCSITargetKit
@@ -81,6 +82,9 @@ final class EmulatorSession: ObservableObject {
     /// and memory work in the same time of its devices, whatever machine it is
     /// (`MachineSpeed`). Not the turbo boards, which are other machines.
     @Published var superCharger = MachineSpeed.normal { didSet { remember() } }
+    /// Machine > i860: the processor of the next machine's NeXTdimension board, an i860 XR
+    /// (the board's own) or an i860 XP.
+    @Published var i860Model = I860Model.xr { didSet { remember() } }
     /// The Super Charger setting the machine that runs was started with.
     private(set) var machineSuperCharger = MachineSpeed.normal
     /// Machine > Sound. Off, the guest still plays its sounds but none is heard.
@@ -217,7 +221,8 @@ final class EmulatorSession: ObservableObject {
                          floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen, atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
-                         superCharger: superCharger == .normal ? nil : superCharger.rawValue)
+                         superCharger: superCharger == .normal ? nil : superCharger.rawValue,
+                         i860XP: i860Model == .xp ? true : nil)
         }
         set {
             func url(_ path: String?) -> URL? { path.map { URL(fileURLWithPath: $0) } }
@@ -238,6 +243,7 @@ final class EmulatorSession: ObservableObject {
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
             superCharger = newValue.superCharger.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
+            i860Model = newValue.i860XP == true ? .xp : .xr
             screen = newValue.display
             restoring = false
             remember()
@@ -411,6 +417,7 @@ final class EmulatorSession: ObservableObject {
                                           dimensionScreen: screenSizeAtStart,
                                           floppyDrive: true, speed: superCharger)
             machineSuperCharger = machine.bus.speed
+            machine.bus.dimension?.cpu.reset(model: i860Model)
             if let floppyURL { try machine.insert(SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy) }
             machine.bus.atcFrameCountsEnabled = atcSoundFix
             if networkOn {

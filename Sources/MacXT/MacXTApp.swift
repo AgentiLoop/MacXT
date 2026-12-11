@@ -2,6 +2,7 @@
 // toolbar, written from CLEANROOM_SPEC.md (8.1-8.3) only.
 
 import GuestBrowserHost
+import I860
 import Intel82077
 import MB8795Ethernet
 import NeXTdimension
@@ -129,6 +130,15 @@ struct MenuCommands: Commands {
                     ForEach(MachineSpeed.allCases, id: \.self) { speed in
                         Text(speed == .normal ? "Off" : "\(speed.rawValue)×").tag(speed)
                     }
+                }
+                .pickerStyle(.inline)
+            }
+            .disabled(session == nil)
+            Menu("i860") {
+                Text("Applies on Next Start (Not Reset)")
+                Picker("Model", selection: Binding(get: { session?.i860Model ?? .xr }, set: { session?.i860Model = $0 })) {
+                    Text("XR").tag(I860Model.xr)
+                    Text("XP").tag(I860Model.xp)
                 }
                 .pickerStyle(.inline)
             }
