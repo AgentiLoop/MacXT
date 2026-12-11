@@ -7,12 +7,11 @@ application around it (session, setup, display, menus).
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
-Status: **Part A (machine core) is complete. Part B (application layer: `Emulator`,
-`EmulatorSession`, `Session*`, `MacXTApp`, `MachineSetup`, `MetalDisplay`,
-`DisplayWatchdog`) is pending** and will be added to this file.
+Status: complete. Part A = machine core (Parts 2–4), Part B = application layer
+(Parts 5–8), Part 9 = test-suite survey.
 
-Scope of evidence: derived by reading the Part A source files listed below (MacXT HEAD
-f16b38b). Every device package used has its own `Packages/<Name>/CLEANROOM_SPEC.md`; the
+Scope of evidence: derived by reading all 20 source files listed below and the 57 test files
+(MacXT HEAD 4bc92e2). Every device package used has its own `Packages/<Name>/CLEANROOM_SPEC.md`; the
 68040 core is `../M68K`, the i860 `../I860`, the DSP56001 `../DSP`, each with its own
 specification. Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the
 source states; register *behaviour* not documented there was fitted to what the NeXT ROMs,
@@ -44,15 +43,15 @@ host-side `MachineError` that stops the emulation.
 | `NeXTMachine.swift` | 449 | A | `NeXTMachine`: CPU + bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. |
 | `ScreenSize.swift` | 314 | A | `NeXTBus` extension: larger-screen video memory size, ROM display-description patch with CRC fix, early-globals move, kernel patches. |
 | `SystemInfo.swift` | 187 | A | Guest services on gateway ports 3334/3335: system report, clipboard copy, uptime, isolated speed benchmark. |
-| `Emulator.swift` | 316 | B | Pending. |
-| `EmulatorSession.swift` | 512 | B | Pending. |
-| `SessionDiskActions.swift` | 120 | B | Pending. |
-| `SessionDisplayWatch.swift` | 92 | B | Pending. |
-| `MacXTApp.swift` | 317 | B | Pending. |
-| `MachineSetup.swift` | 339 | B | Pending. |
-| `MetalDisplay.swift` | 269 | B | Pending. |
-| `DisplayWatchdog.swift` | 91 | B | Pending. |
-| `Tests/MacXTTests/*.swift` | 57 files, 10,147 lines | B | Surveyed in Part B. |
+| `Emulator.swift` | 316 | B | `Emulator`: the emulation thread; pacing (real speed / unpaced), input and media queues, "finished drawing" picture publication, guest-ejection counting. |
+| `EmulatorSession.swift` | 512 | B | `EmulatorSession`: the window's observable model: setup, command-line options, start/pause/reset, media insertion rules, network services, refresh (picture, notices, status log). |
+| `SessionDiskActions.swift` | 120 | B | Open/save panels and alerts: new blank hard disk, bootable OPENSTEP CD copy, blank floppy, media validation, Tools disk lookup. |
+| `SessionDisplayWatch.swift` | 92 | B | `SessionScreen` (Show Display) and the once-a-second display watch that logs lost frames and a frozen picture. |
+| `MacXTApp.swift` | 317 | B | `@main` entry (`--cpu`, `--web-host`, `--probe-rom` CLI), SwiftUI app, menus (Machine, Disk, Debug, Window sizes), toolbar. |
+| `MachineSetup.swift` | 339 | B | `ROMKind`, `MachineSetup`, `SavedMachine`, `MachinePreset`, `MachineStore` (user defaults), saved-machine operations, machine menu views. |
+| `MetalDisplay.swift` | 269 | B | App subclass of the EmulatorDisplay renderer, window scales, `GuestView` (keyboard map, modifiers, mouse capture), `MetalScreen`. |
+| `DisplayWatchdog.swift` | 91 | B | `DiagnosticLog` (per-process log file and `sample` captures) and `MainThreadWatch` (main-thread hang detector). |
+| `Tests/MacXTTests/*.swift` | 57 files, 10,147 lines | — | Surveyed in Part 9. |
 
 ---
 
@@ -631,9 +630,387 @@ offset `at`; searching continues after the pattern. rowLongs = width / 16.
 
 ---
 
-## Part 4 — Not modelled (Part A)
+## Part 4 — Not modelled (machine core)
 Cycle-accurate CPU/bus timing (fixed 4 clocks per instruction); memory timing registers'
 effects; brightness; the $02200000 window's real device; NBIC interrupt status; SCR2's
 remote interrupt (halts); a connected floppy controller's full command set without a drive
 (only CONFIGURE, SPECIFY, PERPENDICULAR); 68000/68020/68030 machines (refused); video DMA
 beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2.
+
+---
+
+## Part 5 — `Emulator` (emulation thread)
+
+### 5.1 Interface
+`final class Emulator` (thread-safe through one lock; only the emulation thread touches the
+machine after `start`).
+- `enum Input`: `key(UInt8, modifiers: UInt8, down: Bool)`, `move(dx: Int, dy: Int)`,
+  `button(left: Bool, down: Bool)`.
+- `struct Snapshot`: `video` (bytes), `dimension` (bytes?) , `dimensionEnabled`,
+  `dimensionIsLatest`, `frame` (changes only when a picture changes), `instructions`,
+  `programCounter`, `failure` (String?), `shuttingDown`, `ejections` ([Drive: Int]).
+- `init(machine:)`: rate = `instructionsPerSecond`; slice = instructions for 1,000 µs;
+  installs a `SoundBuffer` (`sound`, public) as the bus sound sink; initial snapshot = current
+  video and PC; with a NeXTdimension, board picture bytes = rowPixels × height × 4, initial
+  board snapshot zeros of that size.
+- `longestDrawing` = 1.0 guest s, `drawingInterval` = 0.1 guest s (set before start).
+- `start()`: a `Thread` named "MacXT emulation", 8 MiB stack, user-interactive QoS.
+- `send(input)`, `insert(media?, in: drive)` (queued), `latest()` (copy of the snapshot),
+  `stop()`, `reset()` (request), `isPaused` (get/set), `limitsSpeed` (get/set; "real speed").
+- Constants: drawing piece 1,000 instructions; settled 10,000 instructions without picture
+  writes. Picture writes = bus videoWrites + board vramWrites.
+
+### 5.2 Run loop
+Before the loop record which drives hold media. Each iteration:
+1. Under the lock: return if stopped; take pending inputs, media changes, the reset request,
+   paused; limited = realTime OR sound output active.
+2. Apply media changes (errors ignored) and refresh the drive's loaded flag.
+3. Reset requested: machine reset (failure := nil, or the error's description); clear the
+   drawing state.
+4. Paused or failed: publish with picture, not drawing, sleep 20 ms, restart the pacing
+   origins, continue.
+5. Deliver inputs to the machine (key / mouseMove / mouseButton).
+6. If drawing and (instructions − drawingSince)/rate ≥ drawingLimit: publish a picture,
+   stop drawing, drawingLimit := drawingInterval. Else every 1/60 host s publish status only.
+7. Pacing: if reset, unpaced, or previously unpaced: origins := now/current position;
+   wasUnpaced := not limited. Target = guestOrigin + (now − hostOrigin) × rate, capped at
+   position + 30 ms worth (cap also moves the origins). If limited and position + slice >
+   target: sleep min(2 ms, shortfall/rate), continue.
+8. Run one slice: repeatedly `run(instructions: piece, skippingIdle: true)` where piece =
+   1,000 while drawing else the rest of the slice. A run that executes nothing → failure "CPU
+   stopped". New picture writes → lastWrite := now-count, start drawing (drawingSince =
+   instruction count before the piece). No new writes while drawing for ≥ 10,000
+   instructions → publish a picture, stop drawing, drawingLimit := longestDrawing.
+9. A drive that was loaded and now has no media (and was not changed by the host) →
+   ejections[drive] += 1 in the snapshot.
+10. Unpaced: idleUntil := max(idleUntil, now − 5 ms) + (rest instructions added this slice)
+   / rate; sleep if more than 1 ms remains (idle guest time passes in real time).
+
+### 5.3 Publish(failure, picture)
+With picture and new bus video writes since the last publish: compare video memory with the
+last published copy (memcmp); if different, it becomes the new published video. Board: with
+picture, enabled := board display enabled; if board VRAM writes changed and the shown part
+differs, copy the first `dimensionBytes`. Under the lock: new video → snapshot.video, frame
++= 1, dimensionIsLatest := false; new board picture → snapshot.dimension, dimensionIsLatest
+:= true; board picture or enabled change → dimensionEnabled, frame += 1; always update
+instructions, PC, failure, shuttingDown.
+
+---
+
+## Part 6 — `EmulatorSession` and its helpers
+
+### 6.1 Published state (main actor, `ObservableObject`)
+model (68040), machine (cube; changing to another ROM kind while not restoring sets
+romURL := roms[kind]), running, limitsSpeed (forwarded to the emulator), screenSizeChoice
+(standard), romURL (a hand-chosen URL also becomes roms[kind]), hardDiskURL, cdURL
+(private set), cdDrive (true), hasCDDrive, floppyURL / floppyLocked (private set),
+networkOn (true), networkSpeed (10), superCharger (normal), machineSuperCharger, soundOn
+(forwarded as `sound.isMuted`), atcSoundFix (true), dimensionURL (also becomes
+roms[.dimension]), screen (`SessionScreen`, automatic), roms (written to the store when
+remembering), machines (written to the store), savedName, managingMachines, logsStatus
+(turning it on records the current status), notice, mouseCaptured, hasMachine, windowScale,
+creatingDiskImage, hostDiscs (refreshed every 3 s). Every setup property change calls
+`remember()`.
+Constants: `shutdownNotice` = "Please wait for system shutdown"; powered-down marker =
+description of `RTCSerial.Unsupported.powerDown`. Initial status "Choose a machine and disk
+images, then Start."
+
+### 6.2 init(store:, arguments: CommandLine.arguments)
+scripted = any argument after the first begins with "--". remembers = store present AND not
+scripted. Create the Metal renderer (failure: renderer nil, status "Metal initialization
+failed: <error>"); renderer.onRefresh → `refresh()`. Load roms and machines from the store;
+if remembering, apply `store.last` setup and its name (empty → nil). Start the host-disc
+timer. If scripted:
+- any `--cpu` not followed by "68040" → notice "MacXT supports only 68040 machines; --cpu
+  requires 68040." and stop.
+- machine := MachineType(color: `--color`, turbo: `--turbo`) (first, so its ROM follows);
+  `--rom`, `--hd`, `--cd`, `--floppy` paths; cdDrive = no `--no-cd-drive`; floppyLocked =
+  `--floppy-locked`; soundOn = no `--no-sound`; atcSoundFix = no `--no-atc-fix`; networkOn =
+  no `--no-network`; `--network-speed N` if N ∈ Ethernet.speeds; `--super-charger N` (or
+  alias `--super-turbo`) if N is a MachineSpeed; `--dimension PATH`; `--screen OPT` matched
+  against `ScreenSize.all[].option` (else standard). Start if a ROM was given.
+
+### 6.3 Setup mapping
+`setup` getter builds `MachineSetup` (paths from URLs; atcSoundFix nil when on, false when
+off; networkSpeed nil when 10; superCharger nil when normal else 2/4). Setter (with
+`restoring` set, so nothing is remembered midway): copies every field; a screen not in
+`ScreenSize.all` → standard; floppyLocked only with a floppy; invalid network speed → 10;
+invalid Super Charger → normal; then remember once. `remember()` writes
+`SavedMachine(name: savedName ?? "", setup:)` to `store.last` when remembering and not
+restoring.
+`screenSizeAtStart` = the choice if `takes(choice)` (standard, or model 68040) else standard.
+`name(of: url)` = last path component + " (missing)" if the file does not exist. `cdName` =
+the host disc's name for that URL, else `name(of:)`.
+
+### 6.4 attach(view)
+View input → emulator.send; capture changes → mouseCaptured; scale changes (async on main)
+→ windowScale. Sets view.screen. Once: a 1 s repeating timer in the common run-loop modes
+calling the display watch (6.9). `setWindowScale(p)` / `windowFits(p)` forward to the view.
+
+### 6.5 insert(url?, in: drive, locked: false)
+- CD: first `refresh()` (to consume guest ejections); the same URL again → nothing.
+- CD with a disc attached to a running machine that has the drive and is not powered down →
+  notice "Eject the CD-ROM inside the guest first (Workspace: Disk > Eject). MacXT will keep
+  the disc attached until the guest ejects it." and nothing changes.
+- Otherwise open the media (`SessionDiskActions.media`), set cdURL / floppyURL (+ locked
+  only with a URL), pass to the emulator. A CD inserted into a running machine without the
+  drive → notice "The disc will be in the CD-ROM drive after the next Start: this machine
+  was started without the drive". Error → "Could not insert <file name>: <error>".
+`insertBlankFloppy(bytes:)`, `newBlankHardDisk()`, `createBootableOpenStepCD()` delegate to
+6.8. `url(in: drive)` returns the drive's URL.
+
+### 6.6 start()
+1. Model not 68040 → notice "Could not start: MacXT supports only 68040 machines. Choose a
+   supported machine from the Machine menu." (logged). No ROM URL → nothing.
+2. Stop and drop the emulator, App Nap activity, sound player, network; running /
+   hasMachine / hasCDDrive false; notices cleared.
+3. First missing file among ROM, hard disk, CD, floppy, dimension → notice "Could not start:
+   <path> is missing".
+4. SCSI targets: hard disk → writable disk at ID 0; CD drive (if cdDrive or a CD URL) at ID
+   = number of targets so far, with the media. Every target's clockTime := now (Unix s).
+5. `NeXTMachine(rom: contents, model, machine, screen: dimension ? standard :
+   screenSizeAtStart, scsiTargets, dimensionROM, dimensionScreen: screenSizeAtStart,
+   floppyDrive: true, speed: superCharger)`; machineSuperCharger := bus speed; insert the
+   floppy (locked as chosen); atcFrameCountsEnabled := atcSoundFix.
+6. Network on: `UserNetwork` with services on WebBrowserProtocol.port (WebBrowserService),
+   3334 (SystemInfoService), 3335 (SystemInfoClipboardService), PostScriptPrintService.port,
+   RawPostScriptPrintService.port; bus.networkSpeed := networkSpeed; attach.
+7. Remember colour, turbo, CPU screen, board screen; view.screen; reset shown-frame state.
+   Create the Emulator (limitsSpeed, mute), start it; begin a
+   user-initiated-allowing-idle-sleep activity "A NeXT machine is running"; hasCDDrive =
+   machine has a CD drive; SoundPlayer on the emulator's buffer; running, hasMachine true;
+   report "Started <ROM file name>". Errors → notice and report "Could not start: <error>".
+`togglePause()` toggles the emulator's pause and running := not paused. `reset()` requests
+an emulator reset.
+
+### 6.7 refresh() (every display refresh)
+Take the snapshot. Show the board when it has a picture and (screen = NeXTdimension, or
+automatic and the board was drawn last). On a new frame or a switch: upload
+`DimensionBoard.rgba(vram:, enabled:, screen:)` or `NeXTBus.rgba(video:color:turbo:screen:)`
+and set view.screen to that screen. Service the sound player. For each drive whose ejection
+count changed: clear the CD URL (and media notice) or floppy URL/lock. Notice = failure ==
+powered-down ? "Safe to quit MacXT" : "Halted: <failure>"; else shutdown notice while
+shutting down; else the media notice; else "The picture cannot be drawn: <renderer
+failure>". Once a host second: status "%@ | %d million instructions | PC $%08X" (state =
+"Halted: …", "Running" or "Paused"), reported when it changed. `report` stores the status and
+writes to `DiagnosticLog` when logsStatus.
+
+### 6.8 SessionDiskActions
+- `choose(title, in: folder)`: open panel, title and message = title, directory ~/folder,
+  files only, single selection.
+- `newBlankHardDisk`: alert "New Blank Hard Disk Image", text "Size in MiB (16–2048). 1024
+  MiB is 1 GiB. The OPENSTEP installer must initialize the new disk.", field "1024", buttons
+  Continue/Cancel; non-integer or outside 16…2048 → alert of `DiskImageTools.ImageError.
+  invalidSize`; save panel titled "Save a new hard disk image (existing files will not be
+  replaced)", default "openstep-hd.img"; `DiskImageTools.createBlankHardDisk(at:mebibytes:)`;
+  alert "Hard disk image created" with "<path>\n\nUse this disk for the next Start? The
+  current machine and its disk will not be changed." buttons "Use for Next Start"/"Not Now"
+  (first sets hardDiskURL). Errors → error alert.
+- `createBootableOpenStepCD`: choose "Choose the OPENSTEP 4.2 User CD image (original stays
+  unchanged)" in Downloads; `validateOpenStepCD`; save panel "Save a bootable CD copy
+  (existing files will not be replaced)", default "<source name without extension>-m68k-
+  boot.iso"; creating flag on; `createBootableOpenStepCopy` on a detached user-initiated
+  task; alert "Bootable OPENSTEP CD copy created" with text "<dest>\n\nThe original is
+  unchanged. Insert this copy? This replaces the CD in the current machine, if it has a
+  CD-ROM drive.\n\nWith a hard disk at SCSI ID 0 and a Turbo ROM, boot at NeXT> using:\nbsd(1,0,
+  0)sdmach rootdev=sd1", buttons "Insert Copy"/"Not Now"; flag off afterwards.
+- `media(at:for:locked:)`: `Media(url:, writable: floppy and not locked)`; validated by
+  building a CD-ROM `SCSITarget` or inserting into a scratch `Floppy`.
+- `toolsDisk`: bundle resource "MacXTTools.img", else "Guest/MacXTTools.img" in the
+  executable's folder or up to four parents above; else nil.
+- `insertBlankFloppy(bytes:)`: save panel "Save the new floppy disk image", default
+  "Floppy.img" in ~/Documents; write `bytes` zeros; insert; failure "Could not create <name>:
+  <localized error>".
+
+### 6.9 Display watch and diagnostics
+- `SessionScreen`: automatic "Automatic", main "MegaPixel Display", dimension
+  "NeXTdimension".
+- `SessionDisplayWatch.watch(renderer, emulator, view, shownFrame, running)` (1 Hz): logs
+  "Display: N frame(s) not reported finished within a second; drawing goes on without them"
+  when `givenUp` grows, and "Display: Metal reported N frame(s) finished with an error, the
+  last: <error|none>" when `errors` grows. Keeps the last `patience` + 1 stage samples.
+  behind = (snapshot frame ≠ shown frame OR renderer has an unshown picture) AND committed
+  frames unchanged since last second. inSight = window visible, not occluded, not
+  miniaturised, display known awake. `DisplayWatchdog.check` (EmulatorDisplay package):
+  recovered → "Display: pictures are shown again, %.0f s after the first one was not";
+  frozen → "Display: THE PICTURE STANDS STILL. The machine has a picture that no frame has
+  shown for P s, with the window in sight." plus a `sample`; otherwise (not in sight) →
+  "Display: no frame shown for P s while the window is out of sight or its display asleep;
+  the machine has a picture waiting."; both followed by the earlier and current stage lines,
+  the view description and a machine line "machine: <halted (…)|running|paused>, picture %d
+  published %.0f s ago, picture %d handed to the display[ and not shown]".
+- `DiagnosticLog.shared`: appends "yyyy-MM-dd HH:mm:ss  <text>\n" to
+  ~/Library/Logs/MacXT/MacXT-<pid>.log (created on demand), any thread. `sample()`: at most
+  10 per process; runs `/usr/bin/sample <pid> 2 -file …/MacXT-<pid>-sample-<n>.txt` in the
+  background (logging "Sample n was not taken: …" on failure) and returns the path, or "none
+  (ten were taken already)".
+- `MainThreadWatch.shared.start()` (once): a 1 s utility-queue timer driving
+  `MainThreadPulse` (EmulatorDisplay): `.ask` → ping the main queue, log "Main thread:
+  answers again after %.0f s" when it reports recovery; `.silent(waited)` → log "Main thread:
+  no answer for %.0f s; the window, its picture and the watch of it stand still meanwhile\n
+  sample: <path>".
+
+---
+
+## Part 7 — Setup persistence (`MachineSetup.swift`)
+- `ROMKind`: standard "ROM", turbo "Turbo ROM", dimension "NeXTdimension EEPROM"; prompts:
+  "Choose the NeXT ROM for the NeXTcube and the NeXTstation Color (Rev 2.5 v66, 128 KiB)",
+  "Choose the NeXT ROM for the Turbo machines (Rev 3.x, such as Rev 3.3 v74)", "Choose the
+  NeXTdimension board's 128 KiB EEPROM image". `MachineType.romKind` = turbo for turbo boards.
+- `MachineSetup` (Codable, Equatable) fields and defaults: model 68040, machine cube, rom,
+  dimension, screen standard, hardDisk, cd, floppy, floppyLocked false, realSpeed false,
+  cdDrive true, network true, sound true, display automatic, atcSoundFix (nil = on),
+  networkSpeed (nil = 10), superCharger (nil = off) stored under the key **"superTurbo"**.
+  CPUModel, MachineType, SessionScreen encode as their raw strings.
+- `SavedMachine` {name, setup}, id = name.
+- `MachinePreset.all` (name, model, board, NeXTdimension): "NeXTcube" (cube); "NeXTcube with
+  NeXTdimension"; "NeXTcube Turbo"; "NeXTcube Turbo with NeXTdimension"; "NeXTstation
+  Color"; "NeXTstation Turbo Color" — all 68040.
+- `MachineStore(defaults:)`; `standard` uses `UserDefaults.standard` when the bundle ID is
+  "com.agentiloop.MacXT", else the suite of that name. Keys: "ROMs" = {kind raw value: path};
+  "LastMachine" = SavedMachine; "Machines" = [SavedMachine]; values are JSON-encoded then
+  stored as property-list objects; anything that does not decode reads as absent (empty list).
+- Session operations: `savedMachine` = machine named savedName whose model, board and
+  NeXTdimension presence still match; `isSelected(preset)` = no saved machine and match;
+  `machineName` = saved name, else preset name, else "<model> <board>[ with NeXTdimension]";
+  `select(preset)` (savedName nil, model, board, dimensionURL = roms[.dimension] if wanted);
+  `select(saved)` (setup, name); `save(named:)` (trimmed, non-empty; replaces same name or
+  appends; savedName); `rename` (trimmed, non-empty, unused); `delete`; `setROM(url, kind)`
+  (roms; also romURL if it is the board's kind; dimensionURL if installed);
+  `setBoard(installed)`; `askForROMs(dimension:)` (fill romURL from roms, else open panel;
+  optionally ask for the EEPROM and install); `chooseROM(for:)` (panel in Downloads);
+  `pick(preset)` = select + askForROMs; `saveCurrent()` alert "Save this machine as" with the
+  text "The machine, its ROM and disks and the Machine menu's settings are saved under this
+  name, and the Machine menu lists it.", default "<saved name>" or "My <machineName>",
+  buttons Save/Cancel.
+- Views: `MachineItems` (preset toggles; section "My Machines" with saved toggles, "Save
+  Current as…", "Manage Machines…" disabled when none; menu "ROM Files" with "<title>: <file
+  name|Choose…>"; menu "Custom" with "CPU: 68040", Board picker, "NeXTdimension Board"
+  toggle). `MachineList` sheet: "My Machines", "No machines are saved." when empty, rows of
+  an editable name (rename on Return), board (+ " with NeXTdimension"), Delete; footer "Press
+  Return to rename." and Done; width 520.
+
+---
+
+## Part 8 — Application, menus and the guest view
+
+### 8.1 Entry point (`MacXTEntry.main`)
+1. Any `--cpu` not followed by "68040" → print "MacXT supports only 68040 machines; --cpu
+   requires 68040." and exit 1.
+2. `--web-host` → `WebHostServer.run()` (GuestBrowserHost).
+3. `--probe-rom PATH`: headless probe. `--probe-limit N` (1…100,000,000, default 100,000;
+   otherwise print "--probe-limit must be an integer from 1 through 100000000", exit 1);
+   board from `--color`/`--turbo`; at most one of `--scsi-disk`/`--scsi-cdrom` ("Specify only
+   one of --scsi-disk or --scsi-cdrom (one target at ID 0)", exit 1), needing a path not
+   starting with "--" ("<flag> requires an image path", exit 1); load a read-only target at
+   ID 0 and print "Read-only SCSI ID 0: <disk|CD-ROM>, N blocks of B bytes" (load failure
+   "SCSI image load failed: <e>", exit 1). Build the machine ("ROM load failed: <e>", exit 1);
+   print "ROM loaded, CPU 68040, reset PC=$XXXXXXXX". Run one instruction at a time up to the
+   limit or until stopped, remembering the last 16 PCs. Error → "Probe halted after %d
+   instructions at PC=$%08X: <e>", trace, exit 2. Else "Probe <CPU stopped (not proof of
+   boot)|instruction limit reached (incomplete)>: %d instructions, PC=$%08X, stopped=<bool>",
+   trace; exit 3 if not stopped. Trace: "Last attempted instruction PCs: $… …", "D0=$…" … line,
+   "A0=$…" line, "SR=$XXXX".
+4. Otherwise: regular activation policy, start `MainThreadWatch`, run the SwiftUI app.
+
+### 8.2 Scene and menus
+`WindowGroup("MacXT")` with `EmulatorView`, default size 1120 × 832, unified compact
+toolbar without title, commands `MenuCommands` (session = focused scene object):
+- **Machine**: MachineItems; "Real Speed" toggle; "Super Charger" submenu with the note
+  "Applies on Next Start (Not Reset)" and an inline picker Off / 2× / 4×; "Screen Size"
+  toggles for `ScreenSize.all` (by name, checked = screenSizeAtStart, disabled unless
+  `takes`); "Show Display" picker (disabled without a NeXTdimension); "CD-ROM Drive",
+  "Network" toggles; "Network Speed" picker over Ethernet.speeds labelled "N Mb", "1 Gb",
+  "2.5 Gb" (disabled with the network off); "Sound", "ATC Sound Fix" toggles. All disabled
+  without a session.
+- **Disk**: "New Blank Hard Disk Image…"; "Create Bootable OPENSTEP CD Copy…" (while
+  running: "Creating Bootable CD Copy…", disabled); CD items; floppy items.
+- **Debug**: "Log Status".
+- **Window** (after the size group): "N% Size" for 50, 75, 100, 125, 150, 200, checked at
+  the current scale, disabled when it does not fit the display.
+- `DriveItems` CD: "Insert CD-ROM Image…" (panel "Choose a CD-ROM image, such as an .iso
+  file (read only)" in Downloads); "Use CD-ROM Drive" submenu of host discs (or "No Disc in a
+  Drive of This Mac"); "Eject CD-ROM" (disabled without a disc). Floppy: "Insert Floppy Disk
+  Image…", "Insert Floppy Disk Image Write-Protected…" (panel "Choose a floppy disk image of
+  720 KB, 1.44 MB or 2.88 MB" + " (read only)" / " (it will be written to)"); "New Blank
+  Floppy Disk" → "720 KB…", "1.44 MB…", "2.88 MB…" (Floppy.sizes 0–2); "Insert MacXT Tools
+  Disk" (write-protected; disabled when not found); "Eject Floppy Disk".
+
+### 8.3 Window (`EmulatorView`)
+Session = `EmulatorSession(store: .standard)`. Content: `MetalScreen`, or "Metal
+unavailable" placeholder; minimum 560 × 416. Toolbar (small controls): machine menu (help
+"The machine that Start builds: a ready-made one, or one you saved with its disks"); hard
+disk button (name or "Hard Disk…"; panel "Choose a hard disk image (it will be written to)"
+in Documents); CD menu (cdName or "CD-ROM…"); floppy menu (name or "Floppy…"); "Start"
+(askForROMs then start); "Pause"/"Resume" and "Reset" (disabled without a machine); then a
+spacer and the notice (the shutdown notice animated with 1–3 dots every 0.5 s, invisible
+dots keeping width) and while captured "(esc)ape key exits mouse". Sheet: MachineList.
+Activates the app on appear.
+
+### 8.4 Renderer and window sizes (`MetalDisplay.swift`)
+- App `MetalDisplay` = EmulatorDisplay's renderer created at 1120 × 832; `upload(pixels,
+  screen:)` passes the screen's width and height.
+- `ScreenSize.windowScales` = [50, 75, 100, 125, 150, 200]; `windowContentSize(percent:)` =
+  integer width·p/100 × height·p/100; `windowScale(contentSize:)` = the first scale within 1
+  point in both dimensions, else nil.
+- `MetalScreen`: GuestView with the renderer's device, BGRA8, black clear colour, renderer
+  delegate, continuous drawing at up to 120 fps; `session.attach`.
+
+### 8.5 GuestView (MTKView)
+- Accepts first responder and first mouse; tracking area for moves in the key window, also
+  during drags.
+- On entering a window: observers for window resign-key (release capture and keys), menu
+  tracking begin and app resign-active (release keys); then asynchronously remove
+  full-size-content style and fit the window. (The source also has stderr debug prints
+  marked TEMP around window closing and fitting; they are diagnostics, not behaviour.)
+- Fit: content aspect ratio = screen size; scale 100 %; report scale. `screen` changes refit.
+- `setScale(p)` (not in full screen): content size per 8.4, keep the top-left corner, clamp
+  into the visible frame of the window's (or main) display. `fits(p)` = frame fits the
+  visible frame. Every frame-size change reports the scale.
+- Key map (macOS virtual key → NeXT code): 0→39 1→3A 2→3B 3→3C 4→40 5→3D 6→31 7→32 8→33 9→34
+  11→35 12→42 13→43 14→44 15→45 16→47 17→48 18→4A 19→4B 20→4C 21→4D 22→4F 23→50 24→1C 25→1F
+  26→4E 27→1D 28→1E 29→20 30→04 31→07 32→46 33→05 34→06 35→08 36→2A 37→2D 38→3F 39→2B 40→3E
+  41→2C 42→03 43→2E 44→30 45→37 46→36 47→2F 48→41 49→38 50→26 51→1B 53→49 123→09 124→10 125→0F
+  126→16 65→0C 67→25 69→15 75→28 76→0D 78→24 81→27 82→0B 83→11 84→17 85→14 86→12 87→18 88→13
+  89→21 91→22 92→23 (NeXT codes hexadecimal). Unmapped keys are ignored.
+- Modifiers byte: sides = flags raw AND $7E; control → $01; shift → (sides AND $06) or $02;
+  caps lock → also $02; command → (sides AND $18) or $08; option → (sides AND $60) or $20.
+- keyDown: Escape (53) while captured releases capture; repeats ignored; record key down
+  with the modifiers. keyUp: key up. flagsChanged: when the byte changes send key 0 with the
+  new byte, down = any newly set bit. performKeyEquivalent: while first responder, Command
+  held, not Q (12), mapped → send down and up, handled.
+- Mouse: a click when not captured (key window only) disassociates the cursor, hides it,
+  sends the current modifiers, reports capture; that click is not sent. Captured: left/right
+  down/up become button inputs; moves and drags add delta / scale (scale = min of view/screen
+  ratios) to a remainder and send its integer part when non-zero.
+- `releaseInput()`: re-associate and unhide the cursor, release both buttons, release keys,
+  report capture off. Release keys: key-up for every key down (ascending code), then key 0
+  with modifiers 0 if any modifier was down.
+
+---
+
+## Part 9 — Test-suite survey (`Tests/MacXTTests`, Swift Testing)
+57 files. Many tests are parameterised over `CPUModel.allCases` (only 68040 after the
+narrowing in 2.1), `MachineType.allCases` and `MachineSpeed.allCases`. Tests gated by an
+environment variable need private images and are skipped otherwise.
+
+| File | Area pinned |
+|---|---|
+| MacXTTests | invalid ROM sizes, memory map and big-endian access, pixel order with padded rows, CPU reset/execution, Metal rendering at native and custom sizes |
+| BoardRegisterTests | SCR1/slot ID immutability, BMAP lanes, bounded mapping, SCR2 software interrupts and lanes, interrupt priority, level-7 edge rule, reset keeps RAM/VRAM, memory timing, hardclock, event counter |
+| BrightnessTests, VideoDMATests, DMATests, NBICTests, DeviceMirrorTests, ShortROMTests | brightness lanes/reset; video DMA pointers and armed retrace; DMA channel storage, CSR commands, Ethernet saved start; NBIC lanes, reserved bytes, slot space, bus error vectors; the BMAP mirror; zero-filled ROM upper half |
+| KMSTests, GuestKeyTests | KMS commands, records, poll mask, magic keys, mouse records, input queueing, mouse steps never overshoot, sound buffer; GuestView releasing keys/modifiers on menu, resign and focus loss |
+| SCCTests, Cube030Tests, PrinterTests, RTCSerialTests, NVRAMTests, NVRAMROMTests | Z8530 glue and resets, 68030-board quirks (SCC DMA, CSR byte), printer loopback, RTC serial protocol and host time, NVRAM layout/checksum |
+| FloppyTests, FloppyConfigureTests, FloppySpecifyTests, FloppyPerpendicularTests, FloppyDriveTests, FloppyRewriteTests | the drive-less controller subset (3.5) and the drive-backed controller, media changes |
+| ESPTests, ESPSelectionTimingTests, ESPTargetTests, SCSIDMATests, SCSITargetTests, SCSIWriteTests, CDROMDriveTests, DiskClockTests | SCSI controller, DMA bursts, targets, writable disks, CD drive and host discs, clock-time rewrite of stale file systems |
+| EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |
+| OpticalStartupTests | optical registers, startup, Reed–Solomon ECC |
+| DSPBoardTests, DSPHostPortTests | IRQB at block end, host port values and mirror, SCR2 DSP bits |
+| ColorStationTests, TurboBoardTests | identity and memory maps, RGBA conversion, retrace interrupt, Bt463, TMC, ADB, turbo Ethernet, KMS revision and floppy identity |
+| DimensionTests, DimensionScreenTests, I860BootMatrixTests | NeXTdimension map, EEPROM, NBIC, slot access, cube requirement, time keeping, picture publication, bigger board screens and the refused-kernel halt |
+| ScreenSizeTests, MemoryWriteFunctionTests | ROM description patch, early globals, kernel patches (NeXTSTEP and OPENSTEP), reset re-patching, search window, menu/option names, window scales; write-function truth tables and display |
+| EmulatorTests, EfficiencyTests, SoundBufferTests, SuperChargerTransferTests | picture published only on change and only when finished, continuous drawers shown, batched run = stepwise run, idle skipping keeps time, host floppy ejection; Ethernet bulk vs bytewise, mouse search; sound render; Super Charger transfer ratios |
+| SystemInfoTests | report text per speed/board/network speed, host timing without copying, benchmark bounds |
+| MachineSetupTests, SessionNoticeTests, CDEjectSessionTests | remembered setup, per-kind ROMs, presets, saved machines, command line not remembered, missing files, undecodable defaults, "superTurbo" key; notices (safe to quit, why start failed, shutdown wait), disc/floppy insert-eject, CD drive left out, network on/off, mouse capture; live CD cannot be replaced by the host |
+| WebBrowserTests | guest web frame conversion, run-length coding, change/scroll encoding, message framing, Tools image matches guest source, address entry, text smoothing |
+| DiskBootTests, InstallerBootTests, ZZ* (ColorExplore, DarkForest, DimensionBench, IdleSoak, SuperChargerBoot, Tmp030) | environment-gated diagnostics and benchmarks with real disk/ROM images; not part of the normal run |
