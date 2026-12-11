@@ -1,3 +1,4 @@
+import EmulatorAudio
 import Foundation
 
 @Test func soundRenderMatchesSamplewiseReference() {
