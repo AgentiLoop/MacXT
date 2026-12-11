@@ -1,5 +1,5 @@
 import Testing
-@testable import MacXT
+import EmulatorAudio
 
 // Synthetic ATC streams; no guest sounds are needed.
 private func sound(_ frames: [UInt8], format: UInt32 = 19, channels: UInt32 = 1, method: UInt32 = 2,
