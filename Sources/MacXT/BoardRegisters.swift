@@ -178,7 +178,7 @@ extension BoardRegisters {
 // MARK: - Byte access (decoded in BoardRegisterIO)
 
 extension BoardRegisters {
-    func contains(_ address: UInt32) -> Bool { BoardRegisterIO.contains(address, board: self) }
+    func contains(_ address: UInt32) -> Bool { BoardRegisterIO.contains(address, model: model, color: color, turbo: turbo) }
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         try BoardRegisterIO.readByte(at: address, board: &self)
@@ -360,14 +360,17 @@ extension BoardRegisters {
 // MARK: - Device time
 
 extension BoardRegisters {
+    /// No array: this runs before every quiet stretch, and allocating here cost the
+    /// emulation loop measurably.
     var quietMicroseconds: Int {
         let now = microseconds
-        var candidates: [UInt64] = [nextRetrace, now + Timing.second - now % Timing.second]
-        if kms.soundOutActive { candidates.append(now + UInt64(kms.soundOutQuietMicroseconds)) }
-        if dspActive || sccDMAActive { candidates.append(now + 1) }
-        candidates += [floppyPollDeadline, floppy?.deadline, hardclock.deadline].compactMap { $0 }
-        if esp.selectionRemaining > 0 { candidates.append(now + UInt64(esp.selectionRemaining)) }
-        let soonest = candidates.min()!
+        var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
+        if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
+        if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
+        if let due = floppyPollDeadline { soonest = min(soonest, due) }
+        if let due = floppy?.deadline { soonest = min(soonest, due) }
+        if let due = hardclock.deadline { soonest = min(soonest, due) }
+        if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
         return soonest > now ? Int(soonest - now) : 1
     }
 

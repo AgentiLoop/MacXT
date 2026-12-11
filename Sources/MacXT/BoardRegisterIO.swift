@@ -12,17 +12,23 @@ import NeXTTurboMemoryController
 
 /// Byte-wide access to the board's device registers.
 enum BoardRegisterIO {
-    static func contains(_ address: UInt32, board: BoardRegisters) -> Bool {
-        Port(address, on: board) != nil
+    /// Takes the board's three fixed traits, not the board: passing the whole board
+    /// copied it on every device register access.
+    static func contains(_ address: UInt32, model: CPUModel, color: Bool, turbo: Bool) -> Bool {
+        Port(address, model: model, color: color, turbo: turbo) != nil
     }
 
     static func readByte(at address: UInt32, board: inout BoardRegisters) throws -> UInt8 {
-        guard let port = Port(address, on: board) else { throw MachineError.unmapped(address, write: false) }
+        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else {
+            throw MachineError.unmapped(address, write: false)
+        }
         return try port.read(address, &board)
     }
 
     static func writeByte(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws {
-        guard let port = Port(address, on: board) else { throw MachineError.unmapped(address, write: true) }
+        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else {
+            throw MachineError.unmapped(address, write: true)
+        }
         try port.write(value, address, &board)
     }
 }
@@ -61,19 +67,19 @@ private enum Port {
         address >= base && address - base < length
     }
 
-    init?(_ a: UInt32, on board: BoardRegisters) {
+    init?(_ a: UInt32, model: CPUModel, color: Bool, turbo: Bool) {
         let lane = Int(a & 3)
         if let r = Self.floppyOffset(a) { self = .floppy(r) }
         else if Self.within(a, 0x0200_8000, 0x2000) { self = .dspHost }
         else if let r = Printer.register(a) { self = .printer(r) }
         else if ESP.register(a) != nil { self = .esp }
-        else if Ethernet.register(a, turbo: board.turbo) != nil { self = .ethernet }
+        else if Ethernet.register(a, turbo: turbo) != nil { self = .ethernet }
         else if Self.within(a, 0x0201_A000, 0x2000) { self = .eventCounter(lane) }
         else if let r = Hardclock.register(a) { self = .hardclock(r) }
         else if let r = OpticalController.register(a) { self = .optical(r) }
-        else if board.turbo, ADB.contains(a) { self = .adb }
-        else if board.turbo, let r = TMC.register(a) { self = .tmc(r) }
-        else if let c = Self.colorSlot(a, board) { self = c < 4 ? .ramdac(UInt32(c)) : .colorVideo(c - 4) }
+        else if turbo, ADB.contains(a) { self = .adb }
+        else if turbo, let r = TMC.register(a) { self = .tmc(r) }
+        else if let c = Self.colorSlot(a, color: color, turbo: turbo) { self = c < 4 ? .ramdac(UInt32(c)) : .colorVideo(c - 4) }
         else if Self.within(a, 0x0200_E000, 0x1000) { self = .kms }
         else if SCC.contains(a) { self = .scc }
         else if Self.within(a, 0x0201_0000, 4) { self = .brightness(lane) }
@@ -83,7 +89,7 @@ private enum Port {
         else if Self.within(a, 0x0200_D000, 4) { self = .scr2(lane) }
         else if Self.within(a, 0x0200_C000, 4) { self = .scr1(Self.shift(a)) }
         else if Self.within(a, 0x0200_C800, 4) { self = .slotID(Self.shift(a)) }
-        else if board.model == .m68040, !board.turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
+        else if model == .m68040, !turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
             self = .bmap(Int((a & 0x7FFF_FFFF) - 0x020C_0000))
         }
         else { return nil }
@@ -96,14 +102,18 @@ private enum Port {
     }
 
     /// 0–3 RAMDAC, 4–6 colour video bytes.
-    private static func colorSlot(_ a: UInt32, _ board: BoardRegisters) -> Int? {
-        guard board.color else { return nil }
-        if board.turbo { return within(a, 0x0201_C000, 0x2000) ? Int(a & 3) : nil }
+    private static func colorSlot(_ a: UInt32, color: Bool, turbo: Bool) -> Int? {
+        guard color else { return nil }
+        if turbo { return within(a, 0x0201_C000, 0x2000) ? Int(a & 3) : nil }
         guard within(a, 0x0201_8000, 0x2000) else { return nil }
         let d = (a - 0x0200_0000) & 0x1_E1FF
-        let singles: [UInt32: Int] = [0x1_8180: 4, 0x1_8190: 5, 0x1_8198: 6]
         if (0x1_8100...0x1_8103).contains(d) { return Int(a & 3) }
-        return singles[d]
+        switch d {
+        case 0x1_8180: return 4
+        case 0x1_8190: return 5
+        case 0x1_8198: return 6
+        default: return nil
+        }
     }
 }
 
@@ -260,7 +270,7 @@ private enum SystemControl2 {
             b.systemControl2[1] = v
             b.updateDSPInterrupt()
         case 2:
-            b.systemControl2[2] = try clockRTC(v, previous: b.systemControl2[2], &b.rtc)
+            b.systemControl2[2] = try clockRTC(v, prior: b.systemControl2[2], &b.rtc)
         case 3:
             b.dspBoard.memoryEnable(scr2Byte3: v)
             b.systemControl2[3] = v
@@ -272,14 +282,14 @@ private enum SystemControl2 {
 
     /// Bit 0 enables the serial interface, a falling bit 1 clocks one bit out of bit 2 and
     /// the reply back into it. Returns what the lane then holds.
-    private static func clockRTC(_ v: UInt8, previous: UInt8, _ rtc: inout RTCSerial) throws -> UInt8 {
+    private static func clockRTC(_ v: UInt8, prior: UInt8, _ rtc: inout RTCSerial) throws -> UInt8 {
         let enabled = v & 1 != 0
         guard enabled else {
             rtc.resetInterface()
             return v
         }
-        if previous & 1 == 0 { rtc.startInterface() }
-        let clockFell = previous & 2 != 0 && v & 2 == 0
+        if prior & 1 == 0 { rtc.startInterface() }
+        let clockFell = prior & 2 != 0 && v & 2 == 0
         guard clockFell else { return v }
         let reply = try rtc.exchange(v & 4 != 0)
         return reply ? v | 4 : v & 0xFB
