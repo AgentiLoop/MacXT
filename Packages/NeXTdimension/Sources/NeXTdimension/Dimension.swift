@@ -89,18 +89,28 @@ struct MemoryControllerRegisters {
 
     enum Register { case csr0, csr1, csr2, slotID, dma(Int), vramControl, dramControl }
 
+    @inline(__always)
     static func register(at offset: Int) -> Register? {
         switch offset {
         case 0x0000: return .csr0
         case 0x0010: return .csr1
         case 0x0020: return .csr2
         case 0x0030: return .slotID
-        case 0x10D0: return .dma(0xB)
-        case 0x1000...0x10F0 where offset & 0xF == 0: return .dma(offset >> 4 & 0xF)
         case 0x2000: return .vramControl
         case 0x3000: return .dramControl
+        case 0x10D0: return .dma(0xB)
+        case 0x1000...0x10F0 where offset & 0xF == 0: return .dma(offset >> 4 & 0xF)
         default: return nil
         }
+    }
+
+    /// A long read: the register at `offset`, or 0 where there is none. CSR0 (the ROM's
+    /// polling target) is tested first.
+    @inline(__always)
+    func read(_ offset: Int) -> UInt32 {
+        if offset == 0 { return csr0 }
+        guard let register = Self.register(at: offset) else { return 0 }
+        return self[register]
     }
 
     subscript(register: Register) -> UInt32 {
@@ -149,7 +159,11 @@ public struct DimensionBoard: I860Bus {
     private var flash: FlashROM
     private var dataPath = DataPathChip()
     private var ramdac = Bt463()
-    private var controller: MemoryControllerRegisters
+    /// Every change re-derives `interruptRequest`, so the i860 reads its INT pin as a plain
+    /// stored value once a cycle.
+    private var controller: MemoryControllerRegisters {
+        didSet { interruptRequest = controller.csr0 & controller.csr0 << 1 & 0x4A8 != 0 }
+    }
     private var nbicStatus: UInt8 = 0
     private var nbicMask: UInt8 = 0
 
@@ -161,7 +175,7 @@ public struct DimensionBoard: I860Bus {
     public var vramControl: UInt32 { controller.vramControl }
     public var needsAttention: Bool { resetRequested }
     /// The i860's INT pin: any of the three interrupt flags in CSR0 with its mask bit set.
-    public var interruptRequest: Bool { csr0 & csr0 << 1 & 0x4A8 != 0 }
+    public private(set) var interruptRequest = false
     public var hostInterrupt: Bool { nbicStatus & nbicMask & 0x80 != 0 }
     public var displayEnabled: Bool { vramControl & 1 == 1 }
 
@@ -267,7 +281,7 @@ public struct DimensionBoard: I860Bus {
         case .controller(let offset):
             guard width == 4 else { return 0 }
             activity &+= 1
-            return MemoryControllerRegisters.register(at: offset).map { T(truncatingIfNeeded: controller[$0]) } ?? 0
+            return T(truncatingIfNeeded: controller.read(offset))
         case .nothing:
             return 0
         }
@@ -322,7 +336,19 @@ public struct DimensionBoard: I860Bus {
 
     public mutating func readByte(at address: UInt32) -> UInt8 { read(address, as: UInt8.self) }
     public mutating func readWord(at address: UInt32) -> UInt16 { read(address, as: UInt16.self) }
-    public mutating func readLong(at address: UInt32) -> UInt32 { read(address, as: UInt32.self) }
+    /// CSR0 is what the board ROM polls (about one instruction in three while it waits), so
+    /// that read is small enough to inline into the i860's load; everything else calls out.
+    @inline(__always)
+    public mutating func readLong(at address: UInt32) -> UInt32 {
+        guard address | 0xF000_0000 != 0xFF80_0000 else {
+            activity &+= 1
+            return controller.csr0
+        }
+        return readLongElsewhere(address)
+    }
+
+    @inline(never)
+    private mutating func readLongElsewhere(_ address: UInt32) -> UInt32 { read(address, as: UInt32.self) }
     public mutating func writeByte(_ value: UInt8, at address: UInt32) { write(value, address) }
     public mutating func writeWord(_ value: UInt16, at address: UInt32) { write(value, address) }
     public mutating func writeLong(_ value: UInt32, at address: UInt32) { write(value, address) }
