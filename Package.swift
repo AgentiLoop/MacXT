@@ -22,6 +22,7 @@ let package = Package(
         .package(path: "Packages/MB8795Ethernet"),
         .package(path: "Packages/UserModeNetwork"),
         .package(path: "Packages/GuestBrowserHost"),
+        .package(path: "Packages/PostScriptPrinting"),
         .package(path: "Packages/NeXTdimension")
     ],
     targets: [
@@ -43,6 +44,7 @@ let package = Package(
             .product(name: "MB8795Ethernet", package: "MB8795Ethernet"),
             .product(name: "UserModeNetwork", package: "UserModeNetwork"),
             .product(name: "GuestBrowserHost", package: "GuestBrowserHost"),
+            .product(name: "PostScriptPrinting", package: "PostScriptPrinting"),
             .product(name: "NeXTdimension", package: "NeXTdimension")
         ]),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])

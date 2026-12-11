@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import PostScriptPrinting
 
 private final class PrintProbe: @unchecked Sendable {
     let lock = NSLock()

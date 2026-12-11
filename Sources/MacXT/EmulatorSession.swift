@@ -5,6 +5,7 @@ import GuestBrowserHost
 import MB8795Ethernet
 import MC68HC68T1
 import NeXTdimension
+import PostScriptPrinting
 import SCSITargetKit
 import UserModeNetwork
 import AppKit

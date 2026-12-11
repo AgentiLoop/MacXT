@@ -8,8 +8,8 @@ struct PostScriptJob: Sendable {
 }
 
 /// RFC 1179 receive-job subset on the private guest gateway, not a host listener.
-final class PostScriptPrintService: GuestService, @unchecked Sendable {
-    static let port: UInt16 = 515
+public final class PostScriptPrintService: GuestService, @unchecked Sendable {
+    public static let port: UInt16 = 515
     static let printer = "HP_Color_Laser_PS"
     static let maximumJobBytes = 32 * 1024 * 1024
     private static let slots = DispatchSemaphore(value: 4)
@@ -29,9 +29,10 @@ final class PostScriptPrintService: GuestService, @unchecked Sendable {
     private var send: (@Sendable (Data) -> Void)?
     private var close: (@Sendable () -> Void)?
 
-    init(submit: @escaping Submit = HostPostScriptPrinter.submit) { self.submit = submit }
+    public convenience init() { self.init(submit: HostPostScriptPrinter.submit) }
+    init(submit: @escaping Submit) { self.submit = submit }
 
-    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
+    public func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
         queue.sync {
             self.send = send
             self.close = close
@@ -43,7 +44,7 @@ final class PostScriptPrintService: GuestService, @unchecked Sendable {
         }
     }
 
-    func received(_ data: Data) {
+    public func received(_ data: Data) {
         queue.sync {
             var cursor = data.startIndex
             while cursor < data.endIndex {
@@ -187,15 +188,15 @@ final class PostScriptPrintService: GuestService, @unchecked Sendable {
         if ownsSlot { ownsSlot = false; Self.slots.signal() }
     }
 
-    func drained() {}
-    func closed() { queue.sync { state = .finished; clear() } }
+    public func drained() {}
+    public func closed() { queue.sync { state = .finished; clear() } }
     deinit { if ownsSlot { Self.slots.signal() } }
 }
 
 /// HP JetDirect (raw socket, port 9100): the stream is the PostScript job. A job ends at a
 /// Control-D, which is answered with one, or when the guest closes the connection.
-final class RawPostScriptPrintService: GuestService, @unchecked Sendable {
-    static let port: UInt16 = 9100
+public final class RawPostScriptPrintService: GuestService, @unchecked Sendable {
+    public static let port: UInt16 = 9100
     private let queue = DispatchQueue(label: "MacXT JetDirect receiver")
     private let submit: PostScriptPrintService.Submit
     private var job = Data()
@@ -203,13 +204,14 @@ final class RawPostScriptPrintService: GuestService, @unchecked Sendable {
     private var send: (@Sendable (Data) -> Void)?
     private var close: (@Sendable () -> Void)?
 
-    init(submit: @escaping PostScriptPrintService.Submit = HostPostScriptPrinter.submit) { self.submit = submit }
+    public convenience init() { self.init(submit: HostPostScriptPrinter.submit) }
+    init(submit: @escaping PostScriptPrintService.Submit) { self.submit = submit }
 
-    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
+    public func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
         queue.sync { self.send = send; self.close = close }
     }
 
-    func received(_ data: Data) {
+    public func received(_ data: Data) {
         queue.sync {
             guard !failed else { return }
             guard job.count + data.count <= PostScriptPrintService.maximumJobBytes else {
@@ -237,8 +239,8 @@ final class RawPostScriptPrintService: GuestService, @unchecked Sendable {
         return true
     }
 
-    func drained() {}
-    func closed() {
+    public func drained() {}
+    public func closed() {
         queue.sync {
             if !failed { _ = flush() }
             failed = true
