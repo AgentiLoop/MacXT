@@ -1,3 +1,4 @@
+import I860
 import NeXTdimension
 import SCSITargetKit
 import Foundation
@@ -187,4 +188,21 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     let alone = try NeXTMachine(rom: hostROM(), model: .m68040, scsiTargets: [0: plain], dimensionScreen: .hd)
     var aloneTarget = try #require(alone.bus[scsiTarget: 0])
     #expect(read(&aloneTarget, block: 0, count: 8) == image && alone.bus.dimension == nil)
+}
+
+// Machine > i860: Start makes the board's processor the model chosen (as
+// `EmulatorSession.start` does), and it stays that model through every reset.
+@Test func boardsProcessorIsTheI860ModelChosenAtStart() throws {
+    for (model, type) in [(I860Model.xr, UInt32(1)), (.xp, 2)] {
+        let machine = try NeXTMachine(rom: hostROM(), model: .m68040, dimensionROM: boardROM([leaveCS8]))
+        machine.bus.dimension?.cpu.reset(model: model)
+        try machine.run(instructions: 2000)
+        var board = try #require(machine.bus.dimension)
+        #expect(board.cpu.model == model && board.cpu[.epsr] & 0xFF == type)
+        try machine.bus.writeLong(0x1001, at: 0x2F80_0000)   // the host resets the board
+        try machine.run(instructions: 2000)
+        try machine.reset()                                   // the Reset button
+        board = try #require(machine.bus.dimension)
+        #expect(board.cpu.model == model && board.cpu[.epsr] & 0xFF == type)
+    }
 }
