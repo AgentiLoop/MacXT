@@ -1,4 +1,5 @@
 import DSP
+import EmulatorAudio
 
 /// The NeXT board's side of its DSP: the host port in the device space, the bits of
 /// System Control Register 2 that reset, start and configure the DSP, the bytes its DMA

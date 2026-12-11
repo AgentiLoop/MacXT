@@ -1,3 +1,4 @@
+// Legacy extraction from MacXT; see EXTRACTION.json.
 /// The ATC Sound Fix, by Todd Bruss.
 ///
 /// A compatibility filter, not hardware: it can change bytes that DMA carries from
@@ -17,8 +18,10 @@
 /// located as frame starts. At the first frame that does not fit the format, or the end
 /// of the data, it stops changing anything until the DSP is started again. Memory and
 /// disks are not changed.
-struct ATCFrameCounts {
-    var enabled = true
+public struct ATCFrameCounts {
+    public init(enabled: Bool = true) { self.enabled = enabled }
+
+    public var enabled = true
     private enum State { case header, frames, passive }
     private var state = State.header
     private var header: [UInt8] = []
@@ -30,12 +33,12 @@ struct ATCFrameCounts {
     private var count: UInt8 = 0
 
     /// A new stream: the DSP was started or reset.
-    mutating func restart() {
+    public mutating func restart() {
         self = ATCFrameCounts(enabled: enabled)
     }
 
     /// The byte to give the DSP for `byte`, the next one from memory.
-    mutating func pass(_ byte: UInt8, sixteenBitWords: Bool) -> UInt8 {
+    public mutating func pass(_ byte: UInt8, sixteenBitWords: Bool) -> UInt8 {
         defer { position += 1 }
         if !enabled || !sixteenBitWords { state = .passive }
         switch state {
