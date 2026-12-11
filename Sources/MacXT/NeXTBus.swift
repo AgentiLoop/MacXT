@@ -115,7 +115,9 @@ struct NeXTBus: M68KBus {
     /// instruction again on its own, so that it meets them at the exact time.
     var deviceTimeExact = true
     struct DeviceTimeStale: Error {}
-    /// Counts the writes to RAM and video memory, and those to video memory alone.
+    /// Counts the writes to RAM and video memory, and those that change video memory.
+    /// The ROM rewrites the same screen without a pause for a guest second after its video
+    /// memory test; counting those writes kept the test pattern on show all that time.
     private(set) var memoryWrites = 0
     private(set) var videoWrites = 0
     // The CPU's RESET arrived during such a batch; `catchUp` applies it.
@@ -401,9 +403,9 @@ struct NeXTBus: M68KBus {
             return
         }
         if videoRange.contains(address) {
-            video[Int(address & videoMask)] = value
+            let offset = Int(address & videoMask)
+            if video[offset] != value { video[offset] = value; videoWrites &+= 1 }
             memoryWrites &+= 1
-            videoWrites &+= 1
             return
         }
         if hasWriteFunctions, let alias = writeFunction(at: address) {
@@ -451,10 +453,13 @@ struct NeXTBus: M68KBus {
         if videoRange.contains(address) {
             let offset = Int(address & videoMask)
             if offset < video.count - 1 {
-                video[offset] = UInt8(truncatingIfNeeded: value >> 8)
-                video[offset + 1] = UInt8(truncatingIfNeeded: value)
+                let high = UInt8(truncatingIfNeeded: value >> 8), low = UInt8(truncatingIfNeeded: value)
+                if video[offset] != high || video[offset + 1] != low {
+                    video[offset] = high
+                    video[offset + 1] = low
+                    videoWrites &+= 1
+                }
                 memoryWrites &+= 1
-                videoWrites &+= 1
                 return
             }
         }
@@ -481,12 +486,16 @@ struct NeXTBus: M68KBus {
         if videoRange.contains(address) {
             let offset = Int(address & videoMask)
             if offset < video.count - 3 {
-                video[offset] = UInt8(truncatingIfNeeded: value >> 24)
-                video[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
-                video[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
-                video[offset + 3] = UInt8(truncatingIfNeeded: value)
+                let b0 = UInt8(truncatingIfNeeded: value >> 24), b1 = UInt8(truncatingIfNeeded: value >> 16)
+                let b2 = UInt8(truncatingIfNeeded: value >> 8), b3 = UInt8(truncatingIfNeeded: value)
+                if video[offset] != b0 || video[offset + 1] != b1 || video[offset + 2] != b2 || video[offset + 3] != b3 {
+                    video[offset] = b0
+                    video[offset + 1] = b1
+                    video[offset + 2] = b2
+                    video[offset + 3] = b3
+                    videoWrites &+= 1
+                }
                 memoryWrites &+= 1
-                videoWrites &+= 1
                 return
             }
         }
