@@ -1,3 +1,4 @@
+import NCR53C90
 import Foundation
 import Testing
 @testable import MacXT
