@@ -1,0 +1,9 @@
+{
+  "Sources\/EmulatorDisplay\/MetalDisplay.swift" : {
+    "extracted_sha256" : "217de716e25a362028debf9188bc5f25962d75b1c64d93b15e69713fc03a1a06",
+    "sources" : {
+      "Sources\/MacXT\/DisplayWatchdog.swift" : "d4f9733b65bf35d5455c1fe3fa7141fd31c03ca83dd2ca3cbb9b8493e43429f6",
+      "Sources\/MacXT\/MetalDisplay.swift" : "727b57ca669125e90cdd6d1a892cdd9a14dba63941d1637512743d61fb5db50e"
+    }
+  }
+}

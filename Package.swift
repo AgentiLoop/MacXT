@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
     dependencies: [
+        .package(path: "Packages/EmulatorDisplay"),
         .package(path: "Packages/NeXTKMS"),
         .package(path: "Packages/OpticalECC"),
         .package(path: "Packages/Z8530"),
@@ -25,6 +26,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
+            .product(name: "EmulatorDisplay", package: "EmulatorDisplay"),
             .product(name: "NeXTKMS", package: "NeXTKMS"),
             .product(name: "OpticalECC", package: "OpticalECC"),
             .product(name: "Z8530", package: "Z8530"),
