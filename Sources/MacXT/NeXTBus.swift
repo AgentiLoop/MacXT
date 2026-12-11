@@ -1,3 +1,8 @@
+import EmulatorAudio
+import EmulatorMedia
+import MB8795Ethernet
+import NeXTdimension
+import SCSITargetKit
 import Foundation
 import M68K
 
