@@ -1,126 +1,141 @@
-// Legacy extraction from MacXT; see NOTICE.md and PROVENANCE.json.
+/// Scripts injected into every page the guest browses.
 enum WebPageScripts {
-    /// The pop-up menus of a page (`select`) as a list in the page itself. WebKit's own is
-    /// a menu of the Mac, shown where the window is, which is on no screen: the machine
-    /// neither sees it nor can click in it. A press on a `select` opens the list under it
-    /// (over it when there is more room); a click on a row, or letting go over one after
-    /// a press on the `select`, chooses it; a press elsewhere closes it. The up and down
-    /// arrows choose the row before and after, the space bar opens and closes the list,
-    /// Return and Escape close it. A list longer than its room scrolls, with the machine's
-    /// scroller too (`scroller`).
+    /// Pop-up menus (`<select>`) drawn inside the page. WebKit would show a native Mac menu
+    /// beside a window that is on no screen, where the guest can neither see nor click it.
+    ///
+    /// For an ordinary single-choice `select`: pressing it opens a list below (or above,
+    /// if there is more room there) and pressing it again closes it; letting go over a
+    /// usable row chooses that row. Up and down arrows step through usable options, space
+    /// opens and closes, Return and Escape close. Losing focus, scrolling elsewhere or
+    /// resizing closes the list. The open list is a `macxt-select-list` element, which is
+    /// how the page scroller finds it when it is too long for its box.
     static let selectMenus = """
         (() => {
-            let open = null, swallowClick = false, swallowKey = null;
-            const isMenu = select => select && select.tagName === 'SELECT' && !select.multiple && select.size <= 1 && !select.disabled;
-            const usable = option => !option.disabled && !(option.parentElement.tagName === 'OPTGROUP' && option.parentElement.disabled);
-            const close = () => { if (open) { open.list.remove(); open = null; } };
-            const mark = row => {
-                for (const each of open.list.children) {
-                    if (!each.option) continue;
-                    each.style.background = each === row ? '#1c4fb8' : 'white';
-                    each.style.color = each === row ? 'white' : usable(each.option) ? 'black' : '#888';
+          if (globalThis.__macxtMenus) return;
+          globalThis.__macxtMenus = true;
+
+          const menuable = el => el instanceof HTMLSelectElement && !el.multiple && !el.disabled && el.size <= 1;
+          const usable = o => o && !o.disabled && !(o.parentElement instanceof HTMLOptGroupElement && o.parentElement.disabled);
+
+          const state = { select: null, list: null, swallowClick: false };
+
+          function close() {
+            if (state.list) state.list.remove();
+            state.list = null;
+            state.select = null;
+          }
+
+          function choose(select, index) {
+            if (index < 0 || index === select.selectedIndex) return;
+            select.selectedIndex = index;
+            select.dispatchEvent(new Event('input', { bubbles: true }));
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+
+          function row(text, styles) {
+            const r = document.createElement('macxt-select-row');
+            r.textContent = text;
+            Object.assign(r.style, { display: 'block', padding: '2px 8px', whiteSpace: 'pre', cursor: 'default' }, styles);
+            return r;
+          }
+
+          function open(select) {
+            close();
+            const list = document.createElement('macxt-select-list');
+            const box = select.getBoundingClientRect();
+            Object.assign(list.style, {
+              position: 'fixed', zIndex: '2147483647', display: 'block', boxSizing: 'border-box',
+              background: 'white', color: 'black', border: '1px solid black', overflowY: 'auto',
+              font: getComputedStyle(select).font, minWidth: box.width + 'px', textAlign: 'left'
+            });
+            let current = null;
+            for (const child of select.children) {
+              const options = child instanceof HTMLOptGroupElement ? [child, ...child.children] : [child];
+              for (const item of options) {
+                if (item instanceof HTMLOptGroupElement) {
+                  list.appendChild(row(item.label, { fontWeight: 'bold', color: '#444' }));
+                } else if (item instanceof HTMLOptionElement) {
+                  const chosen = item.index === select.selectedIndex;
+                  const r = row(item.label || item.text, !usable(item) ? { color: '#888' } : chosen ? { background: 'black', color: 'white' } : {});
+                  r.macxtIndex = item.index;
+                  if (usable(item)) {
+                    r.addEventListener('mouseenter', () => { r.style.background = 'black'; r.style.color = 'white'; });
+                    r.addEventListener('mouseleave', () => { r.style.background = chosen ? 'black' : ''; r.style.color = chosen ? 'white' : ''; });
+                  }
+                  if (chosen) current = r;
+                  list.appendChild(r);
                 }
-            };
-            const choose = (select, index) => {
-                if (select.selectedIndex === index) return;
-                select.selectedIndex = index;
-                select.dispatchEvent(new Event('input', {bubbles: true}));
-                select.dispatchEvent(new Event('change', {bubbles: true}));
-            };
-            const show = select => {
+              }
+            }
+            document.documentElement.appendChild(list);
+
+            const below = innerHeight - box.bottom, above = box.top;
+            const room = Math.max(40, below >= above ? below : above);
+            const height = Math.min(list.scrollHeight, room);
+            list.style.maxHeight = room + 'px';
+            list.style.top = (below >= above ? box.bottom : box.top - height) + 'px';
+            const width = Math.max(box.width, list.offsetWidth);
+            list.style.left = Math.max(0, Math.min(box.left, innerWidth - width)) + 'px';
+            if (current) list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
+
+            list.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); }, true);
+            list.addEventListener('mouseup', e => {
+              const r = e.target.closest?.('macxt-select-row');
+              if (r && r.macxtIndex !== undefined && usable(select.options[r.macxtIndex])) {
+                choose(select, r.macxtIndex);
+                state.swallowClick = true;
                 close();
-                const style = getComputedStyle(select), box = select.getBoundingClientRect();
-                const list = document.createElement('macxt-select-list');
-                list.style.cssText = 'all:initial;position:fixed;z-index:2147483647;box-sizing:border-box;display:block;overflow-y:auto;'
-                    + 'background:white;border:1px solid #555;box-shadow:2px 2px 0 rgba(0,0,0,.35);cursor:default;-webkit-user-select:none;line-height:1.3';
-                list.style.fontFamily = style.fontFamily;
-                list.style.fontSize = Math.max(12, Math.min(16, parseFloat(style.fontSize) || 13)) + 'px';
-                let current = null;
-                const add = (text, option, inGroup) => {
-                    const row = document.createElement('macxt-option');
-                    row.style.cssText = 'all:initial;display:block;box-sizing:border-box;white-space:nowrap;cursor:default;font:inherit;'
-                        + 'padding:3px 12px 3px ' + (inGroup ? 22 : 10) + 'px;' + (option ? '' : 'font-weight:bold;color:#444');
-                    row.textContent = text || '\\u00a0';
-                    row.option = option;
-                    list.appendChild(row);
-                    if (option && option.selected) current = row;
-                };
-                for (const child of select.children) {
-                    if (child.tagName === 'OPTGROUP') {
-                        add(child.label, null, false);
-                        for (const option of child.children) if (option.tagName === 'OPTION' && !option.hidden) add(option.label, option, true);
-                    } else if (child.tagName === 'OPTION' && !child.hidden) {
-                        add(child.label, child, false);
-                    }
-                }
-                document.documentElement.appendChild(list);
-                open = {select, list};
-                mark(current);
-                const wide = document.documentElement.clientWidth || innerWidth, below = innerHeight - box.bottom, above = box.top;
-                list.style.minWidth = Math.min(box.width, wide) + 'px';
-                const wanted = list.scrollHeight + 2, down = wanted <= below || below >= above;
-                const height = Math.min(wanted, Math.max(40, (down ? below : above) - 2));
-                list.style.maxHeight = height + 'px';
-                list.style.top = (down ? box.bottom : Math.max(0, box.top - height)) + 'px';
-                list.style.left = Math.max(0, Math.min(box.left, wide - list.offsetWidth)) + 'px';
-                if (current) list.scrollTop = Math.max(0, current.offsetTop - height / 2);
-            };
-            const inside = event => open && open.list.contains(event.target);
-            const row = event => event.target.closest('macxt-option');
-            addEventListener('mousedown', event => {
-                swallowClick = false;
-                if (inside(event)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
-                const select = event.button === 0 && event.target.closest ? event.target.closest('select') : null;
-                const was = open && open.select;
-                close();
-                if (!isMenu(select)) return;
-                // Without its default, WebKit does not show its own menu.
-                event.preventDefault();
-                select.focus({preventScroll: true});
-                if (was !== select) show(select);
-            }, true);
-            addEventListener('mouseup', event => {
-                if (!inside(event)) return;
-                event.preventDefault();
-                event.stopImmediatePropagation();
-                // The page is told of no click for it: there is none in a menu of WebKit's own.
-                swallowClick = true;
-                setTimeout(() => { swallowClick = false; }, 0);
-                const chosen = row(event), select = open.select;
-                if (chosen && chosen.option && usable(chosen.option)) { close(); choose(select, chosen.option.index); }
-            }, true);
-            addEventListener('click', event => {
-                if (swallowClick || inside(event)) { swallowClick = false; event.preventDefault(); event.stopImmediatePropagation(); }
-            }, true);
-            addEventListener('mouseover', event => {
-                if (!inside(event)) return;
-                const over = row(event);
-                if (over && over.option && usable(over.option)) mark(over);
-            }, true);
-            addEventListener('keydown', event => {
-                const select = event.target;
-                swallowKey = null;
-                if (!isMenu(select)) return;
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                    const step = event.key === 'ArrowDown' ? 1 : -1, options = select.options;
-                    let index = select.selectedIndex + step;
-                    while (index >= 0 && index < options.length && !usable(options[index])) index += step;
-                    if (index >= 0 && index < options.length) choose(select, index);
-                    if (open) show(select);
-                } else if (event.key === ' ') {
-                    if (open) close(); else show(select);
-                } else if ((event.key === 'Enter' || event.key === 'Escape') && open) {
-                    close();
-                } else {
-                    return;
-                }
-                swallowKey = event.key;
-                event.preventDefault();
-            }, true);
-            addEventListener('keypress', event => { if (swallowKey === event.key) event.preventDefault(); }, true);
-            addEventListener('blur', event => { if (open && event.target === open.select) close(); }, true);
-            addEventListener('scroll', event => { if (open && event.target !== open.list) close(); }, true);
-            addEventListener('resize', close);
+              }
+            });
+            state.select = select;
+            state.list = list;
+          }
+
+          function step(select, direction) {
+            let i = select.selectedIndex;
+            do { i += direction; } while (i >= 0 && i < select.options.length && !usable(select.options[i]));
+            if (i >= 0 && i < select.options.length) choose(select, i);
+            if (state.select === select) open(select);
+          }
+
+          addEventListener('mousedown', e => {
+            if (state.list && state.list.contains(e.target)) return;
+            const select = e.target.closest?.('select');
+            if (e.button !== 0 || !menuable(select)) { close(); return; }
+            e.preventDefault();
+            select.focus({ preventScroll: true });
+            if (state.select === select) close(); else open(select);
+          }, true);
+
+          addEventListener('click', e => {
+            if (!state.swallowClick && !(state.list && state.list.contains(e.target))) return;
+            state.swallowClick = false;
+            e.preventDefault();
+            e.stopPropagation();
+          }, true);
+
+          const handled = { ArrowUp: -1, ArrowDown: 1, ' ': 0, Enter: 0, Escape: 0 };
+          addEventListener('keydown', e => {
+            const select = e.target;
+            if (!menuable(select) || !(e.key in handled)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') step(select, handled[e.key]);
+            else if (e.key === ' ') { if (state.select === select) close(); else open(select); }
+            else close();
+          }, true);
+
+          addEventListener('keypress', e => {
+            if (menuable(e.target) && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); e.stopPropagation(); }
+          }, true);
+
+          // Only real focus changes, deferred so a press on the list is not lost to the blur.
+          addEventListener('focusout', e => {
+            const select = e.target;
+            if (e.isTrusted && select === state.select) setTimeout(() => { if (state.select === select && document.activeElement !== select) close(); });
+          }, true);
+          addEventListener('scroll', e => { if (state.list && !(e.target instanceof Node && state.list.contains(e.target))) close(); }, true);
+          addEventListener('resize', close);
         })();
         """
 }
