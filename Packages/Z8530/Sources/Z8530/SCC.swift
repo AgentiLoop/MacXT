@@ -92,9 +92,10 @@ public struct SCC {
 
     public init() { reset() }
 
+    // Changed in place: a get/set pair copied the channel, then its register arrays on write.
     private subscript(side: Side) -> Channel {
         get { channels[side == .a ? 0 : 1] }
-        set { channels[side == .a ? 0 : 1] = newValue }
+        _modify { yield &channels[side == .a ? 0 : 1] }
     }
 
     public var interruptRequest: Bool { pending & 0x3F != 0 && masterControl & 0x08 != 0 }
@@ -153,11 +154,9 @@ public struct SCC {
         switch target {
         case 1:
             if value & 0x80 != 0 && !(side == .a && value & 0xE0 == 0xC0) { throw Unsupported.dmaRequest }
-            var cleared: [Source] = []
-            if value & 0x02 == 0 { cleared.append(.transmit) }
-            if value & 0x18 == 0 { cleared.append(.receive) }
-            if value & 0x01 == 0 { cleared.append(.status) }
-            for source in cleared { pending &= ~source.bit(side) }
+            if value & 0x02 == 0 { pending &= ~Source.transmit.bit(side) }
+            if value & 0x18 == 0 { pending &= ~Source.receive.bit(side) }
+            if value & 0x01 == 0 { pending &= ~Source.status.bit(side) }
             self[side].write[1] = value
         case 9:
             masterControl = value

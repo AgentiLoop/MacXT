@@ -43,7 +43,15 @@ public struct KMS {
         var enabled: Bool { transmit & 2 != 0 }
         var loopback: Bool { transmit & 1 != 0 }
 
-        subscript(_ index: Int) -> UInt8 { [sound, keyMouse, transmit, status][index] }
+        // A switch, not an array built on every CSR read.
+        subscript(_ index: Int) -> UInt8 {
+            switch index {
+            case 0: sound
+            case 1: keyMouse
+            case 2: transmit
+            default: status
+            }
+        }
     }
 
     private var csr = Controls()
@@ -94,11 +102,9 @@ public struct KMS {
             if value & 0x20 != 0, !soundOutActive { clear(&csr.sound, 0x60, Self.soundOverrunInterrupt, &interrupts) }
             if value & 0x02 != 0 { clear(&csr.sound, 0x06, Self.soundOverrunInterrupt, &interrupts) }
         case 1:
-            for (trigger, bits, line) in [(UInt8(0x20), UInt8(0xE0), Self.keyMouseInterrupt),
-                                          (0x10, 0x10, Self.nmiInterrupt), (0x02, 0x0E, Self.monitorInterrupt)]
-            where value & trigger != 0 {
-                clear(&csr.keyMouse, bits, line, &interrupts)
-            }
+            if value & 0x20 != 0 { clear(&csr.keyMouse, 0xE0, Self.keyMouseInterrupt, &interrupts) }
+            if value & 0x10 != 0 { clear(&csr.keyMouse, 0x10, Self.nmiInterrupt, &interrupts) }
+            if value & 0x02 != 0 { clear(&csr.keyMouse, 0x0E, Self.monitorInterrupt, &interrupts) }
         case 2:
             if csr.enabled, value & 2 == 0 { reset(&interrupts) }
             csr.transmit = value & 3

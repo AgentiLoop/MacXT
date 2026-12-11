@@ -375,6 +375,8 @@ public struct Floppy {
         case .idle: return
         case .poll, .interrupt: raise(&interrupts)
         case var .transfer(t):
+            // Release the enum's copy so `t.buffer` is uniquely owned and grows in place.
+            work = .idle
             let healthy = try step(&t, dma: &dma, ram: &ram, interrupts: &interrupts)
             if healthy, t.remaining > 0 || !t.buffer.isEmpty {
                 schedule(.transfer(t), at: now + geometry.sectorTime)
@@ -415,7 +417,8 @@ public struct Floppy {
             if t.buffer.count < t.unit {
                 let before = t.buffer.count
                 if hasDMA {
-                    var gathered = t.buffer
+                    var gathered: [UInt8] = []
+                    swap(&gathered, &t.buffer)
                     let unit = t.unit
                     try dma.floppyFromMemory(accept: { byte in
                         guard gathered.count < unit else { return false }

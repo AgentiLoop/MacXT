@@ -38,7 +38,10 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     // Shared with any thread, under `lock`.
     private let lock = NSLock()
+    /// Frames for the guest from `toGuestHead` on: taking one advances the head instead of
+    /// shifting every queued frame down (`removeFirst`).
     private var toGuest: [[UInt8]] = []
+    private var toGuestHead = 0
     private var sentCount = 0, receivedCount = 0
 
     // Owned by `queue`.
@@ -100,9 +103,16 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     public func receive() -> [UInt8]? {
         lock.withLock {
-            guard !toGuest.isEmpty else { return nil }
+            guard toGuestHead < toGuest.count else { return nil }
             receivedCount += 1
-            return toGuest.removeFirst()
+            let frame = toGuest[toGuestHead]
+            toGuestHead += 1
+            // Compact once in a while (amortised O(1)), so taken frames are not kept alive.
+            if toGuestHead == toGuest.count || toGuestHead >= 256 {
+                toGuest.removeFirst(toGuestHead)
+                toGuestHead = 0
+            }
+            return frame
         }
     }
 
@@ -168,7 +178,7 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     private func emitFrame(_ type: UInt16, to mac: [UInt8]? = nil, _ payload: [UInt8]) {
         var frame = (mac ?? guestMAC) + Self.gatewayMAC + Self.bytes(type) + payload
         if frame.count < 60 { frame += repeatElement(0, count: 60 - frame.count) }
-        lock.withLock { if toGuest.count < 512 { toGuest.append(frame) } }
+        lock.withLock { if toGuest.count - toGuestHead < 512 { toGuest.append(frame) } }
     }
 
     func emitIP(_ proto: UInt8, from source: UInt32, to destination: UInt32? = nil, _ payload: [UInt8]) {

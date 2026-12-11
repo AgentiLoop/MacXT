@@ -78,9 +78,10 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
 
     struct Channel {
         var state = State()
-        var saved: [UInt32] = [0, 0, 0, 0]
+        // Inline storage: per-byte pointer updates need no heap array or uniqueness check.
+        var saved = SIMD4<UInt32>()
         /// next, limit, start, stop
-        var pointers: [UInt32] = [0, 0, 0, 0]
+        var pointers = SIMD4<UInt32>()
 
         var next: UInt32 { get { pointers[0] } set { pointers[0] = newValue } }
         var limit: UInt32 { get { pointers[1] } set { pointers[1] = newValue } }
