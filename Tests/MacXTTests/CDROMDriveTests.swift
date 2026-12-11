@@ -1,3 +1,6 @@
+import EmulatorMedia
+import EmulatorMediaHost
+import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXT
