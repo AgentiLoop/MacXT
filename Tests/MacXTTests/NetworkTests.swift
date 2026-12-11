@@ -1,3 +1,5 @@
+import MB8795Ethernet
+import UserModeNetwork
 import Foundation
 import Testing
 @testable import MacXT
