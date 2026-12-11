@@ -2,92 +2,65 @@ import AppKit
 import NeXTdimension
 import SwiftUI
 
-// What MacXT remembers, and the machines to pick from.
-//
-// - The window opens with the setup it had last (`MachineSetup`, in the user defaults)
-//   and waits for Start. A window opened with options on the command line has what they
-//   say and no more, and changes nothing that is remembered.
-// - A ROM is chosen once for each kind of board (`ROMKind`). Picking a machine then
-//   picks its ROM.
-// - The Machine menu lists the ready-made machines (`MachinePreset`) and the ones the
-//   user saved by name, each with its disks and settings (`SavedMachine`).
+// MARK: - ROM kinds
 
-/// The ROM images a machine can need. Every non-turbo board takes the same ROM, every
-/// turbo board another, and a NeXTdimension board has its own EEPROM.
 enum ROMKind: String, CaseIterable, Identifiable {
     case standard, turbo, dimension
+
     var id: String { rawValue }
 
-    var title: String {
+    private var wording: (title: String, prompt: String) {
         switch self {
-        case .standard: "ROM"
-        case .turbo: "Turbo ROM"
-        case .dimension: "NeXTdimension EEPROM"
+        case .standard:
+            ("ROM", "Choose the NeXT ROM for the NeXTcube and the NeXTstation Color (Rev 2.5 v66, 128 KiB)")
+        case .turbo:
+            ("Turbo ROM", "Choose the NeXT ROM for the Turbo machines (Rev 3.x, such as Rev 3.3 v74)")
+        case .dimension:
+            ("NeXTdimension EEPROM", "Choose the NeXTdimension board's 128 KiB EEPROM image")
         }
     }
 
-    /// What the open panel asks for.
-    var prompt: String {
-        switch self {
-        case .standard: "Choose the NeXT ROM for the NeXTcube and the NeXTstation Color (Rev 2.5 v66, 128 KiB)"
-        case .turbo: "Choose the NeXT ROM for the Turbo machines (Rev 3.x, such as Rev 3.3 v74)"
-        case .dimension: "Choose the NeXTdimension board's 128 KiB EEPROM image"
-        }
-    }
+    var title: String { wording.title }
+    var prompt: String { wording.prompt }
 }
 
 extension MachineType {
     var romKind: ROMKind { isTurbo ? .turbo : .standard }
 }
 
+// Raw-string enums: their Codable form is the raw value.
 extension CPUModel: Codable {}
 extension MachineType: Codable {}
 extension EmulatorSession.Screen: Codable {}
 
-/// Everything that is chosen before Start. Files are paths.
+// MARK: - Setup records
+
 struct MachineSetup: Codable, Equatable {
-    var model = CPUModel.m68040
-    var machine = MachineType.cube
-    var rom: String?
-    /// The NeXTdimension board's EEPROM image; nil without the board.
-    var dimension: String?
-    var screen = ScreenSize.standard
-    var hardDisk: String?
-    var cd: String?
-    var floppy: String?
-    var floppyLocked = false
-    var realSpeed = false
-    var cdDrive = true
-    var network = true
-    var sound = true
-    var display = EmulatorSession.Screen.automatic
-    /// Machine > ATC Sound Fix (`ATCFrameCounts`). Optional so that setups saved before it
-    /// still read back; nil is on.
-    var atcSoundFix: Bool?
-    /// Machine > Network Speed in megabits a second (`Ethernet.speeds`). Optional like
-    /// the last; nil is 10.
-    var networkSpeed: Int?
-    /// Machine > Super Charger: 2 or 4 (`MachineSpeed`). Optional like the last; nil is off.
-    var superCharger: Int?
+    // Declaration order is the memberwise initialiser's argument order.
+    var model: CPUModel = .m68040, machine: MachineType = .cube
+    var rom: String? = nil, dimension: String? = nil
+    var screen: ScreenSize = .standard
+    var hardDisk: String? = nil, cd: String? = nil, floppy: String? = nil
+    var floppyLocked = false, realSpeed = false
+    var cdDrive = true, network = true, sound = true
+    var display: EmulatorSession.Screen = .automatic
+    var atcSoundFix: Bool? = nil, networkSpeed: Int? = nil, superCharger: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case model, machine, rom, dimension, screen, hardDisk, cd, floppy, floppyLocked
-        case realSpeed, cdDrive, network, sound, display, atcSoundFix, networkSpeed
-        // Keep the stored key so existing setups and older versions remain compatible.
+        case model, machine, screen, display
+        case rom, dimension, hardDisk, cd, floppy
+        case floppyLocked, realSpeed, cdDrive, network, sound
+        case atcSoundFix, networkSpeed
         case superCharger = "superTurbo"
     }
 }
 
-/// A setup under the name the user gave it.
 struct SavedMachine: Codable, Equatable, Identifiable {
     var name: String
     var setup: MachineSetup
     var id: String { name }
 }
 
-/// A ready-made machine: the processor, the board, and whether a NeXTdimension board is
-/// in it. Its ROM is the one chosen for that kind of board; disks, screen size and the
-/// Machine menu's settings stay as they are.
 struct MachinePreset: Equatable, Identifiable {
     let name: String
     let model: CPUModel
@@ -95,119 +68,147 @@ struct MachinePreset: Equatable, Identifiable {
     let dimension: Bool
     var id: String { name }
 
-    static let all = [
-        MachinePreset(name: "NeXTcube", model: .m68040, machine: .cube, dimension: false),
-        MachinePreset(name: "NeXTcube with NeXTdimension", model: .m68040, machine: .cube, dimension: true),
-        MachinePreset(name: "NeXTcube Turbo", model: .m68040, machine: .cubeTurbo, dimension: false),
-        MachinePreset(name: "NeXTcube Turbo with NeXTdimension", model: .m68040, machine: .cubeTurbo, dimension: true),
-        MachinePreset(name: "NeXTstation Color", model: .m68040, machine: .colorStation, dimension: false),
-        MachinePreset(name: "NeXTstation Turbo Color", model: .m68040, machine: .colorStationTurbo, dimension: false),
+    private init(_ machine: MachineType, _ name: String, withDimension: Bool = false) {
+        self.name = withDimension ? name + " with NeXTdimension" : name
+        self.model = .m68040
+        self.machine = machine
+        self.dimension = withDimension
+    }
+
+    static let all: [MachinePreset] = [
+        .init(.cube, "NeXTcube"),
+        .init(.cube, "NeXTcube", withDimension: true),
+        .init(.cubeTurbo, "NeXTcube Turbo"),
+        .init(.cubeTurbo, "NeXTcube Turbo", withDimension: true),
+        .init(.colorStation, "NeXTstation Color"),
+        .init(.colorStationTurbo, "NeXTstation Turbo Color"),
     ]
 }
 
-/// The three things MacXT keeps in the user defaults: the ROM for each kind of board
-/// ("ROMs"), the setup the window had last ("LastMachine") and the saved machines
-/// ("Machines"). They are stored as property lists, so `defaults read` shows them.
+// MARK: - Persistence
+
+/// A JSON-shaped property-list slot in the user defaults.
+private struct DefaultsSlot<Value: Codable> {
+    let defaults: UserDefaults
+    let key: String
+
+    func read() -> Value? {
+        guard let stored = defaults.object(forKey: key),
+              JSONSerialization.isValidJSONObject(stored),
+              let json = try? JSONSerialization.data(withJSONObject: stored) else { return nil }
+        return try? JSONDecoder().decode(Value.self, from: json)
+    }
+
+    func write(_ value: Value?) {
+        let plist = value
+            .flatMap { try? JSONEncoder().encode($0) }
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        defaults.set(plist, forKey: key)
+    }
+}
+
 struct MachineStore {
     let defaults: UserDefaults
 
-    /// The application's own defaults. A build run without its bundle uses the same.
+    private static let appDomain = "com.agentiloop.MacXT"
+
     static var standard: MachineStore {
-        let domain = "com.agentiloop.MacXT"
-        return MachineStore(defaults: Bundle.main.bundleIdentifier == domain ? .standard : UserDefaults(suiteName: domain) ?? .standard)
+        if Bundle.main.bundleIdentifier == appDomain { return MachineStore(defaults: .standard) }
+        return MachineStore(defaults: UserDefaults(suiteName: appDomain) ?? .standard)
     }
 
     var roms: [ROMKind: URL] {
         get {
-            let paths = defaults.dictionary(forKey: "ROMs") as? [String: String] ?? [:]
-            return Dictionary(uniqueKeysWithValues: paths.compactMap { kind, path in
-                ROMKind(rawValue: kind).map { ($0, URL(fileURLWithPath: path)) }
-            })
+            guard let table = defaults.dictionary(forKey: "ROMs") as? [String: String] else { return [:] }
+            var found: [ROMKind: URL] = [:]
+            for (raw, path) in table {
+                if let kind = ROMKind(rawValue: raw) { found[kind] = URL(fileURLWithPath: path) }
+            }
+            return found
         }
         nonmutating set {
-            defaults.set(Dictionary(uniqueKeysWithValues: newValue.map { ($0.rawValue, $1.path) }), forKey: "ROMs")
+            var table: [String: String] = [:]
+            newValue.forEach { table[$0.key.rawValue] = $0.value.path }
+            defaults.set(table, forKey: "ROMs")
         }
     }
 
     var last: SavedMachine? {
-        get { Self.value(from: defaults.object(forKey: "LastMachine")) }
-        nonmutating set { defaults.set(newValue.flatMap(Self.propertyList), forKey: "LastMachine") }
+        get { DefaultsSlot<SavedMachine>(defaults: defaults, key: "LastMachine").read() }
+        nonmutating set { DefaultsSlot<SavedMachine>(defaults: defaults, key: "LastMachine").write(newValue) }
     }
 
     var machines: [SavedMachine] {
-        get { Self.value(from: defaults.object(forKey: "Machines")) ?? [] }
-        nonmutating set { defaults.set(Self.propertyList(newValue), forKey: "Machines") }
-    }
-
-    private static func propertyList<Value: Encodable>(_ value: Value) -> Any? {
-        (try? JSONEncoder().encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
-    }
-
-    // What is stored may be from another version or edited by hand: anything that does
-    // not read back is taken as not there.
-    private static func value<Value: Decodable>(from propertyList: Any?) -> Value? {
-        guard let propertyList, JSONSerialization.isValidJSONObject(propertyList),
-              let data = try? JSONSerialization.data(withJSONObject: propertyList) else { return nil }
-        return try? JSONDecoder().decode(Value.self, from: data)
+        get { DefaultsSlot<[SavedMachine]>(defaults: defaults, key: "Machines").read() ?? [] }
+        nonmutating set { DefaultsSlot<[SavedMachine]>(defaults: defaults, key: "Machines").write(newValue) }
     }
 }
 
-extension EmulatorSession {
-    /// The saved machine the window has, while its processor, board and NeXTdimension
-    /// board are still that machine's.
-    var savedMachine: SavedMachine? {
-        machines.first { $0.name == savedName && isSame($0.setup.model, $0.setup.machine, $0.setup.dimension != nil) }
-    }
+// MARK: - Session operations
 
-    private func isSame(_ model: CPUModel, _ machine: MachineType, _ dimension: Bool) -> Bool {
-        self.model == model && self.machine == machine && (dimensionURL != nil) == dimension
+private struct Identity: Equatable {
+    let model: CPUModel
+    let machine: MachineType
+    let withDimension: Bool
+}
+
+private extension MachineSetup {
+    var identity: Identity { Identity(model: model, machine: machine, withDimension: dimension != nil) }
+}
+
+private extension MachinePreset {
+    var identity: Identity { Identity(model: model, machine: machine, withDimension: dimension) }
+}
+
+private func tidy(_ text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespaces)
+    return trimmed.isEmpty ? nil : trimmed
+}
+
+extension EmulatorSession {
+    private var identity: Identity { Identity(model: model, machine: machine, withDimension: dimensionURL != nil) }
+
+    var savedMachine: SavedMachine? {
+        machines.first { $0.name == savedName && $0.setup.identity == identity }
     }
 
     func isSelected(_ preset: MachinePreset) -> Bool {
-        savedMachine == nil && isSame(preset.model, preset.machine, preset.dimension)
+        savedMachine == nil && preset.identity == identity
     }
 
-    /// The toolbar's name for the machine chosen.
     var machineName: String {
-        if let savedMachine { return savedMachine.name }
-        if let preset = MachinePreset.all.first(where: isSelected) { return preset.name }
-        return "\(model.rawValue) \(machine.rawValue)" + (dimensionURL == nil ? "" : " with NeXTdimension")
+        savedMachine?.name
+            ?? MachinePreset.all.first(where: isSelected)?.name
+            ?? [model.rawValue, machine.rawValue].joined(separator: " ") + (dimensionURL != nil ? " with NeXTdimension" : "")
     }
 
-    /// Makes the window's machine a ready-made one. Without an EEPROM image chosen for
-    /// it, the NeXTdimension board stays out until one is (`askForROMs`).
     func select(_ preset: MachinePreset) {
         savedName = nil
-        model = preset.model
-        machine = preset.machine
+        (model, machine) = (preset.model, preset.machine)
         dimensionURL = preset.dimension ? roms[.dimension] : nil
     }
 
-    /// Makes the window's machine a saved one, with its disks and settings.
     func select(_ saved: SavedMachine) {
         setup = saved.setup
         savedName = saved.name
     }
 
-    /// Saves the window's setup under `name`, in place of a machine of that name.
-    func save(named name: String) {
-        let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        let saved = SavedMachine(name: name, setup: setup)
-        if let index = machines.firstIndex(where: { $0.name == name }) {
-            machines[index] = saved
+    func save(named raw: String) {
+        guard let name = tidy(raw) else { return }
+        let entry = SavedMachine(name: name, setup: setup)
+        if let slot = machines.firstIndex(where: { $0.name == name }) {
+            machines[slot] = entry
         } else {
-            machines.append(saved)
+            machines.append(entry)
         }
         savedName = name
     }
 
-    /// Gives a saved machine another name, unless that is empty or taken.
-    func rename(_ saved: SavedMachine, to name: String) {
-        let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, !machines.contains(where: { $0.name == name }),
-              let index = machines.firstIndex(of: saved) else { return }
-        machines[index].name = name
+    func rename(_ saved: SavedMachine, to raw: String) {
+        guard let name = tidy(raw),
+              machines.allSatisfy({ $0.name != name }),
+              let slot = machines.firstIndex(of: saved) else { return }
+        machines[slot].name = name
         if savedName == saved.name { savedName = name }
     }
 
@@ -216,104 +217,115 @@ extension EmulatorSession {
         if savedName == saved.name { savedName = nil }
     }
 
-    /// Makes `url` the ROM of every machine with that kind of board, the one chosen included.
     func setROM(_ url: URL, for kind: ROMKind) {
         roms[kind] = url
-        if kind == machine.romKind { romURL = url }
-        if kind == .dimension, dimensionURL != nil { dimensionURL = url }
+        switch kind {
+        case machine.romKind: romURL = url
+        case .dimension where dimensionURL != nil: dimensionURL = url
+        default: break
+        }
     }
 
-    /// Puts the NeXTdimension board in or takes it out.
     func setBoard(_ installed: Bool) {
-        dimensionURL = installed ? roms[.dimension] : nil
-        if installed { askForROMs(dimension: true) }
+        guard installed else {
+            dimensionURL = nil
+            return
+        }
+        dimensionURL = roms[.dimension]
+        askForROMs(dimension: true)
     }
 
-    // The rest asks the user.
-
-    /// Asks for the ROM of the machine chosen if none was chosen for its kind of board
-    /// yet, and with `dimension` the same for the NeXTdimension board, which is then put in.
     func askForROMs(dimension: Bool = false) {
-        if romURL == nil { romURL = roms[machine.romKind] }
-        if romURL == nil { chooseROM(for: machine.romKind) }
-        if dimension, dimensionURL == nil, chooseROM(for: .dimension) { dimensionURL = roms[.dimension] }
+        let kind = machine.romKind
+        romURL = romURL ?? roms[kind]
+        if romURL == nil { chooseROM(for: kind) }
+        guard dimension, dimensionURL == nil else { return }
+        if chooseROM(for: .dimension) { dimensionURL = roms[.dimension] }
     }
 
     @discardableResult
     func chooseROM(for kind: ROMKind) -> Bool {
-        guard let url = choose(kind.prompt, in: "Downloads") else { return false }
-        setROM(url, for: kind)
+        guard let picked = choose(kind.prompt, in: "Downloads") else { return false }
+        setROM(picked, for: kind)
         return true
     }
 
-    /// A ready-made machine from the menu: it asks for a ROM it has not got.
     func pick(_ preset: MachinePreset) {
         select(preset)
         askForROMs(dimension: preset.dimension)
     }
 
-    /// Save Current as…: asks for the name.
     func saveCurrent() {
+        let entry = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        entry.stringValue = savedMachine?.name ?? "My \(machineName)"
         let alert = NSAlert()
         alert.messageText = "Save this machine as"
         alert.informativeText = "The machine, its ROM and disks and the Machine menu's settings are saved under this name, and the Machine menu lists it."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        field.stringValue = savedMachine?.name ?? "My " + machineName
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { save(named: field.stringValue) }
+        alert.accessoryView = entry
+        alert.window.initialFirstResponder = entry
+        ["Save", "Cancel"].forEach { alert.addButton(withTitle: $0) }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        save(named: entry.stringValue)
     }
 }
 
-/// The machines to pick from, the saved ones, the ROM files and the parts by hand: the
-/// items of the toolbar's machine menu, and the first of the Machine menu.
+// MARK: - Menus
+
 struct MachineItems: View {
     @ObservedObject var session: EmulatorSession
 
+    private func check(_ label: String, on: @escaping () -> Bool, act: @escaping (Bool) -> Void) -> some View {
+        Toggle(label, isOn: Binding(get: on, set: act))
+    }
+
     var body: some View {
         ForEach(MachinePreset.all) { preset in
-            Toggle(preset.name, isOn: Binding(get: { session.isSelected(preset) }, set: { _ in session.pick(preset) }))
+            check(preset.name, on: { session.isSelected(preset) }, act: { _ in session.pick(preset) })
         }
-        // A section is set off from the items around it.
         Section("My Machines") {
             ForEach(session.machines) { saved in
-                Toggle(saved.name, isOn: Binding(get: { session.savedMachine == saved }, set: { _ in session.select(saved) }))
+                check(saved.name, on: { session.savedMachine == saved }, act: { _ in session.select(saved) })
             }
-            Button("Save Current as…") { session.saveCurrent() }
-            Button("Manage Machines…") { session.managingMachines = true }.disabled(session.machines.isEmpty)
+            Button("Save Current as…", action: session.saveCurrent)
+            Button("Manage Machines…") { session.managingMachines = true }
+                .disabled(session.machines.isEmpty)
         }
-        // Chosen once: every machine with that kind of board uses the file.
         Menu("ROM Files") {
             ForEach(ROMKind.allCases) { kind in
-                Button("\(kind.title): \(session.name(of: session.roms[kind]) ?? "Choose…")") { session.chooseROM(for: kind) }
+                let file = session.name(of: session.roms[kind]) ?? "Choose…"
+                Button(kind.title + ": " + file) { session.chooseROM(for: kind) }
             }
         }
         Menu("Custom") {
             Text("CPU: 68040")
             Picker("Board", selection: $session.machine) {
-                ForEach(MachineType.allCases) { machine in Text(machine.rawValue).tag(machine) }
+                ForEach(MachineType.allCases) { Text($0.rawValue).tag($0) }
             }
-            Toggle("NeXTdimension Board", isOn: Binding(get: { session.dimensionURL != nil }, set: { session.setBoard($0) }))
+            check("NeXTdimension Board", on: { session.dimensionURL != nil }, act: session.setBoard)
         }
     }
 }
 
-/// Manage Machines…: the saved machines, to rename or delete.
+// MARK: - Manage Machines sheet
+
 struct MachineList: View {
     @ObservedObject var session: EmulatorSession
     @Environment(\.dismiss) private var dismiss
 
+    private func boardLabel(_ setup: MachineSetup) -> String {
+        setup.machine.rawValue + (setup.dimension != nil ? " with NeXTdimension" : "")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("My Machines").font(.headline)
-            if session.machines.isEmpty { Text("No machines are saved.").foregroundStyle(.secondary) }
+            if session.machines.isEmpty {
+                Text("No machines are saved.").foregroundStyle(.secondary)
+            }
             ForEach(session.machines) { saved in
                 HStack {
-                    MachineName(name: saved.name) { session.rename(saved, to: $0) }
-                    Text(saved.setup.machine.rawValue + (saved.setup.dimension == nil ? "" : " with NeXTdimension"))
-                        .foregroundStyle(.secondary)
+                    RenameField(start: saved.name) { session.rename(saved, to: $0) }
+                    Text(boardLabel(saved.setup)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Delete") { session.delete(saved) }
                 }
@@ -329,11 +341,18 @@ struct MachineList: View {
     }
 }
 
-private struct MachineName: View {
-    @State var name: String
-    let rename: (String) -> Void
+private struct RenameField: View {
+    @State private var text: String
+    private let commit: (String) -> Void
+
+    init(start: String, commit: @escaping (String) -> Void) {
+        _text = State(initialValue: start)
+        self.commit = commit
+    }
 
     var body: some View {
-        TextField("Name", text: $name).frame(width: 220).onSubmit { rename(name) }
+        TextField("Name", text: $text)
+            .frame(width: 220)
+            .onSubmit { commit(text) }
     }
 }
