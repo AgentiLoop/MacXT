@@ -1,63 +1,63 @@
-// Legacy extraction from MacXT; see EXTRACTION.json.
 import DiskArbitration
 import Foundation
 
-/// Ejects only an optical medium selected from this Mac's drives, never an image file.
+/// Unmounts and ejects one host optical disc through Disk Arbitration.
 @MainActor
 public final class HostDiscEject {
+    private static let domain = "EmulatorMediaHost.CDEject"
+
     private let session: DASession
     private let disk: DADisk
-    private var continuation: CheckedContinuation<Void, any Error>?
+    private var waiter: CheckedContinuation<Void, Error>?
 
+    /// Returns nil for anything that is not a `/dev/` path (image files are never ejected).
     public init?(url: URL) throws {
         guard url.path.hasPrefix("/dev/") else { return nil }
         guard let disc = HostDisc.inserted().first(where: { $0.url == url }),
               let session = DASessionCreate(kCFAllocatorDefault),
               let disk = DADiskCreateFromBSDName(kCFAllocatorDefault, session, disc.bsdName) else {
-            throw NSError(domain: "EmulatorMediaHost.CDEject", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "The selected optical disc is no longer available."])
+            throw Self.failure(code: 1, "The selected optical disc is no longer available.")
         }
         self.session = session
         self.disk = disk
     }
 
     public func eject() async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            waiter = continuation
             DASessionScheduleWithRunLoop(session, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-            let context = Unmanaged.passRetained(self).toOpaque()
-            // Do not force a host volume that another application is using to unmount.
-            DADiskUnmount(disk, DADiskUnmountOptions(kDADiskUnmountOptionWhole), { disk, dissenter, context in
-                MainActor.assumeIsolated {
-                    guard let context else { return }
-                    let operation = Unmanaged<HostDiscEject>.fromOpaque(context).takeUnretainedValue()
-                    if let dissenter {
-                        operation.finish(dissenter, context: context)
-                    } else {
-                        DADiskEject(disk, DADiskEjectOptions(kDADiskEjectOptionDefault), { _, dissenter, context in
-                            MainActor.assumeIsolated {
-                                guard let context else { return }
-                                Unmanaged<HostDiscEject>.fromOpaque(context).takeUnretainedValue()
-                                    .finish(dissenter, context: context)
-                            }
-                        }, context)
-                    }
-                }
-            }, context)
+            // The retained self travels through Disk Arbitration and is balanced in `settle`.
+            let token = Unmanaged.passRetained(self).toOpaque()
+            DADiskUnmount(disk, DADiskUnmountOptions(kDADiskUnmountOptionWhole), { _, dissenter, token in
+                let me = Unmanaged<HostDiscEject>.fromOpaque(token!).takeUnretainedValue()
+                MainActor.assumeIsolated { me.unmounted(refusal: dissenter, token: token!) }
+            }, token)
         }
     }
 
-    private func finish(_ dissenter: DADissenter?, context: UnsafeMutableRawPointer) {
+    private func unmounted(refusal: DADissenter?, token: UnsafeMutableRawPointer) {
+        if let refusal { return settle(refusal) }
+        DADiskEject(disk, DADiskEjectOptions(kDADiskEjectOptionDefault), { _, dissenter, token in
+            let me = Unmanaged<HostDiscEject>.fromOpaque(token!).takeUnretainedValue()
+            MainActor.assumeIsolated { me.settle(dissenter) }
+        }, token)
+    }
+
+    private func settle(_ dissenter: DADissenter?) {
         DASessionUnscheduleFromRunLoop(session, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        let continuation = continuation
-        self.continuation = nil
+        let continuation = waiter
+        waiter = nil
         if let dissenter {
-            let reason = DADissenterGetStatusString(dissenter) as String? ?? "The drive refused to eject (it may be in use)."
-            continuation?.resume(throwing: NSError(domain: "EmulatorMediaHost.CDEject", code: Int(DADissenterGetStatus(dissenter)),
-                                                   userInfo: [NSLocalizedDescriptionKey: reason]))
+            let reason = DADissenterGetStatusString(dissenter) as String?
+                ?? "The drive refused to eject (it may be in use)."
+            continuation?.resume(throwing: Self.failure(code: Int(DADissenterGetStatus(dissenter)), reason))
         } else {
             continuation?.resume()
         }
-        Unmanaged<HostDiscEject>.fromOpaque(context).release()
+        Unmanaged.passUnretained(self).release()
+    }
+
+    private static func failure(code: Int, _ text: String) -> NSError {
+        NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: text])
     }
 }
