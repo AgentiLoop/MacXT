@@ -1,29 +1,126 @@
-// Clean-room NeXT system bus: ROM/RAM/video maps, NBIC, NeXTdimension slot, device dispatch
-// and device-time exactness, written from CLEANROOM_SPEC.md (3.1, 3.2) only.
+// The bus of a NeXT board, written from CLEANROOM_SPEC.md (3.1 and 3.2): what answers at
+// each address (ROM, main memory, video memory, the memory-write-function aliases, the
+// NextBus interface chip, a NeXTdimension board in slot 2, the board's own devices) and
+// the rule that keeps device time exact while the CPU runs ahead in batches.
 
 import EmulatorAudio
 import EmulatorMedia
-import MB8795Ethernet
-import NeXTdimension
-import class NeXTdimension.Dimension
-import SCSITargetKit
 import Foundation
 import M68K
+import MB8795Ethernet
+import NeXTdimension
+import SCSITargetKit
 
-/// Physical memory. The non-turbo monochrome boards have four 16 MiB RAM banks, 256 KiB
-/// of two-bit video memory at $0B000000 and the memory-write-function aliases. The color
-/// station has four 8 MiB banks and 2 MiB of 16-bit video memory at $2C000000, repeating
-/// through $2CFFFFFF, with no aliases, NBIC or NextBus: every other address outside its
-/// device bank is a bus error. Turbo boards have four 32 MiB banks and their video memory
-/// repeating from $0C000000 through $0CFFFFFF, no aliases and no NBIC.
 struct NeXTBus: M68KBus {
+    // MARK: - Fixed facts of the memory map
+
     static let ramBase: UInt32 = 0x0400_0000
     static let videoBase: UInt32 = 0x0B00_0000
     static let videoWidth = 1120
     static let videoHeight = 832
+    /// Bytes in a row of monochrome video memory.
     static let videoStride = 288
-    /// Pixels in one row of non-turbo color video memory; the first 1120 are shown.
+    /// Pixels in a row of video memory, of which `videoWidth` are shown.
     static let colorVideoStride = 1152
+
+    /// The CPU core is untimed: an instruction is worth this many board clocks at 1×.
+    static let clocksPerInstruction = 4
+    static let clocksPerMicrosecond = 25
+
+    /// Thrown by a device access made while the CPU is ahead of device time; the machine
+    /// then runs that instruction again, alone.
+    struct DeviceTimeStale: Error {}
+
+    // MARK: - Pieces of the map
+
+    /// A run of addresses backed by a byte array.
+    private struct Span {
+        let first: UInt32
+        let bytes: UInt32
+
+        /// Where an access `width` bytes wide lies, when all of it is inside.
+        @inline(__always) func index(of address: UInt32, width: UInt32) -> Int? {
+            let offset = address &- first
+            return offset < bytes && bytes - offset >= width ? Int(offset) : nil
+        }
+
+        @inline(__always) func holds(_ address: UInt32) -> Bool { address &- first < bytes }
+    }
+
+    /// Big-endian words and longs inside a byte array. The caller has checked the bounds.
+    private enum Cells {
+        @inline(__always) static func word(in bytes: [UInt8], at index: Int) -> UInt16 {
+            bytes.withUnsafeBytes { UInt16(bigEndian: $0.loadUnaligned(fromByteOffset: index, as: UInt16.self)) }
+        }
+
+        @inline(__always) static func long(in bytes: [UInt8], at index: Int) -> UInt32 {
+            bytes.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: index, as: UInt32.self)) }
+        }
+
+        @inline(__always) static func put(_ value: UInt16, in bytes: inout [UInt8], at index: Int) {
+            bytes.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt16.self) }
+        }
+
+        @inline(__always) static func put(_ value: UInt32, in bytes: inout [UInt8], at index: Int) {
+            bytes.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt32.self) }
+        }
+    }
+
+    /// The NextBus interface chip of the CPU board: a control long and an ID long in board
+    /// space, and the slot registers at the top of slot 0.
+    private struct InterfaceChip {
+        static let boardSpace = Span(first: 0x0202_0000, bytes: 0x1_0000)
+
+        var control: UInt32 = 0
+        var identity: UInt32 = 0
+        var interruptMask: UInt8 = 0
+
+        /// Byte `lane` (0 = most significant) of a long.
+        private static func lane(_ lane: UInt32, of long: UInt32) -> UInt8 {
+            UInt8(truncatingIfNeeded: long >> ((3 - lane) * 8))
+        }
+
+        private static func setLane(_ lane: UInt32, of long: inout UInt32, to value: UInt8) {
+            let shift = (3 - lane) * 8
+            long = long & ~(0xFF << shift) | UInt32(value) << shift
+        }
+
+        /// A byte of board space; nil where nothing answers.
+        func boardByte(_ offset: UInt32) -> UInt8? {
+            offset < 4 ? Self.lane(offset, of: control) : nil
+        }
+
+        /// Answers whether anything took the byte.
+        mutating func setBoardByte(_ value: UInt8, _ offset: UInt32) -> Bool {
+            switch offset {
+            case 0..<4: Self.setLane(offset, of: &control, to: value)
+            case 4..<8: Self.setLane(offset - 4, of: &identity, to: value)
+            default: return false
+            }
+            return true
+        }
+
+        /// A slot register: the interrupt status always reads clear.
+        func slotByte(_ register: Int) -> UInt8 {
+            switch register {
+            case 12: interruptMask
+            case 16, 20, 24, 28: Self.lane(UInt32(register - 16) / 4, of: identity)
+            default: 0
+            }
+        }
+
+        mutating func setSlotByte(_ value: UInt8, _ register: Int) -> Bool {
+            switch register {
+            case 12: interruptMask = value
+            case 13, 14, 15: break
+            default: return false
+            }
+            return true
+        }
+    }
+
+    // MARK: - State
+
     let rom: [UInt8]
     let color: Bool
     let turbo: Bool
@@ -31,440 +128,396 @@ struct NeXTBus: M68KBus {
     let screen: ScreenSize
     var ram: [UInt8]
     var video: [UInt8]
-    private let ramEnd: UInt32
-    private let videoRange: Range<UInt32>
-    private let videoMask: UInt32
-    private let hasWriteFunctions: Bool
-    private var board: BoardRegisters
-    // Every machine except the 68030 NeXT Computer maps the 128 KiB device bank again at
-    // $02100000 (the BMAP boards).
-    private let mirrorsDeviceSpace: Bool
-    // NBIC at $02020000–$0202FFFF, mapped on every non-Station machine. No documented
-    // reset value for it is held by this project, so these registers start at zero.
-    private var nbicControl: UInt32 = 0
-    private var nbicID: UInt32 = 0
-    // CPU-board slot registers. The interrupt status always reads
-    // clear.
-    private var nbicInterruptMask: UInt8 = 0
-    /// The NeXTdimension board in slot 2, if one is installed: slot space $F2000000 and
-    /// board space $20000000.
-    var dimension: Dimension?
-    /// True while the board's i860 idles: it then stays so until its interrupt pin
-    /// changes or the host writes to the board, which is why such a write ends the
-    /// host's batch of instructions (`needsAttention`). Kept by `NeXTMachine`.
-    // True while the board's i860 sits in its idle loop. The first host write to the
-    // board's memory ends the batch so that the board is brought up to date and sees it;
-    // the writes that follow do not, since the board is no longer idle as far as this
-    // batch is concerned. Without that, a window server filling the board's memory
-    // single-stepped the host, one instruction at a time, for every pixel it wrote.
+
+    /// The board in slot 2, if the machine has one.
+    var dimension: NeXTdimension.Dimension?
+    /// Set by the machine while the i860 idles: the first host write to the board then ends
+    /// the CPU's batch, so the board wakes on time.
     var dimensionIdle = false
 
-    var interruptLevel: Int { board.interruptLevel }
-
-    // The two questions the machine asks before every batch of instructions, as
-    // mutating methods: asked of a class's stored structure, a mutating method works
-    // on it in place, where a getter that is not inlined is handed a copy of all of it.
-    mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
-    mutating func quietInstructionCount() -> Int { quietInstructions }
-
-    /// Brings the slots' interrupt request to the host up to date with the board.
-    mutating func syncSlotInterrupt() {
-        if let interrupt = dimension?.board.hostInterrupt { board.remoteInterrupt = interrupt }
-    }
-
-    /// The board's own address for a host address in its slot or board space.
-    @inline(__always) private func dimensionAddress(_ address: UInt32) -> UInt32? {
-        guard dimension != nil else { return nil }
-        if address >> 28 == 2 { return address | 0xF000_0000 }
-        if address >> 24 == 0xF2 { return address | 0x0F00_0000 }
-        return nil
-    }
-
-    /// The last 24 bytes of slot space are the board's NBIC registers; a host access to
-    /// anything but the board's memory may change what it requests of either processor.
-    @inline(__always) private mutating func dimensionRegister(_ address: UInt32) -> Bool {
-        if address >= 0xFF00_0000 { needsAttention = true }
-        return address >= 0xFFFF_FFE8
-    }
-
-
-    private mutating func dimensionReadByte(_ address: UInt32, host: UInt32) throws -> UInt8 {
-        guard dimensionRegister(address) else {
-            guard let value = dimension?.board.readByte(at: address) else { throw NeXTBusError(address: host, write: false) }
-            return value
-        }
-        guard let value = dimension?.board.nbicRead(address) else { throw NeXTBusError(address: host, write: false) }
-        return value
-    }
-
-    private mutating func dimensionWriteByte(_ value: UInt8, _ address: UInt32, host: UInt32) throws {
-        if dimensionIdle { needsAttention = true; dimensionIdle = false }
-        guard dimensionRegister(address) else {
-            guard dimension?.board.writeByte(value, at: address) != nil else { throw NeXTBusError(address: host, write: true) }
-            return
-        }
-        guard dimension?.board.nbicWrite(value, address) == true else { throw NeXTBusError(address: host, write: true) }
-    }
-
-    /// Set by every access that is not to ROM, RAM or video memory: the only accesses
-    /// that can change which interrupt is pending. See `M68KBus`.
+    /// The 68040 core ends its batch after the instruction that set this.
     var needsAttention = false
-    /// False while the CPU runs a batch of instructions that the devices have not been
-    /// advanced for yet. An access to a device then throws `DeviceTimeStale` before it
-    /// has any effect; the machine brings the devices up to date and runs that
-    /// instruction again on its own, so that it meets them at the exact time.
+    /// False while the CPU runs a batch ahead of device time.
     var deviceTimeExact = true
-    struct DeviceTimeStale: Error {}
-    /// Counts the writes to RAM and video memory, and those that change video memory.
-    /// The ROM rewrites the same screen without a pause for a guest second after its video
-    /// memory test; counting those writes kept the test pattern on show all that time.
-    private(set) var memoryWrites = 0
-    private(set) var videoWrites = 0
-    // The CPU's RESET arrived during such a batch; `catchUp` applies it.
-    private var resetDeferred = false
 
-    @inline(__always) private mutating func touchDevice() throws {
-        if !deviceTimeExact { throw DeviceTimeStale() }
-        needsAttention = true
+    private(set) var memoryWrites = 0
+    /// Writes that changed video memory.
+    private(set) var videoWrites = 0
+
+    private let mainMemory: Span
+    private let lowROM = Span(first: 0, bytes: 0x2_0000)
+    private let highROM = Span(first: 0x0100_0000, bytes: 0x2_0000)
+    private let videoWindow: Span
+    private let videoMask: UInt32
+    /// Non-turbo monochrome boards combine writes through aliases of RAM and video memory.
+    private let blendsWrites: Bool
+    /// 68040 boards show the device space a second time, a megabyte up.
+    private let foldsMirror: Bool
+
+    private var board: BoardRegisters
+    private var chip = InterfaceChip()
+    private var timing: BusTiming
+    /// A RESET instruction met while device time was behind: done at the next catch-up.
+    private var resetOwed = false
+
+    // MARK: - Construction
+
+    init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
+         screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
+        let turbo = requested || machine.isTurbo
+        let color = machine.isColor
+        guard rom.count == 0x1_0000 || rom.count == 0x2_0000 else { throw MachineError.invalidROM(rom.count) }
+        guard model == .m68040 || machine == .cube && !turbo else { throw MachineError.needs68040 }
+
+        var targets = scsiTargets
+        if let dimensionROM {
+            guard !color, model == .m68040 else { throw MachineError.needsCube }
+            let slotBoard = NeXTdimension.Dimension(rom: dimensionROM, screen: dimensionScreen)
+            slotBoard.instructionsPerMicrosecond *= speed.rawValue
+            dimension = slotBoard
+            if dimensionScreen != .standard {
+                // The Window Server's driver learns the board's screen as it comes off the disk.
+                for id in targets.keys {
+                    targets[id]?.transformRead = { DimensionBoard.describingScreen(dimensionScreen, inDriver: &$0) }
+                }
+            }
+        }
+
+        let megabyte = 1 << 20
+        let image = [UInt8](rom) + [UInt8](repeating: 0, count: 0x2_0000 - rom.count)
+        ram = [UInt8](repeating: 0, count: (turbo ? 128 : color ? 32 : 64) * megabyte)
+        if screen == .standard {
+            self.rom = image
+            video = [UInt8](repeating: 0, count: color ? 2 * megabyte : megabyte / 4)
+        } else {
+            guard model == .m68040 else { throw MachineError.screenUnsupported }
+            self.rom = try Self.describingScreen(screen, rom: image, turbo: turbo, color: color)
+            video = [UInt8](repeating: 0, count: Self.videoMemoryBytes(screen, color: color, turbo: turbo))
+        }
+
+        self.color = color
+        self.turbo = turbo
+        self.speed = speed
+        self.screen = screen
+        mainMemory = Span(first: Self.ramBase, bytes: UInt32(ram.count))
+        videoMask = UInt32(video.count - 1)
+        if turbo {
+            videoWindow = Span(first: 0x0C00_0000, bytes: 0x0100_0000)
+        } else if color {
+            videoWindow = Span(first: 0x2C00_0000, bytes: 0x0100_0000)
+        } else {
+            videoWindow = Span(first: Self.videoBase, bytes: UInt32(video.count))
+        }
+        blendsWrites = !turbo && !color
+        foldsMirror = model == .m68040
+        timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
+        board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
+                               scsiTargets: targets, floppyDrive: floppyDrive)
     }
 
-    // Device time is counted in board CPU clocks (25 MHz, or 33 MHz on Turbo).
-    // The CPU core is untimed, so
-    // every instruction counts as 4 clocks. The figure comes from the Rev 2.5 v66 ROM:
-    // its delay(n) at $010024CC spins (n − 3) × 6.25 DBF iterations, and its event-counter
-    // test ($01003C7E) requires delay(1000) to last 899–1100 µs. That puts a DBF at
-    // 3.6–4.4 clocks. It is an assumption for all instructions, not a measured average.
-    static let clock = M68KClock.mhz25
-    static let clocksPerInstruction = 4
-    static let clocksPerMicrosecond = Int(clock.hertz / 1_000_000)
-    var baseCPUFrequencyMHz: Int { turbo ? 33 : 25 }
+    // MARK: - Time
+
+    var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }
     var cpuFrequencyMHz: Int { baseCPUFrequencyMHz * speed.rawValue }
     var instructionsPerSecond: Int { cpuFrequencyMHz * 1_000_000 / Self.clocksPerInstruction }
+
+    /// Instructions that take at least `microseconds` of device time, rounded up.
+    static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal, turbo: Bool = false) -> Int {
+        let cost = speed.deviceClocksPerInstruction
+        return (microseconds * (turbo ? 33 : 25) + cost - 1) / cost
+    }
 
     func instructions(forMicroseconds microseconds: Int) -> Int {
         Self.instructions(forMicroseconds: microseconds, speed: speed, turbo: turbo)
     }
 
-    private var timing: BusTiming
+    /// Device time for one instruction.
+    mutating func tick() throws { try timing.tick(board: &board, ram: &ram) }
 
-    /// The instructions that span `microseconds` of device time, rounded up.
-    static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal, turbo: Bool = false) -> Int {
-        let clocks = speed.deviceClocksPerInstruction
-        return (microseconds * (turbo ? 33 : 25) + clocks - 1) / clocks
+    /// Instructions that may pass before a device needs more than its clock moved on.
+    var quietInstructions: Int { timing.quietInstructions(board: board) }
+    mutating func quietInstructionCount() -> Int { timing.quietInstructions(board: board) }
+
+    mutating func advance(instructions count: Int) throws {
+        try timing.advance(instructions: count, board: &board, ram: &ram)
     }
 
-    mutating func tick() throws { try timing.tick(board: &board, ram: &ram) }
-    var quietInstructions: Int { timing.quietInstructions(board: board) }
-    mutating func advance(instructions count: Int) throws { try timing.advance(instructions: count, board: &board, ram: &ram) }
-
-    /// Advances device time for a batch of `count` instructions the CPU has run. A RESET
-    /// instruction ends a batch: the devices are reset at its place, before its own tick.
+    /// Brings device time up to a batch the CPU has run. A RESET in the batch was its last
+    /// instruction: the devices are reset before that instruction's own time passes.
     mutating func catchUp(instructions count: Int) throws {
-        guard resetDeferred else { return try advance(instructions: count) }
-        resetDeferred = false
+        guard resetOwed else { return try advance(instructions: count) }
         try advance(instructions: count - 1)
+        resetOwed = false
         resetDevices()
         try advance(instructions: 1)
     }
 
-    /// `scsiTargets` maps SCSI IDs 0–6 to attached devices. `turbo` makes the machine its
-    /// turbo counterpart: a NeXTcube Turbo or a NeXTstation Turbo Color.
-    /// `dimensionROM` installs a NeXTdimension board with that EEPROM image in slot 2.
-    /// `floppyDrive` connects a floppy disk drive (68040 boards only).
-    init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
-         screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
-        let turbo = requested || machine.isTurbo
-        self.speed = speed
-        timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
-        guard rom.count == 64 * 1024 || rom.count == 128 * 1024 else { throw MachineError.invalidROM(rom.count) }
-        guard (machine == .cube && !turbo) || model == .m68040 else { throw MachineError.needs68040 }
-        var scsiTargets = scsiTargets
-        if let dimensionROM {
-            guard !machine.isColor, model == .m68040 else { throw MachineError.needsCube }
-            dimension = Dimension(rom: dimensionROM, screen: dimensionScreen)
-            // Scale the board's processor and its RAM/VRAM work, not its retrace clock.
-            dimension?.instructionsPerMicrosecond *= speed.rawValue
-            // The host's driver for the board is read from a disk.
-            if dimensionScreen != .standard {
-                for id in scsiTargets.keys {
-                    scsiTargets[id]?.transformRead = { data in
-                        DimensionBoard.describingScreen(dimensionScreen, inDriver: &data)
-                    }
-                }
-            }
+    mutating func resetDevices() {
+        guard deviceTimeExact else {
+            resetOwed = true
+            needsAttention = true
+            return
         }
-        // A 64 KiB image occupies the lower half of the allocated ROM aperture.
-        let image = Array(rom) + [UInt8](repeating: 0, count: 128 * 1024 - rom.count)
-        color = machine.isColor
-        self.turbo = turbo
-        self.screen = screen
-        ram = [UInt8](repeating: 0, count: (turbo ? 128 : color ? 32 : 64) * 1024 * 1024)
-        // What is changed for another screen was read from the 68040 boards' ROMs.
-        guard screen == .standard || model == .m68040 else { throw MachineError.screenUnsupported }
-        if screen == .standard {
-            self.rom = image
-            video = [UInt8](repeating: 0, count: color ? 2 * 1024 * 1024 : 256 * 1024)
-        } else {
-            self.rom = try Self.describingScreen(screen, rom: image, turbo: turbo, color: color)
-            video = [UInt8](repeating: 0, count: Self.videoMemoryBytes(screen, color: color, turbo: turbo))
-        }
-        ramEnd = Self.ramBase + UInt32(ram.count)
-        videoMask = UInt32(video.count - 1)
-        videoRange = turbo ? 0x0C00_0000..<0x0D00_0000
-            : color ? 0x2C00_0000..<0x2D00_0000 : Self.videoBase..<Self.videoBase + UInt32(video.count)
-        hasWriteFunctions = !color && !turbo
-        board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
-                               scsiTargets: scsiTargets, floppyDrive: floppyDrive)
-        mirrorsDeviceSpace = model == .m68040
+        board.reset()
+        chip = InterfaceChip()
     }
 
-    private func undecodedDeviceWindow(_ address: UInt32) -> Bool {
-        BusMemory.undecodedDeviceWindow(address, mirrorsDeviceSpace: mirrorsDeviceSpace)
+    /// Any access to something other than ROM, RAM and video memory begins here.
+    @inline(__always) private mutating func enterDeviceSpace() throws {
+        guard deviceTimeExact else { throw DeviceTimeStale() }
+        needsAttention = true
     }
 
-    private func deviceAddress(_ address: UInt32) -> UInt32 {
-        BusMemory.deviceAddress(address, mirrorsDeviceSpace: mirrorsDeviceSpace)
+    // MARK: - Interrupts
+
+    var interruptLevel: Int { board.interruptLevel }
+    mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
+
+    /// The slot's interrupt line follows the NeXTdimension board's request.
+    mutating func syncSlotInterrupt() {
+        guard let request = dimension?.board.hostInterrupt else { return }
+        board.remoteInterrupt = request
     }
 
-    /// A host key press or release; see `KMS.key`.
+    // MARK: - The host's side of the devices
+
     mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) throws {
         try board.key(keycode, modifiers: modifiers, down: down)
     }
 
-    /// Host mouse movement and button state; see `KMS.mouse`.
     mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
         board.mouse(dx: dx, dy: dy, left: left, right: right)
     }
 
-    /// True while the guest has not yet read the last keyboard or mouse record.
     var keyboardMouseRecordPending: Bool { board.keyboardMouseRecordPending }
 
-    /// The device at a SCSI ID. Reading it tells whether a drive holds a disc; inserting
-    /// or ejecting one is done on a copy that is then stored back.
     subscript(scsiTarget id: Int) -> SCSITarget? {
         get { board[scsiTarget: id] }
         set { board[scsiTarget: id] = newValue }
     }
 
-    /// The network on the Ethernet connector: twisted pair on the 68040 boards, thin wire
-    /// on the 68030 board. Nil leaves the connector empty.
     var network: (any NetworkAttachment)? {
         get { board.network }
         set { board.network = newValue }
     }
 
-    /// The Ethernet link's speed in megabits a second (`Ethernet.speeds`); 10 unless set.
+    /// Megabits a second.
     var networkSpeed: Int {
         get { board.networkSpeed }
         set { board.networkSpeed = newValue }
     }
 
-    /// Whether the floppy drive holds a disk; nil without a drive.
     var floppyHasMedia: Bool? { board.floppyHasMedia }
 
-    /// Puts a disk in the floppy drive, or with nil takes it out.
     mutating func insertFloppy(_ media: Media?) throws { try board.insertFloppy(media) }
 
-    /// The clock chip's time; see `BoardRegisters.clockSeconds`.
+    /// The real-time clock, in seconds since 1970.
     var clockSeconds: Int {
         get { board.clockSeconds }
         set { board.clockSeconds = newValue }
     }
 
-    /// Receives the sound the guest plays; nil discards it.
     var soundSink: SoundBuffer? {
         get { board.soundSink }
         set { board.soundSink = newValue }
     }
 
-    /// True while the guest's sound output is running.
     var soundOutputActive: Bool { board.soundOutputActive }
 
-    /// The ATC frame count compatibility filter (not hardware): see `ATCFrameCounts`.
     var atcFrameCountsEnabled: Bool {
         get { board.atcFrameCounts.enabled }
         set { board.atcFrameCounts.enabled = newValue }
     }
 
-    mutating func resetDevices() {
-        if !deviceTimeExact {
-            resetDeferred = true
-            needsAttention = true
-            return
-        }
-        board.reset()
-        nbicControl = 0
-        nbicID = 0
-        nbicInterruptMask = 0
+    // MARK: - Picture
+
+    /// Pixels from one row of video memory to the next.
+    var rowPixels: Int { screen == .standard && !turbo ? Self.colorVideoStride : screen.width }
+
+    func rgbaFrame() -> [UInt8] { Self.rgba(video: video, color: color, turbo: turbo, screen: screen) }
+
+    static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
+                     screen: ScreenSize = .standard) -> [UInt8] {
+        BusMemory.rgba(video: video, color: color, turbo: turbo, screen: screen)
     }
 
-    private func nextBusRegister(at address: UInt32) -> Int?? { BusMemory.nextBusRegister(at: address) }
+    // MARK: - Address decode
 
-    private func writeFunction(at address: UInt32) -> (target: UInt32, function: UInt32)? {
-        BusMemory.writeFunction(at: address, videoCount: video.count, videoMask: videoMask)
+    @inline(__always) private func romIndex(_ address: UInt32, width: UInt32) -> Int? {
+        lowROM.index(of: address, width: width) ?? highROM.index(of: address, width: width)
     }
 
-    private func combinedByte(old: UInt8, new: UInt8, function: UInt32) -> UInt8 {
-        BusMemory.combinedByte(old: old, new: new, function: function)
+    /// An access `width` bytes wide that lies wholly inside video memory.
+    @inline(__always) private func videoIndex(_ address: UInt32, width: Int) -> Int? {
+        guard videoWindow.holds(address) else { return nil }
+        let index = Int(address & videoMask)
+        return index + width <= video.count ? index : nil
     }
 
-    private func absent(_ device: UInt32) -> Bool { BusMemory.absent(device, color: color, turbo: turbo) }
+    @inline(__always) private func blend(at address: UInt32) -> (target: UInt32, function: UInt32)? {
+        guard blendsWrites else { return nil }
+        return BusMemory.writeFunction(at: address, videoCount: video.count, videoMask: videoMask)
+    }
+
+    /// The NeXTdimension board's own address for a host address in its board or slot space.
+    @inline(__always) private func slotAddress(_ address: UInt32) -> UInt32? {
+        guard dimension != nil else { return nil }
+        if address >> 28 == 0x2 { return address | 0xF000_0000 }
+        if address >> 24 == 0xF2 { return address | 0x0F00_0000 }
+        return nil
+    }
+
+    /// Notes an access to the board's registers and answers whether it is to the slot's
+    /// own interface chip, which is only a byte wide.
+    @inline(__always) private mutating func isSlotChip(_ slot: UInt32) -> Bool {
+        if slot >= 0xFF00_0000 { needsAttention = true }
+        return slot >= 0xFFFF_FFE8
+    }
+
+    /// A host write is about to reach the board: an idling i860 must hear of it.
+    @inline(__always) private mutating func wakeSlotBoard() {
+        guard dimensionIdle else { return }
+        needsAttention = true
+        dimensionIdle = false
+    }
+
+    // MARK: - Reads
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
-        if address < 0x0002_0000 { return rom[Int(address)] }
-        if (0x0100_0000..<0x0102_0000).contains(address) { return rom[Int(address - 0x0100_0000)] }
-        if (Self.ramBase..<ramEnd).contains(address) { return ram[Int(address - Self.ramBase)] }
-        if videoRange.contains(address) { return video[Int(address & videoMask)] }
-        if hasWriteFunctions, let alias = writeFunction(at: address) { return alias.function == 0 ? 0xFF : 0 }
-        if let slot = dimensionAddress(address) { return try dimensionReadByte(slot, host: address) }
-        try touchDevice()
-        let device = deviceAddress(address)
-        if let value = board.readDMAByte(at: device) { return value }
+        if let index = mainMemory.index(of: address, width: 1) { return ram[index] }
+        if let index = romIndex(address, width: 1) { return rom[index] }
+        if videoWindow.holds(address) { return video[Int(address & videoMask)] }
+        if let alias = blend(at: address) { return alias.function == 0 ? 0xFF : 0 }
+        if let slot = slotAddress(address) {
+            let answer = isSlotChip(slot) ? dimension?.board.nbicRead(slot) : dimension?.board.readByte(at: slot)
+            guard let answer else { throw NeXTBusError(address: address, write: false) }
+            return answer
+        }
+        return try deviceByte(at: address)
+    }
+
+    private mutating func deviceByte(at address: UInt32) throws -> UInt8 {
+        try enterDeviceSpace()
+        let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
+        if let status = board.readDMAByte(at: device) { return status }
         if board.contains(device) { return try board.readByte(at: device) }
-        if absent(device) { throw NeXTBusError(address: address, write: false) }
-        if (0x0202_0000..<0x0202_0004).contains(address) {
-            return UInt8(truncatingIfNeeded: nbicControl >> ((3 - (address & 3)) * 8))
+
+        let nobody = NeXTBusError(address: address, write: false)
+        if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
+        if InterfaceChip.boardSpace.holds(device) {
+            guard let byte = chip.boardByte(device & 0xFFFF) else { throw nobody }
+            return byte
         }
-        if (0x0202_0004..<0x0203_0000).contains(address) { throw NeXTBusError(address: address, write: false) }
-        if let slot = nextBusRegister(at: address) {
-            switch slot {
-            case 8?: return 0 // interrupt status
-            case 12?: return nbicInterruptMask
-            case let index? where index >= 16 && index & 3 == 0:
-                return UInt8(truncatingIfNeeded: nbicID >> ((3 - UInt32(index - 16) / 4) * 8))
-            case _?: return 0
-            case nil: throw NeXTBusError(address: address, write: false)
-            }
+        if let slotSpace = BusMemory.nextBusRegister(at: device) {
+            guard let register = slotSpace else { throw nobody }
+            return chip.slotByte(register)
         }
-        if undecodedDeviceWindow(address) { return 0 }
+        if BusMemory.undecodedDeviceWindow(device, mirrorsDeviceSpace: foldsMirror) { return 0 }
         throw MachineError.unmapped(address, write: false)
     }
 
-    /// Offset into the ROM of an access of `size` bytes lying wholly in either ROM window.
-    @inline(__always) private func romOffset(_ address: UInt32, size: UInt32) -> Int? {
-        if address <= 0x0002_0000 - size { return Int(address) }
-        let high = address &- 0x0100_0000
-        return high <= 0x0002_0000 - size ? Int(high) : nil
-    }
-
-    // Words and longs that lie wholly in RAM, ROM or video memory, which most do, are read
-    // and written in one step; the others go byte by byte through the full decoding.
     mutating func readWord(at address: UInt32) throws -> UInt16 {
-        let offset = Int(address &- Self.ramBase)
-        if offset < ram.count - 1 { return UInt16(ram[offset]) << 8 | UInt16(ram[offset + 1]) }
-        if let at = romOffset(address, size: 2) { return UInt16(rom[at]) << 8 | UInt16(rom[at + 1]) }
-        if videoRange.contains(address) {
-            let offset = Int(address & videoMask)
-            if offset < video.count - 1 { return UInt16(video[offset]) << 8 | UInt16(video[offset + 1]) }
+        if let index = mainMemory.index(of: address, width: 2) { return Cells.word(in: ram, at: index) }
+        if let index = romIndex(address, width: 2) { return Cells.word(in: rom, at: index) }
+        if let index = videoIndex(address, width: 2) { return Cells.word(in: video, at: index) }
+        if let slot = slotAddress(address), !isSlotChip(slot) {
+            guard let answer = dimension?.board.readWord(at: slot) else { throw NeXTBusError(address: address, write: false) }
+            return answer
         }
-        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
-            guard let value = dimension?.board.readWord(at: slot) else { throw NeXTBusError(address: address, write: false) }
-            return value
-        }
-        return try UInt16(readByte(at: address)) << 8 | UInt16(readByte(at: address &+ 1))
+        let high = try readByte(at: address)
+        return UInt16(high) << 8 | UInt16(try readByte(at: address &+ 1))
     }
 
     mutating func readLong(at address: UInt32) throws -> UInt32 {
-        let offset = Int(address &- Self.ramBase)
-        if offset < ram.count - 3 {
-            return UInt32(ram[offset]) << 24 | UInt32(ram[offset + 1]) << 16
-                | UInt32(ram[offset + 2]) << 8 | UInt32(ram[offset + 3])
+        if let index = mainMemory.index(of: address, width: 4) { return Cells.long(in: ram, at: index) }
+        if let index = romIndex(address, width: 4) { return Cells.long(in: rom, at: index) }
+        if let index = videoIndex(address, width: 4) { return Cells.long(in: video, at: index) }
+        if let slot = slotAddress(address), !isSlotChip(slot) {
+            guard let answer = dimension?.board.readLong(at: slot) else { throw NeXTBusError(address: address, write: false) }
+            return answer
         }
-        if let at = romOffset(address, size: 4) {
-            return UInt32(rom[at]) << 24 | UInt32(rom[at + 1]) << 16 | UInt32(rom[at + 2]) << 8 | UInt32(rom[at + 3])
+        let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
+        if let register = board.readDMALong(at: device) {
+            try enterDeviceSpace()
+            return register
         }
-        if videoRange.contains(address) {
-            let offset = Int(address & videoMask)
-            if offset < video.count - 3 {
-                return UInt32(video[offset]) << 24 | UInt32(video[offset + 1]) << 16
-                    | UInt32(video[offset + 2]) << 8 | UInt32(video[offset + 3])
-            }
-        }
-        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
-            guard let value = dimension?.board.readLong(at: slot) else { throw NeXTBusError(address: address, write: false) }
-            return value
-        }
-        // DMA controller registers support only aligned long accesses.
-        if let value = board.readDMALong(at: deviceAddress(address)) {
-            try touchDevice()
-            return value
-        }
-        return try UInt32(readWord(at: address)) << 16 | UInt32(readWord(at: address &+ 2))
+        let high = try readWord(at: address)
+        return UInt32(high) << 16 | UInt32(try readWord(at: address &+ 2))
     }
 
+    // MARK: - Writes
+
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
-        if address < 0x0002_0000 || (0x0100_0000..<0x0102_0000).contains(address) {
-            throw MachineError.readOnly(address)
-        }
-        if (Self.ramBase..<ramEnd).contains(address) {
-            ram[Int(address - Self.ramBase)] = value
+        if let index = mainMemory.index(of: address, width: 1) {
+            ram[index] = value
             memoryWrites &+= 1
             return
         }
-        if videoRange.contains(address) {
-            let offset = Int(address & videoMask)
-            if video[offset] != value { video[offset] = value; videoWrites &+= 1 }
-            memoryWrites &+= 1
-            return
-        }
-        if hasWriteFunctions, let alias = writeFunction(at: address) {
-            let old = try readByte(at: alias.target)
-            try writeByte(combinedByte(old: old, new: value, function: alias.function), at: alias.target)
-            return
-        }
-        if let slot = dimensionAddress(address) {
-            try dimensionWriteByte(value, slot, host: address)
-            memoryWrites &+= 1
-            return
-        }
-        try touchDevice()
-        let device = deviceAddress(address)
-        if try board.writeDMAByte(value, at: device) { return }
-        if board.contains(device) { try board.writeByte(value, at: device); return }
-        if absent(device) { throw NeXTBusError(address: address, write: true) }
-        if (0x0202_0000..<0x0202_0008).contains(address) {
-            let shift = (3 - (address & 3)) * 8
-            let merged = { (old: UInt32) in old & ~(0xFF << shift) | UInt32(value) << shift }
-            if address < 0x0202_0004 { nbicControl = merged(nbicControl) } else { nbicID = merged(nbicID) }
-            return
-        }
-        if (0x0202_0008..<0x0203_0000).contains(address) { throw NeXTBusError(address: address, write: true) }
-        if let slot = nextBusRegister(at: address) {
-            switch slot {
-            case 12?: nbicInterruptMask = value
-            case 13?, 14?, 15?: break
-            default: throw NeXTBusError(address: address, write: true)
+        if romIndex(address, width: 1) != nil { throw MachineError.readOnly(address) }
+        if videoWindow.holds(address) {
+            let index = Int(address & videoMask)
+            if video[index] != value {
+                video[index] = value
+                videoWrites &+= 1
             }
+            memoryWrites &+= 1
             return
         }
-        if undecodedDeviceWindow(address) { return }
+        if let alias = blend(at: address) {
+            let lying = try readByte(at: alias.target)
+            try writeByte(BusMemory.combinedByte(old: lying, new: value, function: alias.function), at: alias.target)
+            return
+        }
+        if let slot = slotAddress(address) {
+            wakeSlotBoard()
+            if isSlotChip(slot) {
+                guard dimension?.board.nbicWrite(value, slot) == true else { throw NeXTBusError(address: address, write: true) }
+            } else {
+                guard dimension?.board.writeByte(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
+            }
+            memoryWrites &+= 1
+            return
+        }
+        try setDeviceByte(value, at: address)
+    }
+
+    private mutating func setDeviceByte(_ value: UInt8, at address: UInt32) throws {
+        try enterDeviceSpace()
+        let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
+        if try board.writeDMAByte(value, at: device) { return }
+        if board.contains(device) { return try board.writeByte(value, at: device) }
+
+        let nobody = NeXTBusError(address: address, write: true)
+        if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
+        if InterfaceChip.boardSpace.holds(device) {
+            guard chip.setBoardByte(value, device & 0xFFFF) else { throw nobody }
+            return
+        }
+        if let slotSpace = BusMemory.nextBusRegister(at: device) {
+            guard let register = slotSpace, chip.setSlotByte(value, register) else { throw nobody }
+            return
+        }
+        if BusMemory.undecodedDeviceWindow(device, mirrorsDeviceSpace: foldsMirror) { return }
         throw MachineError.unmapped(address, write: true)
     }
 
     mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
-        let offset = Int(address &- Self.ramBase)
-        if offset < ram.count - 1 {
-            ram[offset] = UInt8(truncatingIfNeeded: value >> 8)
-            ram[offset + 1] = UInt8(truncatingIfNeeded: value)
+        if let index = mainMemory.index(of: address, width: 2) {
+            Cells.put(value, in: &ram, at: index)
             memoryWrites &+= 1
             return
         }
-        if videoRange.contains(address) {
-            let offset = Int(address & videoMask)
-            if offset < video.count - 1 {
-                let high = UInt8(truncatingIfNeeded: value >> 8), low = UInt8(truncatingIfNeeded: value)
-                if video[offset] != high || video[offset + 1] != low {
-                    video[offset] = high
-                    video[offset + 1] = low
-                    videoWrites &+= 1
-                }
-                memoryWrites &+= 1
-                return
+        if let index = videoIndex(address, width: 2) {
+            if Cells.word(in: video, at: index) != value {
+                Cells.put(value, in: &video, at: index)
+                videoWrites &+= 1
             }
+            memoryWrites &+= 1
+            return
         }
-        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
-            if dimensionIdle { needsAttention = true; dimensionIdle = false }
+        if let slot = slotAddress(address), !isSlotChip(slot) {
+            wakeSlotBoard()
             guard dimension?.board.writeWord(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
             memoryWrites &+= 1
             return
@@ -474,62 +527,42 @@ struct NeXTBus: M68KBus {
     }
 
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
-        let offset = Int(address &- Self.ramBase)
-        if offset < ram.count - 3 {
-            ram[offset] = UInt8(truncatingIfNeeded: value >> 24)
-            ram[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
-            ram[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
-            ram[offset + 3] = UInt8(truncatingIfNeeded: value)
+        if let index = mainMemory.index(of: address, width: 4) {
+            Cells.put(value, in: &ram, at: index)
             memoryWrites &+= 1
             return
         }
-        if videoRange.contains(address) {
-            let offset = Int(address & videoMask)
-            if offset < video.count - 3 {
-                let b0 = UInt8(truncatingIfNeeded: value >> 24), b1 = UInt8(truncatingIfNeeded: value >> 16)
-                let b2 = UInt8(truncatingIfNeeded: value >> 8), b3 = UInt8(truncatingIfNeeded: value)
-                if video[offset] != b0 || video[offset + 1] != b1 || video[offset + 2] != b2 || video[offset + 3] != b3 {
-                    video[offset] = b0
-                    video[offset + 1] = b1
-                    video[offset + 2] = b2
-                    video[offset + 3] = b3
-                    videoWrites &+= 1
-                }
-                memoryWrites &+= 1
-                return
+        if let index = videoIndex(address, width: 4) {
+            if Cells.long(in: video, at: index) != value {
+                Cells.put(value, in: &video, at: index)
+                videoWrites &+= 1
             }
+            memoryWrites &+= 1
+            return
         }
-        if let slot = dimensionAddress(address), !dimensionRegister(slot) {
-            if dimensionIdle { needsAttention = true; dimensionIdle = false }
+        if let slot = slotAddress(address), !isSlotChip(slot) {
+            wakeSlotBoard()
             guard dimension?.board.writeLong(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
             memoryWrites &+= 1
             return
         }
-        let device = deviceAddress(address)
-        // The registers written as one long are all in the device banks.
-        if (0x0200_0000..<0x0230_0000).contains(device) { try touchDevice() }
-        if try board.writeDMALong(value, at: device) { return }
-        if try board.writeADBLong(value, at: device) { return }
-        if (0x0200_E000..<0x0200_F000).contains(device), device & 0xF == 4 {
-            try board.writeKMSData(value) // One command per long write.
-            return
-        }
-        if (0x0200_F000..<0x0201_0000).contains(device), device & 0xF == 4 {
-            try board.writePrinterData(value)
-            return
-        }
+        if try setDeviceLong(value, at: BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)) { return }
         try writeWord(UInt16(truncatingIfNeeded: value >> 16), at: address)
         try writeWord(UInt16(truncatingIfNeeded: value), at: address &+ 2)
     }
 
-    /// Pixels in one row of video memory.
-    var rowPixels: Int { screen == .standard && !turbo ? Self.colorVideoStride : screen.width }
-
-    /// The RGBA picture of this machine's video memory.
-    func rgbaFrame() -> [UInt8] { Self.rgba(video: video, color: color, turbo: turbo, screen: screen) }
-
-    static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
-                     screen: ScreenSize = .standard) -> [UInt8] {
-        BusMemory.rgba(video: video, color: color, turbo: turbo, screen: screen)
+    /// The registers that take a long whole: DMA, the turbo ADB, and the data ports of the
+    /// keyboard/mouse/sound chip and the printer. Answers whether one of them took it.
+    private mutating func setDeviceLong(_ value: UInt32, at device: UInt32) throws -> Bool {
+        if (0x0200_0000...0x022F_FFFF).contains(device) { try enterDeviceSpace() }
+        if try board.writeDMALong(value, at: device) { return true }
+        if try board.writeADBLong(value, at: device) { return true }
+        guard device & 0xF == 4 else { return false }
+        switch device >> 12 {
+        case 0x0200E: try board.writeKMSData(value)
+        case 0x0200F: try board.writePrinterData(value)
+        default: return false
+        }
+        return true
     }
 }
