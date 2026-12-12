@@ -172,7 +172,7 @@ video-retrace interrupt, $800 video blanking.
 | $0010 | CSR1 | CSR1 := value; NBIC status bit 7 := value bit 0 (board → host interrupt) |
 | $0020 | CSR2 | store |
 | $0030 | slot ID | store |
-| $1000–$10F0, multiple of $10 | DMA register index (offset >> 4) AND $F, except $10D0 → index $B | store at that index |
+| $1000–$10F0, multiple of $10 | DMA register n = (offset >> 4) AND $F; registers 11 and 13 are one register (stored as 11) | store at that register |
 | $2000 | VRAM control | store |
 | $3000 | DRAM control | store |
 | other | 0 | ignored |
@@ -183,7 +183,7 @@ video-retrace interrupt, $800 video blanking.
 |---|---|---|
 | $300–$33C, multiple of 4 | display offset (one register) | display offset := value |
 | $340, $344, $348, $350, $354, $358, $35C | dataPath[(offset − $340) / 4] | store |
-| $360 | IIC status: if busy count ≤ 0 clear bit 31, else busy −= 1; return status | IIC status |= $80000000; busy := 10 |
+| $360 | IIC status: while busy reads remain, take one and return bit 31 set; otherwise 0 | busy reads := one per bit of an IIC byte frame (start, 8 data, acknowledge) |
 | $364 | 0 | same as $360 write |
 | other | 0 | ignored |
 

@@ -48,8 +48,11 @@ struct DataPathChip {
     var dither = [UInt8](repeating: 0, count: ditherBytes)
     var registers: [UInt32] = [0, 0, 0, 0, 0xC, 0xC, 0xD, 0xD]
     var displayOffset: UInt32 = 0
-    var iicStatus: UInt32 = 0
-    var iicPollsWhileBusy = 0
+    /// Status reads still to see the IIC bus busy with the last byte sent.
+    var iicBusyReads = 0
+    /// A byte on the IIC bus is a start, eight data bits and an acknowledge; the status
+    /// shows busy for one read per bit of that frame.
+    static let iicFrameBits = 1 + 8 + 1
 
     /// Which of `registers` an offset names; $34C is not one of them.
     private static func slot(_ offset: Int) -> Int? {
@@ -60,9 +63,9 @@ struct DataPathChip {
     mutating func read(_ offset: Int) -> UInt32 {
         if (0x300...0x33C).contains(offset) && offset & 3 == 0 { return displayOffset }
         if let slot = Self.slot(offset) { return registers[slot] }
-        guard offset == 0x360 else { return 0 }
-        if iicPollsWhileBusy > 0 { iicPollsWhileBusy -= 1 } else { iicStatus &= 0x7FFF_FFFF }
-        return iicStatus
+        guard offset == 0x360, iicBusyReads > 0 else { return 0 }
+        iicBusyReads -= 1
+        return 1 << 31
     }
 
     mutating func write(_ value: UInt32, _ offset: Int) {
@@ -71,8 +74,7 @@ struct DataPathChip {
         } else if let slot = Self.slot(offset) {
             registers[slot] = value
         } else if offset == 0x360 || offset == 0x364 {
-            iicStatus |= 0x8000_0000            // a byte goes out on the IIC bus
-            iicPollsWhileBusy = 10
+            iicBusyReads = Self.iicFrameBits     // a byte goes out on the IIC bus
         }
     }
 }
@@ -98,8 +100,10 @@ struct MemoryControllerRegisters {
         case 0x0030: return .slotID
         case 0x2000: return .vramControl
         case 0x3000: return .dramControl
-        case 0x10D0: return .dma(0xB)
-        case 0x1000...0x10F0 where offset & 0xF == 0: return .dma(offset >> 4 & 0xF)
+        case 0x1000...0x10F0 where offset & 0xF == 0:
+            // Registers 11 and 13 are one register, kept at the lower number.
+            let n = offset >> 4 & 0xF
+            return .dma(n == 13 ? 11 : n)
         default: return nil
         }
     }
