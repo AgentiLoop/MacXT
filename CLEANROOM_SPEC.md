@@ -217,7 +217,7 @@ two word writes.
 - `resetDevices()`: if device time is not exact, defer (flag + needsAttention); else board
   reset and NBIC control/ID/mask := 0. `catchUp(instructions: n)`: with a deferred reset,
   advance n − 1, reset the devices, advance 1; else advance n.
-- `tick()`, `quietInstructions`, `advance(instructions:)` delegate to `BusTiming`.
+- `tick()`, `quietInstructionCount()`, `advance(instructions:)` delegate to `BusTiming`.
 - `syncSlotInterrupt()`: board remote interrupt := NeXTdimension host interrupt (if any).
 - `dimensionIdle`: set by the machine from the i860's idle state (3.8.5).
 
@@ -256,7 +256,11 @@ Per tick (k = deviceClocksPerInstruction):
 
 quietInstructions: 0 unless SCSI quiet; due := min(Ethernet due, microsecond due +
 (board.quietMicroseconds − 1) × base MHz), and min with optical due if an ECC step is
-pending; result = max(1, ⌈(due − clocks) / k⌉) − 1.
+pending; result = max(1, ⌈(due − clocks) / k⌉) − 1. It is given the board's `outlook`
+(quietMicroseconds, optical ECC pending, SCSI quiet), never the board: a board passed by
+value, or asked through a non-mutating member from inside the bus, is copied whole (1.4 KB),
+and this runs before every batch. `outlook` and `readDMAByte` are `mutating` for that reason
+only; they change nothing.
 
 advance(n): loop: q = min(left, quiet); if q > 0: clocks += q·k; if clocks passed the
 microsecond due, crossed = (clocks − due) / base + 1, due += crossed × base,

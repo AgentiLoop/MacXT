@@ -306,7 +306,7 @@ func superChargerKeepsPeripheralSecondsAndFractionalInstructionTime(board: Machi
         for _ in 0..<count { try reference.tick() }
         for _ in 0..<count * speed.rawValue { try accelerated.tick() }
         #expect(try accelerated.readLong(at: 0x0201_A000) == reference.readLong(at: 0x0201_A000))
-        #expect(accelerated.quietInstructions / speed.rawValue == reference.quietInstructions)
+        #expect(accelerated.quietInstructionCount() / speed.rawValue == reference.quietInstructionCount())
     }
 }
 

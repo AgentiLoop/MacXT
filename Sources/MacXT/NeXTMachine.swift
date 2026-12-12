@@ -176,6 +176,9 @@ extension NeXTMachine {
     }
 
     private func handOverInput() throws {
+        // Movement that is not due yet is the usual case while the pointer moves, and it
+        // is settled without asking the bus (which costs a copy of the bus).
+        if desk.events.isEmpty, instructions < desk.nextMotionAt { return }
         if bus.keyboardMouseRecordPending { return }
         guard desk.events.isEmpty else {
             switch desk.events.removeFirst() {
@@ -378,6 +381,7 @@ extension NeXTMachine {
 
     private func probe(upTo window: Int) throws -> (Int, ProbeVerdict) {
         let origin = cpu.m68040
+        let startedAt = origin.programCounter
         let writes = bus.memoryWrites
         let modeBits: UInt16 = 0x2700
         var count = 0
@@ -387,7 +391,9 @@ extension NeXTMachine {
             let calm = step == 1 && !bus.needsAttention && bus.memoryWrites == writes
                 && cpu.m68040.statusRegister & modeBits == origin.statusRegister & modeBits
             if !calm { return (count, .working) }
-            if cpu.m68040 == origin { return (count, .repeats) }
+            // Only back where it started can the processor be as it was: the whole state is
+            // compared then, not after every instruction.
+            if cpu.programCounter == startedAt, cpu.m68040 == origin { return (count, .repeats) }
         }
         return (count, .inconclusive)
     }

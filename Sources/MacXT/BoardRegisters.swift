@@ -226,7 +226,9 @@ extension BoardRegisters {
         return slot.channel
     }
 
-    func readDMAByte(at address: UInt32) -> UInt8? {
+    /// Changes nothing; `mutating` so that a device read does not copy the board to ask
+    /// (see `outlook`).
+    mutating func readDMAByte(at address: UInt32) -> UInt8? {
         cube030CSRChannel(address).map { UInt8(truncatingIfNeeded: dma.readLong(channel: $0, register: .csr) >> 24) }
     }
 
@@ -362,16 +364,34 @@ extension BoardRegisters {
 extension BoardRegisters {
     /// No array: this runs before every quiet stretch, and allocating here cost the
     /// emulation loop measurably.
-    var quietMicroseconds: Int {
-        let now = microseconds
-        var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
-        if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
-        if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
-        if let due = floppyPollDeadline { soonest = min(soonest, due) }
-        if let due = floppy?.deadline { soonest = min(soonest, due) }
-        if let due = hardclock.deadline { soonest = min(soonest, due) }
-        if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
-        return soonest > now ? Int(soonest - now) : 1
+    private var quietMicroseconds: Int {
+        mutating get {
+            let now = microseconds
+            var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
+            if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
+            if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
+            if let due = floppyPollDeadline { soonest = min(soonest, due) }
+            if let due = floppy?.deadline { soonest = min(soonest, due) }
+            if let due = hardclock.deadline { soonest = min(soonest, due) }
+            if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
+            return soonest > now ? Int(soonest - now) : 1
+        }
+    }
+
+    /// What device time goes by to tell how long nothing is due.
+    struct Outlook {
+        let quietMicroseconds: Int
+        let opticalECCPending: Bool
+        let scsiQuiet: Bool
+    }
+
+    /// Changes nothing. `mutating` so that it is reached in place: asked of the board
+    /// inside the bus otherwise, all 1.4 KB of the board are copied first, and this is
+    /// asked before every batch of instructions.
+    var outlook: Outlook {
+        mutating get {
+            Outlook(quietMicroseconds: quietMicroseconds, opticalECCPending: opticalECCPending, scsiQuiet: scsiQuiet)
+        }
     }
 
     mutating func pass(quietMicroseconds count: Int) {

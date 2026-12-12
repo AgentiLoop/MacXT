@@ -90,11 +90,13 @@ struct BusTiming {
     /// Instructions that can pass before any device needs more than its microsecond count
     /// moved on. A busy SCSI path allows only those before its next burst: none at 1×,
     /// where it bursts every instruction, three at 4×.
-    func quietInstructions(board: BoardRegisters) -> Int {
-        var until = min(due.ethernet, due.microsecond + clocks(microseconds: board.quietMicroseconds - 1))
-        if board.opticalECCPending { until = min(until, due.optical) }
+    /// It is told the three things of the board it goes by, not handed the board: a board
+    /// passed by value is copied whole, and this is asked before every batch.
+    func quietInstructions(_ outlook: BoardRegisters.Outlook) -> Int {
+        var until = min(due.ethernet, due.microsecond + clocks(microseconds: outlook.quietMicroseconds - 1))
+        if outlook.opticalECCPending { until = min(until, due.optical) }
         var ticks = (until - now + step - 1) / step
-        if !board.scsiQuiet { ticks = min(ticks, (Self.clocksPerBurst - scsiCredit + step - 1) / step) }
+        if !outlook.scsiQuiet { ticks = min(ticks, (Self.clocksPerBurst - scsiCredit + step - 1) / step) }
         return max(1, ticks) - 1
     }
 
@@ -102,7 +104,7 @@ struct BusTiming {
     mutating func advance(instructions count: Int, board: inout BoardRegisters, ram: inout [UInt8]) throws {
         var remaining = count
         while remaining > 0 {
-            let quiet = min(remaining, quietInstructions(board: board))
+            let quiet = min(remaining, quietInstructions(board.outlook))
             if quiet > 0 {
                 skip(quiet, board: &board)
                 remaining -= quiet

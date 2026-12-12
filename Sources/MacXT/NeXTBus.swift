@@ -236,8 +236,7 @@ struct NeXTBus: M68KBus {
     mutating func tick() throws { try timing.tick(board: &board, ram: &ram) }
 
     /// Instructions that may pass before a device needs more than its clock moved on.
-    var quietInstructions: Int { timing.quietInstructions(board: board) }
-    mutating func quietInstructionCount() -> Int { timing.quietInstructions(board: board) }
+    mutating func quietInstructionCount() -> Int { timing.quietInstructions(board.outlook) }
 
     mutating func advance(instructions count: Int) throws {
         try timing.advance(instructions: count, board: &board, ram: &ram)
