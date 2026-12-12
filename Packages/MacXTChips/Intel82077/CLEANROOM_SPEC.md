@@ -62,14 +62,16 @@ Board-supplied DMA (NeXTDMA's `DMAController` conforms):
 
 ### 3.1 State
 
-DOR, data rate (2 bits), MSR; irq flag; motor; implied-seek flag; cylinder, head, sector;
-present cylinder (reported by SENSE INTERRUPT); ST0, ST1, ST2; command byte being collected
+DOR, data rate (2 bits), MSR; irq flag; motor; implied-seek flag; step rate (4 bits);
+cylinder, head, sector; present cylinder (reported by SENSE INTERRUPT); ST0, ST1, ST2; command byte being collected
 (optional); parameter list; result list; work = idle | poll | interrupt | transfer(operation
 read/write/format, sectors remaining, fill byte, byte buffer, position). Transfer unit length
 is 4 bytes (an ID) for format, 512 otherwise.
 
 Derived: drive 0 selected ⇔ DOR AND 3 = 0. Sectors per track = byteCount / (80 × 2 × 512)
-(9, 18, 36). Sector time = 22,000 (720 KB), 11,000 (1.44 MB), 5,500 (2.88 MB), else 1,000.
+(9, 18, 36). Sector time = one revolution ÷ sectors per track, rounded down: the disk turns
+at 300 rpm, 200,000 µs a revolution, so 22,222 (720 KB), 11,111 (1.44 MB), 5,555 (2.88 MB);
+1,000 with no media. **[compat]** a sector's share of a turn stands for all rotational delay.
 Required data rate: 720 KB → 2, 1.44 MB → 0, 2.88 MB → 3, no media → none.
 
 ### 3.2 Media
@@ -144,7 +146,9 @@ When the parameter count is reached: clear the collected command and execute (3.
     param0 bit 2; delay := seek(target).
   - present cylinder := target; work := interrupt; deadline := now + delay.
 - **8 SENSE INTERRUPT STATUS**: acknowledge; results := [ST0, present cylinder]; MSR |= $C0.
-- **3 SPECIFY, 18 PERPENDICULAR MODE**: no effect.
+- **3 SPECIFY**: step rate := param0 bits 7–4 (initially 0; kept across resets). The other
+  fields have no effect.
+- **18 PERPENDICULAR MODE**: no effect.
 - **19 CONFIGURE**: param2 (pretrack) ≠ 0 → throw `pretrack(param2)`. implied seek := param1
   bit 6. If param1 bit 4 (polling disabled) and work is poll: work idle, deadline nil.
 - **2, 4, 9, 12, 14, 16, 17, 20, 22, 25, 29**: throw `command(opcode)`.
@@ -152,7 +156,11 @@ When the parameter count is reached: clear the collected command and execute (3.
   now + 1,000.
 
 seek(target): distance = |target − cylinder|; cylinder := target; ST0 |= $20; return
-min(distance, 80) × 2,500.
+distance × step time. Step time is the controller's programmed step interval (82077-family
+data sheets, SPECIFY command): (16 − step rate) ms at 500 kbit/s and in inverse proportion to
+the selected data rate, i.e. (16 − step rate) × 500,000 ÷ kbit/s µs with data-rate codes
+0 → 500, 1 → 300, 2 → 250, 3 → 1,000 (integer arithmetic, multiply first). **[compat]** no
+head-settling time is added.
 
 ### 3.7 Begin transfer
 

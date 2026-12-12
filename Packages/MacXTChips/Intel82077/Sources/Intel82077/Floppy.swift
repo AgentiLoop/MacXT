@@ -80,15 +80,17 @@ public struct Floppy {
         let dataRate: UInt8?
         let mediaID: UInt8
 
+        /// A 3.5" disk turns 300 times a minute.
+        static let revolution: UInt64 = 60_000_000 / 300
+
         init(bytes: Int?) {
-            let table: [Int: (UInt64, UInt8, UInt8)] = [
-                737_280: (22_000, 2, 3), 1_474_560: (11_000, 0, 2), 2_949_120: (5_500, 3, 1),
-            ]
+            let table: [Int: (UInt8, UInt8)] = [737_280: (2, 3), 1_474_560: (0, 2), 2_949_120: (3, 1)]
             let row = bytes.flatMap { table[$0] }
             sectorsPerTrack = (bytes ?? 0) / (80 * 2 * 512)
-            sectorTime = row?.0 ?? 1_000
-            dataRate = row?.1
-            mediaID = row?.2 ?? 0
+            // A sector passes the head in its share of a turn; with no disk nothing turns.
+            sectorTime = sectorsPerTrack > 0 ? Self.revolution / UInt64(sectorsPerTrack) : 1_000
+            dataRate = row?.0
+            mediaID = row?.1 ?? 0
         }
     }
 
@@ -99,6 +101,7 @@ public struct Floppy {
     private var irq = false
     private var motor = false
     private var impliedSeek = false
+    private var stepRate: UInt8 = 0
     private var cylinder = 0
     private var head = 0
     private var sector = 0
@@ -283,7 +286,9 @@ public struct Floppy {
             acknowledge(&interrupts)
             results = [status.st0, UInt8(truncatingIfNeeded: presentCylinder)]
             msr |= 0xC0
-        case 3, 18:
+        case 3:
+            stepRate = params[0] >> 4
+        case 18:
             break
         case 19:
             if params[2] != 0 { throw Unsupported.pretrack(params[2]) }
@@ -317,11 +322,14 @@ public struct Floppy {
         schedule(.interrupt, at: now + delay)
     }
 
+    /// The heads move a cylinder per step pulse, and SPECIFY's step rate spaces the pulses:
+    /// 16 − rate milliseconds at 500 kbit/s, in proportion at the other data rates.
     private mutating func seek(to target: Int) -> UInt64 {
         let distance = abs(target - cylinder)
         cylinder = target
         status.st0 |= 0x20
-        return UInt64(min(distance, 80) * 2_500)
+        let kilobits: UInt64 = [500, 300, 250, 1_000][Int(rate)]
+        return UInt64(distance) * UInt64(16 - stepRate) * 500_000 / kilobits
     }
 
     /// Only drive 0 exists; any other drive ends the command at once as "not ready".

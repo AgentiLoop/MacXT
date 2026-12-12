@@ -44,6 +44,7 @@ private func startedBus(_ media: Media?, rate: UInt8 = 0) throws -> NeXTBus {
     try bus.writeByte(0x40, at: 0x0201_4108)
     try bus.writeByte(0x14, at: 0x0201_4102)
     try send(&bus, [0x13, 0, 0x58, 0]) // CONFIGURE: implied seek, no polling
+    try send(&bus, [0x03, 0xD1, 0x02]) // SPECIFY: step rate $D, a step every 3 ms at 500 kbit/s
     try bus.writeByte(rate, at: 0x0201_4107)
     return bus
 }
@@ -107,7 +108,7 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
 @Test func floppyDriveSeeksAndReadsSectorsThroughTheDMAChannel() throws {
     let image = diskImage()
     var bus = try startedBus(Media(data: image))
-    // RECALIBRATE, then SEEK to cylinder 40: 100 ms for half the disk.
+    // RECALIBRATE, then SEEK to cylinder 40: 40 steps of 3 ms.
     try send(&bus, [0x07, 0])
     #expect(try bus.readByte(at: 0x0201_4104) == 0x81) // drive 0 busy
     try advance(&bus, microseconds: 10)
@@ -115,22 +116,22 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     try send(&bus, [0x08])
     #expect(try results(&bus, 2) == [0x20, 0])
     try send(&bus, [0x0F, 0, 40])
-    try advance(&bus, microseconds: 99_990)
+    try advance(&bus, microseconds: 119_990)
     #expect(bus.interruptLevel == 0)
     try advance(&bus, microseconds: 20)
     #expect(bus.interruptLevel == 3)
     try send(&bus, [0x08])
     #expect(try results(&bus, 2) == [0x20, 40])
-    // READ DATA: cylinder 2, head 1, sectors 17 and 18. The implied seek takes 95 ms,
-    // each sector 11 ms.
+    // READ DATA: cylinder 2, head 1, sectors 17 and 18. The implied seek takes 38 steps,
+    // 114 ms; each sector an eighteenth of the disk's 200 ms turn, 11,111 µs.
     try setDMA(&bus, next: 0x0400_2000, limit: 0x0400_2400, toMemory: true)
     try send(&bus, [0x46, 4, 2, 1, 17, 2, 18, 0x1B, 0xFF])
-    try advance(&bus, microseconds: 95_000 + 10_990)
+    try advance(&bus, microseconds: 114_000 + 11_100)
     #expect(try bus.readLong(at: 0x0200_4010) == 0x0400_2000)
     try advance(&bus, microseconds: 20)
     #expect(try bus.readLong(at: 0x0200_4010) == 0x0400_2200)
     #expect(bus.interruptLevel == 0)
-    try advance(&bus, microseconds: 11_000)
+    try advance(&bus, microseconds: 11_110)
     let first = (2 * 2 + 1) * 18 + 16
     #expect(bus.ram[0x2000..<0x2400].elementsEqual(image[first * 512..<(first + 2) * 512]))
     // The channel is complete (level 6) and the controller has its result: the end of
@@ -142,13 +143,13 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     #expect(try bus.readLong(at: 0x0200_7000) == 0x0400_0000)
     // READ ID tells where the head is.
     try send(&bus, [0x4A, 0])
-    try advance(&bus, microseconds: 11_010)
+    try advance(&bus, microseconds: 11_120)
     #expect(try results(&bus, 7) == [0, 0, 0, 2, 0, 19, 2])
 }
 
 @Test func floppyDriveReportsWhatItCannotRead() throws {
     var bus = try startedBus(Media(data: diskImage()))
-    func read(_ parameters: [UInt8], after microseconds: Int = 11_010) throws -> [UInt8] {
+    func read(_ parameters: [UInt8], after microseconds: Int = 11_120) throws -> [UInt8] {
         try send(&bus, [0x46] + parameters)
         try advance(&bus, microseconds: microseconds)
         return try results(&bus, 7)
@@ -172,11 +173,12 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     #expect(try read([0, 0, 0, 1, 2, 1, 0x1B, 0xFF]) == [0x60, 0x04, 0, 0, 0, 1, 2])
     try bus.insertFloppy(nil)
     #expect(try read([0, 0, 0, 1, 2, 1, 0x1B, 0xFF], after: 1_010) == [0x60, 0x04, 0, 0, 0, 1, 0])
-    // A 720 KiB disk has 9 sectors a track at 250 kbit/s, twice as long each.
+    // A 720 KiB disk has 9 sectors a track at 250 kbit/s, twice as long each (22,222 µs),
+    // and at that rate the steps are twice as far apart: 6 ms for the one cylinder.
     let small = diskImage(bytes: 737_280)
     try bus.insertFloppy(Media(data: small))
     try setDMA(&bus, next: 0x0400_2000, limit: 0x0400_2200, toMemory: true)
-    #expect(try read([0, 1, 0, 9, 2, 9, 0x1B, 0xFF], after: 2_500 + 22_010) == [0x40, 0x80, 0, 1, 0, 10, 2])
+    #expect(try read([0, 1, 0, 9, 2, 9, 0x1B, 0xFF], after: 6_000 + 22_230) == [0x40, 0x80, 0, 1, 0, 10, 2])
     #expect(bus.ram[0x2000..<0x2200].elementsEqual(small[26 * 512..<27 * 512]))
     // An invalid command answers ST0 $80; one that is not modeled stops the machine.
     try send(&bus, [0x1F])
@@ -197,7 +199,7 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     for (index, byte) in data.enumerated() { try bus.writeByte(byte, at: 0x0400_3000 + UInt32(index)) }
     try setDMA(&bus, next: 0x0400_3000, limit: 0x0400_3200, toMemory: false)
     try send(&bus, [0x45, 4, 0, 1, 2, 2, 2, 0x1B, 0xFF])
-    try advance(&bus, microseconds: 22_010)
+    try advance(&bus, microseconds: 22_230)
     #expect(try results(&bus, 7) == [0x44, 0x80, 0, 0, 1, 3, 2])
     var stored = try Data(contentsOf: url)
     #expect(Array(stored[19 * 512..<20 * 512]) == data)
@@ -206,7 +208,7 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     for (index, byte) in [UInt8(0), 1, 1, 2, 0, 1, 2, 2].enumerated() { try bus.writeByte(byte, at: 0x0400_3000 + UInt32(index)) }
     try setDMA(&bus, next: 0x0400_3000, limit: 0x0400_3010, toMemory: false)
     try send(&bus, [0x4D, 4, 2, 2, 0x54, 0])
-    try advance(&bus, microseconds: 44_010)
+    try advance(&bus, microseconds: 44_450)
     #expect(try results(&bus, 7) == [0x04, 0, 0, 0, 1, 3, 2])
     stored = try Data(contentsOf: url)
     #expect(stored[18 * 512..<20 * 512] == Data(count: 1024))
@@ -215,7 +217,7 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     try bus.insertFloppy(Media(url: url))
     #expect(try bus.readByte(at: 0x0201_4100) == 0)
     try send(&bus, [0x45, 4, 0, 1, 2, 2, 2, 0x1B, 0xFF])
-    try advance(&bus, microseconds: 11_010)
+    try advance(&bus, microseconds: 11_120)
     #expect(try results(&bus, 7) == [0x64, 0x02, 0, 0, 1, 2, 2])
     try send(&bus, [0x4D, 4, 2, 2, 0x54, 0])
     try advance(&bus, microseconds: 10)
