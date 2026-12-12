@@ -2,7 +2,7 @@ import Foundation
 
 /// The board's two big memories. Copies of a `DimensionBoard` share one of these, so
 /// snapshots of the board are cheap and all see the same bytes.
-final class DimensionMemory: @unchecked Sendable {
+final class DimensionStorage: @unchecked Sendable {
     /// Main memory is addressed as four 16 MiB banks whether or not they are fitted.
     static let ramBytes = 4 * 16 << 20
 

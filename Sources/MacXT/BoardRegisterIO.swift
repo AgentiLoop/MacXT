@@ -219,7 +219,7 @@ private extension Port {
             b.ramdac.writeByte(v, register: r)
         case .colorVideo(let i):
             b.colorVideo[i] = v
-            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.colorVideoInterrupt }
+            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.colorRetraceInterrupt }
         case .kms:
             try b.kms.writeByte(v, at: a, interrupts: &b.interruptStatus)
         case .scc:
@@ -322,7 +322,7 @@ private enum FloppyRegisters {
         if b.isCube030 { throw NeXTBusError(address: a, write: false) }
         if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
         switch r {
-        case 0: return b.floppyInterrupt ? 0x82 : 0x02
+        case 0: return b.floppyInterruptPending ? 0x82 : 0x02
         case 1: return 0xC0
         case 2: return b.floppyDOR & 0x0F
         case 4: return b.floppyMainStatus
@@ -380,34 +380,34 @@ private enum FloppyRegisters {
             b.floppySpecifyRemaining -= 1
             return
         }
-        if var collected = b.floppyConfigure {
+        if var collected = b.floppyConfigureBytes {
             if collected.count == 2, v != 0 { throw MachineError.unmapped(a, write: true) }
             collected.append(v)
             guard collected.count == 3 else {
-                b.floppyConfigure = collected
+                b.floppyConfigureBytes = collected
                 return
             }
             if collected[1] & 0x10 != 0 { b.floppyPollDeadline = nil }
-            b.floppyConfigure = nil
+            b.floppyConfigureBytes = nil
             return
         }
         switch v {
         case 0x03: b.floppySpecifyRemaining = 2
         case 0x12: b.floppyPerpendicularPending = true
-        case 0x13: b.floppyConfigure = []
+        case 0x13: b.floppyConfigureBytes = []
         default: throw MachineError.unmapped(a, write: true)
         }
     }
 
     private static func abandonCommand(_ b: inout BoardRegisters) {
-        b.floppyConfigure = nil
+        b.floppyConfigureBytes = nil
         b.floppySpecifyRemaining = 0
         b.floppyPerpendicularPending = false
         lowerInterrupt(&b)
     }
 
     private static func lowerInterrupt(_ b: inout BoardRegisters) {
-        b.floppyInterrupt = false
+        b.floppyInterruptPending = false
         b.interruptStatus &= ~0x80
     }
 }

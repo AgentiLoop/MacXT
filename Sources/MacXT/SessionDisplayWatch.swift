@@ -51,7 +51,7 @@ struct SessionDisplayWatch {
                          "occluded \(hidden)",
                          "miniaturized \(window.isMiniaturized)",
                          "display " + (screen?.localizedName ?? "none") + (number.map { " (\($0))" } ?? ""),
-                         "display asleep " + (sleeping.map { "\($0)" } ?? "unknown")]
+                         "display asleep " + (sleeping.map { "\($0)" } ?? "not known")]
             parts.append("drawable \(Int(view.drawableSize.width)) x \(Int(view.drawableSize.height))")
             summary = parts.joined(separator: ", ")
             visible = window.isVisible && !hidden && !window.isMiniaturized && sleeping == false

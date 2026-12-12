@@ -64,9 +64,9 @@ struct BoardRegisters {
     var floppy: Floppy?
     var floppyMainStatus: UInt8 = 0
     var floppyDOR: UInt8 = 0
-    var floppyInterrupt = false
+    var floppyInterruptPending = false
     var floppyPollDeadline: UInt64?
-    var floppyConfigure: [UInt8]?
+    var floppyConfigureBytes: [UInt8]?
     var floppySpecifyRemaining = 0
     var floppyPerpendicularPending = false
 
@@ -75,7 +75,7 @@ struct BoardRegisters {
         var description: String { "Unimplemented SCR2 control: remote interrupt" }
     }
 
-    static let colorVideoInterrupt: UInt32 = Bit.colorRetrace
+    static let colorRetraceInterrupt: UInt32 = Bit.colorRetrace
     static let turboMaskZeroBits: UInt32 = 0xC22E_7600
 
     init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
@@ -249,7 +249,7 @@ extension BoardRegisters {
     }
 
     var keyboardMouseRecordPending: Bool { kms.recordPending }
-    var soundOutputActive: Bool { kms.soundOutActive }
+    var soundOutputRunning: Bool { kms.soundOutActive }
 
     var soundSink: SoundBuffer? {
         get { kms.sink }
@@ -403,7 +403,7 @@ extension BoardRegisters {
     private mutating func firePoll() {
         floppyPollDeadline = nil
         floppyMainStatus = floppyMainStatus & 0xF0 | 0x80
-        floppyInterrupt = true
+        floppyInterruptPending = true
         interruptStatus |= Bit.floppy
     }
 }
@@ -414,11 +414,11 @@ extension BoardRegisters {
     mutating func resetFloppy() {
         floppy?.reset(interrupts: &interruptStatus)
         floppyDOR = 0
-        floppyConfigure = nil
+        floppyConfigureBytes = nil
         floppySpecifyRemaining = 0
         floppyPerpendicularPending = false
         floppyPollDeadline = nil
-        floppyInterrupt = false
+        floppyInterruptPending = false
         interruptStatus &= ~Bit.floppy
     }
 

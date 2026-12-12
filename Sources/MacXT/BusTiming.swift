@@ -64,7 +64,7 @@ struct BusTiming {
     /// Everything that happens once a microsecond.
     private func microsecond(board: inout BoardRegisters, ram: inout [UInt8]) throws {
         board.advanceMicrosecond()
-        if board.soundOutputActive { board.soundMicrosecond(ram: ram) }
+        if board.soundOutputRunning { board.soundMicrosecond(ram: ram) }
         if board.dspActive { board.dspMicrosecond(ram: &ram) }
         if board.sccDMAActive { board.sccMicrosecond(ram: ram) }
         if board.floppyEventDue { try board.floppyEvent(ram: &ram) }

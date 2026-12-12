@@ -323,7 +323,7 @@ struct NeXTBus: M68KBus {
         set { board.soundSink = newValue }
     }
 
-    var soundOutputActive: Bool { board.soundOutputActive }
+    var soundOutputRunning: Bool { board.soundOutputRunning }
 
     var atcFrameCountsEnabled: Bool {
         get { board.atcFrameCounts.enabled }

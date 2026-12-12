@@ -207,7 +207,7 @@ final class Emulator: @unchecked Sendable {
         requests.media = []
         requests.reset = false
         return Turn(inputs: asked.inputs, media: asked.media, reset: asked.reset, paused: asked.paused,
-                    limited: asked.realSpeed || machine.bus.soundOutputActive)
+                    limited: asked.realSpeed || machine.bus.soundOutputRunning)
     }
 
     private func run() {

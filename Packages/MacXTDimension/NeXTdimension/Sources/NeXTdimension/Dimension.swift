@@ -145,7 +145,7 @@ struct MemoryControllerRegisters {
 ///
 /// Every address is taken with its top four bits set, so the i860's own addresses and the
 /// host's views of the slot land on the same map. Main and video memory live in a shared
-/// `DimensionMemory`: copies of the board see the same bytes but keep their own registers.
+/// `DimensionStorage`: copies of the board see the same bytes but keep their own registers.
 public struct DimensionBoard: I860Bus {
     public static let defaultBanks = [16, 16, 0, 0]
     public static let nbicID: UInt32 = 0xC000_0001
@@ -154,7 +154,7 @@ public struct DimensionBoard: I860Bus {
     public let rowPixels: Int
     public let vramBytes: Int
 
-    private let memory: DimensionMemory
+    private let memory: DimensionStorage
     private let bankMasks: [UInt32]
     private var flash: FlashROM
     private var dataPath = DataPathChip()
@@ -187,7 +187,7 @@ public struct DimensionBoard: I860Bus {
         self.screen = screen
         rowPixels = Self.rowPixels(screen)
         vramBytes = Self.videoMemoryBytes(screen)
-        memory = DimensionMemory(vramBytes: vramBytes)
+        memory = DimensionStorage(vramBytes: vramBytes)
         bankMasks = banks.map { $0 == 0 ? 0 : 0x0300_0000 | (UInt32($0 << 20) - 1) }
         flash = FlashROM(rom)
         controller = MemoryControllerRegisters(slotID: UInt32(slot) | 0x10)
@@ -231,11 +231,11 @@ public struct DimensionBoard: I860Bus {
     }
 
     public func withMainMemory<R>(_ body: (UnsafeMutableRawBufferPointer) throws -> R) rethrows -> R {
-        try body(UnsafeMutableRawBufferPointer(start: memory.ram, count: DimensionMemory.ramBytes))
+        try body(UnsafeMutableRawBufferPointer(start: memory.ram, count: DimensionStorage.ramBytes))
     }
 
     public static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
-        DimensionMemory.rgba(vram: vram, enabled: enabled, screen: screen)
+        DimensionStorage.rgba(vram: vram, enabled: enabled, screen: screen)
     }
 
     // MARK: Address map
@@ -275,7 +275,7 @@ public struct DimensionBoard: I860Bus {
         let width = MemoryLayout<T>.size, lane = T.bitWidth - 8
         switch target(address) {
         case .ram(let index):
-            guard index <= DimensionMemory.ramBytes - width else { return 0 }
+            guard index <= DimensionStorage.ramBytes - width else { return 0 }
             return T(bigEndian: memory.ram.loadUnaligned(fromByteOffset: index, as: T.self))
         case .vram(let index):
             guard index + width <= vramBytes else { return 0 }
@@ -307,7 +307,7 @@ public struct DimensionBoard: I860Bus {
         activity &+= 1
         switch target(address) {
         case .ram(let index):
-            guard index <= DimensionMemory.ramBytes - width else { return }
+            guard index <= DimensionStorage.ramBytes - width else { return }
             memory.ram.storeBytes(of: value.bigEndian, toByteOffset: index, as: T.self)
         case .vram(let index):
             guard index + width <= vramBytes else { return }
@@ -372,7 +372,7 @@ public struct DimensionBoard: I860Bus {
     /// every 4 KB page of them is contiguous here.
     public func plainReadPage(at page: UInt32) -> UnsafeRawPointer? {
         switch target(page) {
-        case .ram(let index) where index <= DimensionMemory.ramBytes - 4096:
+        case .ram(let index) where index <= DimensionStorage.ramBytes - 4096:
             return UnsafeRawPointer(memory.ram + index)
         case .vram(let index) where index + 4096 <= vramBytes:
             return UnsafeRawPointer(memory.vram + index)

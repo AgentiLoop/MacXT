@@ -31,7 +31,7 @@ $FFFFFFFF.
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/NeXTdimension/Dimension.swift` | 493 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
 | `Sources/NeXTdimension/DimensionExecution.swift` | 159 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
-| `Sources/NeXTdimension/DimensionMemory.swift` | 55 | Internal `DimensionMemory`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
+| `Sources/NeXTdimension/DimensionStorage.swift` | 55 | Internal `DimensionStorage`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
 | `Sources/NeXTdimension/ScreenSize.swift` | 100 | `ScreenSize`; `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
 | `Tests/NeXTdimensionTests/DimensionTests.swift` | 196 | Swift Testing; see Part 4. |
