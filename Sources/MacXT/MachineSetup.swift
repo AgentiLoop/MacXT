@@ -280,7 +280,7 @@ extension EmulatorSession {
 struct MachineItems: View {
     @ObservedObject var session: EmulatorSession
 
-    private func check(_ label: String, on: @escaping () -> Bool, act: @escaping (Bool) -> Void) -> some View {
+    private func check(_ label: String, on: @escaping @MainActor @Sendable () -> Bool, act: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
         Toggle(label, isOn: Binding(get: on, set: act))
     }
 

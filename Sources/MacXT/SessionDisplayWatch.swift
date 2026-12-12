@@ -36,7 +36,7 @@ struct SessionDisplayWatch {
         var visible = false
         var summary = "none"
 
-        init(_ view: GuestView?) {
+        @MainActor init(_ view: GuestView?) {
             guard let view else { return }
             guard let window = view.window else {
                 summary = "in no window, paused \(view.isPaused)"
