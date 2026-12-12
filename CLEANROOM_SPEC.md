@@ -229,9 +229,11 @@ key(keycode, modifiers, down) → KMS; mouse(dx, dy, left, right) → KMS;
 `soundOutputActive`; `atcFrameCountsEnabled`; `pendingInterruptLevel()`;
 `quietInstructionCount()`; `memoryWrites`, `videoWrites`.
 
-#### 3.2.7 Picture (`rgbaFrame`, `rgba(video:color:turbo:screen:)`)
+#### 3.2.7 Picture (`rgbaFrame`, `rgba(video:color:turbo:screen:)`, `pictureBytes`)
 Output width × height × 4, alpha 255. Row pitch in pixels: 1152 for a standard non-turbo
-screen, else the screen width.
+screen, else the screen width. `pictureBytes` = bytes from the start of video memory to the
+end of the last pixel shown: with last = (height − 1) × pitch + width pixels, colour last × 2,
+monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byte past it.
 - Colour: 16-bit big-endian pixel RRRRGGGG BBBBxxxx; each nibble × 17.
 - Monochrome: 2 bits per pixel, most significant first, pitch/4 bytes per row; shade =
   255 − level × 85 (0 = white).
@@ -650,12 +652,12 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 machine after `start`).
 - `enum Input`: `key(UInt8, modifiers: UInt8, down: Bool)`, `move(dx: Int, dy: Int)`,
   `button(left: Bool, down: Bool)`.
-- `struct Snapshot`: `video` (bytes), `dimension` (bytes?) , `dimensionEnabled`,
+- `struct Snapshot`: `video` (the first `pictureBytes` of video memory), `dimension` (bytes?) , `dimensionEnabled`,
   `dimensionIsLatest`, `frame` (changes only when a picture changes), `instructions`,
   `programCounter`, `failure` (String?), `shuttingDown`, `ejections` ([Drive: Int]).
 - `init(machine:)`: rate = `instructionsPerSecond`; slice = instructions for 1,000 µs;
-  installs a `SoundBuffer` (`sound`, public) as the bus sound sink; initial snapshot = current
-  video and PC; with a NeXTdimension, board picture bytes = rowPixels × height × 4, initial
+  installs a `SoundBuffer` (`sound`, public) as the bus sound sink; initial snapshot = the
+  first `pictureBytes` of video memory and PC; with a NeXTdimension, board picture bytes = rowPixels × height × 4, initial
   board snapshot zeros of that size.
 - `longestDrawing` = 1.0 guest s, `drawingInterval` = 0.1 guest s (set before start).
 - `start()`: a `Thread` named "MacXT emulation", 8 MiB stack, user-interactive QoS.
@@ -691,8 +693,10 @@ Before the loop record which drives hold media. Each iteration:
    / rate; sleep if more than 1 ms remains (idle guest time passes in real time).
 
 ### 5.3 Publish(failure, picture)
-With picture and new bus video writes since the last publish: compare video memory with the
-last published copy (memcmp); if different, it becomes the new published video. Board: with
+With picture and new bus video writes since the last publish: compare the first
+`pictureBytes` of video memory, in place, with the last published copy (memcmp); if
+different, a copy of them becomes the new published video (a write that changes only memory
+past the picture publishes nothing). Board: with
 picture, enabled := board display enabled; if board VRAM writes changed and the shown part
 differs, copy the first `dimensionBytes`. Under the lock: new video → snapshot.video, frame
 += 1, dimensionIsLatest := false; new board picture → snapshot.dimension, dimensionIsLatest

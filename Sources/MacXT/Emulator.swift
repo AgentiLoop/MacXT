@@ -15,7 +15,7 @@ final class Emulator: @unchecked Sendable {
 
     /// What the rest of the app may know of the machine, copied out under the lock.
     struct Snapshot: Sendable {
-        /// The CPU board's video memory as last published.
+        /// The shown part of the CPU board's video memory as last published.
         var video: [UInt8]
         /// The shown part of the NeXTdimension board's video memory, if there is a board.
         var dimension: [UInt8]?
@@ -118,7 +118,9 @@ final class Emulator: @unchecked Sendable {
     /// Guest instructions in a second, and in a millisecond.
     private let rate: Double
     private let slice: Int
-    /// Bytes of the NeXTdimension board's video memory that are on its screen.
+    /// Bytes of the CPU board's video memory, and of the NeXTdimension board's, that are
+    /// on the screen. Only these are compared and kept: the rest is never shown.
+    private let pictureBytes: Int
     private let boardPictureBytes: Int
 
     /// Guest seconds a continuous drawer may keep its first picture back, and the interval
@@ -138,7 +140,9 @@ final class Emulator: @unchecked Sendable {
         let board = machine.bus.dimension?.board
         boardPictureBytes = board.map { $0.rowPixels * $0.screen.height * 4 } ?? 0
         let blank = [UInt8](repeating: 0, count: boardPictureBytes)
-        shown = Shown(video: machine.bus.video, videoWrites: machine.bus.videoWrites, board: blank)
+        pictureBytes = machine.bus.pictureBytes
+        shown = Shown(video: Array(machine.bus.video.prefix(pictureBytes)), videoWrites: machine.bus.videoWrites,
+                      board: blank)
         snapshot = Snapshot(video: shown.video, dimension: board == nil ? nil : blank,
                             programCounter: machine.cpu.programCounter)
     }
@@ -328,10 +332,17 @@ final class Emulator: @unchecked Sendable {
             let writes = machine.bus.videoWrites
             if writes != shown.videoWrites {
                 shown.videoWrites = writes
-                let memory = machine.bus.video
-                if !Self.equal(memory, shown.video) {
-                    shown.video = memory
-                    video = memory
+                let count = pictureBytes
+                let before = shown.video
+                // Read in place: taking the array would have the guest's next write copy all of it.
+                let fresh: [UInt8]? = machine.bus.video.withUnsafeBytes { memory in
+                    let part = UnsafeRawBufferPointer(rebasing: memory.prefix(count))
+                    let same = before.withUnsafeBytes { memcmp($0.baseAddress, part.baseAddress, part.count) == 0 }
+                    return same ? nil : [UInt8](part)
+                }
+                if let fresh {
+                    shown.video = fresh
+                    video = fresh
                 }
             }
             if let slot = machine.bus.dimension {
@@ -377,13 +388,6 @@ final class Emulator: @unchecked Sendable {
             snapshot.programCounter = programCounter
             snapshot.failure = failure
             snapshot.shuttingDown = shuttingDown
-        }
-    }
-
-    private static func equal(_ a: [UInt8], _ b: [UInt8]) -> Bool {
-        guard a.count == b.count else { return false }
-        return a.withUnsafeBytes { left in
-            b.withUnsafeBytes { right in memcmp(left.baseAddress, right.baseAddress, left.count) == 0 }
         }
     }
 }

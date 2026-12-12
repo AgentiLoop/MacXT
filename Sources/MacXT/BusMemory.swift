@@ -83,14 +83,23 @@ enum BusMemory {
 
     // MARK: Picture
 
+    /// Bytes from the start of video memory to the end of the last pixel on the screen.
+    static func pictureBytes(color: Bool, turbo: Bool, screen: ScreenSize) -> Int {
+        let width = screen.width, height = screen.height
+        let pitch = screen == .standard && !turbo ? NeXTBus.colorVideoStride : screen.width
+        let last = height > 0 ? (height - 1) * pitch + width : 0
+        return color ? last * 2 : (last + 3) / 4
+    }
+
     /// Video memory as RGBA, alpha 255. Colour: 12-bit RGB in big-endian 16-bit pixels.
-    /// Monochrome: 2-bit levels, most significant pixel first, 0 = white.
+    /// Monochrome: 2-bit levels, most significant pixel first, 0 = white. Only the first
+    /// `pictureBytes` of `video` are read.
     static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
                      screen: ScreenSize = .standard) -> [UInt8] {
         let width = screen.width, height = screen.height
         let pitch = screen == .standard && !turbo ? NeXTBus.colorVideoStride : screen.width
-        let last = height > 0 ? (height - 1) * pitch + width : 0
-        precondition(video.count >= (color ? last * 2 : (last + 3) / 4), "video memory is smaller than the screen")
+        precondition(video.count >= pictureBytes(color: color, turbo: turbo, screen: screen),
+                     "video memory is smaller than the screen")
         let count = width * height
         return [UInt8](unsafeUninitializedCapacity: count * 4) { bytes, made in
             guard let out = bytes.baseAddress else { return }

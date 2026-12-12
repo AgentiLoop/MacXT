@@ -335,6 +335,9 @@ struct NeXTBus: M68KBus {
     /// Pixels from one row of video memory to the next.
     var rowPixels: Int { screen == .standard && !turbo ? Self.colorVideoStride : screen.width }
 
+    /// Bytes of video memory, from its start, that hold the picture on the screen.
+    var pictureBytes: Int { min(video.count, BusMemory.pictureBytes(color: color, turbo: turbo, screen: screen)) }
+
     func rgbaFrame() -> [UInt8] { Self.rgba(video: video, color: color, turbo: turbo, screen: screen) }
 
     static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,

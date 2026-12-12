@@ -4,11 +4,12 @@ import Testing
 @testable import MacXT
 
 /// A ROM whose program is an endless loop, optionally changing a byte of video memory.
-private func loopROM(drawing: Bool) -> Data {
+private func loopROM(drawing: Bool, at offset: Int = 0) -> Data {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
-    // ADDQ.B #1,$0B000000 then BRA.S back to it, or BRA.S to itself.
-    let program: [UInt8] = drawing ? [0x52, 0x39, 0x0B, 0, 0, 0, 0x60, 0xF8] : [0x60, 0xFE]
+    // ADDQ.B #1,$0B000000 + offset then BRA.S back to it, or BRA.S to itself.
+    let address = (0..<4).map { UInt8(truncatingIfNeeded: (0x0B00_0000 + offset) >> (24 - 8 * $0)) }
+    let program: [UInt8] = drawing ? [0x52, 0x39] + address + [0x60, 0xF8] : [0x60, 0xFE]
     rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
     return rom
 }
@@ -46,6 +47,50 @@ private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws 
     let deadline = Date().addingTimeInterval(10)
     while drawing.latest().frame < first + 2, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     #expect(drawing.latest().frame >= first + 2)
+}
+
+@Test func pictureBytesEndAtTheLastPixelShown() throws {
+    // 1120 x 832 with rows 1152 pixels apart: 2 bits a pixel, and 16 bits a pixel.
+    #expect(BusMemory.pictureBytes(color: false, turbo: false, screen: .standard) == (831 * 1152 + 1120) / 4)
+    #expect(BusMemory.pictureBytes(color: true, turbo: false, screen: .standard) == (831 * 1152 + 1120) * 2)
+    // Turbo boards and the large screen have no gap between rows.
+    #expect(BusMemory.pictureBytes(color: true, turbo: true, screen: .standard) == 1120 * 832 * 2)
+    #expect(BusMemory.pictureBytes(color: true, turbo: true, screen: .hd) == 1920 * 1080 * 2)
+    #expect(BusMemory.pictureBytes(color: false, turbo: true, screen: .hd) == 1920 * 1080 / 4)
+    // The picture is the same from those bytes alone as from all of video memory.
+    for machine in MachineType.allCases {
+        var bus = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: machine).bus
+        for index in bus.video.indices { bus.video[index] = UInt8(truncatingIfNeeded: index &* 37 &+ index >> 9) }
+        #expect(bus.pictureBytes <= bus.video.count && bus.pictureBytes > 0)
+        let part = Array(bus.video.prefix(bus.pictureBytes))
+        #expect(NeXTBus.rgba(video: part, color: bus.color, turbo: bus.turbo, screen: bus.screen) == bus.rgbaFrame())
+    }
+}
+
+@Test func emulatorKeepsAndComparesOnlyTheBytesOnTheScreen() throws {
+    let bytes = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040).bus.pictureBytes
+    let all = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040).bus.video.count
+    try #require(bytes < all)
+
+    // A guest that only ever writes video memory past the picture is shown no new picture.
+    let unseen = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true, at: bytes), model: .m68040))
+    unseen.longestDrawing = 0.05
+    #expect(unseen.latest().video.count == bytes)
+    unseen.start()
+    defer { unseen.stop() }
+    let quiet = try run(unseen, frames: 20, speed: .normal)
+    #expect(quiet.last.frame == quiet.first.frame && quiet.last.video == quiet.first.video)
+
+    // One that writes the last byte of the picture is.
+    let seen = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true, at: bytes - 1), model: .m68040))
+    seen.longestDrawing = 0.05
+    seen.start()
+    defer { seen.stop() }
+    let first = seen.latest()
+    let deadline = Date().addingTimeInterval(10)
+    while seen.latest().frame < first.frame + 2, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    let last = seen.latest()
+    #expect(last.frame >= first.frame + 2 && last.video.count == bytes && last.video[bytes - 1] != 0)
 }
 
 /// A ROM that fills the first 48 KiB of video memory with one value, a byte at a time,
