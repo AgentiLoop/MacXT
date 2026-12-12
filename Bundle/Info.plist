@@ -17,30 +17,30 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.0.6</string>
+	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>10</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>The NeXT machine's connections to computers on your local network go through MacXT.</string>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Read the NeXT ROM and disk images you select, and write to the hard disk image.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Read the NeXT ROM and disk images you select, and write to the hard disk image.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Read the NeXT ROM and disk images you select, and write to the hard disk image.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>The NeXT machine's connections to computers on your local network go through MacXT.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Read the NeXT ROM and disk images you select, and write to the hard disk image.</string>
 </dict>

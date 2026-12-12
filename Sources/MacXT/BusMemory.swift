@@ -144,9 +144,20 @@ enum BusMemory {
     private static func grayRow(_ video: UnsafePointer<UInt8>, _ first: Int, _ out: UnsafeMutablePointer<UInt32>, _ width: Int) {
         let source = video + first / 4
         grays.withUnsafeBufferPointer { palette in
-            for x in 0..<width {
-                let level = Int(source[x >> 2] >> UInt8(6 - (x & 3) * 2) & 3)
-                out[x] = palette[level]
+            // Four pixels of one byte are written together; a whole byte holds four whole pixels.
+            var x = 0
+            for _ in 0..<(width >> 2) {
+                let byte = source[x >> 2]
+                out[x] = palette[Int(byte >> 6 & 3)]
+                out[x + 1] = palette[Int(byte >> 4 & 3)]
+                out[x + 2] = palette[Int(byte >> 2 & 3)]
+                out[x + 3] = palette[Int(byte & 3)]
+                x += 4
+            }
+            for _ in 0..<(width & 3) {
+                let byte = source[x >> 2]
+                out[x] = palette[Int(byte >> UInt8(6 - (x & 3) * 2) & 3)]
+                x += 1
             }
         }
     }

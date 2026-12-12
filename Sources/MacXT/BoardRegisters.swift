@@ -180,6 +180,17 @@ extension BoardRegisters {
 extension BoardRegisters {
     func contains(_ address: UInt32) -> Bool { BoardRegisterIO.contains(address, model: model, color: color, turbo: turbo) }
 
+    /// Reads a register byte only if the address holds one, so that the bus does not have to
+    /// decode the address a second time to learn whether it does.
+    mutating func readByteIfMapped(at address: UInt32) throws -> UInt8? {
+        try BoardRegisterIO.readByteIfMapped(at: address, board: &self)
+    }
+
+    /// Writes a register byte only if the address holds one.
+    mutating func writeByteIfMapped(_ value: UInt8, at address: UInt32) throws -> Bool {
+        try BoardRegisterIO.writeByteIfMapped(value, at: address, board: &self)
+    }
+
     mutating func readByte(at address: UInt32) throws -> UInt8 {
         try BoardRegisterIO.readByte(at: address, board: &self)
     }

@@ -403,7 +403,7 @@ struct NeXTBus: M68KBus {
         try enterDeviceSpace()
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
         if let status = board.readDMAByte(at: device) { return status }
-        if board.contains(device) { return try board.readByte(at: device) }
+        if let byte = try board.readByteIfMapped(at: device) { return byte }
 
         let nobody = NeXTBusError(address: address, write: false)
         if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
@@ -488,7 +488,7 @@ struct NeXTBus: M68KBus {
         try enterDeviceSpace()
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
         if try board.writeDMAByte(value, at: device) { return }
-        if board.contains(device) { return try board.writeByte(value, at: device) }
+        if try board.writeByteIfMapped(value, at: device) { return }
 
         let nobody = NeXTBusError(address: address, write: true)
         if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }

@@ -25,6 +25,17 @@ enum BoardRegisterIO {
         return try port.read(address, &board)
     }
 
+    static func readByteIfMapped(at address: UInt32, board: inout BoardRegisters) throws -> UInt8? {
+        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else { return nil }
+        return try port.read(address, &board)
+    }
+
+    static func writeByteIfMapped(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws -> Bool {
+        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else { return false }
+        try port.write(value, address, &board)
+        return true
+    }
+
     static func writeByte(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws {
         guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else {
             throw MachineError.unmapped(address, write: true)
@@ -64,7 +75,7 @@ private enum Port {
     private static func shift(_ lane: UInt32) -> UInt32 { (3 &- (lane & 3)) &* 8 }
 
     private static func within(_ address: UInt32, _ base: UInt32, _ length: UInt32) -> Bool {
-        address >= base && address - base < length
+        address &- base < length
     }
 
     init?(_ a: UInt32, model: CPUModel, color: Bool, turbo: Bool) {
