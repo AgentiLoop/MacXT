@@ -64,9 +64,15 @@ struct Processor {
         return m68040.programCounter
     }
 
+    /// With `routines`, the guest loops `HostRoutines` knows are run as host code.
     @inline(__always)
-    mutating func run(memory bus: inout NeXTBus, instructions limit: Int, executed done: inout Int) throws {
-        try m68040.run(memory: &bus, instructions: limit, executed: &done)
+    mutating func run(memory bus: inout NeXTBus, instructions limit: Int, executed done: inout Int,
+                      routines: Bool = false) throws {
+        if routines {
+            try m68040.run(memory: &bus, instructions: limit, executed: &done, routines: HostRoutines())
+        } else {
+            try m68040.run(memory: &bus, instructions: limit, executed: &done)
+        }
     }
 
     @discardableResult

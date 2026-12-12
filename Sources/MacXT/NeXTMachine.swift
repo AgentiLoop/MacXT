@@ -105,6 +105,9 @@ final class NeXTMachine {
     private(set) var idleInstructions = 0
     private(set) var restInstructions = 0
     private(set) var isShuttingDown = false
+    /// Whether batches run the guest loops `HostRoutines` knows as host code. The result
+    /// is the same either way; off is the reference.
+    var runsHostRoutines = true
 
     private let opticalID: Int?
     private let withBoard: Bool
@@ -404,7 +407,7 @@ extension NeXTMachine {
         bus.needsAttention = false
         bus.deviceTimeExact = false
         do {
-            try cpu.run(memory: &bus, instructions: count, executed: &executed)
+            try cpu.run(memory: &bus, instructions: count, executed: &executed, routines: runsHostRoutines)
         } catch is NeXTBus.DeviceTimeStale {
             forceSingle = true
         } catch {
