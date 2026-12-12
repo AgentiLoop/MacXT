@@ -1,5 +1,5 @@
 // MacXT's entry point, scene, menus and window, written from CLEANROOM_SPEC.md (8.1–8.3):
-// the command line (--cpu, --web-host, the windowless --probe-rom), then the SwiftUI app
+// the command line (--cpu, --web-host, --windowless, the windowless --probe-rom), then the SwiftUI app
 // with its Machine, Disk, Debug and Window menus and the toolbar over the guest's screen.
 
 import AppKit
@@ -166,6 +166,16 @@ struct MacXTEntry {
             exit(1)
         }
         if words.has("--web-host") { WebHostServer.run() }
+        if words.has("--windowless") {
+            do {
+                exit(try Windowless(arguments: words.all).run().status)
+            } catch let refusal as Windowless.Refusal {
+                print(refusal.words)
+            } catch {
+                print("\(error)")
+            }
+            exit(1)
+        }
         if let rom = words.word(after: "--probe-rom") {
             do {
                 exit(try Probe(rom: rom, words: words).run())

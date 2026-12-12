@@ -8,7 +8,7 @@ MacXT is one executable. Double-clicked as **MacXT.app** it opens a window in wh
 choose the machine and disk images from the toolbar; it opens the way you left it.
 Started from a terminal with options,
 the same executable opens that window with the machine already set up and running, or
-runs a ROM without any window.
+runs a machine or a ROM without any window.
 
 The MacXT Tools floppy disk image is included. NeXT ROMs and operating system images
 are not. Supply system media you have the right to use.
@@ -438,6 +438,60 @@ $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --cd NeXTSTEP_3.3_user.iso \
    hard disk, 1 to begin) and press Return when it asks to restart.
 3. The machine starts from the hard disk into the graphical installer. Choose the
    packages, click Install, and click Restart when it has finished.
+
+## Running a machine without a window
+
+`--windowless` builds the same machine as the window options and runs it from the
+terminal, as fast as the host allows, for a number of guest instructions or the length
+of a script of input, and writes the guest's screen to PNG files. Nothing opens on the
+screen and nothing is remembered.
+
+```sh
+MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
+      --instructions 1125000000 --screenshot desktop.png
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--windowless` | Run without a window. `--rom` is required. |
+| `--instructions N` | Stop after N guest instructions (6.25 million are one guest second on the non-turbo machines). |
+| `--script PATH` | Run the commands in this file (below), then stop, or go on to `--instructions` if it is given. At least one of the two is required. |
+| `--screenshot PATH` | Write the screen to this PNG file when the run ends. |
+| `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
+| `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
+| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--super-charger`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
+
+With a NeXTdimension board each picture is two files: the CPU board's screen under the
+name given, and the board's screen with `-dimension` before the extension.
+
+A script has one command a line; `#` starts a comment. Key codes and modifier bytes are
+hexadecimal, as the NeXT keyboard sends them (modifiers: 01 Control, 02 Shift,
+08 Command, 20 Alternate). Input is queued and reaches the guest while it runs, so
+follow it with a `wait`.
+
+| Command | Does |
+| --- | --- |
+| `wait MS` | Run the guest for MS milliseconds of its own time. |
+| `move DX DY` | Move the mouse by DX, DY screen pixels (positive DY is down). |
+| `down`, `up` | Press or release the left mouse button. |
+| `rdown`, `rup` | Press or release the right mouse button. |
+| `keydown CODE [MODS]`, `keyup CODE [MODS]` | Press or release a key. |
+| `key CODE [MODS]` | Press and release a key. |
+| `snap PATH` | Write the screen to a PNG file now. |
+
+```text
+wait 120000           # two guest minutes: NeXTSTEP 3.3 is at the Workspace
+move -4000 -4000      # the pointer to the top left corner
+wait 500
+move 600 150
+wait 500
+snap before.png
+```
+
+It prints how the run ended, the instructions run in guest and host time, the
+registers, and each picture it wrote. Exit status: 0 when the budget or the script
+ran out or the guest switched the machine off, 1 for an option, script or file error,
+2 when the machine halted.
 
 ## Running a ROM without a window
 
