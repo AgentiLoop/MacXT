@@ -104,7 +104,7 @@ struct NeXTBus: M68KBus {
         func slotByte(_ register: Int) -> UInt8 {
             switch register {
             case 12: interruptMask
-            case 16, 20, 24, 28: Self.lane(UInt32(register - 16) / 4, of: identity)
+            case 16...28 where register % 4 == 0: Self.lane(UInt32(register / 4) - 4, of: identity)
             default: 0
             }
         }
