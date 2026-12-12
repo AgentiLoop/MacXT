@@ -19,6 +19,25 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         let (w, h) = screen.sides
         super.upload(pixels, width: w, height: h)
     }
+
+    /// The CPU board's video memory as it lies, from its first byte to at least the last
+    /// pixel shown: the GPU makes the colours of it (as `NeXTBus.rgba` would).
+    func upload(video: [UInt8], color: Bool, turbo: Bool, screen: ScreenSize) {
+        let (w, h) = screen.sides
+        let format: PictureFormat = color ? .rgb444 : .gray2
+        let pitch = BusMemory.rowPixels(turbo: turbo, screen: screen)
+        super.upload(video, format: format, width: w, height: h, rowBytes: format.rowBytes(width: pitch))
+    }
+
+    /// The NeXTdimension board's video memory as it lies (as `DimensionBoard.rgba` would
+    /// show it); a blanked display is black.
+    func upload(board vram: [UInt8], enabled: Bool, screen: ScreenSize) {
+        guard enabled else {
+            return upload(DimensionBoard.rgba(vram: vram, enabled: false, screen: screen), screen: screen)
+        }
+        let (w, h) = screen.sides
+        super.upload(vram, format: .rgbx, width: w, height: h, rowBytes: DimensionBoard.rowPixels(screen) * 4)
+    }
 }
 
 // MARK: - Window percentages

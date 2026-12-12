@@ -83,10 +83,15 @@ enum BusMemory {
 
     // MARK: Picture
 
+    /// Pixels from the start of one row of video memory to the start of the next.
+    static func rowPixels(turbo: Bool, screen: ScreenSize) -> Int {
+        screen == .standard && !turbo ? NeXTBus.colorVideoStride : screen.width
+    }
+
     /// Bytes from the start of video memory to the end of the last pixel on the screen.
     static func pictureBytes(color: Bool, turbo: Bool, screen: ScreenSize) -> Int {
         let width = screen.width, height = screen.height
-        let pitch = screen == .standard && !turbo ? NeXTBus.colorVideoStride : screen.width
+        let pitch = rowPixels(turbo: turbo, screen: screen)
         let last = height > 0 ? (height - 1) * pitch + width : 0
         return color ? last * 2 : (last + 3) / 4
     }
@@ -97,7 +102,7 @@ enum BusMemory {
     static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
                      screen: ScreenSize = .standard) -> [UInt8] {
         let width = screen.width, height = screen.height
-        let pitch = screen == .standard && !turbo ? NeXTBus.colorVideoStride : screen.width
+        let pitch = rowPixels(turbo: turbo, screen: screen)
         precondition(video.count >= pictureBytes(color: color, turbo: turbo, screen: screen),
                      "video memory is smaller than the screen")
         let count = width * height

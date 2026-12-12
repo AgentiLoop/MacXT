@@ -120,7 +120,38 @@ public final class FrameGate: @unchecked Sendable {
     }
 }
 
-/// Presents the guest's RGBA picture in an MTKView, aspect-fit, with nearest-pixel sampling.
+/// How the bytes of a picture handed to the display stand for its pixels. Only `rgba` is
+/// ready to show; the others are a guest's video memory as it lies, and the GPU turns them
+/// into colours while it draws.
+public enum PictureFormat: UInt32, Sendable {
+    /// Four bytes a pixel: red, green, blue, alpha.
+    case rgba
+    /// Four bytes a pixel: red, green, blue and a byte that is not looked at. Always opaque.
+    case rgbx
+    /// Two bytes a pixel, the first RRRRGGGG and the second BBBBxxxx; a nibble n is the
+    /// level n × 17. Always opaque.
+    case rgb444
+    /// Two bits a pixel, four pixels a byte from its top bits down; level n is the shade
+    /// 255 − n × 85, so 0 is white. Always opaque.
+    case gray2
+
+    /// Bytes in one texel of the texture that carries this format, and pixels in it.
+    var texelBytes: Int { [4, 4, 2, 1][Int(rawValue)] }
+    var texelPixels: Int { self == .gray2 ? 4 : 1 }
+
+    var textureFormat: MTLPixelFormat {
+        switch self {
+        case .rgba, .rgbx: .rgba8Unorm
+        case .rgb444: .rg8Unorm
+        case .gray2: .r8Unorm
+        }
+    }
+
+    /// Bytes a row of `width` pixels takes, without any gap after it.
+    public func rowBytes(width: Int) -> Int { (width + texelPixels - 1) / texelPixels * texelBytes }
+}
+
+/// Presents the guest's picture in an MTKView, aspect-fit, with nearest-pixel sampling.
 @MainActor
 open class MetalDisplay: NSObject, MTKViewDelegate {
     public let device: any MTLDevice
@@ -133,15 +164,25 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     private let queue: any MTLCommandQueue
     private let pipeline: any MTLRenderPipelineState
     private var picture: any MTLTexture
+    /// What the texture holds: its format, and its size in pixels (a texel may hold several).
+    private var shape = Shape(kind: PictureFormat.rgba.rawValue, width: 0, height: 0)
     private var tally = DrawingStages()
     private let gate = FrameGate()
     nonisolated(unsafe) private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+    /// As the fragment function reads it.
+    private struct Shape {
+        var kind: UInt32
+        var width: UInt32
+        var height: UInt32
+    }
 
     private static let shaderSource = """
     #include <metal_stdlib>
     using namespace metal;
 
     struct Corner { float4 at [[position]]; float2 uv; };
+    struct Shape { uint kind; uint width; uint height; };
 
     vertex Corner screenVertex(uint id [[vertex_id]]) {
         float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0);
@@ -151,9 +192,26 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         return c;
     }
 
-    fragment float4 screenFragment(Corner c [[stage_in]], texture2d<float> image [[texture(0)]]) {
+    static uint byteOf(float part) { return uint(part * 255.0 + 0.5); }
+
+    fragment float4 screenFragment(Corner c [[stage_in]], texture2d<float> image [[texture(0)]],
+                                   constant Shape &shape [[buffer(0)]]) {
         constexpr sampler pixels(coord::normalized, address::clamp_to_edge, filter::nearest);
-        return image.sample(pixels, c.uv);
+        if (shape.kind == 0) { return image.sample(pixels, c.uv); }
+        if (shape.kind == 1) { return float4(image.sample(pixels, c.uv).rgb, 1.0); }
+
+        // Video memory as the guest wrote it: find the pixel, then take its bits apart.
+        uint x = min(uint(c.uv.x * float(shape.width)), shape.width - 1);
+        uint y = min(uint(c.uv.y * float(shape.height)), shape.height - 1);
+        if (shape.kind == 2) {
+            float4 pair = image.read(uint2(x, y));
+            uint high = byteOf(pair.r), low = byteOf(pair.g);
+            return float4(float3(float(high >> 4), float(high & 15), float(low >> 4)) * 17.0 / 255.0, 1.0);
+        }
+        uint four = byteOf(image.read(uint2(x >> 2, y)).r);
+        uint level = (four >> (6 - (x & 3) * 2)) & 3;
+        float shade = float(255 - level * 85) / 255.0;
+        return float4(shade, shade, shade, 1.0);
     }
     """
 
@@ -169,10 +227,11 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         description.colorAttachments[0].pixelFormat = .bgra8Unorm
         pipeline = try device.makeRenderPipelineState(descriptor: description)
 
-        guard let texture = Self.pictureTexture(on: device, width: width, height: height) else {
+        guard let texture = Self.pictureTexture(on: device, format: .rgba, width: width, height: height) else {
             throw DisplayError.resource("framebuffer texture")
         }
         picture = texture
+        shape = Shape(kind: PictureFormat.rgba.rawValue, width: UInt32(width), height: UInt32(height))
         super.init()
 
         upload([UInt8](repeating: 255, count: width * height * 4), width: width, height: height)
@@ -191,24 +250,46 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         observers.append((center, token))
     }
 
-    private static func pictureTexture(on device: any MTLDevice, width: Int, height: Int) -> (any MTLTexture)? {
-        let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    private static func pictureTexture(on device: any MTLDevice, format: PictureFormat,
+                                       width: Int, height: Int) -> (any MTLTexture)? {
+        let texels = (width + format.texelPixels - 1) / format.texelPixels
+        let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format.textureFormat, width: texels,
+                                                            height: height, mipmapped: false)
         spec.storageMode = .shared
         spec.usage = .shaderRead
         return device.makeTexture(descriptor: spec)
     }
 
     public func upload(_ pixels: [UInt8], width: Int, height: Int) {
-        if picture.width != width || picture.height != height {
-            guard let resized = Self.pictureTexture(on: device, width: width, height: height) else { return }
+        upload(pixels, format: .rgba, width: width, height: height, rowBytes: width * 4)
+    }
+
+    /// Takes a picture of `width` × `height` pixels whose rows begin `rowBytes` apart in
+    /// `bytes`. The last row need not be followed by the gap the others have. Bytes that do
+    /// not reach the end of the last row leave the picture as it was.
+    public func upload(_ bytes: [UInt8], format: PictureFormat, width: Int, height: Int, rowBytes: Int) {
+        let row = format.rowBytes(width: width)
+        let texels = row / format.texelBytes
+        guard width > 0, height > 0, rowBytes >= row, bytes.count >= (height - 1) * rowBytes + row else { return }
+        if picture.pixelFormat != format.textureFormat || picture.width != texels || picture.height != height {
+            guard let resized = Self.pictureTexture(on: device, format: format, width: width, height: height) else { return }
             picture = resized
         }
-        pixels.withUnsafeBytes {
-            guard let base = $0.baseAddress, $0.count >= width * height * 4 else { return }
-            picture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
-                            withBytes: base, bytesPerRow: width * 4)
-        }
+        shape = Shape(kind: format.rawValue, width: UInt32(width), height: UInt32(height))
         hasUnshownPicture = true
+        bytes.withUnsafeBytes {
+            guard let base = $0.baseAddress else { return }
+            // Whole rows with their gaps in one go; a last row that stops short of its gap by itself.
+            let whole = $0.count >= height * rowBytes ? height : height - 1
+            if whole > 0 {
+                picture.replace(region: MTLRegionMake2D(0, 0, texels, whole), mipmapLevel: 0,
+                                withBytes: base, bytesPerRow: rowBytes)
+            }
+            if whole < height {
+                picture.replace(region: MTLRegionMake2D(0, whole, texels, 1), mipmapLevel: 0,
+                                withBytes: base + whole * rowBytes, bytesPerRow: row)
+            }
+        }
     }
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
@@ -285,7 +366,7 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else {
             throw DisplayError.resource("render encoder")
         }
-        let source = (w: Double(picture.width), h: Double(picture.height))
+        let source = (w: Double(shape.width), h: Double(shape.height))
         let target = (w: Double(width), h: Double(height))
         let scale = min(target.w / source.w, target.h / source.h)
         let fitted = (w: source.w * scale, h: source.h * scale)
@@ -293,6 +374,8 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
                                         width: fitted.w, height: fitted.h, znear: 0, zfar: 1))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(picture, index: 0)
+        var shape = shape
+        encoder.setFragmentBytes(&shape, length: MemoryLayout<Shape>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         return buffer

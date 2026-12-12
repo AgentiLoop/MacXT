@@ -333,7 +333,7 @@ struct NeXTBus: M68KBus {
     // MARK: - Picture
 
     /// Pixels from one row of video memory to the next.
-    var rowPixels: Int { screen == .standard && !turbo ? Self.colorVideoStride : screen.width }
+    var rowPixels: Int { BusMemory.rowPixels(turbo: turbo, screen: screen) }
 
     /// Bytes of video memory, from its start, that hold the picture on the screen.
     var pictureBytes: Int { min(video.count, BusMemory.pictureBytes(color: color, turbo: turbo, screen: screen)) }

@@ -543,10 +543,9 @@ final class EmulatorSession: ObservableObject {
         showing = Showing(frame: latest.frame, board: board != nil)
         let size = board != nil ? built.boardScreen : built.screen
         if let board {
-            renderer?.upload(DimensionBoard.rgba(vram: board, enabled: latest.dimensionEnabled, screen: size), screen: size)
+            renderer?.upload(board: board, enabled: latest.dimensionEnabled, screen: size)
         } else {
-            renderer?.upload(NeXTBus.rgba(video: latest.video, color: built.color, turbo: built.turbo, screen: size),
-                             screen: size)
+            renderer?.upload(video: latest.video, color: built.color, turbo: built.turbo, screen: size)
         }
         if let view, view.screen != size { view.screen = size }
     }

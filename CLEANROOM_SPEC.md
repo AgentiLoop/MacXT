@@ -230,8 +230,8 @@ key(keycode, modifiers, down) → KMS; mouse(dx, dy, left, right) → KMS;
 `quietInstructionCount()`; `memoryWrites`, `videoWrites`.
 
 #### 3.2.7 Picture (`rgbaFrame`, `rgba(video:color:turbo:screen:)`, `pictureBytes`)
-Output width × height × 4, alpha 255. Row pitch in pixels: 1152 for a standard non-turbo
-screen, else the screen width. `pictureBytes` = bytes from the start of video memory to the
+Output width × height × 4, alpha 255. Row pitch in pixels (`BusMemory.rowPixels(turbo:screen:)`,
+`NeXTBus.rowPixels`): 1152 for a standard non-turbo screen, else the screen width. `pictureBytes` = bytes from the start of video memory to the
 end of the last pixel shown: with last = (height − 1) × pitch + width pixels, colour last × 2,
 monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byte past it.
 - Colour: 16-bit big-endian pixel RRRRGGGG BBBBxxxx; each nibble × 17.
@@ -794,9 +794,9 @@ an emulator reset.
 
 ### 6.7 refresh() (every display refresh)
 Take the snapshot. Show the board when it has a picture and (screen = NeXTdimension, or
-automatic and the board was drawn last). On a new frame or a switch: upload
-`DimensionBoard.rgba(vram:, enabled:, screen:)` or `NeXTBus.rgba(video:color:turbo:screen:)`
-and set view.screen to that screen. Service the sound player. For each drive whose ejection
+automatic and the board was drawn last). On a new frame or a switch: hand the renderer the
+board's shown video memory (`upload(board:enabled:screen:)`) or the snapshot's video
+(`upload(video:color:turbo:screen:)`), unconverted (8.4), and set view.screen to that screen. Service the sound player. For each drive whose ejection
 count changed: clear the CD URL (and media notice) or floppy URL/lock. Notice = failure ==
 powered-down ? "Safe to quit MacXT" : "Halted: <failure>"; else shutdown notice while
 shutting down; else the media notice; else "The picture cannot be drawn: <renderer
@@ -960,7 +960,13 @@ Activates the app on appear.
 
 ### 8.4 Renderer and window sizes (`MetalDisplay.swift`)
 - App `MetalDisplay` = EmulatorDisplay's renderer created at 1120 × 832; `upload(pixels,
-  screen:)` passes the screen's width and height.
+  screen:)` passes the screen's width and height. `upload(video:color:turbo:screen:)` hands
+  over CPU-board video memory as it lies: format `rgb444` (colour) or `gray2`, rows
+  `BusMemory.rowPixels(turbo:screen:)` pixels apart; the picture must equal
+  `NeXTBus.rgba` of the same bytes. `upload(board:enabled:screen:)` hands over the
+  NeXTdimension's shown video memory as `rgbx`, rows `DimensionBoard.rowPixels(screen)` × 4
+  bytes apart; a blanked display is uploaded as the black RGBA picture `DimensionBoard.rgba`
+  gives. The CPU conversions stay as the reference the GPU's picture is tested against.
 - `ScreenSize.windowScales` = [50, 75, 100, 125, 150, 200]; `windowContentSize(percent:)` =
   integer width·p/100 × height·p/100; `windowScale(contentSize:)` = the first scale within 1
   point in both dimensions, else nil; `startingWindowScale(fits:)` = the largest scale of at

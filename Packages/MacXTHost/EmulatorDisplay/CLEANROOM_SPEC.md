@@ -41,12 +41,25 @@ Notation: times are seconds of host uptime (Double).
 | `private(set) var failure: String?` | Description of the last encode error; nil after a successful commit. |
 | `var stages: DrawingStages` | The display's own counters merged with the gate's (`gate.adding(to:)`). |
 | `var hasUnshownPicture: Bool` | A redraw is pending. |
-| `func upload(_ pixels: [UInt8], width: Int, height: Int)` | 3.2. |
+| `func upload(_ pixels: [UInt8], width: Int, height: Int)` | 3.2, as format `rgba` with rows width × 4 bytes apart. |
+| `func upload(_ bytes: [UInt8], format: PictureFormat, width: Int, height: Int, rowBytes: Int)` | 3.2. |
 | `func mtkView(_:drawableSizeWillChange:)` | Marks a redraw pending. |
 | `func draw(in view: MTKView)` | 3.3. |
 | `func renderOffscreen(width: Int, height: Int) throws -> [UInt8]` | 3.4. |
 
 ### 2.2 `public enum DisplayError: Error { case resource(String) }`
+
+### 2.2.1 `public enum PictureFormat: UInt32, Sendable`
+
+How the bytes of an uploaded picture stand for its pixels. `func rowBytes(width:) -> Int` =
+bytes a row of that many pixels takes with no gap after it.
+
+| Case (raw value) | Bytes | Pixel | Texture |
+|---|---|---|---|
+| `rgba` (0) | 4 a pixel | red, green, blue, alpha as given | RGBA8 unorm, one texel a pixel |
+| `rgbx` (1) | 4 a pixel | red, green, blue; the fourth byte is ignored, alpha 255 | RGBA8 unorm |
+| `rgb444` (2) | 2 a pixel | first byte RRRRGGGG, second BBBBxxxx; each nibble n is the level n × 17; alpha 255 | RG8 unorm |
+| `gray2` (3) | 1 for 4 pixels (a row of w pixels takes ceil(w / 4)) | 2 bits a pixel from the byte's top bits down; level n is the shade 255 − n × 85 in all three colours; alpha 255 | R8 unorm, one texel for 4 pixels |
 
 ### 2.3 `public final class FrameGate: @unchecked Sendable`
 
@@ -86,8 +99,13 @@ committed C | finished X | finished with an error E | given up U" followed by
 2. Compile a Metal library from source with: a vertex function `screenVertex` producing one
    full-screen triangle from vertex ids 0–2 at clip positions (−1,−1), (3,−1), (−1,3) with
    texture coordinates u = (x + 1) / 2, v = (1 − y) / 2 (so the image's top row is at the
-   top); a fragment function `screenFragment` sampling texture 0 with normalized coordinates,
-   clamp-to-edge, **nearest** filtering (no smoothing of guest pixels). Compile errors throw.
+   top); a fragment function `screenFragment` that is given the picture's format, width and
+   height in pixels and returns, for `rgba`, texture 0 sampled with normalized coordinates,
+   clamp-to-edge, **nearest** filtering (no smoothing of guest pixels); for `rgbx` the same
+   with alpha 1; for `rgb444` and `gray2` the pixel x = min(floor(u × width), width − 1),
+   y = min(floor(v × height), height − 1) read from the texture without filtering (texel x for
+   `rgb444`, texel x / 4 for `gray2`) and taken apart as 2.2.1 says, a texture component c
+   standing for the byte floor(c × 255 + 0.5). Compile errors throw.
 3. Render pipeline with those functions, colour attachment 0 in BGRA8 unorm.
 4. Picture texture: RGBA8 unorm, width × height, shared storage, shader-read (failure →
    `resource("framebuffer texture")`).
@@ -97,12 +115,16 @@ committed C | finished X | finished with an error E | given up U" followed by
 
 Initial state: redraw pending, no failure, counters zero, a fresh FrameGate.
 
-### 3.2 upload(pixels, width, height)
+### 3.2 upload(bytes, format, width, height, rowBytes)
 
-Precondition: pixels.count = width × height × 4 (RGBA, rows top to bottom). If the size
-differs from the texture's, make a new texture of the new size (failure → return silently,
-picture unchanged); a frame on the GPU keeps the old texture. Copy the whole picture into the
-texture (bytes per row = width × 4). Mark a redraw pending.
+Rows top to bottom, each beginning rowBytes after the one before; row := format.rowBytes(width).
+Nothing happens (picture unchanged, no redraw) unless width > 0, height > 0, rowBytes ≥ row and
+bytes.count ≥ (height − 1) × rowBytes + row: the last row need not be followed by the gap. If
+the format's texture kind or the size differs from the texture's, make a new texture (failure
+→ return silently, picture unchanged); a frame on the GPU keeps the old texture. Remember
+format, width and height for drawing; mark a redraw pending. Copy the rows into the texture
+without their gaps: all of them at once when bytes.count ≥ height × rowBytes, else all but the
+last at once and the last by itself, so that no byte past the end of `bytes` is read.
 
 ### 3.3 draw(in view) — once per display refresh
 
@@ -121,9 +143,11 @@ texture (bytes per row = width × 4). Mark a redraw pending.
    the next refresh).
 
 **encode(pass, width, height)**: make a command buffer and a render encoder (failure →
-`resource("render encoder")`). scale := min(width / texture width, height / texture height);
-viewport of texture size × scale centred in the target (aspect-fit, letterboxed by the pass's
-clear colour), depth 0–1. Bind the pipeline and the texture; draw 3 vertices as triangles; end.
+`resource("render encoder")`). scale := min(width / picture width, height / picture height)
+(the picture's size in pixels, which for `gray2` is not the texture's); viewport of picture
+size × scale centred in the target (aspect-fit, letterboxed by the pass's clear colour), depth
+0–1. Bind the pipeline, the texture and the picture's format, width and height; draw 3 vertices
+as triangles; end.
 Never waits for the GPU.
 
 ### 3.4 renderOffscreen(width, height)
@@ -185,11 +209,13 @@ State: asked time (optional), told.
 | `frameGateTimeoutAndLateCompletion` | A frame not completed within 1 s is given up; a late completion of it doesn't open the gate for the next; counts finished 2, errors 1, givenUp 1, lastError "late". |
 | `frameGateBacksOffAfterDrawableStarvation` | Starvation closes the gate for 1 s, then 2 s; a completed frame resets the hold-off to 1 s. |
 | `rendererUploadsAndResizesRGBA` | (Needs a Metal device.) RGBA red/green pixels render to BGRA bytes; a 1×1 re-upload resizes the texture. |
+| `rendererTurnsGuestVideoMemoryIntoColours` | (Needs a Metal device.) Exact rendered bytes for `rgb444`, `gray2` (a width that is not a multiple of 4), `rgbx` and `rgba`; `rowBytes(width:)`. |
+| `rendererSkipsTheGapBetweenRowsOfVideoMemory` | (Needs a Metal device.) Rows 6 bytes apart of 4 shown, with and without the last gap; too few bytes, rows closer than their length and an empty picture change nothing; a 4 × 2 enlargement in a wider target is blocks with black at the sides. |
 | `frameGateCountsWhatMetalReports` | finished/errors/lastError counting with no give-ups. |
 | `displayWatchdogReportsAPictureThatStandsStillOnce` | Short waits no report; frozen at exactly 5 s; one report only; recovered(after: 50); nothing afterwards. |
 | `displayWatchdogTellsAWindowOutOfSightFromOneInSight` | unseen after 5 s out of sight; reported once; coming into sight restarts the 5 s, then frozen; recovery measured from the first fall-behind. |
 | `mainThreadPulseReportsAQuestionThatWaitsOnce` | ask / wait / silent(5) once / answered 8; a prompt answer reports nil. |
 
 ## Part 5 — Not modelled
-Guest video hardware (the consumer supplies RGBA), colour management, scaling filters other
+Guest video hardware (the consumer supplies RGBA or bytes in one of the 2.2.1 formats), colour management, scaling filters other
 than nearest, HDR, multiple windows sharing one texture.
