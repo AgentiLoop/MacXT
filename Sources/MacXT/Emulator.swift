@@ -1,12 +1,11 @@
-// Clean-room emulation thread: pacing, input and media queues, finished-picture publication
-// and guest-ejection counting, written from CLEANROOM_SPEC.md (Part 5) only.
+// The emulation thread, written from CLEANROOM_SPEC.md (Part 5): it runs the machine a guest
+// millisecond at a time, keeps guest time against the host's clock, takes input and media
+// changes from other threads, and publishes a picture once the guest has finished drawing it.
 
 import EmulatorAudio
 import EmulatorMedia
 import Foundation
 
-/// Runs one machine on its own thread for the window app. The window sends input and
-/// reads back the latest picture; nothing else touches the machine once `start` is called.
 final class Emulator: @unchecked Sendable {
     enum Input: Sendable {
         case key(UInt8, modifiers: UInt8, down: Bool)
@@ -14,83 +13,137 @@ final class Emulator: @unchecked Sendable {
         case button(left: Bool, down: Bool)
     }
 
+    /// What the rest of the app may know of the machine, copied out under the lock.
     struct Snapshot: Sendable {
-        /// Video memory as it was when the guest last finished drawing; see `run`.
+        /// The CPU board's video memory as last published.
         var video: [UInt8]
-        /// The shown part of a NeXTdimension board's video memory, if one is installed,
-        /// and whether the board has its display on.
+        /// The shown part of the NeXTdimension board's video memory, if there is a board.
         var dimension: [UInt8]?
         var dimensionEnabled = false
-        /// True when the board's picture was the last of the two to change.
+        /// Whether the board's picture was published after the CPU board's.
         var dimensionIsLatest = false
-        /// Counts the pictures published: it changes only when `video` or `dimension` does.
+        /// Moves on only when a picture changes.
         var frame = 0
         var instructions = 0
         var programCounter: UInt32 = 0
         var failure: String?
-        /// True while the guest's system shuts down (`NeXTMachine.isShuttingDown`).
         var shuttingDown = false
-        /// How often the guest has ejected each drive's medium.
+        /// How many times the guest has ejected the medium of each drive.
         var ejections: [NeXTMachine.Drive: Int] = [:]
     }
 
-    private let machine: NeXTMachine
-    private let lock = NSLock()
-    private var inputs: [Input] = []
-    private var mediaChanges: [(NeXTMachine.Drive, Media?)] = []
+    // MARK: - Working parts
+
+    /// What other threads have asked for since the emulation thread last looked.
+    private struct Requests {
+        var inputs: [Input] = []
+        var media: [(drive: NeXTMachine.Drive, medium: Media?)] = []
+        var reset = false
+        var paused = false
+        var stopped = false
+        var realSpeed = false
+    }
+
+    /// One pass of the loop: the requests it took, and whether it must keep real speed.
+    private struct Turn {
+        let inputs: [Input]
+        let media: [(drive: NeXTMachine.Drive, medium: Media?)]
+        let reset: Bool
+        let paused: Bool
+        let limited: Bool
+    }
+
+    /// Where guest time should stand against the host's clock.
+    private struct Pace {
+        var hostOrigin: Double
+        var guestOrigin: Int
+        /// The last pass ran as fast as the host allows.
+        var ranFree = false
+
+        mutating func restart(at now: Double, position: Int) {
+            hostOrigin = now
+            guestOrigin = position
+        }
+
+        /// The instruction count due by `now`. A guest that has fallen further behind than
+        /// `lead` instructions is not made to catch up: time starts again from there.
+        mutating func due(at now: Double, position: Int, rate: Double, lead: Int) -> Int {
+            let wanted = guestOrigin + Int(max(0, now - hostOrigin) * rate)
+            guard wanted > position + lead else { return wanted }
+            restart(at: now, position: position + lead)
+            return position + lead
+        }
+    }
+
+    /// Tells a picture that is being drawn from one that is finished.
+    private struct Easel {
+        /// While drawing, the machine runs this many instructions between looks.
+        static let piece = 1_000
+        /// This many instructions without a picture write: the drawing is finished.
+        static let settled = 10_000
+
+        var drawing = false
+        var since = 0
+        var lastWrite = 0
+        var seenWrites: Int
+        /// Guest seconds a drawing may go on before it is shown unfinished.
+        var patience: Double
+
+        mutating func putDown() {
+            drawing = false
+            since = 0
+            lastWrite = 0
+        }
+    }
+
+    /// What was last published, kept by the emulation thread to see what is new.
+    private struct Shown {
+        var video: [UInt8]
+        var videoWrites: Int
+        var board: [UInt8]
+        var boardWrites = 0
+        var boardEnabled = false
+    }
+
+    // MARK: - State
+
+    private let gate = NSLock()
+    private var requests = Requests()
     private var snapshot: Snapshot
-    private var paused = false
-    private var stopped = false
-    private var realTime = false
-    private var resetRequested = false
-    /// The longest the guest may draw without a pause before a picture is taken anyway,
-    /// in guest seconds. Host scheduling delays must not expose an unfinished drawing.
-    /// It is longer than the guest takes to redraw a window it moves: measured with
-    /// NeXTSTEP 3.3 on the color machine, one step of a 603 pixel wide window took up to
-    /// 709,000 instructions, 0.11 seconds, and a window that fills the screen has four
-    /// times the pixels. Set before `start`.
+
+    /// Touched only by the emulation thread once it has started.
+    private let machine: NeXTMachine
+    private var shown: Shown
+
+    /// Guest instructions in a second, and in a millisecond.
+    private let rate: Double
+    private let slice: Int
+    /// Bytes of the NeXTdimension board's video memory that are on its screen.
+    private let boardPictureBytes: Int
+
+    /// Guest seconds a continuous drawer may keep its first picture back, and the interval
+    /// at which its later ones are shown. Set before `start`.
     var longestDrawing = 1.0
-    /// A guest that still has not paused then, one that draws all the time, is shown this
-    /// often, in guest seconds, until it does pause. Set before `start`.
     var drawingInterval = 0.1
 
-    // The instruction budget per second at the selected virtual CPU/memory speed.
-    private let rate: Double
-    // One millisecond of guest time: the unit the thread runs or sleeps in.
-    private let slice: Int
-    // While the guest draws, the slice runs in pieces of this many instructions, and the
-    // guest has finished drawing when it has not written video memory for `settled` of
-    // them. Measured with NeXTSTEP 3.3 moving a window, on both machines: the pauses
-    // within one redraw of the window lasted up to 8,250 instructions, the pause before
-    // the next redraw 17,500 to 21,500, less when the pointer was drawn during it.
-    private static let drawingPiece = 1000
-    private static let settled = 10_000
-
-    /// The sound the guest plays, for a `SoundPlayer`. While a sound plays the guest runs
-    /// at the speed of a real machine whatever `limitsSpeed` says, so that it supplies
-    /// the samples as fast as the host plays them.
+    /// The machine's sound output ends up here.
     let sound = SoundBuffer()
 
     init(machine: NeXTMachine) {
         self.machine = machine
         rate = Double(machine.bus.instructionsPerSecond)
-        slice = machine.bus.instructions(forMicroseconds: 1000)
+        slice = machine.bus.instructions(forMicroseconds: 1_000)
         machine.bus.soundSink = sound
-        snapshot = Snapshot(video: machine.bus.video, programCounter: machine.cpu.programCounter)
-        published = machine.bus.video
-        publishedWrites = machine.bus.videoWrites
-        if let dimension = machine.bus.dimension {
-            dimensionBytes = dimension.board.rowPixels * dimension.board.screen.height * 4
-            publishedDimension = [UInt8](repeating: 0, count: dimensionBytes)
-            snapshot.dimension = publishedDimension
-        }
+
+        let board = machine.bus.dimension?.board
+        boardPictureBytes = board.map { $0.rowPixels * $0.screen.height * 4 } ?? 0
+        let blank = [UInt8](repeating: 0, count: boardPictureBytes)
+        shown = Shown(video: machine.bus.video, videoWrites: machine.bus.videoWrites, board: blank)
+        snapshot = Snapshot(video: shown.video, dimension: board == nil ? nil : blank,
+                            programCounter: machine.cpu.programCounter)
     }
 
-    // The part of the board's video memory that is shown: 832 rows of 1152 pixels on
-    // NeXT's own screen.
-    private var dimensionBytes = 0
-    /// Writes to either screen's video memory.
-    private var pictureWrites: Int { machine.bus.videoWrites &+ (machine.bus.dimension?.board.vramWrites ?? 0) }
+    // MARK: - From any thread
 
     func start() {
         let thread = Thread { [self] in run() }
@@ -100,220 +153,237 @@ final class Emulator: @unchecked Sendable {
         thread.start()
     }
 
-    func send(_ input: Input) { lock.withLock { inputs.append(input) } }
-    /// Puts `media` in `drive` in place of what is there, or with nil takes that out. The
-    /// drive must be able to take it; see `SCSITarget.insert` and `Floppy.insert`.
-    func insert(_ media: Media?, in drive: NeXTMachine.Drive) { lock.withLock { mediaChanges.append((drive, media)) } }
-    func latest() -> Snapshot { lock.withLock { snapshot } }
-    func stop() { lock.withLock { stopped = true } }
-    func reset() { lock.withLock { resetRequested = true } }
-    var isPaused: Bool {
-        get { lock.withLock { paused } }
-        set { lock.withLock { paused = newValue } }
-    }
-    /// When set, the guest runs no faster than its selected virtual speed. Otherwise it runs as fast
-    /// as it can while it has work to do, and its time passes at the real rate while it waits.
-    var limitsSpeed: Bool {
-        get { lock.withLock { realTime } }
-        set { lock.withLock { realTime = newValue } }
+    func send(_ input: Input) {
+        gate.withLock { requests.inputs.append(input) }
     }
 
-    /// Runs the machine in slices. At real speed a slice runs only once the host clock has
-    /// reached it and the thread sleeps until then, so it does not spin. The guest's idle
-    /// loop is passed over, not executed (`NeXTMachine.run`), so a waiting guest costs
-    /// little either way.
-    ///
-    /// The picture is not video memory at some moment of the display's choosing: the guest
-    /// takes many milliseconds to redraw a window it moves, and a picture taken meanwhile
-    /// shows part of the window in its new place and part in its old one. So a picture is
-    /// taken each time the guest has finished drawing, and the window shows the newest.
+    /// nil ejects.
+    func insert(_ media: Media?, in drive: NeXTMachine.Drive) {
+        gate.withLock { requests.media.append((drive, media)) }
+    }
+
+    func latest() -> Snapshot {
+        gate.withLock { snapshot }
+    }
+
+    func stop() {
+        gate.withLock { requests.stopped = true }
+    }
+
+    func reset() {
+        gate.withLock { requests.reset = true }
+    }
+
+    var isPaused: Bool {
+        get { gate.withLock { requests.paused } }
+        set { gate.withLock { requests.paused = newValue } }
+    }
+
+    /// Real speed: the guest's clock is held to the host's.
+    var limitsSpeed: Bool {
+        get { gate.withLock { requests.realSpeed } }
+        set { gate.withLock { requests.realSpeed = newValue } }
+    }
+
+    // MARK: - The emulation thread
+
+    private static var hostTime: Double { ProcessInfo.processInfo.systemUptime }
+
+    private var pictureWrites: Int {
+        machine.bus.videoWrites + (machine.bus.dimension?.board.vramWrites ?? 0)
+    }
+
+    private func holdsMedium(_ drive: NeXTMachine.Drive) -> Bool {
+        machine.hasMedia(in: drive) == true
+    }
+
+    /// Takes what was asked for; nil once the emulator has been stopped.
+    private func nextTurn() -> Turn? {
+        gate.lock()
+        defer { gate.unlock() }
+        if requests.stopped { return nil }
+        let asked = requests
+        requests.inputs = []
+        requests.media = []
+        requests.reset = false
+        return Turn(inputs: asked.inputs, media: asked.media, reset: asked.reset, paused: asked.paused,
+                    limited: asked.realSpeed || machine.bus.soundOutputActive)
+    }
+
     private func run() {
         var failure: String?
-        var hostOrigin = ProcessInfo.processInfo.systemUptime
-        var guestOrigin = machine.instructions
-        var wasUnpaced = false
+        var pace = Pace(hostOrigin: Self.hostTime, guestOrigin: machine.instructions)
+        var easel = Easel(seenWrites: pictureWrites, patience: longestDrawing)
+        var statusDue = 0.0
         var idleUntil = 0.0
-        // Video memory was written since the last picture: guest instruction counts at
-        // the first and latest writes. Host delays do not advance the drawing deadline.
-        var drawing = false
-        var drawingSince = 0
-        var lastWrite = 0
-        var seenWrites = pictureWrites
-        // How long the guest may go on drawing before a picture is taken anyway.
-        var drawingLimit = longestDrawing
-        var statusAt = 0.0
-        // Which drives hold a medium: one that is gone without the host's doing was
-        // ejected by the guest.
         var loaded: [NeXTMachine.Drive: Bool] = [:]
-        for drive in NeXTMachine.Drive.allCases { loaded[drive] = machine.hasMedia(in: drive) }
-        while true {
-            lock.lock()
-            if stopped { lock.unlock(); return }
-            let pending = inputs
-            inputs.removeAll(keepingCapacity: true)
-            let changes = mediaChanges
-            mediaChanges.removeAll()
-            let reset = resetRequested
-            resetRequested = false
-            let idle = paused
-            let limited = realTime || machine.bus.soundOutputActive
-            lock.unlock()
+        for drive in NeXTMachine.Drive.allCases { loaded[drive] = holdsMedium(drive) }
 
-            for (drive, media) in changes {
-                try? machine.insert(media, in: drive)
-                loaded[drive] = machine.hasMedia(in: drive)
+        while let turn = nextTurn() {
+            for change in turn.media {
+                try? machine.insert(change.medium, in: change.drive)
+                loaded[change.drive] = holdsMedium(change.drive)
             }
-            if reset {
-                do { try machine.reset(); failure = nil } catch { failure = String(describing: error) }
-                lastWrite = 0
-                drawing = false
-                seenWrites = pictureWrites
-                drawingLimit = longestDrawing
+            if turn.reset {
+                do {
+                    try machine.reset()
+                    failure = nil
+                } catch {
+                    failure = String(describing: error)
+                }
+                easel.putDown()
             }
-            if idle || failure != nil {
-                // Stopped where it is: what video memory holds now is all there is to show.
+            if turn.paused || failure != nil {
                 publish(failure, picture: true)
-                drawing = false
+                easel.drawing = false
                 Thread.sleep(forTimeInterval: 0.02)
-                hostOrigin = ProcessInfo.processInfo.systemUptime
-                guestOrigin = machine.instructions
+                pace.restart(at: Self.hostTime, position: machine.instructions)
                 continue
             }
-            for input in pending {
+            for input in turn.inputs {
                 switch input {
-                case .key(let code, let modifiers, let down): machine.key(code, modifiers: modifiers, down: down)
-                case .move(let dx, let dy): machine.mouseMove(dx: dx, dy: dy)
-                case .button(let left, let down): machine.mouseButton(left: left, down: down)
+                case let .key(code, modifiers, down): machine.key(code, modifiers: modifiers, down: down)
+                case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
+                case let .button(left, down): machine.mouseButton(left: left, down: down)
                 }
             }
-            let now = ProcessInfo.processInfo.systemUptime
-            if drawing && Double(machine.instructions - drawingSince) / rate >= drawingLimit {
-                publish(nil, picture: true)
-                drawing = false
-                drawingLimit = drawingInterval
-            } else if now - statusAt >= 1.0 / 60 {
-                publish(nil, picture: false)
-                statusAt = now
-            }
+
+            let now = Self.hostTime
             let position = machine.instructions
-            if reset || !limited || wasUnpaced {
-                // Unpaced, or the count went back to zero: the pacing clock starts here.
-                hostOrigin = now
-                guestOrigin = position
-                wasUnpaced = !limited
+            if easel.drawing, Double(position - easel.since) / rate >= easel.patience {
+                // Still drawing after all this time: show what there is, and from now on often.
+                publish(failure, picture: true)
+                easel.drawing = false
+                easel.patience = drawingInterval
+            } else if now >= statusDue {
+                statusDue = now + 1.0 / 60
+                publish(failure, picture: false)
             }
-            var target = guestOrigin + Int(max(0, now - hostOrigin) * rate)
-            // Do not run unbounded catch-up work after the host or the thread was held up.
-            let ahead = Int(rate * 0.03)
-            if target > position + ahead {
-                target = position + ahead
-                guestOrigin = target
-                hostOrigin = now
-            }
-            // Whole slices only.
-            let count = slice
-            if limited && position + count > target {
-                Thread.sleep(forTimeInterval: min(0.002, Double(position + count - target) / rate))
+
+            if turn.reset || !turn.limited || pace.ranFree { pace.restart(at: now, position: position) }
+            pace.ranFree = !turn.limited
+            let due = pace.due(at: now, position: position, rate: rate, lead: Int(rate * 0.03))
+            let end = position + slice
+            if turn.limited, end > due {
+                Thread.sleep(forTimeInterval: min(0.002, Double(end - due) / rate))
                 continue
             }
+
             let restBefore = machine.restInstructions
-            while failure == nil && machine.instructions < position + count {
+            while machine.instructions < end {
                 let before = machine.instructions
-                let piece = drawing ? min(Self.drawingPiece, position + count - before) : position + count - before
-                do { try machine.run(instructions: piece, skippingIdle: true) } catch { failure = String(describing: error) }
-                if failure == nil && machine.instructions == before { failure = "CPU stopped" }
+                do {
+                    try machine.run(instructions: easel.drawing ? min(Easel.piece, end - before) : end - before,
+                                    skippingIdle: true)
+                } catch {
+                    failure = String(describing: error)
+                    break
+                }
+                let reached = machine.instructions
+                if reached == before {
+                    failure = "CPU stopped"
+                    break
+                }
                 let writes = pictureWrites
-                if writes != seenWrites {
-                    seenWrites = writes
-                    lastWrite = machine.instructions
-                    if !drawing { drawing = true; drawingSince = before }
-                } else if drawing && machine.instructions - lastWrite >= Self.settled {
-                    publish(nil, picture: true)
-                    drawing = false
-                    drawingLimit = longestDrawing
+                if writes != easel.seenWrites {
+                    easel.seenWrites = writes
+                    easel.lastWrite = reached
+                    if !easel.drawing {
+                        easel.drawing = true
+                        easel.since = before
+                    }
+                } else if easel.drawing, reached - easel.lastWrite >= Easel.settled {
+                    publish(failure, picture: true)
+                    easel.drawing = false
+                    easel.patience = longestDrawing
                 }
             }
-            for drive in NeXTMachine.Drive.allCases where loaded[drive] == true && machine.hasMedia(in: drive) == false {
-                loaded[drive] = false
-                lock.withLock { snapshot.ejections[drive, default: 0] += 1 }
+
+            // A medium that went without the host taking it: the guest ejected it.
+            for drive in NeXTMachine.Drive.allCases {
+                let holds = holdsMedium(drive)
+                if loaded[drive] == true, !holds {
+                    gate.withLock { snapshot.ejections[drive, default: 0] += 1 }
+                }
+                loaded[drive] = holds
             }
-            if !limited {
-                // Unpaced, the time the guest spent waiting still passes at its real rate.
-                // A sleep that ran late is made up for, by a few milliseconds at most.
-                // (What the processor waited through while a NeXTdimension's i860 worked
-                // is not such time: that work is done as fast as it can be, too.)
-                idleUntil = max(idleUntil, now - 0.005) + Double(machine.restInstructions - restBefore) / rate
-                let wait = idleUntil - ProcessInfo.processInfo.systemUptime
+
+            if !turn.limited {
+                // Time the guest spent resting passes at its real length.
+                let rested = Double(machine.restInstructions - restBefore) / rate
+                idleUntil = max(idleUntil, Self.hostTime - 0.005) + rested
+                let wait = idleUntil - Self.hostTime
                 if wait > 0.001 { Thread.sleep(forTimeInterval: wait) }
             }
         }
     }
 
-    /// The video memory last published; touched only by the emulation thread.
-    private var published: [UInt8]
-    private var publishedWrites: Int
-    private var publishedDimension: [UInt8] = []
-    private var publishedDimensionWrites = 0
-    private var publishedDimensionEnabled = false
-
-    /// Publishes the machine's state and, with `picture`, video memory as it is now. That
-    /// counts as a new picture only when it differs from the last: much of what a guest
-    /// draws is the same pixels again.
+    /// Hands the machine's state, and with `picture` any picture that changed, to `latest()`.
     private func publish(_ failure: String?, picture: Bool) {
-        var changed: [UInt8]?
-        let writes = machine.bus.videoWrites
-        if picture && writes != publishedWrites {
-            publishedWrites = writes
-            let video = machine.bus.video
-            let differs = video.withUnsafeBytes { new in
-                published.withUnsafeBytes { old in
-                    old.count != new.count || memcmp(old.baseAddress, new.baseAddress, new.count) != 0
+        var video: [UInt8]?
+        var boardPicture: [UInt8]?
+        var boardEnabled = shown.boardEnabled
+
+        if picture {
+            let writes = machine.bus.videoWrites
+            if writes != shown.videoWrites {
+                shown.videoWrites = writes
+                let memory = machine.bus.video
+                if !Self.equal(memory, shown.video) {
+                    shown.video = memory
+                    video = memory
                 }
             }
-            if differs {
-                published = video
-                changed = video
+            if let slot = machine.bus.dimension {
+                boardEnabled = slot.board.displayEnabled
+                let boardWrites = slot.board.vramWrites
+                if boardWrites != shown.boardWrites {
+                    shown.boardWrites = boardWrites
+                    let count = boardPictureBytes
+                    let before = shown.board
+                    let fresh: [UInt8]? = slot.board.withVideoMemory { memory in
+                        let part = UnsafeRawBufferPointer(rebasing: memory.prefix(count))
+                        let same = before.withUnsafeBytes { memcmp($0.baseAddress, part.baseAddress, part.count) == 0 }
+                        return same ? nil : [UInt8](part)
+                    }
+                    if let fresh {
+                        shown.board = fresh
+                        boardPicture = fresh
+                    }
+                }
             }
         }
-        // The board's picture, the same way.
-        var changedDimension: [UInt8]?
-        var enabled = publishedDimensionEnabled
-        if picture, let dimension = machine.bus.dimension {
-            enabled = dimension.board.displayEnabled
-            let boardWrites = dimension.board.vramWrites
-            if boardWrites != publishedDimensionWrites {
-                publishedDimensionWrites = boardWrites
-                let differs = dimension.board.withVideoMemory { new in
-                    publishedDimension.withUnsafeBytes { old in memcmp(old.baseAddress, new.baseAddress, old.count) != 0 }
-                }
-                if differs {
-                    publishedDimension = dimension.board.withVideoMemory { Array($0.prefix(dimensionBytes)) }
-                    changedDimension = publishedDimension
-                }
-            }
-        }
-        let enabledChanged = enabled != publishedDimensionEnabled
-        publishedDimensionEnabled = enabled
-        let instructions = machine.instructions, programCounter = machine.cpu.programCounter
+
+        let boardChanged = boardPicture != nil || boardEnabled != shown.boardEnabled
+        shown.boardEnabled = boardEnabled
+        let instructions = machine.instructions
+        let programCounter = machine.cpu.programCounter
         let shuttingDown = machine.isShuttingDown
-        lock.withLock {
-            if let changed {
-                snapshot.video = changed
+        gate.withLock {
+            if let video {
+                snapshot.video = video
                 snapshot.frame += 1
                 snapshot.dimensionIsLatest = false
             }
-            if let changedDimension {
-                snapshot.dimension = changedDimension
+            if let boardPicture {
+                snapshot.dimension = boardPicture
                 snapshot.dimensionIsLatest = true
             }
-            if changedDimension != nil || enabledChanged {
-                snapshot.dimensionEnabled = enabled
+            if boardChanged {
+                snapshot.dimensionEnabled = boardEnabled
                 snapshot.frame += 1
             }
             snapshot.instructions = instructions
             snapshot.programCounter = programCounter
             snapshot.failure = failure
             snapshot.shuttingDown = shuttingDown
+        }
+    }
+
+    private static func equal(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count else { return false }
+        return a.withUnsafeBytes { left in
+            b.withUnsafeBytes { right in memcmp(left.baseAddress, right.baseAddress, left.count) == 0 }
         }
     }
 }
