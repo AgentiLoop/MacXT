@@ -178,7 +178,7 @@ public struct DimensionBoard: I860Bus {
     public var needsAttention: Bool { resetRequested }
     /// The i860's INT pin: any of the three interrupt flags in CSR0 with its mask bit set.
     public private(set) var interruptRequest = false
-    public var hostInterrupt: Bool { nbicStatus & nbicMask & 0x80 != 0 }
+    public var hostInterruptPending: Bool { nbicStatus & nbicMask & 0x80 != 0 }
     public var displayEnabled: Bool { vramControl & 1 == 1 }
 
     public init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks, screen: ScreenSize = .standard) {

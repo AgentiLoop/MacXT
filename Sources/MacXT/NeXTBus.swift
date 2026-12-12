@@ -276,7 +276,7 @@ struct NeXTBus: M68KBus {
 
     /// The slot's interrupt line follows the NeXTdimension board's request.
     mutating func syncSlotInterrupt() {
-        guard let request = dimension?.board.hostInterrupt else { return }
+        guard let request = dimension?.board.hostInterruptPending else { return }
         board.remoteInterrupt = request
     }
 

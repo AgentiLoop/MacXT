@@ -76,7 +76,7 @@ spaces); `option` = "WxH".
 | `private(set) var vramControl: UInt32` | |
 | `var resetRequested: Bool`; `var needsAttention: Bool` (= resetRequested) | |
 | `var interruptRequest: Bool` | 3.4. |
-| `var hostInterrupt: Bool` | NBIC status AND mask AND $80 ≠ 0. |
+| `var hostInterruptPending: Bool` | NBIC status AND mask AND $80 ≠ 0. |
 | `var displayEnabled: Bool` | vramControl bit 0. |
 | `mutating func resetRegisters()` | 3.1. |
 | `mutating func displayBlank(_ blank: Bool)`, `videoBlank(_:)` | 3.4. |
