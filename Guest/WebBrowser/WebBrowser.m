@@ -850,7 +850,7 @@ static void socketReady(int fd, void *userData)
     id menu = [[Menu alloc] initTitle:"WebBrowser"];
     id edit = [[Menu alloc] initTitle:"Edit"];
     id smooth = [[Menu alloc] initTitle:"Text Smoothing"];
-    id colors = [[Menu alloc] initTitle:"Color"];
+    id colors = [[Menu alloc] initTitle:"Colors"];
     id fonts = [[Menu alloc] initTitle:"Fonts"];
     static const char *const percents[] = {"100%", "75%", "50%", "25%", "Off"};
     static const char *const colorNames[] = {"256 Colors", "4096 Colors", "Thousands", "Millions"};
@@ -883,7 +883,7 @@ static void socketReady(int fd, void *userData)
         for (i = 0; i < (deep ? 4 : 2); i++)
             [[[colors addItem:colorNames[i] action:@selector(colors:) keyEquivalent:0] setTarget:self] setTag:colorDepths[i]];
         [colors sizeToFit];
-        item = [menu addItem:"Color" action:@selector(submenuAction:) keyEquivalent:0];
+        item = [menu addItem:"Colors" action:@selector(submenuAction:) keyEquivalent:0];
         [menu setSubmenu:colors forItem:item];
     }
     [[menu addItem:"Back" action:@selector(back:) keyEquivalent:'['] setTarget:self];
