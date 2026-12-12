@@ -1,6 +1,0 @@
-{
-  "Sources/MC68HC68T1/RTCSerial.swift": {
-    "source": "Sources/MacXT/RTCSerial.swift",
-    "sha256": "bab6c37073625183c7b8769f9ae3384988888b85d6be6f7376c3ed021dca66fb"
-  }
-}
