@@ -67,10 +67,7 @@ checkpointed; unrelated untracked files were left alone.
 ## Follow-up audit and RTC checkpoints (December 10, 2026)
 
 This follow-up is partial, not a completed whole-project audit or replacement.
-Comparison baseline: MacXT `f8e20fe6c673526c0debe1277275d7931e87e99b`;
-Previous `3c34677e95daecf4d7bfbbfc016d0e19717988ea`, at
-`/tmp/macxt-audit-previous`. Reference paths below are relative to that checkout.
-These remain specification-based replacements, not clean-room provenance evidence.
+Comparison baseline: MacXT `f8e20fe6c673526c0debe1277275d7931e87e99b`.
 
 ### Completed RTC replacements
 
