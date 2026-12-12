@@ -247,9 +247,10 @@ public struct DimensionBoard: I860Bus {
     @inline(__always)
     private func target(_ address: UInt32) -> Target {
         let board = address | 0xF000_0000
-        switch board >> 24 {
+        let page = board >> 24
+        switch page {
         case 0xF8...0xFB:
-            let mask = bankMasks[Int(board >> 24 & 3)]
+            let mask = bankMasks[Int(page & 3)]
             return mask == 0 ? .nothing : .ram(Int(board & mask))
         case 0xFE:
             return .vram(Int(board) & (vramBytes - 1))

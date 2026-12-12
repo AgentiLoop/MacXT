@@ -134,8 +134,11 @@ private final class ServicePeer: StreamPeer, @unchecked Sendable {
 final class UserTCP: @unchecked Sendable {
     struct Flags: OptionSet {
         let rawValue: UInt8
-        static let fin = Flags(rawValue: 0x01), syn = Flags(rawValue: 0x02), rst = Flags(rawValue: 0x04)
-        static let psh = Flags(rawValue: 0x08), ack = Flags(rawValue: 0x10)
+        static let fin = Flags(rawValue: 0x01)
+        static let syn = Flags(rawValue: 0x02)
+        static let rst = Flags(rawValue: 0x04)
+        static let psh = Flags(rawValue: 0x08)
+        static let ack = Flags(rawValue: 0x10)
     }
 
     typealias Key = UserNetwork.FlowKey

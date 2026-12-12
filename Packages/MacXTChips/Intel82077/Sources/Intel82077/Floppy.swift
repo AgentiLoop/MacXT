@@ -363,7 +363,7 @@ public struct Floppy {
         } else {
             if impliedSeek { delay = seek(to: p[1]) }
             sector = p[3]
-            job.remaining = p[5] - p[3] + 1
+            job.remaining = p[5] + 1 - sector
             if cylinder != p[1] || head != p[2] { status.fail(0, 0x10) }
             if p[4] != 2 || p[3] == 0 || job.remaining <= 0 { status.fail(4) }
         }
