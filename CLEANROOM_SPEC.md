@@ -960,7 +960,8 @@ Activates the app on appear.
   screen:)` passes the screen's width and height.
 - `ScreenSize.windowScales` = [50, 75, 100, 125, 150, 200]; `windowContentSize(percent:)` =
   integer width·p/100 × height·p/100; `windowScale(contentSize:)` = the first scale within 1
-  point in both dimensions, else nil.
+  point in both dimensions, else nil; `startingWindowScale(fits:)` = the largest scale of at
+  most 100 for which `fits` holds, else the smallest scale.
 - `MetalScreen`: GuestView with the renderer's device, BGRA8, black clear colour, renderer
   delegate, continuous drawing at up to 120 fps; `session.attach`.
 
@@ -971,7 +972,9 @@ Activates the app on appear.
   tracking begin and app resign-active (release keys); then asynchronously remove
   full-size-content style and fit the window. (The source also has stderr debug prints
   marked TEMP around window closing and fitting; they are diagnostics, not behaviour.)
-- Fit: content aspect ratio = screen size; scale 100 %; report scale. `screen` changes refit.
+- Fit: content aspect ratio = screen size; scale = `startingWindowScale` with the view's
+  `fits` (100 % when the window has no display to measure against); report scale. `screen`
+  changes refit.
 - `setScale(p)` (not in full screen): content size per 8.4, keep the top-left corner, clamp
   into the visible frame of the window's (or main) display. `fits(p)` = frame fits the
   visible frame. Every frame-size change reports the scale.

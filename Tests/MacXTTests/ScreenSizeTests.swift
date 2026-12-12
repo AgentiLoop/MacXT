@@ -422,3 +422,23 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     #expect(ScreenSize.hd.windowScale(contentSize: CGSize(width: 1180, height: 664)) == nil)
     #expect(ScreenSize.hd.windowScale(contentSize: CGSize(width: 1120, height: 832)) == nil)
 }
+
+@Test func aNewWindowStartsAtTheLargestSizeThatFitsUpToFullSize() {
+    // Room for everything: the guest's own size, never larger.
+    #expect(ScreenSize.startingWindowScale { _ in true } == 100)
+    // A Mac screen too small for full size: the next step down that fits.
+    #expect(ScreenSize.startingWindowScale { $0 <= 75 } == 75)
+    #expect(ScreenSize.startingWindowScale { $0 <= 50 } == 50)
+    // Room only for sizes above full size cannot happen, but is not taken either.
+    #expect(ScreenSize.startingWindowScale { $0 > 100 } == 50)
+    // No step fits: the smallest there is.
+    #expect(ScreenSize.startingWindowScale { _ in false } == 50)
+    // What "fits" means for a 1440 x 900 Mac screen with a 28-point title bar, as the view asks it.
+    for (screen, expected) in [(ScreenSize.standard, 100), (ScreenSize.hd, 75)] {
+        let scale = ScreenSize.startingWindowScale { percent in
+            let content = screen.windowContentSize(percent: percent)
+            return content.width <= 1440 && content.height + 28 <= 900
+        }
+        #expect(scale == expected)
+    }
+}

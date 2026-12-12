@@ -33,6 +33,13 @@ extension ScreenSize {
         return CGSize(width: part(width), height: part(height))
     }
 
+    /// The scale a window is first given: 100 %, or the largest smaller step that `fits`
+    /// says the Mac's screen has room for; the smallest step when none has.
+    static func startingWindowScale(fits: (Int) -> Bool) -> Int {
+        let steps = windowScales.filter { $0 <= 100 }
+        return steps.last(where: fits) ?? steps.first ?? 100
+    }
+
     func windowScale(contentSize: CGSize) -> Int? {
         for percent in Self.windowScales {
             let ideal = windowContentSize(percent: percent)
@@ -299,7 +306,8 @@ final class GuestView: MTKView {
     private func refit() {
         guard let host = window else { return }
         host.contentAspectRatio = NSSize(width: screen.width, height: screen.height)
-        setScale(100)
+        // With no display to measure against, the guest's own size.
+        setScale(host.usableArea == nil ? 100 : ScreenSize.startingWindowScale(fits: fits))
         tellScale()
     }
 
