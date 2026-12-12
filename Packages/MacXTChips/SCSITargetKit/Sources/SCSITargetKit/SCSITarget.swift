@@ -208,11 +208,12 @@ public struct SCSITarget {
 
     private func inquiry(lun: UInt8) -> [UInt8] {
         let type: UInt8 = lun != 0 ? 0x7F : (medium == .cdROM ? 5 : 0)
-        let product = isRemovable ? "CD-ROM CDU-541  " : writable ? "HARD DISK       " : "READ ONLY IMAGE "
+        // The devices are this emulator's own and say so; none is a model of a marketed drive.
+        let product = isRemovable ? "CD-ROM DRIVE    " : writable ? "HARD DISK       " : "READ ONLY IMAGE "
         return [type, medium == .cdROM ? 0x80 : 0, 1, 1, 31, 0, 0, 0]
-            + ascii(isRemovable ? "SONY    " : "MacXT   ")
+            + ascii("MacXT   ")
             + ascii(product)
-            + ascii(isRemovable ? "2.6a" : "0001")
+            + ascii("0001")
     }
 
     private func modeSense(_ cdb: [UInt8]) throws -> [UInt8] {

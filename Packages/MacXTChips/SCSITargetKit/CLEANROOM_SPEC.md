@@ -101,9 +101,10 @@ no data. Else fail(2, $04).
 
 **$12 INQUIRY**: byte 1 AND $1F, byte 2 and byte 3 must be 0 else fail(5, $24). 36 bytes:
 [0] = $7F if LUN ≠ 0, else 5 (cdROM) or 0 (disk); [1] = $80 for cdROM (RMB) else 0;
-[2] = 1; [3] = 1; [4] = 31; [5–7] = 0; vendor [8–15] = "SONY    " if removable else
-"MacXT   "; product [16–31] = "CD-ROM CDU-541  " if removable, else "HARD DISK       " if
-writable, else "READ ONLY IMAGE "; revision [32–35] = "2.6a" if removable else "0001".
+[2] = 1; [3] = 1; [4] = 31; [5–7] = 0; vendor [8–15] = "MacXT   "; product
+[16–31] = "CD-ROM DRIVE    " if removable, else "HARD DISK       " if writable, else
+"READ ONLY IMAGE "; revision [32–35] = "0001". **[compat]** the emulator's own identity: no
+marketed drive is modelled.
 Returned truncated to allocation length byte 4 (0 → empty).
 
 **$03 REQUEST SENSE** (fixed format): same byte-1/2/3 check. 18 bytes: [0] = $F0 if an LBA

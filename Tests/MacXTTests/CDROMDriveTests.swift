@@ -19,7 +19,7 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     #expect(drive.isRemovable && !drive.hasMedia && !drive.writable)
     let inquiry = drive.execute([0x12, 0, 0, 0, 36, 0])
     #expect(inquiry.status == 0 && Array(inquiry.data[0..<5]) == [5, 0x80, 1, 1, 31])
-    #expect(String(decoding: inquiry.data[8..<36], as: UTF8.self) == "SONY    CD-ROM CDU-541  2.6a")
+    #expect(String(decoding: inquiry.data[8..<36], as: UTF8.self) == "MacXT   CD-ROM DRIVE    0001")
     // Every command that needs the disc: CHECK CONDITION, NOT READY.
     for command: [UInt8] in [[0, 0, 0, 0, 0, 0], [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0x08, 0, 0, 0, 1, 0],
                              [0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0], [0x1A, 0, 0x3F, 0, 255, 0]] {
