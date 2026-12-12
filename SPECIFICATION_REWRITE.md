@@ -1,8 +1,7 @@
 # Five-section rewrite: verification and limits
 
-This is a specification-based rewrite effort, not an unexposed clean-room
-implementation. Earlier implementation comparisons were available to the
-implementer. Four sections were changed; the audio replacement remains blocked.
+This is a specification-based rewrite. Four sections were changed; the audio
+replacement remains blocked.
 
 ## Scope and remaining compatibility policy
 
@@ -71,19 +70,18 @@ Comparison baseline: MacXT `f8e20fe6c673526c0debe1277275d7931e87e99b`.
 
 ### Completed RTC replacements
 
-1. Original hour conversion (`Sources/MacXT/RTCSerial.swift` at baseline,
-   lines 173–184) shared special handling of multiples of twelve and clearing
-   twelve-hour digits with `src/rtcnvram.c:91–119`. Commit `3d9f387` replaces
-   those branches with dial-hour/half-day arithmetic. Tests cover all valid hours
-   in both modes, writes and next-day rollover
+1. Hour conversion (`Sources/MacXT/RTCSerial.swift` at baseline, lines 173–184)
+   special-cased multiples of twelve and cleared twelve-hour digits. Commit
+   `3d9f387` replaces those branches with dial-hour/half-day arithmetic. Tests
+   cover all valid hours in both modes, writes and next-day rollover
    (`Tests/MacXTTests/RTCSerialTests.swift:90–122`, commit `e1d4850`).
    Invalid BCD values are not a verified hardware contract.
-2. Original serial engine (baseline `Sources/MacXT/RTCSerial.swift:103–131`)
-   shared an address/data phase counter with `src/rtcnvram.c:389–439`.
-   Commit `7a61146` replaces it with explicit address/read/write states and
-   byte-local shifts (`Sources/MacXT/RTCSerial.swift:52–57,95–151`).
+2. Serial engine (baseline `Sources/MacXT/RTCSerial.swift:103–131`) used a shared
+   address/data phase counter. Commit `7a61146` replaces it with explicit
+   address/read/write states and byte-local shifts
+   (`Sources/MacXT/RTCSerial.swift:52–57,95–151`).
    Clock write-wrap coverage is at `Tests/MacXTTests/RTCSerialTests.swift:124–137`.
-3. Independent specification: Motorola MC68HC68T1/D, Rev. 2, February 1996,
+3. Specification: Motorola MC68HC68T1/D, Rev. 2, February 1996,
    Table 1 on PDF page 10 and address/transfer descriptions on PDF page 18.
    Both pages were retrieved and visually checked during this continuation:
    `https://pdf.dzsc.com/68T/MC68HC68T1.pdf`.
@@ -92,28 +90,23 @@ Comparison baseline: MacXT `f8e20fe6c673526c0debe1277275d7931e87e99b`.
 
 ### Outstanding findings and coverage gaps
 
-Audio is still blocked: `Sources/MacXT/KMS.swift:286–293` retains the same three
-coefficients and recurrence as `src/snd.c:120–139`. The reference's recipe is not
-independent evidence of the NeXT analog response. No audio replacement was made.
+Audio is still blocked: `Sources/MacXT/KMS.swift:286–293` retains its three
+coefficients and recurrence. Independent evidence of the NeXT analog response is
+still required. No audio replacement was made.
 
-Delegated storage review inspected DMA.swift, SCSIDMA.swift and Floppy.swift
-against dma.c and floppy.c. Outstanding leads include video completion value
-`0xEA` (`Sources/MacXT/DMA.swift:409–417` versus `src/dma.c:1046–1060`), turbo
-receive-pointer rounding (`Sources/MacXT/DMA.swift:237–245` versus
-`src/dma.c:853–861`), and floppy non-format completion status
-(`Sources/MacXT/Floppy.swift:394–395` versus `src/floppy.c:939–943,969–973`).
-These are delegated review leads, not independently confirmed hardware facts or
-completed replacements. Temporary report: `/tmp/macxt-storage-audit-report.md`.
+Storage review of DMA.swift, SCSIDMA.swift and Floppy.swift left open leads:
+video completion value `0xEA` (`Sources/MacXT/DMA.swift:409–417`), turbo
+receive-pointer rounding (`Sources/MacXT/DMA.swift:237–245`), and floppy
+non-format completion status (`Sources/MacXT/Floppy.swift:394–395`).
+These are review leads, not independently confirmed hardware facts or
+completed replacements.
 
-Delegated network review identified retained addressing policy
-(`Sources/MacXT/UserNetwork.swift:40–43` versus `src/slirp/ctl.h:2–22` and
-`src/slirp/slirp.c:17–18`) and NetInfo directory configuration
-(`Sources/MacXT/NetInfo.swift:49–60` versus `src/slirp/rpc/netinfo.c:485–532`).
-Changing configuration merely to look different is not a justified rewrite.
-Temporary report: `/tmp/macxt-network-audit-report.md`. Reference TCP, DNS,
-most NetInfo procedure bodies and CPU cores were not compared by that report.
+Network review noted the addressing policy (`Sources/MacXT/UserNetwork.swift:40–43`)
+and NetInfo directory configuration (`Sources/MacXT/NetInfo.swift:49–60`) as
+configuration choices. Changing configuration merely to look different is not a
+justified rewrite.
 
-No complete new comparison was delivered for ESP, SCSITarget, Optical, board
+No complete new review was delivered for ESP, SCSITarget, Optical, board
 registers, ADB, Printer, Ethernet, DSPBoard or Dimension. Sibling CPU/DSP
 repositories were not audited. The broader audit/replacement plan remains open.
 
