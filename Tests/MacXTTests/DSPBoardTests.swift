@@ -97,3 +97,28 @@ func dspExternalMemorySwitchHasOppositeSenses(board: MachineType) throws {
         #expect(withBitClear == 0xABCDEF, "the other 68040 boards enable it with the bit clear")
     }
 }
+
+/// A running DSP held the 68040 to one-microsecond batches. Once its program waits for the
+/// host (an instruction that jumps to itself and changes nothing) it parks and no longer
+/// does; a word from the host wakes it, and its answer is the same as before.
+@Test func dspWaitingForTheHostNoLongerLimitsQuietTime() throws {
+    let echo: [UInt32] = [
+        0x0AA980, 0x000000, // jclr #0,x:$ffe9,$0  wait HRDF
+        0x54F000, 0x00FFEB, // move x:$ffeb,a1
+        0x200032,           // asl a
+        0x0AA981, 0x000005, // jclr #1,x:$ffe9,$5  wait HTDE
+        0x547000, 0x00FFEB, // move a1,x:$ffeb
+        0x0C0000,           // jmp $0
+    ]
+    var bus = try NeXTBus(rom: dspROM(), model: .m68040)
+    try bootDSP(echo, scr2Byte0: 0x90, on: &bus)
+    #expect(bus.quietInstructionCount() < 100)  // running: one microsecond at a time
+    for _ in 0..<100 { try bus.tick() }
+    #expect(bus.quietInstructionCount() > 1000)  // parked on the wait
+    for (i, byte) in [UInt8(0), 0, 0x21].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
+    #expect(bus.quietInstructionCount() < 100)  // the host word woke it
+    for _ in 0..<100 { try bus.tick() }
+    #expect(try bus.readByte(at: 0x0200_8002) & 1 == 1)  // RXDF: an answer is there
+    let answer = try (5...7).map { try bus.readByte(at: 0x0200_8000 + UInt32($0)) }
+    #expect(answer == [0, 0, 0x42])
+}

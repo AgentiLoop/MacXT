@@ -452,7 +452,7 @@ the DSP's DMA direction is 2 (TREQ); from the DSP the byte is read from the regi
 written to memory; to the DSP the byte from memory passes the ATC filter (16-bit words when
 dmaMode = 2 and packed) and is written to the register. A block end with control bit $40
 raises IRQB in the DSP.
-`isActive` = DSP running OR (DMA request AND channel ready).
+`isActive` = (DSP running AND not parked) OR (DMA request AND channel ready).
 
 #### 3.7.4 CPU interrupts (level3, level4)
 HREQ = DSP host interrupt, TXD = transmit interrupt. Turbo: (false, HREQ OR (TXD AND SCR2

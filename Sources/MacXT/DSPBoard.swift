@@ -102,7 +102,9 @@ struct DSPBoard {
     // MARK: Time
 
     func isActive(dmaReady: Bool) -> Bool {
-        dsp.running || (dsp.dmaRequest && dmaReady)
+        // A program parked on a wait for the host needs no time until the host comes,
+        // so it no longer holds the 68040 to one-microsecond batches.
+        (dsp.running && !dsp.parked) || (dsp.dmaRequest && dmaReady)
     }
 
     mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
