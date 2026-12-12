@@ -11,7 +11,7 @@ import EmulatorMediaHost
 import GuestBrowserHost
 import I860
 import MB8795Ethernet
-import MC68HC68T1
+import MC68HC68T1Clock
 import MetalKit
 import NeXTdimension
 import PostScriptPrinting

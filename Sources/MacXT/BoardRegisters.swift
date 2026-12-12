@@ -7,8 +7,8 @@ import EmulatorAudio
 import EmulatorMedia
 import Intel82077
 import MB8795Ethernet
-import MC68HC68T1
-import NCR53C90
+import MC68HC68T1Clock
+import NCR53C90SCSI
 import NeXTADB
 import NeXTDMA
 import NeXTHardclock

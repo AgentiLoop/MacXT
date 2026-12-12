@@ -1,13 +1,13 @@
 # NCR53C90 — Clean-Room Behavioural Specification
 
-Subject: the Swift package at `Packages/MacXTChips/NCR53C90/` (library product `NCR53C90`), the NCR
+Subject: the Swift package at `Packages/MacXTChips/NCR53C90SCSI/` (library product `NCR53C90SCSI`), the NCR
 53C90 / 53C90A SCSI controller ("ESP") of NeXT boards at $02014000, plus the board's SCSI DMA
 control and FIFO-status bytes at $02014020/$02014021, acting as initiator (ID 7) to image
 targets at IDs 0–6.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
-Scope of evidence: derived by reading `Sources/NCR53C90/ESP.swift` (MacXT HEAD dfa9050) and
+Scope of evidence: derived by reading `Sources/NCR53C90SCSI/ESP.swift` (MacXT HEAD dfa9050) and
 the package's test file. NetBSD `next68k/include/cpu.h` documents the address ($02014000,
 NEXT_P_SCSI), the DMA CSR ($02000010) and the interrupt bit; NCR's data sheet is not held, so
 the subset modelled is what NeXTSTEP's driver and the ROM use. Policy choices are marked
@@ -22,10 +22,10 @@ OUT, 1 DATA IN, 3 STATUS, 7 MESSAGE IN.
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NCR53C90` and test target `NCR53C90Tests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). Depends on `SCSITargetKit`. |
+| `Package.swift` | — | No manifest of its own: target and library product `NCR53C90SCSI` and test target `NCR53C90SCSITests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). Depends on `SCSITargetKit`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NCR53C90/ESP.swift` | 498 | The `ESP` value type: address decode, registers, FIFO, dual-rank command register, command execution, selection timeout, DATA IN/OUT through PIO or the board DMA, interrupt line, resets. |
-| `Tests/NCR53C90Tests/ESPTests.swift` | 18 | Swift Testing; see Part 4. |
+| `Sources/NCR53C90SCSI/ESP.swift` | 498 | The `ESP` value type: address decode, registers, FIFO, dual-rank command register, command execution, selection timeout, DATA IN/OUT through PIO or the board DMA, interrupt line, resets. |
+| `Tests/NCR53C90SCSITests/ESPTests.swift` | 18 | Swift Testing; see Part 4. |
 
 Uses from SCSITargetKit: `SCSITarget` (value type, stored per ID) — `execute(_:) -> Reply`,
 `write(_:) -> Bool`, `blockSize`, `reset()`; `Reply.data`, `.status` (settable), `.message`,

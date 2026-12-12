@@ -1,4 +1,4 @@
-import MC68HC68T1
+import MC68HC68T1Clock
 import Foundation
 import Testing
 @testable import MacXT

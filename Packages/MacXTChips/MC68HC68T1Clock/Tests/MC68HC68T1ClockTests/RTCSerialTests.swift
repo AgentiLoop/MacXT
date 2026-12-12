@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import MC68HC68T1
+import MC68HC68T1Clock
 
 private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     var result: UInt8 = 0

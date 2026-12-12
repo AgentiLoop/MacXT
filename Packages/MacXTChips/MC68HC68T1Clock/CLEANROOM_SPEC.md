@@ -1,12 +1,12 @@
 # MC68HC68T1 — Clean-Room Behavioural Specification
 
-Subject: the Swift package at `Packages/MacXTChips/MC68HC68T1/` (library product `MC68HC68T1`), the
+Subject: the Swift package at `Packages/MacXTChips/MC68HC68T1Clock/` (library product `MC68HC68T1Clock`), the
 Motorola MC68HC68T1 real-time clock with 32 bytes of RAM as wired to a NeXT board's SCR2
 serial pins, bit-serial at the interface level.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
-Scope of evidence: derived by reading `Sources/MC68HC68T1/RTCSerial.swift` (MacXT HEAD
+Scope of evidence: derived by reading `Sources/MC68HC68T1Clock/RTCSerial.swift` (MacXT HEAD
 b59304c) and the package's test file. Register map, burst wrap and BCD encoding are from
 Motorola's data sheet MC68HC68T1/D (Table 1 p. 10, serial protocol p. 18); NeXT's wiring and
 RAM contents are what the ROM and NeXTSTEP read back. Policy choices are marked **[compat]**.
@@ -19,12 +19,12 @@ Notation: bit 0 is least significant. BCD(n) = ((n / 10) mod 10) << 4 | (n mod 1
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `MC68HC68T1` and test target `MC68HC68T1Tests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
+| `Package.swift` | — | No manifest of its own: target and library product `MC68HC68T1Clock` and test target `MC68HC68T1ClockTests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
 | `LICENSE` | 21 | MIT licence. |
 | `NOTICE.md` | 3 | Legacy-extraction notice (not clean-room). |
 | `EXTRACTION.json`, `PROVENANCE.json` | — | Source/extracted hashes. |
-| `Sources/MC68HC68T1/RTCSerial.swift` | 243 | The `RTCSerial` value type: cold-start RAM image, serial shift state machine, register/RAM map, host-time clock with guest offset, BCD/12-hour encoding, calendar conversion. Imports Foundation (for the host clock only). |
-| `Tests/MC68HC68T1Tests/RTCSerialTests.swift` | 226 | Swift Testing; see Part 4. |
+| `Sources/MC68HC68T1Clock/RTCSerial.swift` | 243 | The `RTCSerial` value type: cold-start RAM image, serial shift state machine, register/RAM map, host-time clock with guest offset, BCD/12-hour encoding, calendar conversion. Imports Foundation (for the host clock only). |
+| `Tests/MC68HC68T1ClockTests/RTCSerialTests.swift` | 226 | Swift Testing; see Part 4. |
 
 ---
 

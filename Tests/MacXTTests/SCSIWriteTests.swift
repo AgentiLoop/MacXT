@@ -1,4 +1,4 @@
-import NCR53C90
+import NCR53C90SCSI
 import SCSITargetKit
 import Foundation
 import Testing

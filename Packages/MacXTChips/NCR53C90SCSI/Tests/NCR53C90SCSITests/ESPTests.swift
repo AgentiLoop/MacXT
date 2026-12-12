@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import SCSITargetKit
-import NCR53C90
+import NCR53C90SCSI
 
 @Test func fifoAndTargetBoundary() throws {
     let disk = try SCSITarget(image: Data(repeating: 0xA5, count: 512), medium: .disk)

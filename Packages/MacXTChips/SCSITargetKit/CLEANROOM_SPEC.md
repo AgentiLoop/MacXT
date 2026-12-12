@@ -10,7 +10,7 @@ Scope of evidence: derived by reading `Sources/SCSITargetKit/SCSITarget.swift` (
 dfa9050) and the package's test file. CDB layouts, status and sense codes are SCSI-2's (ANSI
 X3.131-1994); which commands are answered is what NeXTSTEP's driver accepts. Policy choices
 are marked **[compat]**. This is a command layer only; bus phases and DMA belong to the
-NCR53C90 package.
+NCR53C90SCSI package.
 
 Notation: multi-byte fields are big-endian. "fail(K, C)" = CHECK CONDITION (3.3).
 
@@ -192,4 +192,4 @@ the root file system's last write time.
 
 ## Part 5 — Not modelled
 LUNs other than 0, linked commands, VPD pages, MODE SELECT, defect lists, READ/WRITE beyond
-the four opcodes, unit-attention after media change, bus phases (see NCR53C90).
+the four opcodes, unit-attention after media change, bus phases (see NCR53C90SCSI).

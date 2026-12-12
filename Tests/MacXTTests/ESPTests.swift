@@ -1,4 +1,4 @@
-import NCR53C90
+import NCR53C90SCSI
 import Foundation
 import Testing
 @testable import MacXT

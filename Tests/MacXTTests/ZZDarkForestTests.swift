@@ -1,5 +1,5 @@
 import EmulatorAudio
-import MC68HC68T1
+import MC68HC68T1Clock
 import NeXTdimension
 import SCSITargetKit
 // TEMPORARY exploration (not to be committed).

@@ -12,9 +12,9 @@ the same as when each was a package of its own.
 | Module | Folder | What it is | Depends on, in MacXTChips | Depends on, other packages |
 | --- | --- | --- | --- | --- |
 | `Z8530` | `Z8530/` | Zilog Z8530 serial communications controller (SCC) | — | — |
-| `MC68HC68T1` | `MC68HC68T1/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
+| `MC68HC68T1Clock` | `MC68HC68T1Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
 | `Intel82077` | `Intel82077/` | Intel 82077 floppy disk controller with one image-backed drive | — | `EmulatorMedia` (MacXTHost) |
-| `NCR53C90` | `NCR53C90/` | NCR 53C90/53C90A SCSI controller (ESP) and board SCSI DMA bytes | `SCSITargetKit` | — |
+| `NCR53C90SCSI` | `NCR53C90SCSI/` | NCR 53C90/53C90A SCSI controller (ESP) and board SCSI DMA bytes | `SCSITargetKit` | — |
 | `SCSITargetKit` | `SCSITargetKit/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
 | `MB8795Ethernet` | `MB8795Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
 | `Bt463RAMDAC` | `Bt463RAMDAC/` | Brooktree Bt463 RAMDAC host register interface | — | — |
