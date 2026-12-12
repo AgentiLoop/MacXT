@@ -25,7 +25,7 @@ let package = Package(
         .target(name: "NeXTDMA", dependencies: ["NeXTOpticalController", .product(name: "Intel82077", package: "MacXTChips"), .product(name: "MB8795Ethernet", package: "MacXTChips"), "NeXTKMS"], path: "NeXTDMA/Sources/NeXTDMA"),
         .testTarget(name: "NeXTDMATests", dependencies: ["NeXTDMA"], path: "NeXTDMA/Tests/NeXTDMATests"),
         .target(name: "NeXTKMS", dependencies: [.product(name: "EmulatorAudio", package: "MacXTHost")], path: "NeXTKMS/Sources/NeXTKMS"),
-        .testTarget(name: "NeXTKMSTests", dependencies: ["NeXTKMS"], path: "NeXTKMS/Tests/NeXTKMSTests"),
+        .testTarget(name: "NeXTKMSTests", dependencies: ["NeXTKMS", .product(name: "EmulatorAudio", package: "MacXTHost")], path: "NeXTKMS/Tests/NeXTKMSTests"),
         .target(name: "NeXTADB", dependencies: [], path: "NeXTADB/Sources/NeXTADB"),
         .testTarget(name: "NeXTADBTests", dependencies: ["NeXTADB"], path: "NeXTADB/Tests/NeXTADBTests"),
         .target(name: "NeXTHardclock", dependencies: [], path: "NeXTHardclock/Sources/NeXTHardclock"),

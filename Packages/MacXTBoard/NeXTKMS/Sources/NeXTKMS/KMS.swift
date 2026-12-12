@@ -222,14 +222,30 @@ public struct KMS {
 
     // MARK: Keyboard and mouse records
 
-    private static let magicKeys: Set<UInt32> = [0x1000_8826, 0x1000_9026, 0x1000_9826]
+    /// The two key presses the interface acts on itself instead of passing a record on.
+    private enum Combination { case monitor, restart }
+
+    /// Command-` (either Command key or both, nothing else held) asks for the NMI monitor;
+    /// left Command and left Alternate with the keypad's * restarts the machine.
+    private func combination(in record: UInt32) -> Combination? {
+        let fromKeyboard = record >> 28 & 7 == 1, valid = record & 0x8000 != 0, pressed = record & 0x80 == 0
+        guard fromKeyboard, valid, pressed else { return nil }
+        let leftCommand: UInt32 = 0x08, rightCommand: UInt32 = 0x10, leftAlternate: UInt32 = 0x20
+        let held = record >> 8 & 0x7F
+        switch record & 0x7F {
+        case 0x26 where held != 0 && held & ~(leftCommand | rightCommand) == 0: return .monitor
+        case 0x25 where held == leftCommand | leftAlternate: return .restart
+        default: return nil
+        }
+    }
 
     private mutating func receive(_ value: UInt32, _ interrupts: inout UInt32) throws {
-        let signature = value & 0x7000_FFFF
-        if signature == 0x1000_A825 { throw Unsupported.keyboardReset }
-        if Self.magicKeys.contains(signature) {
+        switch combination(in: value) {
+        case .restart?: throw Unsupported.keyboardReset
+        case .monitor?:
             interrupts |= Self.nmiInterrupt
             return
+        case nil: break
         }
         record = value
         if recordPending { csr.keyMouse |= 0x20 }
@@ -351,13 +367,21 @@ private struct VolumeControl {
     }
 }
 
-/// One channel of the legacy first-order de-emphasis filter.
+/// One channel of de-emphasis: the compact-disc curve, a first-order shelf (1 + 15 µs·s) /
+/// (1 + 50 µs·s), put through the bilinear transform at the output rate. The gain is 1 at
+/// DC and 15/50 at half the sampling rate.
 private struct Deemphasis {
+    private static let pole = 2 * Double(SoundBuffer.rate) * 50e-6
+    private static let zero = 2 * Double(SoundBuffer.rate) * 15e-6
+    private static let direct = (1 + zero) / (1 + pole)
+    private static let delayed = (1 - zero) / (1 + pole)
+    private static let feedback = (pole - 1) / (1 + pole)
+
     private var x1 = 0.0
     private var y1 = 0.0
 
     mutating func apply(_ x: Double) -> Double {
-        let y = 0.45995451989513153057 * x - 0.08782333709141937339 * x1 + 0.62786881719628784282 * y1
+        let y = Self.direct * x + Self.delayed * x1 + Self.feedback * y1
         (x1, y1) = (x, y)
         return y
     }

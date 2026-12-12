@@ -140,8 +140,13 @@ Kept: scratch, revision, sink, volume/filter state, sound mode/wait. **[compat]*
 ### 3.7 Records
 
 **receive(value)** — a record arriving for the CPU:
-1. By value AND $7000FFFF: $1000A825 → throw `keyboardReset`. $10008826, $10009026,
-   $10009826 → set the NMI interrupt and stop (no record). (Keyboard "magic" combinations.)
+1. A keyboard record has 1 in bits 30–28; bit 15 marks it valid, bits 14–8 are the modifier
+   keys held ($08 left Command, $10 right Command, $20 left Alternate), bit 7 is set on a
+   release and bits 6–0 are the key. For a valid key press from the keyboard:
+   key $26 (`) with one or both Command keys and no other modifier → set the NMI interrupt
+   and stop (no record); key $25 (keypad *) with exactly left Command and left Alternate →
+   throw `keyboardReset`. These are NeXT's documented NMI-monitor and restart key presses;
+   the address bits 27–24, bit 31 and bits 23–16 play no part.
 2. key/mouse data := value; if CSR bit 6 is already set (unread), set bit 5 (overrun — the
    previous record is lost); CSR |= $C0; set the key/mouse interrupt.
 
@@ -193,9 +198,11 @@ No sink → nothing. Each complete 4-byte group is a frame: left = signed big-en
 bytes 0–1, right = bytes 2–3 (trailing partial frame ignored). copies := 2 if mode bit $10
 else 1; zero-fill := mode bit $20. For each copy, for channel left then right:
 1. x := 0 if (copy = 2nd and zero-fill) else the channel's sample.
-2. If de-emphasis: y := 0.45995451989513153057·x − 0.08782333709141937339·x_prev +
-   0.62786881719628784282·y_prev (per-channel state; x_prev := x, y_prev := y); x := y.
-   **[compat]** coefficients are legacy, not a derived 50/15 µs model.
+2. If de-emphasis: the compact-disc de-emphasis curve, H(s) = (1 + s·15 µs) / (1 + s·50 µs),
+   through the bilinear transform at the output rate R (44,100): with p = 2·R·50 µs and
+   z = 2·R·15 µs, y := ((1 + z)·x + (1 − z)·x_prev + (p − 1)·y_prev) / (1 + p) (per-channel
+   state; x_prev := x, y_prev := y); x := y. Gain 1 at DC, 15/50 at R/2.
+   **[compat]** emulator policy: the standard curve, not a measurement of NeXT's circuit.
 3. x := 0 if muted, else round(x × gain[channel]) (nearest, ties away from zero).
 4. Clamp to −32768…32767; append.
 Then one `sink.append` with all interleaved samples of the call.
@@ -221,6 +228,8 @@ level; gain := 1 if level 0, 0 if level 43, else 10^(−0.1 × level) (2 dB step
 |---|---|
 | `keyboardRecordAcknowledgesOnlyItsInterrupt` | With the interface enabled and poll mask 0 (device 0 polled via zero nibbles), a key press of $4A gives record $1000804A, sets only the key/mouse bit (other interrupt bits preserved), and reading data lanes 8–11 acknowledges it. |
 | `soundRequestsRespectTimingAndUnderrun` | Command $0F starts sound out; the first microsecond requests DMA; one frame waits 22 µs; after passing 21 quiet µs the next tick requests again, an empty buffer raises the overrun interrupt and waits 100 µs; after reset no more requests. |
+| `commandBackquoteRaisesTheNMIAndTheRestartKeysAreRefused` | Key $26 pressed with modifiers $08, $10 or $18 raises only the NMI interrupt and leaves no record; with $0A, on release, or with no modifier it is an ordinary record; key $25 with $28 throws; with $30 it is an ordinary record. |
+| `deemphasisIsTheCompactDiscCurve` | With de-emphasis on, a step of 16384 gives 7035 first and settles at 16384; alternating ±16384 settles at 15/50 of that level (within 1). |
 
 ## Part 5 — Not modelled
 Sound input and CODEC DMA (throw), the keyboard-initiated reset (throws), the power key,
