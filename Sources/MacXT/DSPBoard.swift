@@ -88,7 +88,7 @@ struct DSPBoard {
     // MARK: Interrupts toward the CPU
 
     func cpuInterrupts(scr2: [UInt8], bmapEnables: UInt8) -> (level3: Bool, level4: Bool) {
-        let host = dsp.hostInterrupt, transmit = dsp.transmitInterrupt
+        let host = dsp.hostInterruptPending, transmit = dsp.transmitInterrupt
         if turbo { return (false, host || (transmit && scr2[1] & 0x80 != 0)) }
         guard scr2[3] & 0x40 != 0 else { return (host, false) }
         switch generation {
@@ -111,10 +111,10 @@ struct DSPBoard {
         let link = DMALink(turbo: turbo, unpacked: unpacked)
         for _ in 0..<Rates.dmaBytesPerMicrosecond {
             guard dsp.dmaRequest, dma.dspReady else { break }
-            if dsp.dmaAddressCounter == 0 { dsp.dmaAddressCounter = link.wordBytes(dmaMode: dsp.dmaMode) }
-            dsp.dmaAddressCounter -= 1
-            var ended = move(through: 7 - dsp.dmaAddressCounter, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts)
-            if link.padsWords && dsp.dmaAddressCounter == 0 {
+            if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = link.wordBytes(dmaMode: dsp.dmaMode) }
+            dsp.dmaBytesLeft -= 1
+            var ended = move(through: 7 - dsp.dmaBytesLeft, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts)
+            if link.padsWords && dsp.dmaBytesLeft == 0 {
                 ended = move(through: 4, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts) || ended
             }
             if ended && control.contains(.irqBAtBlockEnd) { dsp.setInterrupt(DSP.intIRQB, true) }
