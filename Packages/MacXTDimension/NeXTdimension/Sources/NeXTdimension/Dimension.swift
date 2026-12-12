@@ -368,20 +368,6 @@ public struct DimensionBoard: I860Bus {
     public mutating func writeWord(_ value: UInt16, at address: UInt32) { write(value, address) }
     public mutating func writeLong(_ value: UInt32, at address: UInt32) { write(value, address) }
 
-    /// Main and video memory read without side effects, so the i860 may read those pages in
-    /// place. Banks are 4 or 16 MiB and video memory a power of two of at least 4 MiB, so
-    /// every 4 KB page of them is contiguous here.
-    public func plainReadPage(at page: UInt32) -> UnsafeRawPointer? {
-        switch target(page) {
-        case .ram(let index) where index <= DimensionStorage.ramBytes - 4096:
-            return UnsafeRawPointer(memory.ram + index)
-        case .vram(let index) where index + 4096 <= vramBytes:
-            return UnsafeRawPointer(memory.vram + index)
-        default:
-            return nil
-        }
-    }
-
     /// The i860 fetches boot code a byte an address, straight from the flash cells.
     public mutating func readBootByte(at address: UInt32) -> UInt8 {
         guard case .flash = target(address) else { return 0 }
