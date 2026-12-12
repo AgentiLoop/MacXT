@@ -1,3 +1,4 @@
+import EmulatorMedia // TEMP
 import SCSITargetKit
 import UserModeNetwork
 // Opt-in exploration: boots a copy of a hard disk with Machine > Super Charger and says what
@@ -87,6 +88,9 @@ func checkSuperChargerBoot(_ env: [String: String]) throws {
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: model,
                                   machine: MachineType(color: env["MACXT_SC_COLOR"] != nil, turbo: env["MACXT_SC_TURBO"] != nil),
                                   scsiTargets: targets, dimensionROM: board, floppyDrive: model == .m68040, speed: speed)
+    if let floppy = env["MACXT_SC_FLOPPY"] { // TEMP
+        try machine.insert(Media(url: URL(fileURLWithPath: floppy), writable: ProcessInfo.processInfo.environment["MACXT_SC_FLOPPY_RW"] != nil), in: .floppy)
+    }
     // Opt-in network smoke test; use only a disposable disk, as for other boot checks.
     let network = env["MACXT_SC_NETWORK"] == "1" ? UserNetwork() : nil
     machine.bus.network = network

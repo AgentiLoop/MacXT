@@ -109,7 +109,7 @@ func diskBootExecutionDiagnostic() throws {
     print("Accepted floppy FIFO bytes: \(acceptedFIFO.map { String($0, radix: 16) })")
     print("Delay iterations=\(delayIterations), returns=\(delayReturns), late returns=\(lateDelayReturns), elapsed samples=\(lateElapsed), callers=\(lateCallers.map { String($0, radix: 16) })")
     print("Outer wait transitions [pending, target, LUN]=\(waitSamples)")
-    // The guest must progress beyond its previously persistent target-1 wait.
+    // The guest must progress beyond its formerly persistent target-1 wait.
     #expect(waitSamples.contains([1, 1, 0]) && waitSamples.contains([1, 2, 0]) && waitSamples.contains([1, 3, 0]))
     #expect(delayIterations > delayReturns && lateDelayReturns > 1)
     #expect(lateElapsed.count == 3 && !lateCallers.isEmpty)

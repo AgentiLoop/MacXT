@@ -1,6 +1,13 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// Flags for the release build only (APP_HARDENING.md): no local symbols in the symbol
+// table, no debugging symbols.
+let releaseOnly = BuildSettingCondition.when(configuration: .release)
+let releaseHardening: [SwiftSetting] = [
+    .unsafeFlags(["-Xlinker", "-x", "-Xlinker", "-S"], releaseOnly)
+]
+
 let package = Package(
     name: "MacXT",
     platforms: [.macOS(.v14)],
@@ -46,7 +53,7 @@ let package = Package(
         ],
         // The emulation loop touches the machine's stored properties every instruction;
         // run-time exclusivity checks there cost about 10% of emulation speed.
-        swiftSettings: [.unsafeFlags(["-enforce-exclusivity=unchecked"])]),
+        swiftSettings: [.unsafeFlags(["-enforce-exclusivity=unchecked"])] + releaseHardening),
         .testTarget(name: "MacXTTests", dependencies: ["MacXT"])
     ]
 )

@@ -199,7 +199,7 @@ close. If the writer or flush throws: close, delete the new file, rethrow.
 | `blankSizeZerosAndNoOverwrite` | 1024 MiB image has exact length and zero blocks at start, middle, end; creating over an existing file or a symlink to it throws and leaves it alone; sizes −1, 0, 15, 2049, Int.max throw `ImageError` and create nothing. |
 | `repairChangesOnlyPrimaryLabelAndPreservesSource` | A synthetic fixture validates; the copy's first 8 bytes are "dlV3" + zeros, $7C–$83 and $84–$93 as in 3.5, checksum valid, rest identical to the source, length unchanged; source unmodified; copying onto the source or an existing copy throws. |
 | `rejectsUnsupportedOrCorruptImagesBeforeCreatingOutput` | Corrupting the magic, identity, sector size, checksum or loader header throws `ImageError` and creates no output; a 4 KiB file fails validation. |
-| `localVerifiedCDMatchesPreviouslyBootedCopy` | Opt-in (`MACXT_OPENSTEP_SOURCE`, `MACXT_OPENSTEP_REFERENCE`): repairing the real CD gives a byte-identical copy of a known-good image. |
+| `localVerifiedCDMatchesEarlierBootedCopy` | Opt-in (`MACXT_OPENSTEP_SOURCE`, `MACXT_OPENSTEP_REFERENCE`): repairing the real CD gives a byte-identical copy of a known-good image. |
 
 EmulatorMediaHost has no tests (it needs host hardware).
 

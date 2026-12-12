@@ -279,8 +279,7 @@ struct NetInfoServer {
         let output = XDRWriter()
         var used = 0
         while buffer.count - used >= 4 {
-            let word = UInt32(buffer[used]) << 24 | UInt32(buffer[used + 1]) << 16
-                | UInt32(buffer[used + 2]) << 8 | UInt32(buffer[used + 3])
+            let word = UserNetwork.long(buffer[used...], 0)
             let length = Int(word & 0x7FFF_FFFF)
             guard word & 0x8000_0000 != 0, length <= 65_536 else {
                 used = buffer.count

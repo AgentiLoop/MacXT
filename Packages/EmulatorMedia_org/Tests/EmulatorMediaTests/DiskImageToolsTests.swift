@@ -108,7 +108,7 @@ import EmulatorMedia
         #expect(throws: DiskImageTools.ImageError.self) { try DiskImageTools.validateOpenStepCD(at: source) }
     }
 
-    @Test func localVerifiedCDMatchesPreviouslyBootedCopy() throws {
+    @Test func localVerifiedCDMatchesEarlierBootedCopy() throws {
         let env = ProcessInfo.processInfo.environment
         guard let source = env["MACXT_OPENSTEP_SOURCE"], let reference = env["MACXT_OPENSTEP_REFERENCE"] else { return }
         let dir = try folder()

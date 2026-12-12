@@ -88,7 +88,7 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: address) }
     }
-    // $20000000 begins NextBus board space for slot 2, which bus-errors (NBICTests).
+    // Slot 2's NextBus board space starts at $20000000 and bus-errors (NBICTests).
     #expect(throws: NeXTBusError.self) { try bus.readByte(at: 0x2000_0000) }
     #expect(throws: NeXTBusError.self) { try bus.writeByte(0xFF, at: 0x2000_0000) }
     for function in UInt32(0)..<4 {

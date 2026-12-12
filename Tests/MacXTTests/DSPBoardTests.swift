@@ -4,8 +4,8 @@ import DSP
 @testable import MacXT
 
 /// The board's side of the DSP, for the particulars no Motorola manual covers: what the
-/// SCR2 bits do, where the DSP's interrupts land, and what the board does to the DSP at
-/// the end of a DMA block. The processor's own behaviour is `DSPTests`; the host
+/// SCR2 bits do, where the DSP's interrupts land, and what the board does to the DSP when
+/// a DMA block completes. The processor's own behaviour is `DSPTests`; the host
 /// port and the DMA layout are `DSPHostPortTests`.
 ///
 /// These exist because those particulars were taken from how the hardware behaves rather
@@ -47,7 +47,7 @@ private let irqbProgram: [UInt32] = {
     return program
 }()
 
-/// SCR2 byte 0 bit $40: at the end of a DMA block the board raises IRQB on the DSP. The
+/// SCR2 byte 0 bit $40: when a DMA block completes, the board raises IRQB on the DSP. The
 /// handler sets the two host flags, so the test can tell whether it ran.
 @Test(arguments: [true, false]) func dspBlockEndRaisesIRQBWhenAsked(enabled: Bool) throws {
     let buffer = NeXTBus.ramBase + 0x1000
