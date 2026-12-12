@@ -127,12 +127,38 @@ private final class Descriptor {
 
     func pread(count: Int, at offset: Int) -> Data? {
         var buffer = Data(count: count)
-        let got = buffer.withUnsafeMutableBytes { Darwin.pread(fd, $0.baseAddress, count, off_t(offset)) }
-        return got == count ? buffer : nil
+        let whole = buffer.withUnsafeMutableBytes { bytes in
+            Transfer.complete(count) { done in
+                Darwin.pread(fd, bytes.baseAddress.map { $0 + done }, count - done, off_t(offset + done))
+            }
+        }
+        return whole ? buffer : nil
     }
 
     func pwrite(_ bytes: [UInt8], at offset: Int) -> Bool {
-        bytes.withUnsafeBytes { Darwin.pwrite(fd, $0.baseAddress, bytes.count, off_t(offset)) } == bytes.count
+        bytes.withUnsafeBytes { source in
+            Transfer.complete(bytes.count) { done in
+                Darwin.pwrite(fd, source.baseAddress.map { $0 + done }, bytes.count - done, off_t(offset + done))
+            }
+        }
+    }
+}
+
+/// A positioned transfer carried through to its last byte.
+enum Transfer {
+    /// Calls `step` with the number of bytes done so far until `count` are done; `step`
+    /// returns what the system call returned. A call the system interrupted is made again
+    /// and a short one is continued from where it stopped. An error, or a call that moves
+    /// nothing, fails the transfer.
+    static func complete(_ count: Int, _ step: (_ done: Int) -> Int) -> Bool {
+        var done = 0
+        while done < count {
+            let moved = step(done)
+            if moved < 0 && errno == EINTR { continue }
+            guard moved > 0 else { return false }
+            done += moved
+        }
+        return true
     }
 }
 

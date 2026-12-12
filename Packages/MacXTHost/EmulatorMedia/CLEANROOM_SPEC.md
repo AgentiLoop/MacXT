@@ -104,19 +104,26 @@ The memberwise initialiser is internal.
 2. In-memory: return a copy of those bytes (indices from 0).
 3. Empty range: empty Data.
 4. Raw CD device (device block 2352): first = lower / 2048; last = ceil(upper / 2048). Read
-   (last − first) × 2352 bytes at first × 2352 in one positioned read; short read → nil. For
+   (last − first) × 2352 bytes at first × 2352 by positioned read (3.2.1); failure → nil. For
    each 2352-byte raw sector: require byte 0 = $00, bytes 1–10 = $FF, byte 11 = $00 (sync
    pattern) and byte 15 = $01 (Mode 1); otherwise nil. Take bytes 16…2063 (2048 bytes of user
    data). Return the requested slice of the concatenated user data.
 5. Otherwise: round the range down/up to the device block (1 for files) — start = floor(lower
-   / block) × block, end = ceil(upper / block) × block — read end − start bytes at start;
-   short read → nil; return the requested slice (or the whole buffer when no rounding was
-   needed).
+   / block) × block, end = ceil(upper / block) × block — read end − start bytes at start
+   (3.2.1); failure → nil; return the requested slice (or the whole buffer when no rounding
+   was needed).
+
+#### 3.2.1 Positioned transfers
+
+A positioned read or write is repeated until every byte is done: a call the system
+interrupted (EINTR) is made again, and a call that moved fewer bytes than asked is continued
+at the byte where it stopped. Any other error, or a call that moves no bytes, fails the
+transfer.
 
 ### 3.3 write(bytes, offset)
 
 Return false unless writable, offset ≥ 0 and offset + count ≤ byteCount (images never grow).
-Otherwise one positioned write; true iff every byte was written. No buffering, no sync.
+Otherwise a positioned write (3.2.1); true iff every byte was written. No buffering, no sync.
 
 ### 3.4 createBlankHardDisk(url, mebibytes)
 
