@@ -1,7 +1,8 @@
 MacXT
 Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company.
 
-MacXT is distributed under the MIT License (see LICENSE).
+MacXT is proprietary software distributed under the MacXT Software License Agreement
+(see LICENSE). All rights reserved.
 
 MacXT's processors are separate Swift packages, each under the MIT License:
 

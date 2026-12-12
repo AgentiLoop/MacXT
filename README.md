@@ -145,12 +145,16 @@ Swift packages are by Todd Bruss.
 
 ### License
 
-Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company.
+Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company. All rights reserved.
 
-MacXT is distributed under the MIT License: you may use, copy, modify, merge, publish,
-distribute, sublicense and sell it, provided the copyright notice and the permission
-notice are included. It is provided "as is", without warranty of any kind. See
+MacXT is proprietary software distributed under the MacXT Software License Agreement:
+you may install and use it, in executable form, for your own personal or internal
+business use. You may not redistribute, resell, reverse engineer, or create derivative
+works of it. It is provided "as is", without warranty of any kind. See
 [LICENSE](LICENSE) for the full text.
+
+The M68K, I860 and DSP processor packages MacXT is built on are separate Swift packages,
+each distributed under the MIT License.
 
 MacXT ships no NeXT ROM or operating system: you supply your own.
 

@@ -1,21 +1,90 @@
-MIT License
+MacXT Software License Agreement
+Version 1.0 — 12 December 2026
 
-Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company
+Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This is a legal agreement between you (the "Licensee") and AgentiLoop.ai ("AgentiLoop",
+a Logos InkPen LLC company), the owner of the MacXT software. By installing, copying, or
+otherwise using the MacXT software (the "Software") you agree to be bound by the terms of
+this agreement. If you do not agree, do not install or use the Software and delete all
+copies in your possession.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Grant of License
+   Subject to your continued compliance with this agreement, AgentiLoop grants you a
+   limited, non-exclusive, non-transferable, revocable license to install and use the
+   Software, in executable form only, for your own personal or internal business use on
+   computers you own or control. This license does not permit redistribution, resale,
+   sublicensing, or commercial hosting of the Software in any form.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Restrictions
+   You may not:
+     a. copy, distribute, rent, lend, lease, sell, sublicense, or otherwise transfer the
+        Software, in whole or in part, to any third party, except as expressly permitted
+        in writing by AgentiLoop;
+     b. reverse engineer, decompile, disassemble, or otherwise attempt to derive the
+        source code of the Software, except and only to the extent that applicable law
+        expressly prohibits such a restriction;
+     c. modify, translate, or create derivative works based on the Software;
+     d. remove or alter any copyright, trademark, or other proprietary notice of
+        AgentiLoop or its suppliers;
+     e. use the Software to develop, train, or improve a competing product;
+     f. use the Software for commercial time-sharing, hosting, or service-bureau use
+        without a separate written agreement with AgentiLoop.
+
+3. Reservation of Rights
+   The Software is licensed, not sold. AgentiLoop and its suppliers retain all right,
+   title, and interest in and to the Software and all copies, including all copyrights,
+   trademarks, and other intellectual property rights. The Software is protected by
+   copyright law and international treaties. All rights not expressly granted to you are
+   reserved by AgentiLoop.
+
+4. Open-Source Components
+   The Software includes or links the M68K, I860 and DSP Swift packages, and other
+   components, each distributed under the MIT License. Those components are not covered
+   by this agreement; the MIT License terms in the enclosed file "Licenses" folder apply
+   to them, and nothing in this agreement restricts the rights the MIT License grants for
+   those components.
+
+5. No Trademark License
+   No license is granted under this agreement, express or implied, to use the name
+   "MacXT", the MacXT icon, or any AgentiLoop trademark, except as required for reasonable
+   and customary use in describing and identifying the Software.
+
+6. Update and Support
+   AgentiLoop may, but is not obligated to, provide updates, bug fixes, or support for
+   the Software. Any such updates are governed by this agreement unless they come with
+   their own terms.
+
+7. Termination
+   This license terminates automatically if you fail to comply with any term of this
+   agreement. On termination you must cease all use of the Software and delete all
+   copies in your possession or control.
+
+8. Disclaimer of Warranties
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. TO THE MAXIMUM EXTENT
+   PERMITTED BY APPLICABLE LAW, AGENTILOOP AND ITS SUPPLIERS DISCLAIM ALL WARRANTIES,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO IMPLIED WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. AGENTILOOP
+   DOES NOT WARRANT THAT THE SOFTWARE WILL BE ERROR-FREE OR OPERATE WITHOUT
+   INTERRUPTION.
+
+9. Limitation of Liability
+   TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL AGENTILOOP OR
+   ITS SUPPLIERS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR
+   EXEMPLARY DAMAGES (INCLUDING BUT NOT LIMITED TO PROCUREMENT OF SUBSTITUTE GOODS OR
+   SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) ARISING IN ANY
+   WAY OUT OF THE USE OR INABILITY TO USE THE SOFTWARE, EVEN IF ADVISED OF THE
+   POSSIBILITY OF SUCH DAMAGES. IN NO CASE SHALL AGENTILOOP'S TOTAL LIABILITY EXCEED THE
+   AMOUNT YOU PAID FOR THE SOFTWARE.
+
+10. Export and Compliance
+    You must comply with all applicable laws and regulations in your use of the Software.
+
+11. General
+    This agreement is governed by the laws of the State of Delaware, USA, without regard
+    to its conflict-of-laws principles. If any provision of this agreement is held
+    unenforceable, the remaining provisions remain in full force. This agreement is the
+    entire agreement between you and AgentiLoop regarding the Software and supersedes any
+    prior agreement or understanding.
+
+For licensing questions, contact AgentiLoop.ai.
