@@ -672,7 +672,8 @@ Before the loop record which drives hold media. Each iteration:
    paused; limited = realTime OR sound output active.
 2. Apply media changes (errors ignored) and refresh the drive's loaded flag.
 3. Reset requested: machine reset (failure := nil, or the error's description); clear the
-   drawing state.
+   drawing state; drawingLimit := longestDrawing. (A pause leaves drawingLimit alone: a
+   guest that was drawing without pause still is when it resumes.)
 4. Paused or failed: publish with picture, not drawing, sleep 20 ms, restart the pacing
    origins, continue.
 5. Deliver inputs to the machine (key / mouseMove / mouseButton).

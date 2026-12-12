@@ -93,6 +93,37 @@ private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws 
     #expect(last.frame >= first.frame + 2 && last.video.count == bytes && last.video[bytes - 1] != 0)
 }
 
+@Test func aResetMachineIsGivenTheLongDrawingLimitAgain() throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
+    emulator.limitsSpeed = true
+    emulator.longestDrawing = 0.4
+    emulator.drawingInterval = 0.02
+    emulator.start()
+    defer { emulator.stop() }
+    // The guest never stops drawing, so after its first picture it is shown every 0.02 s.
+    let deadline = Date().addingTimeInterval(30)
+    while emulator.latest().frame < 10, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    let before = emulator.latest()
+    let long = Int(0.4 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000, speed: .normal)))
+    try #require(before.frame >= 10 && before.instructions > long)
+
+    // Reset: the count of instructions starts again. What the machine draws now is new, and
+    // must be given the long limit before it is shown unfinished, not the short interval.
+    emulator.reset()
+    var early = Set<Int>(), later: Emulator.Snapshot?
+    while later == nil, Date() < deadline {
+        let snapshot = emulator.latest()
+        if snapshot.instructions < long {
+            early.insert(snapshot.frame)
+        } else if !early.isEmpty, let shown = early.first, snapshot.frame != shown {
+            later = snapshot
+        }
+        Thread.sleep(forTimeInterval: 0.001)
+    }
+    #expect(early.count == 1, "pictures were shown \(early.count - 1) times before the long limit")
+    #expect(later != nil)
+}
+
 /// A ROM that fills the first 48 KiB of video memory with one value, a byte at a time,
 /// waits for 20,000 instructions and starts again with the next value. A fill takes
 /// 885,000 instructions, 0.14 seconds of guest time: as long as the guest takes to redraw

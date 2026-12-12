@@ -236,6 +236,8 @@ final class Emulator: @unchecked Sendable {
                     failure = String(describing: error)
                 }
                 easel.putDown()
+                // What the machine draws from here is new: it gets the long limit again.
+                easel.patience = longestDrawing
             }
             if turn.paused || failure != nil {
                 publish(failure, picture: true)
