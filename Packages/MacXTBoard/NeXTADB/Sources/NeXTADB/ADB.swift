@@ -1,10 +1,16 @@
 // Clean-room turbo-board ADB controller, written from CLEANROOM_SPEC.md only.
 
-/// The long registers of the ADB page, by their offset within it.
-private enum Slot: UInt32 {
-    case pending = 0x00, mask = 0x08, softSet = 0x10, config = 0x18
-    case control = 0x20, state = 0x28, command = 0x30, bitCount = 0x38
-    case dataLow = 0x80, dataHigh = 0x88
+/// The long registers of the ADB page, numbered by their place in it: one every eight
+/// bytes from the start of the page, and the two data registers from $80.
+private enum Slot: Int {
+    case pending, mask, softSet, config, control, state, command, bitCount
+    case dataLow = 16, dataHigh
+
+    /// The register that begins at byte `offset` of the page, if one does.
+    init?(offset: UInt32) {
+        guard offset & 7 == 0 else { return nil }
+        self.init(rawValue: Int(offset >> 3))
+    }
 
     var readable: Bool { self != .softSet && self != .control }
     /// Status only changes through the control register's commands.
@@ -34,11 +40,11 @@ private struct Flags: OptionSet {
 public struct ADB {
     public static let interrupt: UInt32 = 0x0000_2000
 
-    /// One long per slot, indexed by offset / 8 ($80 and $88 fold onto 16 and 17): no hashing per access.
+    /// One long per slot, indexed by the slot's number: no hashing per access.
     private var cells = [UInt32](repeating: 0, count: 18)
     private subscript(slot: Slot) -> UInt32 {
-        get { cells[Int(slot.rawValue >> 3)] }
-        set { cells[Int(slot.rawValue >> 3)] = newValue }
+        get { cells[slot.rawValue] }
+        set { cells[slot.rawValue] = newValue }
     }
     private var flags: Flags {
         get { Flags(rawValue: self[.state]) }
@@ -50,12 +56,12 @@ public struct ADB {
     public static func contains(_ address: UInt32) -> Bool { address & 0xFFFF_FF00 == 0x0220_8000 }
 
     public func readLong(_ register: UInt32) -> UInt32? {
-        guard let slot = Slot(rawValue: register), slot.readable else { return nil }
+        guard let slot = Slot(offset: register), slot.readable else { return nil }
         return self[slot]
     }
 
     public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool {
-        guard let slot = Slot(rawValue: register), slot.writable else { return false }
+        guard let slot = Slot(offset: register), slot.writable else { return false }
         var raised = false
         switch slot {
         case .pending: self[.pending] &= ~value

@@ -37,7 +37,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     try bus.writeByte(0x80, at: 0x0200_F001) // printer on: stored, nothing powers up
     #expect(try bus.readByte(at: 0x0200_F001) == 0x80)
     try bus.writeByte(0x02, at: 0x0200_F002)
-    for code: UInt8 in [0xFF, 0xC7, 0xC5, 0xC4, 0xC2, 0x04, 0x0F, 0x07] {
+    for code: UInt8 in [0x04, 0x07, 0x0F, 0xC2, 0xC4, 0xC5, 0xC7, 0xFF] {
         try command(&bus, code, 0xFFFF_FFFF)
     }
     #expect(try bus.readLong(at: 0x0200_F000) == 0x0080_0200)

@@ -13,9 +13,10 @@ private func dmaROM() -> Data {
 
 @Test(arguments: CPUModel.allCases) func dmaChannelPointerStorage(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dmaROM(), model: model)
-    // Every channel's next/limit/start/stop, saved set where present, and init.
-    let bases: [UInt32] = [0x010, 0x040, 0x050, 0x080, 0x090, 0x0C0, 0x0D0, 0x110, 0x150, 0x180, 0x1C0, 0x1D0]
-    let saved: Set<UInt32> = [0x010, 0x040, 0x080, 0x110, 0x150]
+    // Every channel's next/limit/start/stop, saved set where present, and init. The
+    // channels that have a saved set come first.
+    let saved: [UInt32] = [0x010, 0x040, 0x080, 0x110, 0x150]
+    let bases = saved + [0x050, 0x090, 0x0C0, 0x0D0, 0x180, 0x1C0, 0x1D0]
     for (index, base) in bases.enumerated() {
         for register in UInt32(0)..<4 {
             let value = UInt32(index) << 16 | register
