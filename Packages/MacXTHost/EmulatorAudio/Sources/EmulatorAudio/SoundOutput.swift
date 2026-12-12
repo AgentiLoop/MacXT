@@ -22,9 +22,12 @@ private struct SampleRing {
         count -= n
     }
 
-    mutating func push<C: Collection>(_ samples: C) where C.Element == Int16 {
+    /// Returns how many samples were thrown away to make room: the oldest queued, and
+    /// the start of an append larger than the ring.
+    @discardableResult
+    mutating func push<C: Collection>(_ samples: C) -> Int where C.Element == Int16 {
         let incoming = samples.suffix(capacity)
-        let overflow = count + incoming.count - capacity
+        let overflow = max(0, count + incoming.count - capacity)
         if overflow > 0 { drop(overflow) }
         var tail = slot(count)
         for sample in incoming {
@@ -32,6 +35,7 @@ private struct SampleRing {
             tail = tail + 1 == capacity ? 0 : tail + 1
         }
         count += incoming.count
+        return overflow + samples.count - incoming.count
     }
 
     mutating func pop(_ n: Int) -> [Int16] {
@@ -44,6 +48,26 @@ private struct SampleRing {
 public final class SoundBuffer: @unchecked Sendable {
     public static let rate = 44_100
 
+    /// What has gone through the buffer since it was made, in frames.
+    public struct Tally: Equatable, Sendable {
+        /// Handed to the Mac's sound output.
+        public var rendered = 0
+        /// Silence played inside a sound because the guest's samples came late: a pause of
+        /// at most `longestGap` between two stretches of sound.
+        public var missing = 0
+        /// Thrown away because the Mac did not take them before the buffer was full.
+        public var dropped = 0
+
+        public init(rendered: Int = 0, missing: Int = 0, dropped: Int = 0) {
+            self.rendered = rendered
+            self.missing = missing
+            self.dropped = dropped
+        }
+    }
+
+    /// A longer silence than this is the end of a sound, not a gap in one: a quarter second.
+    public static let longestGap = rate / 4
+
     /// Samples queued before playback (re)starts: 50 ms of stereo.
     private static let lead = rate / 10
     private static let scale: Float = 32768
@@ -53,6 +77,9 @@ public final class SoundBuffer: @unchecked Sendable {
     private var playing = false
     private var freshSamples = false
     private var muted = false
+    private var counted = Tally()
+    /// Frames of silence since playback ran dry, while it may yet turn out to be a gap.
+    private var gap: Int?
 
     public init() {}
 
@@ -63,9 +90,11 @@ public final class SoundBuffer: @unchecked Sendable {
 
     public var pendingFrames: Int { lock.withLock { ring.count / 2 } }
 
+    public var tally: Tally { lock.withLock { counted } }
+
     public func append(_ samples: [Int16]) {
         lock.withLock {
-            ring.push(samples)
+            counted.dropped += ring.push(samples) / 2
             freshSamples = true
         }
     }
@@ -79,6 +108,9 @@ public final class SoundBuffer: @unchecked Sendable {
             // Start once the lead is queued, or once the guest has stopped adding to a short sound.
             if !playing && (ring.count >= Self.lead || (ring.count > 0 && !freshSamples)) {
                 playing = true
+                // The sound went on after a short silence: those frames were missing from it.
+                counted.missing += gap ?? 0
+                gap = nil
             }
             freshSamples = false
 
@@ -100,7 +132,16 @@ public final class SoundBuffer: @unchecked Sendable {
                 right.map { ($0 + audible).update(repeating: 0, count: silent) }
             }
             ring.drop(2 * available)
-            if available < frames { playing = false }
+            counted.rendered += available
+            if available < frames {
+                let silence = frames - available
+                if playing {
+                    gap = silence
+                } else if let sofar = gap {
+                    gap = sofar + silence > Self.longestGap ? nil : sofar + silence
+                }
+                playing = false
+            }
         }
     }
 }

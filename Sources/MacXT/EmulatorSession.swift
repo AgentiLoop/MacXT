@@ -518,8 +518,12 @@ final class EmulatorSession: ObservableObject {
         guard now - statusAt >= 1 else { return }
         statusAt = now
         let state = latest.failure.map { "Halted: \($0)" } ?? (running ? "Running" : "Paused")
-        let line = String(format: "%@ | %d million instructions | PC $%08X",
+        var line = String(format: "%@ | %d million instructions | PC $%08X",
                           state, latest.instructions / 1_000_000, latest.programCounter)
+        let sound = emulator.sound.tally
+        if sound.missing > 0 || sound.dropped > 0 {
+            line += " | sound: \(sound.missing) frames late, \(sound.dropped) dropped"
+        }
         if line != status { report(line) }
     }
 

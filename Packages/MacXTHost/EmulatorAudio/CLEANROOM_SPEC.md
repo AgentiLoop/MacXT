@@ -40,6 +40,8 @@ sample (interleaved, left first).
 | `static let rate = 44_100` | Frames per second. |
 | `var isMuted: Bool` | Locked get/set; muted output renders silence but still consumes. |
 | `var pendingFrames: Int` | Samples queued / 2 (integer). |
+| `struct Tally` (`rendered`, `missing`, `dropped`, each 0 by default in its `init`; Equatable, Sendable), `var tally: Tally` | Frames counted since `init`; 3.2.1. |
+| `static let longestGap = 11_025` | Frames (a quarter second); 3.2.1. |
 | `func append(_ samples: [Int16])` | 3.1. |
 | `func take(frames: Int) -> [Int16]` | 3.1. |
 | `func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>?, frames: Int)` | 3.2. |
@@ -96,6 +98,16 @@ them. Does not touch the playing state.
 6. Remove 2 × available samples (muted frames are consumed too).
 7. If available < frames: playing := false (underrun → wait for the lead again).
 
+#### 3.2.1 Tally
+
+- `dropped` += (samples discarded by an append: the oldest queued ones plus the unkept start
+  of an oversized append) / 2.
+- `rendered` += available at each render (muted frames count: they were taken).
+- `missing`: silence inside a sound. When a render that was playing runs dry (step 7), the
+  frames it could not fill start a gap. Each later render that plays nothing adds its frames
+  to the gap; a gap that grows past `longestGap` is forgotten (the sound had ended). When
+  playing starts again (step 1) while a gap is open, `missing` += the gap and the gap closes.
+
 ### 3.3 SoundPlayer
 
 - init: make a standard Float, 2-channel format at 44,100 Hz (failure → `failure` = "Could not
@@ -151,6 +163,8 @@ Return result. Only frame-start count bytes are ever changed, and only from 0 to
 | `soundRenderMatchesSamplewiseReference` | 400 randomized append/render steps (overflow, mute, mono, zero-frame renders) match a sample-by-sample model of 3.1–3.2 exactly, including pendingFrames. |
 | `soundBufferBulkCopiesMatchSampleQueue` | append/take match a simple queue with drop-oldest overflow (C samples), including oversized appends and empty takes. |
 | `soundBufferBulkCopiesRenderAcrossWrap` | Below the lead nothing plays on the first render; the next render (no new append) plays across the ring wrap: left [0.5, 0.25, 0.125, 0], right negated. |
+| `soundTallyCountsFramesTheMacDidNotTake` | `dropped` counts overflowed frames, including the lost start of an oversized append; `take` changes no count. |
+| `soundTallyCountsSilenceInsideASoundButNotAfterIt` | `rendered` counts taken frames (muted too); silence between two stretches of sound is `missing` up to exactly `longestGap`; longer silence, and silence after the last sound, is not. |
 | `soundRenderBenchmark`, `soundBufferBulkCopyBenchmark` | Opt-in (`MACXT_SOUND_RENDER_BENCHMARK=1`, `MACXT_SOUND_BENCHMARK=1`) timing runs with checksums. |
 
 ## Part 5 — Not modelled

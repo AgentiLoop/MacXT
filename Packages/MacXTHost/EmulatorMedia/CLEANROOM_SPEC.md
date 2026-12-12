@@ -203,6 +203,9 @@ close. If the writer or flush throws: close, delete the new file, rethrow.
 |---|---|
 | `memoryIsReadOnlyAndRangeChecked` | In-memory: byteCount, slice read, out-of-range read nil, write refused. |
 | `fileRoundTrip` | Writable file: 2-byte write at offset 1 reads back in place. |
+| `transfersContinueAfterShortAndInterruptedCalls` | 3.2.1 with a scripted call: whole, short then continued at the right offset, interrupted then repeated, zero bytes needs no call. |
+| `transfersFailOnErrorsAndOnNoProgress` | 3.2.1: a call that moves nothing, or fails with another error, ends the transfer as failed. |
+| `fileTransfersLargerThanOneCallArriveWhole` | A 3 MiB file: write then read of all but the first and last byte round-trips; ranges past the end are refused. |
 | `blankSizeZerosAndNoOverwrite` | 1024 MiB image has exact length and zero blocks at start, middle, end; creating over an existing file or a symlink to it throws and leaves it alone; sizes −1, 0, 15, 2049, Int.max throw `ImageError` and create nothing. |
 | `repairChangesOnlyPrimaryLabelAndPreservesSource` | A synthetic fixture validates; the copy's first 8 bytes are "dlV3" + zeros, $7C–$83 and $84–$93 as in 3.5, checksum valid, rest identical to the source, length unchanged; source unmodified; copying onto the source or an existing copy throws. |
 | `rejectsUnsupportedOrCorruptImagesBeforeCreatingOutput` | Corrupting the magic, identity, sector size, checksum or loader header throws `ImageError` and creates no output; a 4 KiB file fails validation. |

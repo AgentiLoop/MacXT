@@ -800,7 +800,9 @@ count changed: clear the CD URL (and media notice) or floppy URL/lock. Notice = 
 powered-down ? "Safe to quit MacXT" : "Halted: <failure>"; else shutdown notice while
 shutting down; else the media notice; else "The picture cannot be drawn: <renderer
 failure>". Once a host second: status "%@ | %d million instructions | PC $%08X" (state =
-"Halted: …", "Running" or "Paused"), reported when it changed. `report` stores the status and
+"Halted: …", "Running" or "Paused"), followed by " | sound: <missing> frames late, <dropped>
+dropped" from the sound buffer's tally when either count is above zero, reported when it
+changed. `report` stores the status and
 writes to `DiagnosticLog` when logsStatus.
 
 ### 6.8 SessionDiskActions

@@ -130,3 +130,66 @@ func soundBufferBulkCopyBenchmark() {
     #expect(buffer.take(frames: SoundBuffer.rate).allSatisfy { $0 == 123 })
     print(String(format: "SOUND BENCH batches %.6f s, overflow %.6f s", batches, overflow))
 }
+
+/// Renders `frames` frames and discards them.
+private func play(_ buffer: SoundBuffer, _ frames: Int) {
+    var left = [Float](repeating: 0, count: max(1, frames)), right = left
+    buffer.render(left: &left, right: &right, frames: frames)
+}
+
+@Test func soundTallyCountsFramesTheMacDidNotTake() {
+    let buffer = SoundBuffer()
+    let capacity = SoundBuffer.rate           // frames the buffer holds
+    #expect(buffer.tally == SoundBuffer.Tally())
+    // Filling it loses nothing; every frame after that pushes the oldest one out.
+    buffer.append([Int16](repeating: 1, count: capacity * 2))
+    #expect(buffer.tally.dropped == 0)
+    buffer.append([Int16](repeating: 2, count: 200))
+    #expect(buffer.tally.dropped == 100)
+    // An append larger than the buffer loses what was queued and its own beginning.
+    buffer.append([Int16](repeating: 3, count: capacity * 2 + 60))
+    #expect(buffer.tally.dropped == 100 + capacity + 30)
+    #expect(buffer.pendingFrames == capacity && buffer.tally.rendered == 0 && buffer.tally.missing == 0)
+    // Taking samples out by hand is neither rendering nor dropping.
+    _ = buffer.take(frames: 10)
+    #expect(buffer.tally == SoundBuffer.Tally(rendered: 0, missing: 0, dropped: 100 + capacity + 30))
+}
+
+@Test func soundTallyCountsSilenceInsideASoundButNotAfterIt() {
+    let lead = SoundBuffer.rate / 20          // frames queued before playback starts
+    let buffer = SoundBuffer()
+    buffer.isMuted = true                     // muted frames are taken, so they count as rendered
+    buffer.append([Int16](repeating: 5, count: lead * 2))
+    play(buffer, 1000)
+    #expect(buffer.tally == SoundBuffer.Tally(rendered: 1000, missing: 0, dropped: 0))
+    // The guest falls behind: 205 frames are left and 500 are asked for.
+    play(buffer, lead - 1000 + 295)
+    #expect(buffer.tally == SoundBuffer.Tally(rendered: lead, missing: 0, dropped: 0))
+    // Still nothing to play for two more calls, then the sound goes on: all of that silence was missing.
+    play(buffer, 400)
+    play(buffer, 0)
+    buffer.append([Int16](repeating: 6, count: lead * 2))
+    play(buffer, 300)
+    #expect(buffer.tally == SoundBuffer.Tally(rendered: lead + 300, missing: 295 + 400, dropped: 0))
+
+    // The sound ends: the buffer runs dry and stays dry for longer than a gap can be.
+    play(buffer, lead)
+    #expect(buffer.tally.rendered == 2 * lead && buffer.tally.missing == 695)
+    play(buffer, SoundBuffer.longestGap)
+    // A new sound after that is a new sound; the silence before it is not counted.
+    buffer.append([Int16](repeating: 7, count: lead * 2))
+    play(buffer, 100)
+    #expect(buffer.tally == SoundBuffer.Tally(rendered: 2 * lead + 100, missing: 695, dropped: 0))
+
+    // A silence of exactly the longest gap still counts; one frame more does not.
+    for extra in [0, 1] {
+        let other = SoundBuffer()
+        other.append([Int16](repeating: 1, count: lead * 2))
+        play(other, lead + 25)                               // 25 frames short
+        play(other, SoundBuffer.longestGap - 25 + extra)
+        other.append([Int16](repeating: 1, count: lead * 2))
+        play(other, 10)
+        #expect(other.tally.missing == (extra == 0 ? SoundBuffer.longestGap : 0))
+    }
+}
+
