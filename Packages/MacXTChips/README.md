@@ -11,13 +11,21 @@ the same as when each was a package of its own.
 
 | Module | Folder | What it is | Depends on, in MacXTChips | Depends on, other packages |
 | --- | --- | --- | --- | --- |
-| `Z8530` | `Z8530/` | Zilog Z8530 serial communications controller (SCC) | — | — |
-| `MC68HC68T1Clock` | `MC68HC68T1Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
-| `Intel82077` | `Intel82077/` | Intel 82077 floppy disk controller with one image-backed drive | — | `EmulatorMedia` (MacXTHost) |
-| `NCR53C90SCSI` | `NCR53C90SCSI/` | NCR 53C90/53C90A SCSI controller (ESP) and board SCSI DMA bytes | `SCSITargetKit` | — |
-| `SCSITargetKit` | `SCSITargetKit/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
-| `MB8795Ethernet` | `MB8795Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
-| `Bt463RAMDAC` | `Bt463RAMDAC/` | Brooktree Bt463 RAMDAC host register interface | — | — |
+| `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
+| `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
+| `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller with one image-backed drive | — | `EmulatorMedia` (MacXTHost) |
+| `NCR53C90SCSI` | `SCSI/` | NCR 53C90/53C90A SCSI controller (ESP) and board SCSI DMA bytes | `SCSITargetKit` | — |
+| `SCSITargetKit` | `Storage/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
+| `MB8795Ethernet` | `Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
+| `Bt463RAMDAC` | `RAMDAC/` | Brooktree Bt463 RAMDAC host register interface | — | — |
+
+## Follow-up ticket: simplify module and import names
+
+* [ ] Rename library products, Swift targets, and source/test module directories to match the short folder names above.
+* [ ] Update dependent package manifests, imports, tests, scripts, and documentation together.
+* [ ] Verify the MacXT build and affected package tests before completing the migration.
+
+This change only renames the outer folders; existing module, product, API, and import names remain unchanged.
 
 Package dependencies: `MacXTHost`.
 
