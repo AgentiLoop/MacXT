@@ -281,6 +281,7 @@ struct MenuCommands: Commands {
         }
         CommandMenu("Disk") {
             if let session {
+            Group {
                 Button("New Blank Hard Disk Image…", action: session.newBlankHardDisk)
                 Button(session.creatingDiskImage ? "Creating Bootable CD Copy…" : "Create Bootable OPENSTEP CD Copy…",
                        action: session.createBootableOpenStepCD)
@@ -289,6 +290,8 @@ struct MenuCommands: Commands {
                 DriveItems(session: session, drive: .cdROM)
                 Divider()
                 DriveItems(session: session, drive: .floppy)
+            }
+            .disabled(session.checkingDisk)
             }
         }
         CommandMenu("Debug") {
@@ -404,12 +407,13 @@ struct EmulatorView: View {
                         .disabled(!session.hasMachine)
                 }
                 .controlSize(.small)
+                .disabled(session.checkingDisk)
             }
             ToolbarItem { Spacer() }
             ToolbarItem {
                 if let notice = session.notice {
                     Group {
-                        if notice == EmulatorSession.shutdownNotice {
+                        if notice == EmulatorSession.shutdownNotice || notice == EmulatorSession.firstAidNotice {
                             WaitingNotice(text: notice)
                         } else {
                             Text(notice)
