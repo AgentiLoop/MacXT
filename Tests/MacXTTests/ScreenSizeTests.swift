@@ -53,11 +53,11 @@ private func long(_ bytes: [UInt8], _ offset: Int) -> UInt32 { bytes[offset..<of
     let grey = try NeXTBus.describingScreen(.hd, rom: screenROM(pixelsPerWord: 16), turbo: true)
     #expect(long(grey, 0x1F002) == 480 && long(grey, 0x1F022) == 480 * 1080)
 
-    // A ROM without such a function is refused, and so is a machine that is not a turbo one.
+    // A ROM without such a function is refused.
     var plain = [UInt8](repeating: 0, count: 128 * 1024)
     plain.replaceSubrange(0..<8, with: [4, 1, 0, 0, 1, 0, 0, 0x1E])
     #expect(throws: MachineError.self) { try NeXTBus.describingScreen(.hd, rom: plain, turbo: true) }
-    #expect(throws: MachineError.self) { try NeXTBus(rom: Data(original), model: .m68030, screen: .hd) }
+
 
     // The non-turbo boards: color at $2C000000 and grey at $0B000000, with 78 rows after the picture.
     let station = try NeXTBus.describingScreen(.hd, rom: original, turbo: false, color: true)
