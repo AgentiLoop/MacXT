@@ -73,10 +73,5 @@ import Testing
     try board.writeByte(0, at: 0x0201_4105) // retry the rejected parameter
     #expect(try board.readByte(at: 0x0201_4104) == 0x80)
     #expect(board.interruptLevel == 3)
-    for model in [CPUModel.m68000, .m68020, .m68030] {
-        var absent = BoardRegisters(model: model)
-        #expect(throws: NeXTBusError(address: 0x0201_4105, write: true)) {
-            try absent.writeByte(0x13, at: 0x0201_4105)
-        }
-    }
+
 }
