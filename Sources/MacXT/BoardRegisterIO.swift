@@ -99,7 +99,7 @@ private enum Port {
         else if Self.within(a, 0x0200_D000, 4) { self = .scr2(lane) }
         else if Self.within(a, 0x0200_C000, 4) { self = .scr1(Self.shift(a)) }
         else if Self.within(a, 0x0200_C800, 4) { self = .slotID(Self.shift(a)) }
-        else if model == .m68040, !turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
+        else if !turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
             self = .bmap(Int((a & 0x7FFF_FFFF) - 0x020C_0000))
         }
         else { return nil }
@@ -328,8 +328,7 @@ private enum FloppyRegisters {
             if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
             return b.floppy?.read(r, interrupts: &b.interruptStatus) ?? 0
         }
-        if r == 8 { return b.isCube030 ? 0x00 : 0x04 }
-        if b.isCube030 { throw NeXTBusError(address: a, write: false) }
+        if r == 8 { return 0x04 }
         if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
         switch r {
         case 0: return b.floppyInterruptPending ? 0x82 : 0x02
@@ -355,7 +354,6 @@ private enum FloppyRegisters {
             if v & 0x20 != 0 { b.resetFloppy() }
             return
         }
-        if b.isCube030 { throw NeXTBusError(address: a, write: true) }
         switch r {
         case 5:
             try fifo(v, at: a, &b)
