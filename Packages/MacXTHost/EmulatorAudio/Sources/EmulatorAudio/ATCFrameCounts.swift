@@ -36,15 +36,21 @@ private struct Frame {
 }
 
 public struct ATCFrameCounts {
+    /// Where the filter is in the stream. The state of each stage lives in its own stored
+    /// properties, so a byte changes them in place instead of rebuilding an enum payload.
     private enum Stage {
-        case header([UInt8], SoundHeader?)
-        case frames(end: Int, Frame)
-        case passive
+        case header, frames, passive
     }
 
     public var enabled: Bool
-    private var stage = Stage.header([], nil)
+    private var stage = Stage.header
     private var position = 0
+    /// The header bytes collected so far, and the header once its 24 bytes are in.
+    private var headerBytes: [UInt8] = []
+    private var header: SoundHeader?
+    /// The stream position where frames stop, and the frame being walked.
+    private var end = 0
+    private var frame = Frame(start: 0)
 
     public init(enabled: Bool = true) {
         self.enabled = enabled
@@ -56,38 +62,36 @@ public struct ATCFrameCounts {
 
     public mutating func pass(_ byte: UInt8, sixteenBitWords: Bool) -> UInt8 {
         defer { position += 1 }
-        if !enabled || !sixteenBitWords { stage = .passive }
+        guard enabled, sixteenBitWords else { stage = .passive; return byte }
         switch stage {
         case .passive:
             return byte
-        case .header(var bytes, let header):
-            stage = .passive        // let go of the enum's copy so the append happens in place
-            bytes.append(byte)
-            stage = readHeader(bytes, header)
+        case .header:
+            headerBytes.append(byte)
+            readHeader()
             return byte
-        case .frames(let end, var frame):
+        case .frames:
             guard position < end else { stage = .passive; return byte }
-            let result = step(&frame, byte)
-            if case .frames = stage { stage = .frames(end: end, frame) }
-            return result
+            return step(byte)
         }
     }
 
-    private func readHeader(_ bytes: [UInt8], _ known: SoundHeader?) -> Stage {
-        if bytes.count == 24 {
-            guard let header = SoundHeader(bytes) else { return .passive }
-            return .header(bytes, header)
+    private mutating func readHeader() {
+        if headerBytes.count == 24 {
+            header = SoundHeader(headerBytes)
+            if header == nil { stage = .passive }
+            return
         }
-        guard let header = known, bytes.count > 24, bytes.count == header.preamble else {
-            return .header(bytes, known)
-        }
-        let method = bytes[(bytes.count - 16)...].prefix(4).reduce(0) { $0 << 8 | Int($1) }
-        guard method == 2 else { return .passive }
-        return .frames(end: header.end, Frame(start: position + 1))
+        guard let known = header, headerBytes.count > 24, headerBytes.count == known.preamble else { return }
+        let method = headerBytes[(headerBytes.count - 16)...].prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        guard method == 2 else { stage = .passive; return }
+        stage = .frames
+        end = known.end
+        frame = Frame(start: position + 1)
     }
 
     /// Advance through one byte of a frame; may switch to passive or begin the next frame.
-    private mutating func step(_ frame: inout Frame, _ byte: UInt8) -> UInt8 {
+    private mutating func step(_ byte: UInt8) -> UInt8 {
         let offset = position - frame.start
         var result = byte
         switch offset {

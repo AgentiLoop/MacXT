@@ -23,10 +23,10 @@ sample (interleaved, left first).
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `EmulatorAudio` and test target `EmulatorAudioTests` of `Packages/MacXTHost/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/EmulatorAudio/SoundOutput.swift` | 155 | `SoundBuffer` (thread-safe stereo ring with lead-in and overflow policy, render to float channels) and `SoundPlayer` (AVAudioEngine source node, start/pause service). Imports AVFoundation. |
-| `Sources/EmulatorAudio/ATCFrameCounts.swift` | 100 | `ATCFrameCounts`: streaming filter that replaces zero ATC frame counts with $FF. |
-| `Tests/EmulatorAudioTests/ATCFrameCountsTests.swift` | 79 | Swift Testing; see Part 4. |
-| `Tests/EmulatorAudioTests/SoundBufferTests.swift` | 132 | Swift Testing (includes two opt-in benchmarks); see Part 4. |
+| `Sources/EmulatorAudio/SoundOutput.swift` | 259 | `SoundBuffer` (thread-safe stereo ring with lead-in and overflow policy, render to float channels) and `SoundPlayer` (AVAudioEngine source node, start/pause service). Imports AVFoundation. |
+| `Sources/EmulatorAudio/ATCFrameCounts.swift` | 116 | `ATCFrameCounts`: streaming filter that replaces zero ATC frame counts with $FF. |
+| `Tests/EmulatorAudioTests/ATCFrameCountsTests.swift` | 97 | Swift Testing (includes one opt-in benchmark); see Part 4. |
+| `Tests/EmulatorAudioTests/SoundBufferTests.swift` | 219 | Swift Testing (includes two opt-in benchmarks); see Part 4. |
 
 ---
 
@@ -93,7 +93,8 @@ them. Does not touch the playing state.
 3. available := playing ? min(frames, count / 2) : 0. audible := muted ? 0 : available.
 4. For frames 0 ..< audible, from the head (wrapping): stereo (right given): left[i] = L /
    32768, right[i] = R / 32768. Mono (right nil): left[i] = (L / 32768 + R / 32768) / 2.
-   Arithmetic in Float.
+   Arithmetic in Float. Because an append need not hold whole frames, a frame's two samples
+   may lie on either side of the ring's end; it is still one frame.
 5. Frames audible ..< frames of both channels := 0.
 6. Remove 2 × available samples (muted frames are consumed too).
 7. If available < frames: playing := false (underrun → wait for the lead again).
@@ -163,9 +164,23 @@ Return result. Only frame-start count bytes are ever changed, and only from 0 to
 | `soundRenderMatchesSamplewiseReference` | 400 randomized append/render steps (overflow, mute, mono, zero-frame renders) match a sample-by-sample model of 3.1–3.2 exactly, including pendingFrames. |
 | `soundBufferBulkCopiesMatchSampleQueue` | append/take match a simple queue with drop-oldest overflow (C samples), including oversized appends and empty takes. |
 | `soundBufferBulkCopiesRenderAcrossWrap` | Below the lead nothing plays on the first render; the next render (no new append) plays across the ring wrap: left [0.5, 0.25, 0.125, 0], right negated. |
+| `soundRenderJoinsAFrameSplitAtTheRingsEnd` | With the head three samples before the ring's end (an odd take), the frame whose halves straddle the end renders correctly in stereo and mono. |
 | `soundTallyCountsFramesTheMacDidNotTake` | `dropped` counts overflowed frames, including the lost start of an oversized append; `take` changes no count. |
 | `soundTallyCountsSilenceInsideASoundButNotAfterIt` | `rendered` counts taken frames (muted too); silence between two stretches of sound is `missing` up to exactly `longestGap`; longer silence, and silence after the last sound, is not. |
-| `soundRenderBenchmark`, `soundBufferBulkCopyBenchmark` | Opt-in (`MACXT_SOUND_RENDER_BENCHMARK=1`, `MACXT_SOUND_BENCHMARK=1`) timing runs with checksums. |
+| `soundRenderBenchmark`, `soundBufferBulkCopyBenchmark`, `atcFilterBenchmark` | Opt-in (`MACXT_SOUND_RENDER_BENCHMARK=1`, `MACXT_SOUND_BENCHMARK=1`, `MACXT_ATC_BENCHMARK=1`) timing runs with checksums; see 3.5. |
+
+### 3.5 Performance requirements (observable through the benchmarks)
+
+- append, take and render move samples as at most two contiguous block copies (the ring's
+  two runs), never through a per-sample index with a modulo; the ring index wraps by one
+  compare-and-subtract. Dividing by 32768 may be done as multiplying by 1/32768: it is a
+  power of two, so the results are bit-identical.
+- `pass` keeps each stage's state in fields that change in place; a frame byte must not
+  rebuild an enum payload.
+- Measured on the reference Mac (release build, same checksums before and after):
+  `soundRenderBenchmark` stereo 27.4 → 2.3 ms, mono 27.1 → 2.4 ms, muted 17.2 → 1.7 ms;
+  `soundBufferBulkCopyBenchmark` batches 54.2 → 2.4 ms, overflow 13.6 → 0.39 ms;
+  `atcFilterBenchmark` ATC stream 52.2 → 33.0 ms, passive 15.0 ms unchanged.
 
 ## Part 5 — Not modelled
 Sample-rate conversion (the guest's rates are produced at 44.1 kHz by NeXTKMS), host output

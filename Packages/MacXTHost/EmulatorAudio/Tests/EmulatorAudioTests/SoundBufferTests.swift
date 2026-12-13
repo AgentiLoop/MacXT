@@ -193,3 +193,27 @@ private func play(_ buffer: SoundBuffer, _ frames: Int) {
     }
 }
 
+
+@Test func soundRenderJoinsAFrameSplitAtTheRingsEnd() {
+    let capacity = SoundBuffer.rate * 2
+    for mono in [false, true] {
+        let buffer = SoundBuffer()
+        // Taking all of an odd number of samples leaves the head on an odd slot, three
+        // before the ring's end, so the second frame below has one half on either side.
+        buffer.append([Int16](repeating: 0, count: capacity - 3))
+        _ = buffer.take(frames: capacity)
+        buffer.append([16384, 8192, -16384, 4096, 8192, 0, -8192, 16384])
+        var left = [Float](repeating: 9, count: 4), right = left
+        for _ in 0..<2 {   // the first call only notices the guest has stopped adding samples
+            if mono { buffer.render(left: &left, right: nil, frames: 4) }
+            else { buffer.render(left: &left, right: &right, frames: 4) }
+        }
+        if mono {
+            #expect(left == [0.375, -0.1875, 0.125, 0.125])
+        } else {
+            #expect(left == [0.5, -0.5, 0.25, -0.25])
+            #expect(right == [0.25, 0.125, 0, 0.5])
+        }
+        #expect(buffer.pendingFrames == 0)
+    }
+}

@@ -25,4 +25,20 @@ Used by other packages: `Intel82077` (MacXTChips), `NeXTKMS` (MacXTBoard), `SCSI
 `swift test` in this folder runs the tests of every module here; `swift test --filter <Module>Tests`
 runs one module's.
 
+## Performance
+
+Opt-in benchmarks (release build, checksums must not change):
+
+```
+MACXT_SOUND_RENDER_BENCHMARK=1 MACXT_SOUND_BENCHMARK=1 MACXT_ATC_BENCHMARK=1 \
+    swift test -c release --filter Benchmark
+```
+
+| Benchmark | Before | After | What changed |
+| --- | --- | --- | --- |
+| Sound render, stereo / mono / muted | 27.4 / 27.1 / 17.2 ms | 2.3 / 2.4 / 1.7 ms | Ring read as two contiguous runs; no per-sample modulo |
+| Sound append + take batches | 54.2 ms | 2.4 ms | Block copies in and out of the ring |
+| Sound oversized appends | 13.6 ms | 0.39 ms | Same |
+| ATC filter, ATC stream / other stream | 52.2 / 15.0 ms | 33.0 / 15.0 ms | Stage state in stored fields, changed in place |
+
 See `../README.md` for how the packages fit together and how to move a module.

@@ -3,43 +3,66 @@
 import AVFoundation
 
 /// Fixed-capacity FIFO of interleaved stereo samples that drops its oldest samples on overflow.
+/// Samples move in and out as at most two contiguous block copies, never one by one.
 private struct SampleRing {
     private var storage: [Int16]
     private var head = 0
     private(set) var count = 0
+    let capacity: Int
 
-    init(capacity: Int) { storage = [Int16](repeating: 0, count: capacity) }
+    init(capacity: Int) {
+        storage = [Int16](repeating: 0, count: capacity)
+        self.capacity = capacity
+    }
 
-    var capacity: Int { storage.count }
+    /// Folds an index below twice the capacity back into the storage, without a division.
+    private func wrapped(_ index: Int) -> Int { index >= capacity ? index - capacity : index }
 
-    /// Physical slot of the i-th oldest sample.
-    private func slot(_ i: Int) -> Int { (head + i) % capacity }
-
-    subscript(i: Int) -> Int16 { storage[slot(i)] }
+    /// The `n` oldest samples as the two runs of storage they lie in (the second may be empty).
+    func withRuns<R>(first n: Int, _ body: (UnsafeBufferPointer<Int16>, UnsafeBufferPointer<Int16>) -> R) -> R {
+        storage.withUnsafeBufferPointer { all in
+            let firstLength = min(n, capacity - head)
+            return body(UnsafeBufferPointer(rebasing: all[head ..< head + firstLength]),
+                        UnsafeBufferPointer(rebasing: all[0 ..< n - firstLength]))
+        }
+    }
 
     mutating func drop(_ n: Int) {
-        head = slot(n)
+        head = wrapped(head + n)
         count -= n
     }
 
     /// Returns how many samples were thrown away to make room: the oldest queued, and
     /// the start of an append larger than the ring.
     @discardableResult
-    mutating func push<C: Collection>(_ samples: C) -> Int where C.Element == Int16 {
-        let incoming = samples.suffix(capacity)
-        let overflow = max(0, count + incoming.count - capacity)
+    mutating func push(_ samples: [Int16]) -> Int {
+        let kept = min(samples.count, capacity)
+        guard kept > 0 else { return 0 }
+        let overflow = max(0, count + kept - capacity)
         if overflow > 0 { drop(overflow) }
-        var tail = slot(count)
-        for sample in incoming {
-            storage[tail] = sample
-            tail = tail + 1 == capacity ? 0 : tail + 1
+        let tail = wrapped(head + count)
+        let firstLength = min(kept, capacity - tail)
+        samples.withUnsafeBufferPointer { source in
+            guard let from = source.baseAddress.map({ $0 + (samples.count - kept) }) else { return }
+            storage.withUnsafeMutableBufferPointer { slots in
+                guard let base = slots.baseAddress else { return }
+                (base + tail).update(from: from, count: firstLength)
+                base.update(from: from + firstLength, count: kept - firstLength)
+            }
         }
-        count += incoming.count
-        return overflow + samples.count - incoming.count
+        count += kept
+        return overflow + samples.count - kept
     }
 
     mutating func pop(_ n: Int) -> [Int16] {
-        let taken = (0..<n).map { self[$0] }
+        let taken = withRuns(first: n) { first, second in
+            [Int16](unsafeUninitializedCapacity: n) { out, made in
+                guard let base = out.baseAddress else { return }
+                first.baseAddress.map { base.initialize(from: $0, count: first.count) }
+                second.baseAddress.map { (base + first.count).initialize(from: $0, count: second.count) }
+                made = n
+            }
+        }
         drop(n)
         return taken
     }
@@ -70,7 +93,45 @@ public final class SoundBuffer: @unchecked Sendable {
 
     /// Samples queued before playback (re)starts: 50 ms of stereo.
     private static let lead = rate / 10
-    private static let scale: Float = 32768
+    /// 1 / 32768: a power of two, so multiplying by it gives exactly what dividing would.
+    private static let unit: Float = 1.0 / 32768
+
+    /// Turns interleaved samples, split over two runs, into float frames from `left[0]` on.
+    /// Without `right`, each frame is the mean of its two channels. A frame may straddle the runs.
+    private static func convert(_ first: UnsafeBufferPointer<Int16>, _ second: UnsafeBufferPointer<Int16>,
+                                left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>?) {
+        func frames(_ s: UnsafePointer<Int16>, _ count: Int, at start: Int) {
+            if let right {
+                for i in 0..<count {
+                    left[start + i] = Float(s[2 * i]) * unit
+                    right[start + i] = Float(s[2 * i + 1]) * unit
+                }
+            } else {
+                for i in 0..<count {
+                    left[start + i] = (Float(s[2 * i]) * unit + Float(s[2 * i + 1]) * unit) / 2
+                }
+            }
+        }
+        var frame = 0
+        if let a = first.baseAddress {
+            frames(a, first.count / 2, at: 0)
+            frame = first.count / 2
+        }
+        guard let b = second.baseAddress else { return }
+        var skip = 0
+        if first.count & 1 == 1, let a = first.baseAddress {
+            let l = Float(a[first.count - 1]) * unit, r = Float(b[0]) * unit
+            if let right {
+                left[frame] = l
+                right[frame] = r
+            } else {
+                left[frame] = (l + r) / 2
+            }
+            frame += 1
+            skip = 1
+        }
+        frames(b + skip, (second.count - skip) / 2, at: frame)
+    }
 
     private let lock = NSLock()
     private var ring = SampleRing(capacity: rate * 2)
@@ -116,14 +177,9 @@ public final class SoundBuffer: @unchecked Sendable {
 
             let available = playing ? min(frames, ring.count / 2) : 0
             let audible = muted ? 0 : available
-            for frame in 0..<audible {
-                let l = Float(ring[2 * frame]) / Self.scale
-                let r = Float(ring[2 * frame + 1]) / Self.scale
-                if let right {
-                    left[frame] = l
-                    right[frame] = r
-                } else {
-                    left[frame] = (l + r) / 2
+            if audible > 0 {
+                ring.withRuns(first: 2 * audible) { first, second in
+                    Self.convert(first, second, left: left, right: right)
                 }
             }
             let silent = frames - audible

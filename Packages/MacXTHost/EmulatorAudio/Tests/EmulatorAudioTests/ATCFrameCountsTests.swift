@@ -1,5 +1,6 @@
 import Testing
 import EmulatorAudio
+import Foundation
 
 // Synthetic ATC streams; no guest sounds are needed.
 private func sound(_ frames: [UInt8], format: UInt32 = 19, channels: UInt32 = 1, method: UInt32 = 2,
@@ -76,4 +77,21 @@ private func changes(_ bytes: [UInt8], _ result: [UInt8]) -> [Int: UInt8] {
     #expect(bytes.map { filter.pass($0, sixteenBitWords: true) } == bytes)
     filter.restart()
     #expect(changes(bytes, bytes.map { filter.pass($0, sixteenBitWords: true) }) == [48: 0xFF])
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ATC_BENCHMARK"] == "1"))
+func atcFilterBenchmark() {
+    var frames: [UInt8] = []
+    for n in 0..<20_000 { frames += frame(bits: n % 257, count: 0) }
+    let stream = sound(frames)
+    let plain = [UInt8](repeating: 0x5A, count: stream.count)
+    for (name, bytes) in [("atc", stream), ("passive", plain)] {
+        var checksum = 0
+        let start = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<5 {
+            var filter = ATCFrameCounts()
+            for byte in bytes { checksum &+= Int(filter.pass(byte, sixteenBitWords: true)) }
+        }
+        print(String(format: "ATC BENCH %@ %.6f s checksum %d", name, ProcessInfo.processInfo.systemUptime - start, checksum))
+    }
 }
