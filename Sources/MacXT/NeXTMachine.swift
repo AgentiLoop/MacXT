@@ -408,8 +408,6 @@ extension NeXTMachine {
         bus.deviceTimeExact = false
         do {
             try cpu.run(memory: &bus, instructions: count, executed: &executed, routines: runsHostRoutines)
-        } catch is NeXTBus.DeviceTimeStale {
-            forceSingle = true
         } catch {
             pending = error
         }

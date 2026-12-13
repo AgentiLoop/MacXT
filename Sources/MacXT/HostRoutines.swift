@@ -41,6 +41,7 @@ struct HostRoutines: M68KHostRoutines {
             executed += done
         }
         while limit - done >= 4, target &- head >= 8 {
+            memory.runProgress(executed + done)
             try memory.writeWord(value, at: target)
             target &+= 2
             if memory.needsAttention {
