@@ -53,7 +53,7 @@ enum DiskFirstAid {
         guard [512, 1024, 2048].contains(sector) else {
             throw Failure(message: "Unsupported NeXT disk sector size.")
         }
-        let base = (number(114, 2) + number(190, 4)) * sector
+        let base = (number(112, 2) + number(190, 4)) * sector
         let length = number(194, 4) * sector
         let end = try file.seekToEnd()
         guard length >= 16384, base <= end, length <= end - base else {
