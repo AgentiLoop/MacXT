@@ -132,3 +132,17 @@ func scsiSuppliedMediaReadback() throws {
         print("SCSI media \(name): \(target.blockCount) blocks of \(target.blockSize), last LBA \(word(capacity.data, 0))")
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SCSI_BENCHMARK"] == "1"))
+func scsiReadBenchmark() throws {
+    let image = Data((0..<(8 << 20)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+    var target = try SCSITarget(image: image, medium: .disk)
+    target.clockTime = 1_000_000
+    var checksum = 0
+    let start = ProcessInfo.processInfo.systemUptime
+    for n in 0..<20_000 {
+        let reply = target.execute(read10(UInt32(n * 16 % 16_000), count: 128))
+        checksum &+= Int(reply.data[reply.data.startIndex + n % 65_536])
+    }
+    print(String(format: "SCSI BENCH read10 %.6f s checksum %d", ProcessInfo.processInfo.systemUptime - start, checksum))
+}

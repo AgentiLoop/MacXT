@@ -29,4 +29,19 @@ Used by other packages: `NeXTDMA` (MacXTBoard), `NeXTOpticalController` (MacXTBo
 `swift test` in this folder runs the tests of every module here; `swift test --filter <Module>Tests`
 runs one module's.
 
+## Performance
+
+Opt-in benchmarks (release build, checksums must not change):
+
+```
+MACXT_ECC_BENCHMARK=1 MACXT_SCSI_BENCHMARK=1 swift test -c release --filter Benchmark
+```
+
+| Benchmark | Before | After | What changed |
+| --- | --- | --- | --- |
+| Reed–Solomon sector encode ×5,000 | 124 ms | 29.4 ms | Remainder in four locals; doubled power table, no modulo |
+| Reed–Solomon clean decode ×5,000 | 80.3 ms | 27.4 ms | One Horner pass for all four syndromes |
+| Reed–Solomon two-error decode ×5,000 | 81.2 ms | 27.7 ms | Same |
+| SCSI READ(10) 64 KiB ×20,000 | 43 ms | 43 ms | Memory-copy bound; unchanged |
+
 See `../README.md` for how the packages fit together and how to move a module.

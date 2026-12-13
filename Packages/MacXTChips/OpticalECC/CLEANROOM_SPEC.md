@@ -24,8 +24,8 @@ indexed from 0.
 | `LICENSE` | 21 | MIT licence. |
 | `NOTICE.md` | 3 | Legacy-extraction notice: fixed sector format, not a general codec, not clean-room. |
 | `EXTRACTION.json`, `PROVENANCE.json` | 6 each | Source/extracted SHA-256 hashes. |
-| `Sources/OpticalECC/ReedSolomon.swift` | 116 | Field tables, multiply/divide, generator, codeword encode/decode, whole-sector encode/decode. |
-| `Tests/OpticalECCTests/ReedSolomonTests.swift` | 18 | Swift Testing; see Part 4. |
+| `Sources/OpticalECC/ReedSolomon.swift` | 165 | Field tables, multiply/divide, generator, codeword encode/decode, whole-sector encode/decode. |
+| `Tests/OpticalECCTests/ReedSolomonTests.swift` | 83 | Swift Testing (includes one opt-in benchmark); see Part 4. |
 
 Consumer: `NeXTOpticalController` calls only `encodeSector` and `decodeSector`.
 
@@ -58,6 +58,9 @@ for i in 0…254; log(0) is stored as 0 (never meaningful).
 - divide(a, b): 0 if a is 0; else α^((log a − log b) mod 255). Division by 0 is not
   guarded: because log(0) is stored as 0, divide(a, 0) returns a. **[compat]**
 - power(e) = α^(e mod 255).
+- Performance: the exponent table may be stored twice over (512 entries, α^(i mod 255)) so
+  that log a + log b, and log a − log b + 255, index it with no modulo. The results are the
+  same as above.
 
 ### 3.2 Code
 
@@ -131,6 +134,17 @@ Columns 32–35 (row check bytes) are never column-decoded.
 | Test | Behaviour pinned |
 |---|---|
 | `reedSolomonEncodesAndCorrects` | The single-byte codeword's checks [$0F, $36, $78, $40]; a full sector filled with (i × 7 + 3) mod 256 encodes; four injected byte errors (indices 5, 40, 700, 701) are corrected with total 4 and the original 1024 data bytes are restored; an undamaged encoded sector decodes with total 0. |
+
+| `reedSolomonFieldMatchesSchoolbookArithmetic` | multiply equals carry-less multiplication reduced by $11D for all 65,536 pairs; (a / b) × b = a for every b ≠ 0; a / 0 = a. |
+| `reedSolomonCorrectsEveryPairInARow` | Every single error and every pair of errors in one row codeword is corrected (count 1 or 2) and restores the codeword. |
+| `reedSolomonBenchmark` | Opt-in (`MACXT_ECC_BENCHMARK=1`): 5,000 sector encodes, clean decodes and two-error decodes with a checksum. |
+
+### Performance requirements
+
+Encode keeps the four remainder bytes in registers (no array shifting) and skips the
+multiplications when the feedback byte is 0; decode computes the four syndromes in one
+Horner pass over the codeword. Measured on the reference Mac (release, same checksum):
+encode 124 → 29.4 ms, clean decode 80.3 → 27.4 ms, damaged decode 81.2 → 27.7 ms.
 
 ## Part 5 — Not modelled / limits
 Erasure decoding, more than two errors per codeword, configurable code parameters,

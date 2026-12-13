@@ -23,7 +23,7 @@ Notation: multi-byte fields are big-endian. "fail(K, C)" = CHECK CONDITION (3.3)
 | `Package.swift` | — | No manifest of its own: target and library product `SCSITargetKit` and test target `SCSITargetKitTests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). Depends on `EmulatorMedia` (package `MacXTHost`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/SCSITargetKit/SCSITarget.swift` | 294 | The `SCSITarget` value type: construction/validation, insert/eject, sense state, CDB execution, mode pages, block writes, NeXT disk-label/superblock clock adjustment, optional read transform. Imports EmulatorMedia and Foundation. |
-| `Tests/SCSITargetKitTests/SCSITargetTests.swift` | 134 | Swift Testing; see Part 4. |
+| `Tests/SCSITargetKitTests/SCSITargetTests.swift` | 148 | Swift Testing; see Part 4. |
 
 Dependency used from EmulatorMedia (see that package's spec): class/struct `Media` with
 `init(data:)`, `init(url:writable:) throws`, `byteCount`, `isWritable`, `read(_ range) ->
@@ -189,6 +189,7 @@ the root file system's last write time.
 | `scsiCheckConditionAndReset` | Invalid CDB lengths/fields → $24; unknown opcode → $20; zero-allocation sense = 4 bytes; sense cleared by REQUEST SENSE; INQUIRY preserves sense; LUN → $25; write-protect 7/$27; reset clears sense, keeps data. |
 | `scsiImageFileIsUnchanged` | URL-backed CD image reads correctly, refuses writes, file unchanged; missing file throws. |
 | `scsiSuppliedMediaReadback` | Opt-in (`MACXT_SCSI_MEDIA`): real ISO images read back. |
+| `scsiReadBenchmark` | Opt-in (`MACXT_SCSI_BENCHMARK=1`): 20,000 64 KiB READ(10)s from an 8 MiB image with the clock adjustment on; checksum. Reference: 43 ms (memory-copy bound; no change made). |
 
 ## Part 5 — Not modelled
 LUNs other than 0, linked commands, VPD pages, MODE SELECT, defect lists, READ/WRITE beyond
