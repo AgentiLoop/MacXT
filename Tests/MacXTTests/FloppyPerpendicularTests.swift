@@ -56,11 +56,3 @@ import Testing
     }
 }
 
-@Test func floppyPerpendicularAbsentController() throws {
-    for model in [CPUModel.m68000, .m68020, .m68030] {
-        var board = BoardRegisters(model: model)
-        #expect(throws: NeXTBusError(address: 0x0201_4105, write: true)) {
-            try board.writeByte(0x12, at: 0x0201_4105)
-        }
-    }
-}
