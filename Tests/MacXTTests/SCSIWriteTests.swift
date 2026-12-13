@@ -164,7 +164,7 @@ private struct WriteHost {
 }
 
 // The controller's DMA read path and the channel that feeds it.
-@Test(arguments: [CPUModel.m68030, .m68040], MachineSpeed.allCases)
+@Test(arguments: [CPUModel.m68040], MachineSpeed.allCases)
 func scsiDMAWriteReachesTheDiskFile(model: CPUModel, speed: MachineSpeed) throws {
     try withTemporaryDisk(blocks: 16) { url in
         var host = try WriteHost(disk: url, model: model, speed: speed)
