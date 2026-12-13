@@ -149,7 +149,7 @@ public struct Ethernet {
         updateInterrupts(&interrupts)
     }
 
-    public func link(twistedPair: Bool, thinWireOnly: Bool = false) -> Link {
+    public func link(twistedPair: Bool) -> Link {
         let cabled = network != nil
         if turbo {
             if txMode & 0x02 != 0 { return .loopback }
