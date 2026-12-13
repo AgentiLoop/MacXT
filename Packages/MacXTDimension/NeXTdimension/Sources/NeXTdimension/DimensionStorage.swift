@@ -50,8 +50,12 @@ final class DimensionStorage: @unchecked Sendable {
             } else {
                 base.initializeMemory(as: UInt8.self, repeating: 0, count: total)
             }
-            var alpha = first + 3
-            for _ in 0..<total / 4 { alpha.pointee = 255; alpha += 4 }
+            // Raised a whole pixel at a time (the alpha byte, the fourth, is the top byte of a
+            // little-endian 32-bit word), which the compiler turns into wide vector ORs.
+            let opaque = UInt32(0xFF00_0000).littleEndian
+            first.withMemoryRebound(to: UInt32.self, capacity: total / 4) { words in
+                for i in 0..<total / 4 { words[i] |= opaque }
+            }
             count = total
         }
     }

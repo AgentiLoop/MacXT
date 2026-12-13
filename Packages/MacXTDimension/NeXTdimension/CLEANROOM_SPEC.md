@@ -29,13 +29,14 @@ $FFFFFFFF.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `NeXTdimension` and test target `NeXTdimensionTests` of `Packages/MacXTDimension/Package.swift` (tools 6.0, macOS 14+). Depends on `I860` (package `I860`), `Bt463RAMDAC` (package `MacXTChips`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTdimension/Dimension.swift` | 493 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
-| `Sources/NeXTdimension/DimensionExecution.swift` | 159 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
-| `Sources/NeXTdimension/DimensionStorage.swift` | 55 | Internal `DimensionStorage`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
-| `Sources/NeXTdimension/ScreenSize.swift` | 100 | `ScreenSize`; `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. |
+| `Sources/NeXTdimension/Dimension.swift` | 402 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
+| `Sources/NeXTdimension/DimensionExecution.swift` | 168 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
+| `Sources/NeXTdimension/DimensionStorage.swift` | 62 | Internal `DimensionStorage`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
+| `Sources/NeXTdimension/ScreenSize.swift` | 108 | `ScreenSize`; `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
 | `Tests/NeXTdimensionTests/DimensionTests.swift` | 196 | Swift Testing; see Part 4. |
 | `Tests/NeXTdimensionTests/ScreenTests.swift` | 16 | Swift Testing; see Part 4. |
+| `Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift` | 53 | Swift Testing: memory traffic checksum, opt-in benchmark; see Part 4. |
 
 From I860: protocol `I860Bus` — byte/word/long read and write, `readBootByte(at:)`,
 `interruptRequest` (INT pin), `needsAttention` (makes `I860.run` return after the cycle that
@@ -220,6 +221,10 @@ Output width × height × 4 bytes. For each row y: if enabled, copy width × 4 b
 memory at y × rowPixels(screen) × 4 (VRAM pixels are R, G, B, X); otherwise zeros. Then every
 alpha byte := 255. (Standard: of 1152 pixels per row the first 1120 are shown.)
 
+Performance: the alpha pass may OR each pixel, as a 32-bit word, with the word whose fourth
+byte is $FF; that vectorizes. The four bank masks are inline values (no array), read on
+every main-memory access.
+
 ### 3.11 Screen-size patches **[compat]**
 
 **describeScreenToKernel()** (kernel already loaded in main memory): extent := vramBytes >> 16,
@@ -284,6 +289,13 @@ Return the instructions executed (idle ones excluded).
 | `boardKeepsTimeWithTheHost` | 33 instructions/µs; retrace timing at 68/60 Hz; an idle branch loop is skipped until the INT pin changes, then the interrupt is taken. |
 | `boardPicture` | 1152-pixel rows, first 1120 shown, alpha forced 255; blanked picture black. |
 | `screenSizingAndResetBoundary` | hd: 8 MiB video, 1920-pixel rows; reset keeps memory and restores CS8; zero advance; first retrace at 1 ms. |
+
+Benchmark tests:
+
+| Test | Behaviour pinned |
+|---|---|
+| `dimensionMemoryTrafficIsStable` | Long, word and byte writes and reads over every main-memory bank (all fitted, and banks [4, 0, 16, 4]) and video memory give fixed checksums, including vramWrites and activity. |
+| `dimensionBenchmark` | Opt-in (`MACXT_ND_BENCHMARK=1`): 2,000 rounds of that traffic and 50 1920 × 1080 pictures. Reference (release): memory 14.96 → 14.78 ms, pictures 22.4 → 13.3 ms, same checksums. |
 
 ## Part 5 — Not modelled
 Video input/output chips and the IIC protocol, JPEG compression, video and memory-controller

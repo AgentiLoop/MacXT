@@ -22,4 +22,14 @@ Used by other packages: only the MacXT app. The MacXT app uses every module.
 `swift test` in this folder runs the tests of every module here; `swift test --filter <Module>Tests`
 runs one module's.
 
+## Performance
+
+Opt-in benchmark (release build, checksums must not change):
+`MACXT_ND_BENCHMARK=1 swift test -c release --filter Benchmark`
+
+| Benchmark | Before | After | What changed |
+| --- | --- | --- | --- |
+| Board memory traffic, 2,000 rounds | 14.96 ms | 14.78 ms | Bank masks inline (`SIMD4`), not an array |
+| 1920 × 1080 picture ×50 | 22.4 ms | 13.3 ms | Alpha raised a pixel word at a time (vectorized) |
+
 See `../README.md` for how the packages fit together and how to move a module.

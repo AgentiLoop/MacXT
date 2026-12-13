@@ -159,7 +159,8 @@ public struct DimensionBoard: I860Bus {
     public let vramBytes: Int
 
     private let memory: DimensionStorage
-    private let bankMasks: [UInt32]
+    /// Inline, not an array: every main-memory access reads one, with no bounds check or retain.
+    private let bankMasks: SIMD4<UInt32>
     private var flash: FlashROM
     private var dataPath = DataPathChip()
     private var ramdac = Bt463()
@@ -192,7 +193,7 @@ public struct DimensionBoard: I860Bus {
         rowPixels = Self.rowPixels(screen)
         vramBytes = Self.videoMemoryBytes(screen)
         memory = DimensionStorage(vramBytes: vramBytes)
-        bankMasks = banks.map { $0 == 0 ? 0 : 0x0300_0000 | (UInt32($0 << 20) - 1) }
+        bankMasks = SIMD4(banks.map { $0 == 0 ? 0 : 0x0300_0000 | (UInt32($0 << 20) - 1) })
         flash = FlashROM(rom)
         controller = MemoryControllerRegisters(slotID: UInt32(slot) | 0x10)
     }
