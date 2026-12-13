@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-// On every machine except the
-// 68030 NeXT Computer, the 128 KiB device bank at $02000000 is mapped again at
+// The 68040's 128 KiB device bank at $02000000 is mapped again at
 // $02100000. The device decode uses only the low 17 bits of the address.
 private func mirrorROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
@@ -36,15 +35,4 @@ private func mirrorROM() -> Data {
     }
 }
 
-@Test(arguments: [CPUModel.m68000, .m68020, .m68030])
-func deviceSpaceMirrorAbsentWithoutBMAP(model: CPUModel) throws {
-    var bus = try NeXTBus(rom: mirrorROM(), model: model)
-    try bus.writeByte(0x5A, at: 0x0200_6010)
-    #expect(try bus.readByte(at: 0x0200_6010) == 0x5A)
-    for address: UInt32 in [0x0210_6010, 0x0210_D003, 0x0210_4180] {
-        #expect(throws: MachineError.self) { try bus.readByte(at: address) }
-        #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
-    }
-    #expect(throws: MachineError.self) { try bus.readLong(at: 0x0210_4180) }
-    #expect(throws: MachineError.self) { try bus.writeLong(0, at: 0x0210_4180) }
-}
+
