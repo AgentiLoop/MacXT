@@ -11,7 +11,7 @@ import UserModeNetwork
 // MACXT_SC_HD=/tmp/hd.img MACXT_SC_SPEED=2 swift test -c release --filter exploreSuperChargerBoot
 // MACXT_SC_ROM (default ~/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN), MACXT_SC_COLOR,
 // MACXT_SC_TURBO, MACXT_SC_SECONDS (default 240), MACXT_SC_OUT (folder for the pictures),
-// MACXT_SC_MODEL (68030 with its ROM; default 68040), MACXT_SC_DIMENSION (the NeXTdimension
+// MACXT_SC_MODEL (default 68040), MACXT_SC_DIMENSION (the NeXTdimension
 // board's EEPROM image: the text is then read from the board's screen).
 // MACXT_SC_INSTALLER optionally keeps the read-only installation disk at SCSI ID 1
 // while the newly installed hard disk boots at ID 0 to finish installation.
