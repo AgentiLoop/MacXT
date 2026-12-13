@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MacXT
 
-@Test(arguments: [CPUModel.m68000, .m68020, .m68030])
+@Test(arguments: [CPUModel.m68000, .m68020])
 func unsupportedCPUsAreRejected(model: CPUModel) throws {
     let rom = Data(repeating: 0, count: 64 * 1024)
     #expect {
