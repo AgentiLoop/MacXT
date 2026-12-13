@@ -162,6 +162,12 @@ static struct cdevsw raw_switch = {
     nodev, nulldev, seltrue, nodev, nodev, nodev
 };
 
+/* Device-switch entries remain live until reboot; never release this module. */
+int pv_shutdown(int argument)
+{
+    return EBUSY;
+}
+
 void pv_init(void)
 {
     int i, s;
