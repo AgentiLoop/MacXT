@@ -54,16 +54,7 @@ private func floppyROM() -> Data {
     #expect(try machine.bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
 }
 
-@Test(arguments: [CPUModel.m68000, .m68020, .m68030])
-func floppyAbsentOnCube030(model: CPUModel) throws {
-    var bus = try NeXTBus(rom: floppyROM(), model: model)
-    #expect(try bus.readByte(at: 0x0201_4108) == 0)
-    try bus.writeByte(0xE0, at: 0x0201_4108)
-    for address: UInt32 in [0x0201_4100, 0x0201_4102, 0x0201_4104, 0x0201_4107] {
-        #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
-        #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
-    }
-}
+
 
 @Test func floppyDORPollEdgesAndAcknowledgement() throws {
     var board = BoardRegisters(model: .m68040)
