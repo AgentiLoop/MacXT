@@ -12,17 +12,10 @@ struct DSPBoard {
     private(set) var dsp: DSP
     var atcFrameCounts = ATCFrameCounts()
 
-    private let generation: Generation
     private let turbo: Bool
     /// SCR2 byte 0 as the guest last wrote it.
     private var control = ControlBits(rawValue: 0)
 
-    /// 68040 boards switch DSP memory through SCR2; the 68030 board ties it to run/reset.
-    private enum Generation {
-        case m68030, m68040
-
-        var externalWords: Int { self == .m68040 ? 32 * 1024 : 8 * 1024 }
-    }
 
     private struct ControlBits: OptionSet {
         let rawValue: UInt8
@@ -40,9 +33,8 @@ struct DSPBoard {
     }
 
     init(model: CPUModel, turbo: Bool) {
-        generation = model == .m68040 ? .m68040 : .m68030
         self.turbo = turbo
-        dsp = DSP(externalWords: generation.externalWords)
+        dsp = DSP(externalWords: 32 * 1024)
     }
 
     // MARK: Guest-visible registers
@@ -65,15 +57,12 @@ struct DSPBoard {
         atcFrameCounts.restart()
         if runs {
             dsp.start(mode: next.startMode)
-            if generation == .m68030 { dsp.memoryEnabled = true }
         } else {
             dsp.reset()
-            if generation == .m68030 { dsp.memoryEnabled = false }
         }
     }
 
     mutating func memoryEnable(scr2Byte3: UInt8) {
-        guard generation == .m68040 else { return }
         let wanted = (scr2Byte3 & 0x20 != 0) == turbo
         if dsp.memoryEnabled != wanted { dsp.memoryEnabled = wanted }
     }
@@ -91,12 +80,7 @@ struct DSPBoard {
         let host = dsp.hostInterruptPending, transmit = dsp.transmitInterrupt
         if turbo { return (false, host || (transmit && scr2[1] & 0x80 != 0)) }
         guard scr2[3] & 0x40 != 0 else { return (host, false) }
-        switch generation {
-        case .m68040:
-            return (false, (host && bmapEnables & 0x20 != 0) || (transmit && bmapEnables & 0x10 != 0))
-        case .m68030:
-            return (false, host || transmit)
-        }
+        return (false, (host && bmapEnables & 0x20 != 0) || (transmit && bmapEnables & 0x10 != 0))
     }
 
     // MARK: Time
