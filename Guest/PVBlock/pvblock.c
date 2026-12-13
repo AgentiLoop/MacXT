@@ -73,14 +73,14 @@ static int pv_transfer(char *buffer, unsigned int block, int count, int reading,
     return 0;
 }
 
-static int pv_open(dev_t dev, int flags)
+static int pv_open(int dev, int flags)
 {
     if (!regs || minor(dev) != 0) return ENXIO;
     if ((flags & FWRITE) && !(regs[5] & 1)) return EROFS;
     return 0;
 }
 
-static int pv_close(dev_t dev, int flags)
+static int pv_close(int dev, int flags)
 {
     return pv_flush();
 }
@@ -91,10 +91,10 @@ static int pv_strategy(struct buf *bp)
     bp->b_resid = bp->b_bcount;
     if (minor(bp->b_dev) != 0 || bp->b_blkno < 0) error = ENXIO;
     else if ((bp->b_flags & B_PHYS) && !(bp->b_flags & B_KERNSPACE)) error = EINVAL;
-    else error = pv_transfer(bp->b_un.b_addr, bp->b_blkno, bp->b_bcount,
+    else if ((unsigned int)bp->b_blkno > sectors / 2) error = EINVAL;
+    else error = pv_transfer(bp->b_un.b_addr, (unsigned int)bp->b_blkno * 2, bp->b_bcount,
                              bp->b_flags & B_READ, &done);
     bp->b_resid -= done;
-    /* Synchronous filesystem writes include a host flush, not just host page cache. */
     if (!error && !(bp->b_flags & (B_READ | B_ASYNC))) error = pv_flush();
     if (error) { bp->b_error = error; bp->b_flags |= B_ERROR; }
     biodone(bp);
@@ -102,15 +102,16 @@ static int pv_strategy(struct buf *bp)
 }
 
 /* Raw I/O uses a private wired bounce buffer, never a user virtual address as DMA. */
-static int pv_raw(dev_t dev, struct uio *uio, int reading)
+static int pv_raw(int dev, struct uio *uio, int reading)
 {
     char *allocation, *buffer;
     struct iovec *iov;
     unsigned int block;
     int error = 0, n, done;
     if (minor(dev) != 0) return ENXIO;
-    if (uio->uio_offset < 0 || (uio->uio_offset & 511) || uio->uio_resid < 0 ||
+    if ((uio->uio_offset & 511) || uio->uio_resid < 0 ||
         (uio->uio_resid & 511)) return EINVAL;
+    if (uio->uio_segflg != UIO_SYSSPACE && uio->uio_segflg != UIO_USERSPACE) return EINVAL;
     block = (unsigned int)uio->uio_offset / 512;
     if (block > sectors || (unsigned int)uio->uio_resid / 512 > sectors - block) return EINVAL;
     allocation = (char *)kalloc(PAGE * 2);
@@ -140,9 +141,9 @@ static int pv_raw(dev_t dev, struct uio *uio, int reading)
     return error;
 }
 
-static int pv_read(dev_t dev, struct uio *uio) { return pv_raw(dev, uio, 1); }
-static int pv_write(dev_t dev, struct uio *uio) { return pv_raw(dev, uio, 0); }
-static int pv_ioctl(dev_t dev, int command, caddr_t data, int flags)
+static int pv_read(int dev, struct uio *uio) { return pv_raw(dev, uio, 1); }
+static int pv_write(int dev, struct uio *uio) { return pv_raw(dev, uio, 0); }
+static int pv_ioctl(int dev, int command, caddr_t data, int flags)
 {
     if (minor(dev) != 0) return ENXIO;
     if (command == PV_FLUSH) return pv_flush();
@@ -150,8 +151,11 @@ static int pv_ioctl(dev_t dev, int command, caddr_t data, int flags)
     return ENOTTY;
 }
 
+/* NeXT calls d_psize for the device block size; strategy block numbers use this unit. */
+static int pv_blocksize(int dev) { return 1024; }
+
 static struct bdevsw block_switch = {
-    pv_open, pv_close, pv_strategy, nodev, nodev, 0
+    pv_open, pv_close, pv_strategy, nodev, pv_blocksize, 0
 };
 static struct cdevsw raw_switch = {
     pv_open, pv_close, pv_read, pv_write, pv_ioctl,
