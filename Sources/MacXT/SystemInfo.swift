@@ -27,7 +27,7 @@ struct SystemInfoReport: Sendable {
         sheet.add("Instruction budget", "\(Double(bus.instructionsPerSecond) / 1_000_000) million/device second")
         sheet.add("RAM", "\(bus.ram.count >> 20) MiB installed")
         sheet.add("RAM speed", "\(factor) CPU transfer budget (not physical MHz)")
-        sheet.add("FPU", Self.fpu(machine.model))
+        sheet.add("FPU", "68040 integrated FPU (emulated)")
         sheet.add("FPU speed", "no independent clock model")
         sheet.add("Video RAM (CPU board)", "\(bus.video.count >> 10) KiB")
         sheet.add("Screen (CPU board)", Self.size(bus.screen))
@@ -54,13 +54,7 @@ struct SystemInfoReport: Sendable {
 
     private static func size(_ screen: ScreenSize) -> String { "\(screen.width) x \(screen.height)" }
 
-    private static func fpu(_ model: CPUModel) -> String {
-        switch model {
-        case .m68040: "68040 integrated FPU (emulated)"
-        case .m68030: "Motorola 68882 (emulated)"
-        case .m68000, .m68020: "None configured"
-        }
-    }
+
 }
 
 /// Port 3334: the report, once, then the connection ends.
