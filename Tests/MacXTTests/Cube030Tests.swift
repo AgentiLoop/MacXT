@@ -80,7 +80,7 @@ private let sccDMAInterrupt: UInt32 = 0x0020_0000
 }
 
 /// The kernel sets GPO in the optical controller's status register with the floppy
-/// controller's address at hand; this board has no such controller.
+/// controller's address at hand; MacXT has no optical controller, so nothing is selected.
 @Test func cube030FloppySelectHasNothingToSelect() throws {
     var bus = try NeXTBus(rom: cube030ROM(), model: .m68030)
     try bus.writeByte(0x02, at: 0x0201_2004)

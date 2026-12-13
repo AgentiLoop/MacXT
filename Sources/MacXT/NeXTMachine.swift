@@ -109,7 +109,7 @@ final class NeXTMachine {
     /// is the same either way; off is the reference.
     var runsHostRoutines = true
 
-    private let opticalID: Int?
+    private let cdROMID: Int?
     private let withBoard: Bool
 
     private var desk = InputDesk()
@@ -132,7 +132,7 @@ final class NeXTMachine {
          dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
         if model != .m68040 { throw MachineError.needs68040 }
         self.model = model
-        opticalID = scsiTargets.filter { $0.value.isRemovable }.keys.min()
+        cdROMID = scsiTargets.filter { $0.value.isRemovable }.keys.min()
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
                           floppyDrive: floppyDrive, speed: speed)
@@ -207,13 +207,13 @@ extension NeXTMachine {
 extension NeXTMachine {
     func hasMedia(in drive: Drive) -> Bool? {
         if drive == .floppy { return bus.floppyHasMedia }
-        guard let id = opticalID else { return nil }
+        guard let id = cdROMID else { return nil }
         return bus[scsiTarget: id]?.hasMedia
     }
 
     func insert(_ media: Media?, in drive: Drive) throws {
         guard drive == .cdROM else { return try bus.insertFloppy(media) }
-        guard let id = opticalID, var unit = bus[scsiTarget: id] else { return }
+        guard let id = cdROMID, var unit = bus[scsiTarget: id] else { return }
         switch media {
         case let disc?: try unit.insert(disc)
         case nil: unit.eject()
