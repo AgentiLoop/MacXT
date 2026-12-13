@@ -15,9 +15,14 @@ public final class Media: @unchecked Sendable {
         }
     }
 
+    public enum Backend: String, Sendable {
+        case standard, solidState
+    }
+
     public let url: URL?
     public let byteCount: Int
     public let isWritable: Bool
+    public let backend: Backend
 
     private let store: Store
 
@@ -25,10 +30,11 @@ public final class Media: @unchecked Sendable {
         url = nil
         byteCount = data.count
         isWritable = false
+        backend = .standard
         store = .bytes(data)
     }
 
-    public init(url: URL, writable: Bool = false) throws {
+    public init(url: URL, writable: Bool = false, backend: Backend = .standard) throws {
         let path = url.path
         let handle = try Descriptor(path: path, wantWrite: writable)
         let geometry = handle.geometry()
@@ -36,10 +42,21 @@ public final class Media: @unchecked Sendable {
             handle.release()
             throw MediaError.empty(path)
         }
+        if backend == .solidState {
+            var info = stat()
+            guard fstat(handle.fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  flock(handle.fd, handle.writable ? LOCK_EX | LOCK_NB : LOCK_SH | LOCK_NB) == 0 else {
+                handle.release()
+                throw MediaError.cannotOpen(path, "SSD mode requires an unlocked regular disk image")
+            }
+        }
         self.url = url
         byteCount = geometry.size
         isWritable = handle.writable && !geometry.isDevice
-        store = .descriptor(handle, unit: geometry.unit)
+        self.backend = backend
+        store = backend == .solidState
+            ? .solidState(SolidStateStore(handle: handle, size: geometry.size))
+            : .descriptor(handle, unit: geometry.unit)
     }
 
     deinit {
@@ -53,6 +70,8 @@ public final class Media: @unchecked Sendable {
             return Data(data[data.startIndex + range.lowerBound ..< data.startIndex + range.upperBound])
         case _ where range.isEmpty:
             return Data()
+        case let .solidState(store):
+            return store.read(range)
         case let .descriptor(handle, unit) where unit == RawSector.size:
             return RawSector.userData(of: handle, covering: range)
         case let .descriptor(handle, unit):
@@ -65,9 +84,12 @@ public final class Media: @unchecked Sendable {
     }
 
     public func write(_ bytes: [UInt8], at offset: Int) -> Bool {
-        guard isWritable, offset >= 0, offset + bytes.count <= byteCount,
-              case let .descriptor(handle, _) = store else { return false }
-        return handle.pwrite(bytes, at: offset)
+        guard isWritable, offset >= 0, offset <= byteCount, bytes.count <= byteCount - offset else { return false }
+        switch store {
+        case let .descriptor(handle, _): return handle.pwrite(bytes, at: offset)
+        case let .solidState(store): return store.write(bytes, at: offset)
+        case .bytes: return false
+        }
     }
 }
 
@@ -76,6 +98,62 @@ public final class Media: @unchecked Sendable {
 private enum Store {
     case bytes(Data)
     case descriptor(Descriptor, unit: Int)
+    case solidState(SolidStateStore)
+}
+
+/// Bounded read cache with positioned write-through: no dirty data waits for eviction.
+private final class SolidStateStore {
+    private let handle: Descriptor
+    private let size: Int
+    private let lock = NSLock()
+    private let pageSize = 64 * 1024
+    private let capacity = 64
+    private var pages: [Int: Data] = [:]
+    private var order: [Int] = []
+
+    init(handle: Descriptor, size: Int) {
+        self.handle = handle
+        self.size = size
+    }
+
+    deinit { handle.release() }
+
+    func read(_ range: Range<Int>) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        var result = Data(capacity: range.count)
+        var offset = range.lowerBound
+        while offset < range.upperBound {
+            let page = offset / pageSize
+            let start = page * pageSize
+            let data: Data
+            if let cached = pages[page] {
+                data = cached
+            } else {
+                guard let loaded = handle.pread(count: min(pageSize, size - start), at: start) else { return nil }
+                if order.count == capacity { pages.removeValue(forKey: order.removeFirst()) }
+                pages[page] = loaded
+                order.append(page)
+                data = loaded
+            }
+            let count = min(range.upperBound - offset, data.count - (offset - start))
+            result.append(data[(offset - start)..<(offset - start + count)])
+            offset += count
+        }
+        return result
+    }
+
+    func write(_ bytes: [UInt8], at offset: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if !bytes.isEmpty {
+            let affected = offset / pageSize ... (offset + bytes.count - 1) / pageSize
+            for page in affected { pages.removeValue(forKey: page) }
+            order.removeAll { affected.contains($0) }
+        }
+        // Invalidate before writing, including when a partial write subsequently fails.
+        return handle.pwrite(bytes, at: offset)
+    }
 }
 
 private struct Geometry {
