@@ -42,7 +42,7 @@ private func espROM() -> Data {
 }
 
 @Test func espResetAndIllegalCommands() throws {
-    var bus = try NeXTBus(rom: espROM(), model: .m68030)
+    var bus = try NeXTBus(rom: espROM(), model: .m68040)
     #expect(try bus.readByte(at: 0x0201_400B) == 0) // NCR53C90
     try bus.writeByte(0x02, at: 0x0201_4003)  // chip reset: stays queued until a NOP
     try bus.writeByte(0x10, at: 0x0201_4003)  // blocked
