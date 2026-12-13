@@ -11,10 +11,13 @@
 #import <libc.h>
 #import <errno.h>
 
-#define ROWS 26
+#import <sys/stat.h>
+#define ROWS 28
 #define CAPACITY 4096
-static char diskRead[160] = "Disk read: run Benchmark to measure (cached file I/O).";
-static char diskWrite[160] = "Disk write: run Benchmark to measure (includes fsync).";
+static char diskRead[160] = "HD (HOME) read: run Benchmark (cached file I/O).";
+static char diskWrite[160] = "HD (HOME) write: run Benchmark (includes fsync).";
+static char ssdRead[160] = "SSD (/pvdata) read: run Benchmark (cached file I/O).";
+static char ssdWrite[160] = "SSD (/pvdata) write: run Benchmark (includes fsync).";
 
 static int request(int port, const char *command, char *reply, int capacity)
 {
@@ -61,15 +64,29 @@ static double hostTime(void)
 }
 
 /* Only a new, private temporary file is written; never a raw disk. */
-static void diskBenchmark(void)
+static void diskBenchmark(const char *home, const char *label, char *diskRead, char *diskWrite)
 {
     unsigned char buffer[65536];
-    char path[1024], snapshot[CAPACITY], *home = getenv("HOME"), *setting;
+    char path[1024], snapshot[CAPACITY], *setting;
+    struct stat target, device;
     double start, end, written, readTime;
     int fd = -1, block, i, n, done, speed = 0;
-    strcpy(diskRead, "Disk read: measurement failed.");
-    strcpy(diskWrite, "Disk write: measurement failed.");
-    if (!home || strlen(home) > 900) return;
+    sprintf(diskRead, "%s read: unavailable (directory missing).", label);
+    sprintf(diskWrite, "%s write: unavailable (directory missing).", label);
+    if (!home || strlen(home) > 900 || stat(home, &target) != 0) return;
+    if (!strcmp(label, "SSD (/pvdata)")) {
+        if (stat("/dev/pv0", &device) != 0 || (device.st_mode & S_IFMT) != S_IFBLK || target.st_dev != device.st_rdev) {
+            strcpy(diskRead, "SSD (/pvdata) read: unavailable; mount /dev/pv0 first.");
+            strcpy(diskWrite, "SSD (/pvdata) write: unavailable; mount /dev/pv0 first.");
+            return;
+        }
+    } else if (stat("/", &device) != 0 || target.st_dev != device.st_dev) {
+        strcpy(diskRead, "HD (HOME) read: unavailable; HOME is not on the boot disk.");
+        strcpy(diskWrite, "HD (HOME) write: unavailable; HOME is not on the boot disk.");
+        return;
+    }
+    sprintf(diskRead, "%s read: measurement failed (I/O, timer or verification).", label);
+    sprintf(diskWrite, "%s write: measurement failed (I/O, timer or verification).", label);
     if (request(3334, 0, snapshot, sizeof snapshot) &&
         (setting = strstr(snapshot, "Super Charger: ")) != 0)
         sscanf(setting + 15, "%dx", &speed);
@@ -119,8 +136,8 @@ static void diskBenchmark(void)
             if (buffer[i] != (unsigned char)(i * 13 + 5)) goto failed;
     }
     close(fd);
-    sprintf(diskRead, "Disk read: %.2f MiB/s (%dx, cached + verified, host time)", 8 / readTime, speed);
-    sprintf(diskWrite, "Disk write: %.2f MiB/s (%dx, fsync, host time)", 8 / written, speed);
+    sprintf(diskRead, "%s read: %.2f MiB/s (%dx, cached + verified, host time)", label, 8 / readTime, speed);
+    sprintf(diskWrite, "%s write: %.2f MiB/s (%dx, fsync, host time)", label, 8 / written, speed);
     return;
 failed:
     close(fd);
@@ -238,8 +255,9 @@ static void cpuBenchmark(char *result)
 static void benchmark(char *result)
 {
     cpuBenchmark(result);
-    diskBenchmark();
-    sprintf(result + strlen(result), "\n\n%s\n%s\n8 MiB temporary file; includes timing requests and cache; read verified untimed.", diskRead, diskWrite);
+    diskBenchmark(getenv("HOME"), "HD (HOME)", diskRead, diskWrite);
+    diskBenchmark("/pvdata", "SSD (/pvdata)", ssdRead, ssdWrite);
+    sprintf(result + strlen(result), "\n\n%s\n%s\n%s\n%s\n8 MiB per disk; includes timing requests and cache; read verified untimed.", diskRead, diskWrite, ssdRead, ssdWrite);
 }
 
 @interface SystemInfo : Object
@@ -328,14 +346,16 @@ failed:
     strcpy(copied, report);
     valid = 1;
     line = report;
-    for (row = 0; row < ROWS - 2; row++) {
+    for (row = 0; row < ROWS - 4; row++) {
         end = strchr(line, '\n');
         if (end) *end = 0;
         [fields[row] setStringValue:line];
         line = end ? end + 1 : line + strlen(line);
     }
-    [fields[ROWS - 2] setStringValue:diskRead];
-    [fields[ROWS - 1] setStringValue:diskWrite];
+    [fields[ROWS - 4] setStringValue:diskRead];
+    [fields[ROWS - 3] setStringValue:diskWrite];
+    [fields[ROWS - 2] setStringValue:ssdRead];
+    [fields[ROWS - 1] setStringValue:ssdWrite];
     [window display];
     return self;
 }
@@ -378,16 +398,18 @@ failed:
     [window display];
     benchmark(result);
     [window setTitle:"MacXT System Info"];
-    [fields[ROWS - 2] setStringValue:diskRead];
-    [fields[ROWS - 1] setStringValue:diskWrite];
+    [fields[ROWS - 4] setStringValue:diskRead];
+    [fields[ROWS - 3] setStringValue:diskWrite];
+    [fields[ROWS - 2] setStringValue:ssdRead];
+    [fields[ROWS - 1] setStringValue:ssdWrite];
     [window display];
     NXRunAlertPanel("CPU and Disk Benchmark", "%s", "OK", 0, 0, result);
     return self;
 }
 - appDidInit:sender
 {
-    NXRect frame = {{160, 80}, {500, 648}};
-    NXRect row = {{16, 613}, {468, 22}};
+    NXRect frame = {{120, 40}, {640, 692}};
+    NXRect row = {{16, 657}, {608, 22}};
     NXRect buttonFrame = {{16, 12}, {100, 28}};
     NXRect copyFrame = {{128, 12}, {100, 28}};
     NXRect benchFrame = {{240, 12}, {200, 28}};
