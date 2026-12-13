@@ -8,7 +8,7 @@ import M68K
 enum CPUModel: String, Identifiable {
     case m68000 = "68000"
     case m68020 = "68020"
-    case m68030 = "68030"
+
     case m68040 = "68040"
 
     var id: String { rawValue }
