@@ -149,15 +149,15 @@ public struct Ethernet {
         updateInterrupts(&interrupts)
     }
 
-    public func link(twistedPair: Bool, thinWireOnly: Bool) -> Link {
+    public func link(twistedPair: Bool, thinWireOnly: Bool = false) -> Link {
         let cabled = network != nil
         if turbo {
             if txMode & 0x02 != 0 { return .loopback }
             return txMode & 0x04 != 0 && cabled ? .twistedPair : .disconnected
         }
-        if twistedPair && !thinWireOnly { return cabled ? .twistedPair : .disconnected }
+        if twistedPair { return cabled ? .twistedPair : .disconnected }
         if txMode & 0x02 == 0 { return .loopback }
-        return thinWireOnly && cabled ? .thinWire : .disconnected
+        return .disconnected
     }
 
     private mutating func updateInterrupts(_ interrupts: inout UInt32) {
