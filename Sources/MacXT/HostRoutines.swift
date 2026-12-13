@@ -17,15 +17,88 @@ struct HostRoutines: M68KHostRoutines {
     /// $8E6C2 of the window server).
     static let pixelLoop: [UInt16] = [0x36C0, 0x5349, 0x4A89, 0x66F8]
 
-    func claims(_ opcode: UInt16) -> Bool { opcode == 0x36C0 }
+    /// The unrolled long copy of `bcopy` (40 copies on the OPENSTEP 4.2 disk, kernel and
+    /// libraries), entered through a jump table into its eight moves:
+    ///
+    ///     loop: MOVE.L (A0)+,(A1)+  ×8   22D8 …
+    ///           SUBI.L #32,D0            0480 0000 0020
+    ///           BGE.B  loop              6CE8
+    static let copyLoop: [UInt16] = [UInt16](repeating: 0x22D8, count: 8) + [0x0480, 0x0000, 0x0020, 0x6CE8]
+
+    func claims(_ opcode: UInt16) -> Bool { opcode == 0x36C0 || opcode == 0x22D8 }
+
+    func run<Memory: M68KBus>(_ cpu: inout MC68040, opcode: UInt16, memory: inout Memory,
+                              limit: Int, executed: inout Int) throws -> Bool {
+        opcode == 0x36C0
+            ? try runPixelLoop(&cpu, memory: &memory, limit: limit, executed: &executed)
+            : try runCopyLoop(&cpu, memory: &memory, limit: limit, executed: &executed)
+    }
+
+    /// Whole passes only, from the loop's first move, with the twelve words on one page, A0
+    /// and A1 long-aligned (where each move is one long access; unaligned ones are split
+    /// into words) and no pass writing over them. Every long is read and written through `memory` in the
+    /// moves' order; an access that throws leaves the processor at that move, as it was
+    /// before it, and a write that wants attention stops the routine after its move.
+    private func runCopyLoop<Memory: M68KBus>(_ cpu: inout MC68040, memory: inout Memory,
+                                              limit: Int, executed: inout Int) throws -> Bool {
+        let head = cpu.programCounter
+        guard limit >= 10, head & 0xFFF <= 0xFE8 else { return false }
+        // The tail first: a move that is not the loop's first fails here at once.
+        for index in [8, 11, 9, 10, 1, 2, 3, 4, 5, 6, 7] {
+            guard (try? memory.readWord(at: head &+ UInt32(index * 2))) == Self.copyLoop[index] else { return false }
+        }
+        var source = cpu[address: 0], target = cpu[address: 1], done = 0
+        guard (source | target) & 3 == 0 else { return false }
+        // X and the system byte stay through the moves.
+        var status = cpu.statusRegister
+        var at = head
+        defer {
+            cpu[address: 0] = source
+            cpu[address: 1] = target
+            cpu.statusRegister = status
+            cpu.programCounter = at
+            executed += done
+        }
+        while limit - done >= 10, target &- head >= 24, head &- target >= 32 {
+            for move in 0..<8 {
+                at = head &+ UInt32(move * 2)
+                memory.runProgress(executed + done)
+                let value = try memory.readLong(at: source)
+                try memory.writeLong(value, at: target)
+                source &+= 4
+                target &+= 4
+                done += 1
+                status = status & 0xFFF0 | (value & 0x8000_0000 != 0 ? 8 : 0) | (value == 0 ? 4 : 0)
+                if memory.needsAttention {
+                    at = head &+ UInt32(move * 2 + 2)
+                    return true
+                }
+            }
+            let count = cpu[data: 0]
+            let left = count &- 32
+            cpu[data: 0] = left
+            let borrow = count < 32
+            let overflow = (count ^ 32) & (count ^ left) & 0x8000_0000 != 0
+            status = status & 0xFFE0 | (borrow ? 0x11 : 0) | (left & 0x8000_0000 != 0 ? 8 : 0)
+                | (left == 0 ? 4 : 0) | (overflow ? 2 : 0)
+            done += 2
+            // BGE: taken while N equals V.
+            if (left & 0x8000_0000 != 0) != overflow {
+                at = head &+ 24
+                return true
+            }
+            at = head
+        }
+        return done > 0
+    }
 
     /// Whole passes of the loop only, and none at all unless the four words are on one page
     /// (so that reading them settles nothing the first pass would not), A3 is even and the
     /// pass would not write over the loop. Each write goes through `memory`, so it is
     /// translated, counted and seen by the devices as the MOVE.W's write would be; the
     /// processor is brought up to date before an error leaves.
-    func run<Memory: M68KBus>(_ cpu: inout MC68040, opcode: UInt16, memory: inout Memory,
-                              limit: Int, executed: inout Int) throws -> Bool {
+    private func runPixelLoop<Memory: M68KBus>(_ cpu: inout MC68040, memory: inout Memory,
+                                               limit: Int, executed: inout Int) throws -> Bool {
         let head = cpu.programCounter
         guard limit >= 4, head & 0xFFF <= 0xFF8, cpu[address: 3] & 1 == 0,
               (try? memory.readWord(at: head &+ 2)) == 0x5349,

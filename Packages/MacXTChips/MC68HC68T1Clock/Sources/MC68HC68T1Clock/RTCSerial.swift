@@ -101,13 +101,40 @@ public struct RTCSerial {
         ram[31] = UInt8(check & 0xFF)
     }
 
+    /// Host time, taken when the clock is read; the machine's ticks count on from it, so a
+    /// test that times the clock against the processor sees it tick at least at the machine's
+    /// pace, and never behind the Mac.
+    private var anchor: Int?
+    private var ticksSinceAnchor = 0
+    /// Ticks after which a read takes host time again: the clock never strays further from
+    /// the Mac's than the machine runs ahead in this many of its seconds.
+    public static let followTicks = 8
+
+    private static var hostSeconds: Int { Int(Date().timeIntervalSince1970) }
+
     public var seconds: Int {
-        get { override ?? Int(Date().timeIntervalSince1970) }
+        get {
+            if let override { return override }
+            let host = Self.hostSeconds
+            guard let anchor, ticksSinceAnchor < Self.followTicks else { return host }
+            // Never behind the Mac: a paused or slow machine still shows the right time.
+            return max(host, anchor + ticksSinceAnchor)
+        }
         set { override = newValue }
     }
 
+    /// The time a read sees: re-taken from the host once the last anchor is old.
+    private mutating func readSeconds() -> Int {
+        if override == nil, anchor == nil || ticksSinceAnchor >= Self.followTicks {
+            anchor = Self.hostSeconds
+            ticksSinceAnchor = 0
+        }
+        return seconds
+    }
+
+    /// One second of the machine's clock.
     public mutating func advanceSecond() {
-        if let now = override { override = now + 1 }
+        if let now = override { override = now + 1 } else { ticksSinceAnchor += 1 }
     }
 
     // MARK: Interface control
@@ -235,12 +262,12 @@ public struct RTCSerial {
                              month: BCD.decode(time[5]),
                              day: BCD.decode(time[4]))
         let clock = (decodedHour * 60 + BCD.decode(time[1])) * 60 + BCD.decode(time[0])
-        offset = date.dayNumber * 86_400 + clock - seconds
+        offset = date.dayNumber * 86_400 + clock - readSeconds()
     }
 
     /// Copy the current time into the registers.
     private mutating func latch() {
-        let s = seconds + offset
+        let s = readSeconds() + offset
         var days = s / 86_400
         if days * 86_400 > s { days -= 1 }
         let secondOfDay = s - days * 86_400

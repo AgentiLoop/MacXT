@@ -104,6 +104,11 @@ final class NeXTMachine {
     private(set) var instructions = 0
     private(set) var idleInstructions = 0
     private(set) var restInstructions = 0
+    /// The boot ROM runs at 1× and the Super Charger engages when it hands over (see
+    /// `NeXTBus.superChargerEngaged`). Set by the app and windowless runs before starting.
+    var bootROMAtNormalSpeed = false {
+        didSet { bus.superChargerEngaged = !bootROMAtNormalSpeed || !liesInROM(cpu.programCounter) }
+    }
     private(set) var isShuttingDown = false
     /// Whether batches run the guest loops `HostRoutines` knows as host code. The result
     /// is the same either way; off is the reference.
@@ -150,6 +155,7 @@ final class NeXTMachine {
         bus.dimensionIdle = false
         bus.resetDevices()
         isShuttingDown = false
+        bus.superChargerEngaged = !bootROMAtNormalSpeed
         trapFourTarget = nil
         trapFourRefreshAt = 0
         try cpu.reset(memory: &bus)
@@ -332,6 +338,7 @@ extension NeXTMachine {
     func run(instructions limit: Int, skippingIdle: Bool = false) throws {
         var left = Swift.max(0, limit)
         while left > 0 {
+            if bootROMAtNormalSpeed, !bus.superChargerEngaged, !liesInROM(cpu.programCounter) { bus.superChargerEngaged = true }
             watchForKernel()
             let writesBefore = bus.memoryWrites
             if desk.hasWork { try handOverInput() }

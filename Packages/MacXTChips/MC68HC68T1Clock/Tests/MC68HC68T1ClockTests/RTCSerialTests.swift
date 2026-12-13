@@ -223,3 +223,18 @@ func rtcResetPreservesYear(year: Int) throws {
     }
 }
 
+
+// A machine running ahead of the Mac sees its own seconds tick between reads (the ROM times
+// the clock against the processor), and a read after `followTicks` of them takes Mac time.
+@Test func rtcTicksAtTheMachinesPaceAndFollowsTheHost() {
+    var rtc = RTCSerial()
+    let before = Int(Date().timeIntervalSince1970)
+    rtc.reset()
+    for _ in 0..<3 { rtc.advanceSecond() }
+    let after = Int(Date().timeIntervalSince1970)
+    #expect((before + 3...after + 3).contains(rtc.seconds))
+    for _ in 3..<RTCSerial.followTicks { rtc.advanceSecond() }
+    rtc.reset()
+    let host = Int(Date().timeIntervalSince1970)
+    #expect((host - 1...host).contains(rtc.seconds))
+}

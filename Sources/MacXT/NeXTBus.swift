@@ -236,6 +236,15 @@ struct NeXTBus: M68KBus {
     /// Device time for one instruction.
     mutating func tick() throws { try timing.tick(board: &board, ram: &ram) }
 
+    /// The boot ROM's self-test times the clock chip against both the processor and the
+    /// board's microsecond timers, which only agree at 1×: a machine that boots from it
+    /// (`NeXTMachine.bootROMAtNormalSpeed`) keeps device time at 1× until the processor
+    /// leaves the ROM, and at the Super Charger speed from then on.
+    var superChargerEngaged: Bool {
+        get { timing.speed == speed }
+        set { timing.speed = newValue ? speed : .normal }
+    }
+
     /// Instructions that may pass before a device needs more than its clock moved on.
     mutating func quietInstructionCount() -> Int { timing.quietInstructions(board.outlook) }
 

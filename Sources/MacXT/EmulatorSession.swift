@@ -445,6 +445,7 @@ final class EmulatorSession: ObservableObject {
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true, speed: superCharger)
         machineSuperCharger = machine.bus.speed
+        machine.bootROMAtNormalSpeed = true
         machine.bus.dimension?.cpu.reset(model: i860Model)
         if let floppyURL {
             try machine.insert(SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy)

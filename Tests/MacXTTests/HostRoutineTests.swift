@@ -94,6 +94,69 @@ private func compareRoutineWithInstructions(pixels: UInt32, batch: Int, total: I
     #expect(routine.bus.ram[0x2000 + 2 * 699 ..< 0x2000 + 2 * 700] == [0, 0])
 }
 
+/// `bcopy`'s long loop: A0 = source, A1 = target, D0 = bytes - 32 (the loop runs while
+/// D0 stays non-negative). The source is filled with a pattern first, then STOP #$2700.
+private func copyLoopROM(bytes: UInt32, source: UInt32, target: UInt32) -> Data {
+    var rom = Data(repeating: 0, count: 128 * 1024)
+    rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 0x01, 0])
+    func long(_ value: UInt32) -> [UInt16] { [UInt16(value >> 16), UInt16(truncatingIfNeeded: value)] }
+    var words: [UInt16] = []
+    words += [0x207C] + long(source)          // MOVEA.L #source,A0
+    words += [0x203C] + long(bytes / 4 - 1)   // MOVE.L #longs-1,D0
+    words += [0x2208]                         // fill: MOVE.L A0,D1
+    words += [0x20C1]                         //       MOVE.L D1,(A0)+
+    words += [0x51C8, 0xFFFA]                 //       DBRA D0,fill
+    words += [0x207C] + long(source)          // MOVEA.L #source,A0
+    words += [0x227C] + long(target)          // MOVEA.L #target,A1
+    words += [0x203C] + long(bytes &- 32)     // MOVE.L #bytes-32,D0
+    words += HostRoutines.copyLoop
+    words += [0x4E72, 0x2700]                 // STOP #$2700
+    for (index, word) in words.enumerated() {
+        rom[0x100 + index * 2] = UInt8(word >> 8)
+        rom[0x101 + index * 2] = UInt8(truncatingIfNeeded: word)
+    }
+    return rom
+}
+
+private func compareCopyLoop(bytes: UInt32, target: UInt32, batch: Int) throws {
+    let rom = copyLoopROM(bytes: bytes, source: NeXTBus.ramBase + 0x4_0000, target: target)
+    let routine = try NeXTMachine(rom: rom, model: .m68040)
+    let plain = try NeXTMachine(rom: rom, model: .m68040)
+    plain.runsHostRoutines = false
+    while !routine.cpu.isStopped, routine.instructions < 200_000 {
+        try routine.run(instructions: batch)
+        try plain.run(instructions: batch)
+        #expect(routine.cpu.registerSnapshot == plain.cpu.registerSnapshot && routine.instructions == plain.instructions
+                && routine.bus.memoryWrites == plain.bus.memoryWrites && routine.bus.videoWrites == plain.bus.videoWrites,
+                "batches of \(batch), at \(routine.instructions)")
+    }
+    #expect(routine.cpu.isStopped)
+    #expect(MachineState(routine) == MachineState(plain))
+}
+
+// 4 KiB from RAM to RAM and onto the screen; 4100 bytes leaves a part pass for the tail.
+@Test(arguments: [1, 7, 10, 64, 1000, 100_000])
+func copyLoopRoutineLeavesTheMachineAsTheInstructionsDo(batch: Int) throws {
+    try compareCopyLoop(bytes: 4096, target: NeXTBus.ramBase + 0x8_0000, batch: batch)
+    try compareCopyLoop(bytes: 4096, target: NeXTBus.videoBase + 0x100, batch: batch)
+    try compareCopyLoop(bytes: 4100, target: NeXTBus.ramBase + 0x8_0002, batch: batch)
+}
+
+/// Host time of an 8 MiB copy with and without the routine. Informative only.
+@Test func copyLoopRoutineTiming() throws {
+    var seconds: [Bool: Double] = [:]
+    for routines in [false, true] {
+        let machine = try NeXTMachine(rom: copyLoopROM(bytes: 8 << 20, source: NeXTBus.ramBase + 0x10_0000,
+                                                       target: NeXTBus.ramBase + 0x100_0000), model: .m68040)
+        machine.runsHostRoutines = routines
+        let start = ProcessInfo.processInfo.systemUptime
+        while !machine.cpu.isStopped { try machine.run(instructions: 1_000_000) }
+        seconds[routines] = ProcessInfo.processInfo.systemUptime - start
+    }
+    print(String(format: "TIMING copy loop, 8 MiB: %.1f ms as instructions, %.1f ms as a host routine",
+                 seconds[false]! * 1000, seconds[true]! * 1000))
+}
+
 /// Host time of a 1920×1080 screen's worth of pixels with and without the routine.
 /// Informative only; release builds give the meaningful figure.
 @Test func pixelLoopRoutineTiming() throws {

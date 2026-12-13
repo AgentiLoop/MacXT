@@ -5,7 +5,8 @@
 /// every instruction is worth `deviceClocksPerInstruction` clocks, and the devices are
 /// brought up to date one instruction (`tick`) or one quiet stretch (`advance`) at a time.
 struct BusTiming {
-    let speed: MachineSpeed
+    /// Changes once, when the Super Charger engages after the boot ROM.
+    var speed: MachineSpeed
     let baseCPUFrequencyMHz: Int
 
     /// Clocks since the machine was built.
