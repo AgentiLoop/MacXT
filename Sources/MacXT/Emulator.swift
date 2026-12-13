@@ -105,9 +105,32 @@ final class Emulator: @unchecked Sendable {
         var boardEnabled = false
     }
 
+    /// Hide ROM diagnostics until the kernel has enabled translation and drawn a new picture.
+    struct StartupPicture {
+        var waitingForKernel: Bool
+        var waitingForDrawing = false
+        var writes = 0
+
+        var hidden: Bool { waitingForKernel || waitingForDrawing }
+
+        mutating func observe(kernelRunning: Bool, videoWrites: Int) {
+            if waitingForKernel {
+                writes = videoWrites
+                if kernelRunning {
+                    waitingForKernel = false
+                    waitingForDrawing = true
+                }
+            } else if waitingForDrawing, videoWrites != writes {
+                waitingForDrawing = false
+            }
+        }
+    }
+
     // MARK: - State
 
     private let gate = NSLock()
+    private var startupPicture: StartupPicture
+    private let hidesStartupPicture: Bool
     private var requests = Requests()
     private var snapshot: Snapshot
 
@@ -131,18 +154,22 @@ final class Emulator: @unchecked Sendable {
     /// The machine's sound output ends up here.
     let sound = SoundBuffer()
 
-    init(machine: NeXTMachine) {
+    init(machine: NeXTMachine, hideStartupVideo: Bool = false) {
         self.machine = machine
         rate = Double(machine.bus.instructionsPerSecond)
         slice = machine.bus.instructions(forMicroseconds: 1_000)
         machine.bus.soundSink = sound
 
         let board = machine.bus.dimension?.board
+        hidesStartupPicture = hideStartupVideo && board == nil
+        startupPicture = StartupPicture(waitingForKernel: hidesStartupPicture)
         boardPictureBytes = board.map { $0.rowPixels * $0.screen.height * 4 } ?? 0
         let blank = [UInt8](repeating: 0, count: boardPictureBytes)
         pictureBytes = machine.bus.pictureBytes
-        shown = Shown(video: Array(machine.bus.video.prefix(pictureBytes)), videoWrites: machine.bus.videoWrites,
-                      board: blank)
+        let video = hidesStartupPicture
+            ? [UInt8](repeating: machine.bus.color ? 0 : 0xFF, count: pictureBytes)
+            : Array(machine.bus.video.prefix(pictureBytes))
+        shown = Shown(video: video, videoWrites: machine.bus.videoWrites, board: blank)
         snapshot = Snapshot(video: shown.video, dimension: board == nil ? nil : blank,
                             programCounter: machine.cpu.programCounter)
     }
@@ -238,6 +265,15 @@ final class Emulator: @unchecked Sendable {
                 easel.putDown()
                 // What the machine draws from here is new: it gets the long limit again.
                 easel.patience = longestDrawing
+                startupPicture = StartupPicture(waitingForKernel: hidesStartupPicture)
+                if hidesStartupPicture {
+                    shown.video = [UInt8](repeating: machine.bus.color ? 0 : 0xFF, count: pictureBytes)
+                    shown.videoWrites = machine.bus.videoWrites
+                    gate.withLock {
+                        snapshot.video = shown.video
+                        snapshot.frame += 1
+                    }
+                }
             }
             if turn.paused || failure != nil {
                 publish(failure, picture: true)
@@ -291,6 +327,8 @@ final class Emulator: @unchecked Sendable {
                     failure = "CPU stopped"
                     break
                 }
+                startupPicture.observe(kernelRunning: machine.cpu.m68040.translationControlRegister & 0x8000 != 0,
+                                       videoWrites: machine.bus.videoWrites)
                 let writes = pictureWrites
                 if writes != easel.seenWrites {
                     easel.seenWrites = writes
@@ -336,7 +374,7 @@ final class Emulator: @unchecked Sendable {
 
         if picture {
             let writes = machine.bus.videoWrites
-            if writes != shown.videoWrites {
+            if !startupPicture.hidden, writes != shown.videoWrites {
                 shown.videoWrites = writes
                 let count = pictureBytes
                 let before = shown.video
