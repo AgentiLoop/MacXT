@@ -22,8 +22,9 @@ Notation: bit 0 is least significant. Long registers are big-endian: lane n of a
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `NeXTKMS` and test target `NeXTKMSTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `EmulatorAudio` (package `MacXTHost`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTKMS/KMS.swift` | 369 | `SoundOutputDMA` protocol and the `KMS` value type: registers, command dispatch (CPU→interface and loopback), keyboard/mouse device emulation, sound output loop, volume control, de-emphasis filter, sample conversion. Imports Foundation and EmulatorAudio. |
-| `Tests/NeXTKMSTests/KMSTests.swift` | 43 | Swift Testing; see Part 4. |
+| `Sources/NeXTKMS/KMS.swift` | 418 | `SoundOutputDMA` protocol and the `KMS` value type: registers, command dispatch (CPU→interface and loopback), keyboard/mouse device emulation, sound output loop, volume control, de-emphasis filter, sample conversion. Imports Foundation and EmulatorAudio. |
+| `Tests/NeXTKMSTests/KMSTests.swift` | 95 | Swift Testing; see Part 4. |
+| `Tests/NeXTKMSTests/KMSSoundBenchmarkTests.swift` | 71 | Swift Testing: sample checksums for every sound mode, and an opt-in benchmark; see Part 4. |
 
 From EmulatorAudio: `SoundBuffer` (class) with `static let rate = 44_100` and
 `append(_ samples: [Int16])` (interleaved stereo).
@@ -207,6 +208,10 @@ else 1; zero-fill := mode bit $20. For each copy, for channel left then right:
 4. Clamp to −32768…32767; append.
 Then one `sink.append` with all interleaved samples of the call.
 
+Performance: the volume, mute and de-emphasis settings and both filters' state may be read
+once per call and kept in locals, and the output written into storage sized up front; each
+channel's filter must still see its samples in the order above, so every sample is the same.
+
 ### 3.11 Volume control (serial)
 
 volume control access(v): muted := v bit 4; de-emphasis := v bit 3. Then:
@@ -229,6 +234,8 @@ level; gain := 1 if level 0, 0 if level 43, else 10^(−0.1 × level) (2 dB step
 | `keyboardRecordAcknowledgesOnlyItsInterrupt` | With the interface enabled and poll mask 0 (device 0 polled via zero nibbles), a key press of $4A gives record $1000804A, sets only the key/mouse bit (other interrupt bits preserved), and reading data lanes 8–11 acknowledges it. |
 | `soundRequestsRespectTimingAndUnderrun` | Command $0F starts sound out; the first microsecond requests DMA; one frame waits 22 µs; after passing 21 quiet µs the next tick requests again, an empty buffer raises the overrun interrupt and waits 100 µs; after reset no more requests. |
 | `commandBackquoteRaisesTheNMIAndTheRestartKeysAreRefused` | Key $26 pressed with modifiers $08, $10 or $18 raises only the NMI interrupt and leaves no record; with $0A, on release, or with no modifier it is an ordinary record; key $25 with $28 throws; with $30 it is an ordinary record. |
+| `kmsSoundSamplesAreStable` | For modes 0, $10 and $30, de-emphasis off and on, and no volume word, $47 and $8C clocked in serially: three 2 KiB buffers give fixed sample checksums. |
+| `kmsSoundBenchmark` | Opt-in (`MACXT_KMS_BENCHMARK=1`): 4,000 buffers each in three settings. Reference (release, harness included): 10.1 → 7.4 ms, 12.9 → 7.9 ms, 25.3 → 15.2 ms, same checksums. |
 | `deemphasisIsTheCompactDiscCurve` | With de-emphasis on, a step of 16384 gives 7035 first and settles at 16384; alternating ±16384 settles at 15/50 of that level (within 1). |
 
 ## Part 5 — Not modelled

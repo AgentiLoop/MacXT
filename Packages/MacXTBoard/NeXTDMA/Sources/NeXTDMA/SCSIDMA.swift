@@ -1,23 +1,77 @@
 /// The SCSI channel's burst buffer: up to 16 bytes, the first burst possibly starting `offset`
 /// bytes in, and a flag saying a whole burst is waiting to move.
+///
+/// The bytes waiting are `storage[head ..< tail]` in fixed storage: taking bytes from the
+/// front moves an index instead of shifting the rest down, and the buffer never reallocates.
 struct SCSIBurst {
-    var bytes: [UInt8] = []
+    private static let capacity = 32
+    private var storage = [UInt8](repeating: 0, count: SCSIBurst.capacity)
+    private var head = 0
+    private var tail = 0
     var offset = 0
     var ready = false
     var toMemory = false
 
-    var fill: Int { offset + bytes.count }
+    var count: Int { tail - head }
+    var isEmpty: Bool { head == tail }
+    var first: UInt8? { head == tail ? nil : storage[head] }
+    var fill: Int { offset + count }
 
     mutating func restart(offset: Int) {
-        // Keeps its storage: a burst a tick must not free and reallocate the buffer.
-        bytes.removeAll(keepingCapacity: true)
+        (head, tail) = (0, 0)
         self.offset = offset
         ready = false
     }
 
     /// After a burst moved out completely, the next one starts at offset 0.
     mutating func settleIfEmpty() {
-        if bytes.isEmpty { restart(offset: 0) }
+        if isEmpty { restart(offset: 0) }
+    }
+
+    /// Room for `n` more bytes at the tail, moving what waits to the front if need be.
+    private mutating func makeRoom(_ n: Int) {
+        guard tail + n > Self.capacity else { return }
+        let waiting = count
+        for i in 0..<waiting { storage[i] = storage[head + i] }
+        (head, tail) = (0, waiting)
+    }
+
+    mutating func append(_ byte: UInt8) {
+        makeRoom(1)
+        storage[tail] = byte
+        tail += 1
+    }
+
+    /// Appends the four bytes of `ram` from `at`.
+    mutating func appendWord(_ ram: [UInt8], at: Int) {
+        makeRoom(4)
+        storage[tail] = ram[at]
+        storage[tail + 1] = ram[at + 1]
+        storage[tail + 2] = ram[at + 2]
+        storage[tail + 3] = ram[at + 3]
+        tail += 4
+    }
+
+    /// Pads with zeros up to `n` bytes.
+    mutating func pad(to n: Int) {
+        while count < n { append(0) }
+    }
+
+    mutating func removeFirst() -> UInt8 {
+        let byte = storage[head]
+        head += 1
+        if head == tail { (head, tail) = (0, 0) }
+        return byte
+    }
+
+    /// Moves the first four bytes into `ram` from `at`.
+    mutating func moveWord(into ram: inout [UInt8], at: Int) {
+        ram[at] = storage[head]
+        ram[at + 1] = storage[head + 1]
+        ram[at + 2] = storage[head + 2]
+        ram[at + 3] = storage[head + 3]
+        head += 4
+        if head == tail { (head, tail) = (0, 0) }
     }
 }
 
@@ -48,14 +102,13 @@ extension DMAController {
             reachLimit(Port.scsi, &interrupts)
             return false
         }
-        for i in 0..<4 { ram[at + i] = scsi.bytes[i] }
-        scsi.bytes.removeFirst(4)
+        scsi.moveWord(into: &ram, at: at)
         scsiChannel.next += 4
         return true
     }
 
     private mutating func storeWords(ram: inout [UInt8], interrupts: inout UInt32) {
-        while scsi.bytes.count >= 4, storeWord(ram: &ram, interrupts: &interrupts) {}
+        while scsi.count >= 4, storeWord(ram: &ram, interrupts: &interrupts) {}
     }
 
     /// Reads one long from memory into the burst; false (after a bus fault) if out of RAM.
@@ -64,13 +117,13 @@ extension DMAController {
             scsiChannel.busFault()
             return false
         }
-        scsi.bytes += ram[at ..< at + 4]
+        scsi.appendWord(ram, at: at)
         scsiChannel.next += 4
         return true
     }
 
     private mutating func offer(_ accept: (UInt8) -> Bool) {
-        while let first = scsi.bytes.first, accept(first) { scsi.bytes.removeFirst() }
+        while let first = scsi.first, accept(first) { _ = scsi.removeFirst() }
     }
 
     // MARK: ESP
@@ -79,7 +132,7 @@ extension DMAController {
         guard try receiving() else { return false }
         var filled = false
         if !scsi.ready {
-            while scsi.fill < 16, let byte = nextByte() { scsi.bytes.append(byte) }
+            while scsi.fill < 16, let byte = nextByte() { scsi.append(byte) }
             if scsi.fill == 16 {
                 scsi.ready = true
                 filled = true
@@ -115,7 +168,7 @@ extension DMAController {
     public var scsiIdle: Bool {
         let ch = scsiChannel
         guard ch.enabled else { return true }
-        return scsi.bytes.isEmpty && !scsi.ready && !ch.state.contains(.complete) && ch.next != ch.limit
+        return scsi.isEmpty && !scsi.ready && !ch.state.contains(.complete) && ch.next != ch.limit
             && ch.next & 3 == 0 && ch.limit & 15 == 0
     }
 
@@ -127,12 +180,12 @@ extension DMAController {
                     scsiChannel.busFault()
                     break
                 }
-                ram[at] = scsi.bytes.isEmpty ? 0 : scsi.bytes.removeFirst()
+                ram[at] = scsi.isEmpty ? 0 : scsi.removeFirst()
                 scsiChannel.next += 1
             }
         } else {
             guard try receiving(), scsiChannel.next < scsiChannel.limit else { return }
-            if scsi.bytes.count < 4 { scsi.bytes += Array(repeating: 0, count: 4 - scsi.bytes.count) }
+            scsi.pad(to: 4)
             _ = storeWord(ram: &ram, interrupts: &interrupts)
         }
         scsi.settleIfEmpty()
@@ -146,12 +199,12 @@ extension DMAController {
         try checkSCSIAlignment()
         while scsiChannel.enabled {
             if !scsi.ready {
-                while scsi.bytes.count < 16, let byte = nextByte() { scsi.bytes.append(byte) }
-                guard scsi.bytes.count == 16 else { break }
+                while scsi.count < 16, let byte = nextByte() { scsi.append(byte) }
+                guard scsi.count == 16 else { break }
                 scsi.ready = true
             }
             storeWords(ram: &ram, interrupts: &interrupts)
-            guard scsi.bytes.isEmpty else { break }
+            guard scsi.isEmpty else { break }
             scsi.ready = false
         }
         reachLimit(Port.scsi, &interrupts)
@@ -162,12 +215,12 @@ extension DMAController {
         try checkSCSIAlignment()
         while (scsiChannel.enabled && scsiChannel.next < scsiChannel.limit) || scsi.ready {
             if !scsi.ready {
-                while scsiChannel.next < scsiChannel.limit, scsi.bytes.count < 16, loadWord(ram: ram) {}
-                guard scsi.bytes.count == 16 else { break }
+                while scsiChannel.next < scsiChannel.limit, scsi.count < 16, loadWord(ram: ram) {}
+                guard scsi.count == 16 else { break }
                 scsi.ready = true
             }
             offer(accept)
-            guard scsi.bytes.isEmpty else { break }
+            guard scsi.isEmpty else { break }
             scsi.ready = false
         }
         reachLimit(Port.scsi, &interrupts)

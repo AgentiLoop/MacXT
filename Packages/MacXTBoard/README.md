@@ -28,4 +28,18 @@ Used by other packages: only the MacXT app. The MacXT app uses every module.
 `swift test` in this folder runs the tests of every module here; `swift test --filter <Module>Tests`
 runs one module's.
 
+## Performance
+
+Opt-in benchmarks (release build, checksums must not change):
+
+```
+MACXT_DMA_BENCHMARK=1 MACXT_KMS_BENCHMARK=1 swift test -c release --filter Benchmark
+```
+
+| Benchmark | Before | After | What changed |
+| --- | --- | --- | --- |
+| DMA traffic: 4 MiB SCSI each way, DSP each way | 81 ms | 51 ms | SCSI burst FIFO in fixed storage with a head index; DSP byte reads its channel once |
+| DMA register decode ×163,840 | 2.83 ms | 0.54 ms | One table load instead of a 12-channel search |
+| KMS sound, plain / de-emphasis / doubled with de-emphasis ×4,000 | 10.1 / 12.9 / 25.3 ms | 7.4 / 7.9 / 15.2 ms | Settings and filters in locals; output sized up front |
+
 See `../README.md` for how the packages fit together and how to move a module.

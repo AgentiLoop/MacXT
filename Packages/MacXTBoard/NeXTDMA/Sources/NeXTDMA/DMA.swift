@@ -136,16 +136,38 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public static func register(at address: UInt32) -> (channel: Int, register: Register)? {
         guard (0x0200_0000 ..< 0x0202_0000).contains(address), address & 3 == 0 else { return nil }
         let offset = (address - 0x0200_0000) & 0x1EFFF
+        guard offset < decodeLimit else { return nil }
+        let code = decodeTable[Int(offset >> 2)]
+        let c = Int(code >> 4)
+        switch code & 15 {
+        case 0: return (c, .csr)
+        case let k where k <= 4: return (c, .current(Int(k) - 1))
+        case let k where k <= 8: return (c, .saved(Int(k) - 5))
+        case 9: return (c, .initial)
+        default: return nil
+        }
+    }
+
+    /// Every register offset lies below this (the last initial-buffer register is $43D0).
+    private static let decodeLimit: UInt32 = 0x4400
+
+    /// One byte per long offset below `decodeLimit`: channel << 4 | kind, where kind 0 is the
+    /// CSR, 1–4 current pointers, 5–8 saved pointers, 9 the initial buffer, and $F nothing.
+    /// Built by searching the channel table in its order, so the first match wins as it would
+    /// in a search; a register access then costs one load instead of a twelve-entry search.
+    private static let decodeTable: [UInt8] = (0 ..< decodeLimit / 4).map { long in
+        let offset = long * 4
         for (c, port) in Port.table.enumerated() {
             let pointerBase = 0x4000 + port.base
-            if offset == port.base { return (c, .csr) }
-            if (pointerBase ..< pointerBase + 16).contains(offset) { return (c, .current(Int(offset - pointerBase) / 4)) }
+            let channel = UInt8(c) << 4
+            if offset == port.base { return channel }
+            if (pointerBase ..< pointerBase + 16).contains(offset) { return channel | UInt8(1 + (offset - pointerBase) / 4) }
             if port.hasSaved, (pointerBase - 16 ..< pointerBase).contains(offset) {
-                return (c, .saved(Int(offset - (pointerBase - 16)) / 4))
+                return channel | UInt8(5 + (offset - (pointerBase - 16)) / 4)
             }
-            if port.hasInitial, offset == 0x4200 + port.base { return (c, .initial) }
+            if port.hasInitial, offset == 0x4200 + port.base { return channel | 9 }
         }
-        return nil
+        return 0x0F
     }
 
     public func readLong(channel: Int, register: Register) -> UInt32 {
@@ -389,8 +411,10 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8],
                                  interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
         let c = Port.dsp
-        guard dspReady else { return (0, false) }
-        guard let at = Self.index(channels[c].next, in: ram.count) else {
+        // One read of the channel; it is written back only when it changes.
+        let (next, limit) = (channels[c].next, channels[c].limit)
+        guard channels[c].enabled, next < limit else { return (0, false) }
+        guard let at = Self.index(next, in: ram.count) else {
             channels[c].busFault()
             return (0, false)
         }
@@ -401,8 +425,8 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         } else {
             value = ram[at]
         }
-        channels[c].next += 1
-        let end = channels[c].next == channels[c].limit
+        channels[c].next = next + 1
+        let end = next + 1 == limit
         if end { reachLimit(c, &interrupts) }
         return (value, end)
     }

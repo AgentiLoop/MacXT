@@ -27,9 +27,10 @@ CSR := (CSR AND NOT ENABLE) OR COMPLETE OR BUSEXC.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `NeXTDMA` and test target `NeXTDMATests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `NeXTOpticalController`, `Intel82077` (package `MacXTChips`), `MB8795Ethernet` (package `MacXTChips`), `NeXTKMS`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTDMA/DMA.swift` | 471 | `DMAController`: channel table, register decode, CSR commands, limit/chaining logic, Ethernet, optical, sound-out, DSP, SCC and video paths; forwards SCSI/floppy to `SCSIDMA`. |
-| `Sources/NeXTDMA/SCSIDMA.swift` | 168 | Internal `SCSIDMA`: the SCSI channel's 16-byte burst FIFO for ESP receive/send, flush, and the floppy's use of the SCSI channel. |
+| `Sources/NeXTDMA/DMA.swift` | 457 | `DMAController`: channel table, register decode, CSR commands, limit/chaining logic, Ethernet, optical, sound-out, DSP, SCC and video paths; forwards SCSI/floppy to `SCSIDMA`. |
+| `Sources/NeXTDMA/SCSIDMA.swift` | 228 | Internal `SCSIDMA`: the SCSI channel's 16-byte burst FIFO for ESP receive/send, flush, and the floppy's use of the SCSI channel. |
 | `Tests/NeXTDMATests/DMATests.swift` | 60 | Swift Testing; see Part 4. |
+| `Tests/NeXTDMATests/DMABenchmarkTests.swift` | 99 | Swift Testing: traffic checksum, exhaustive register decode, opt-in benchmark; see Part 4. |
 
 Protocols implemented (defined in the dependencies; see their specs): `EthernetDMA`
 (MB8795Ethernet), `SoundOutputDMA` (NeXTKMS), `FloppyDMA` (Intel82077), `OpticalDMA`
@@ -111,6 +112,10 @@ $02000000) AND $1EFFF (bit 12 ignored). For each channel in table order, first m
 - channel has saved pointers and offset in [$4000 + base − 16, $4000 + base) → saved(index).
 - channel has an init register and offset = $4200 + base → initial.
 Else nil.
+
+Performance: every register lies below offset $4400, so the decode may be one load from a
+table of one byte per long offset below $4400 (channel × 16 + kind), built once by running
+the search above in table order. The answers must equal the search's for every address.
 
 ### 3.3 readLong / writeLong
 
@@ -207,8 +212,9 @@ Then limit handling.
 
 ### 3.10 SCSI channel (SCSIDMA)
 
-State: FIFO bytes (array), offset (0–15, bytes of the first burst skipped), burstReady,
-toMemory direction.
+State: FIFO bytes, offset (0–15, bytes of the first burst skipped), burstReady,
+toMemory direction. The FIFO is fixed storage read from a head index: taking bytes from the
+front must not shift the rest or reallocate (performance only; the bytes are the same).
 
 - reset FIFO(offset = 0): empty, offset set, burstReady false.
 - enabled-for-receive: ENABLE and toMemory, else false; then next must be long-aligned and
@@ -273,6 +279,10 @@ read is delivered even after the channel finished.
 | `dmaCSRCommandsSetAndResetState` | $00030000 → CSR $03000000; RESET → 0. |
 | `dmaMemoryToMemoryThrowsOnNonTurbo` | Enabling both R2M and M2R with next ≠ limit throws `memoryToMemory`. |
 | `dmaEthernetTransmitReadsMainMemoryAndFaultsOutsideIt` | A 4-byte EOP descriptor returns true with RAM bytes 8–11; a descriptor outside RAM returns false and sets BUSEXC. |
+
+| `dmaTrafficChecksumIsStable` | 4 KiB through the SCSI channel each way (ESP receive, then send) and through the DSP channel a byte at a time each way give a fixed checksum of the bytes, RAM and interrupts. |
+| `dmaRegisterDecodeMatchesTheChannelTableEverywhere` | register(at:) equals a plain search of the channel table for every byte address from $01FFFFF0 to $0202000F. |
+| `dmaBenchmark` | Opt-in (`MACXT_DMA_BENCHMARK=1`): the traffic above over 4 MiB, and 163,840 register decodes. Reference (release): traffic 81 → 51 ms, decode 2.83 → 0.54 ms, same checksums. |
 
 Board-level SCSI, floppy, optical, sound and DSP DMA tests live in MacXT.
 

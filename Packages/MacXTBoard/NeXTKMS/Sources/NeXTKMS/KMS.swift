@@ -297,25 +297,42 @@ public struct KMS {
         play(ram[range])
     }
 
-    /// Takes the samples in place: no copy of the buffer, no array per frame.
+    /// Takes the samples in place: no copy of the buffer, no array per frame. The volume and
+    /// filter settings are read once per buffer and the filters run in locals; each channel
+    /// still sees its samples in the same order, so the output is the same sample for sample.
     private mutating func play(_ bytes: ArraySlice<UInt8>) {
         guard let sink else { return }
         let copies = soundMode & 0x10 != 0 ? 2 : 1
         let silenceRepeat = soundMode & 0x20 != 0
-        var out: [Int16] = []
-        out.reserveCapacity(bytes.count / 4 * 2 * copies)
-        func sample(_ at: Int) -> Double { Double(Int16(bitPattern: UInt16(bytes[at]) << 8 | UInt16(bytes[at + 1]))) }
-        for frame in stride(from: bytes.startIndex, through: bytes.endIndex - 4, by: 4) {
-            let left = sample(frame), right = sample(frame + 2)
-            for copy in 0..<copies {
-                for channel in 0..<2 {
-                    var x = copy == 1 && silenceRepeat ? 0 : channel == 0 ? left : right
-                    if volume.deemphasis { x = filters[channel].apply(x) }
-                    x = volume.muted ? 0 : (x * volume.gain[channel]).rounded()
-                    out.append(Int16(min(max(x, -32768), 32767)))
+        let frames = bytes.count / 4
+        guard frames > 0 else { return sink.append([]) }
+        let (deemphasis, muted) = (volume.deemphasis, volume.muted)
+        let (leftGain, rightGain) = (volume.gain[0], volume.gain[1])
+        var (leftFilter, rightFilter) = (filters[0], filters[1])
+        @inline(__always) func level(_ x: Double, _ gain: Double) -> Int16 {
+            Int16(min(max(muted ? 0 : (x * gain).rounded(), -32768), 32767))
+        }
+        let out = [Int16](unsafeUninitializedCapacity: frames * 2 * copies) { slots, made in
+            bytes.withUnsafeBufferPointer { source in
+                func sample(_ at: Int) -> Double { Double(Int16(bitPattern: UInt16(source[at]) << 8 | UInt16(source[at + 1]))) }
+                var o = 0
+                for frame in 0..<frames {
+                    let left = sample(4 * frame), right = sample(4 * frame + 2)
+                    for copy in 0..<copies {
+                        var (l, r) = copy == 1 && silenceRepeat ? (0.0, 0.0) : (left, right)
+                        if deemphasis {
+                            l = leftFilter.apply(l)
+                            r = rightFilter.apply(r)
+                        }
+                        slots[o] = level(l, leftGain)
+                        slots[o + 1] = level(r, rightGain)
+                        o += 2
+                    }
                 }
+                made = o
             }
         }
+        if deemphasis { (filters[0], filters[1]) = (leftFilter, rightFilter) }
         sink.append(out)
     }
 }
