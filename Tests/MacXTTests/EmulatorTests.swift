@@ -364,3 +364,98 @@ func superChargerEmulatorPacesTheSelectedInstructionBudget(board: MachineType, s
     emulator.insert(Media(data: Data(count: 737_280)), in: .floppy)
     try waitForMediaID(3)
 }
+@Test func startupPictureWaitsForKernelAndFreshDrawing() {
+    var picture = Emulator.StartupPicture(waitingForKernel: true)
+    for writes in [0, 1, 100, 1_000] {
+        picture.observe(kernelRunning: false, videoWrites: writes)
+        #expect(picture.hidden)
+    }
+    picture.observe(kernelRunning: true, videoWrites: 1_001)
+    #expect(picture.hidden)
+    picture.observe(kernelRunning: true, videoWrites: 1_001)
+    #expect(picture.hidden)
+    picture.observe(kernelRunning: true, videoWrites: 1_002)
+    #expect(!picture.hidden)
+    picture.observe(kernelRunning: false, videoWrites: 1_003)
+    #expect(!picture.hidden)
+    picture = Emulator.StartupPicture(waitingForKernel: true)
+    #expect(picture.hidden)
+    var visible = Emulator.StartupPicture(waitingForKernel: false)
+    visible.observe(kernelRunning: false, videoWrites: 10)
+    #expect(!visible.hidden)
+}
+
+@Test(arguments: MachineType.allCases)
+func startupPictureIsBlackWithoutChangingGuestMemory(board: MachineType) throws {
+    let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board)
+    machine.bus.video[0] = 0x5A
+    let original = machine.bus.video
+    let emulator = Emulator(machine: machine, hideStartupVideo: true)
+    let black: UInt8 = machine.bus.color ? 0 : 0xFF
+    #expect(emulator.latest().video == [UInt8](repeating: black, count: machine.bus.pictureBytes))
+    #expect(machine.bus.video == original)
+    let unfiltered = Emulator(machine: machine)
+    #expect(unfiltered.latest().video == Array(original.prefix(machine.bus.pictureBytes)))
+}
+
+@Test func startupPictureDoesNotSuppressDimensionMachines() throws {
+    let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040,
+                                  dimensionROM: Data(repeating: 0, count: 128 * 1024))
+    machine.bus.video[0] = 0x5A
+    let normal = Emulator(machine: machine).latest()
+    let filtered = Emulator(machine: machine, hideStartupVideo: true).latest()
+    #expect(filtered.video == normal.video)
+    #expect(filtered.dimension == normal.dimension)
+    #expect(filtered.dimensionEnabled == normal.dimensionEnabled)
+}
+
+@Test func startupPictureHidesContinuousROMDrawing() throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040),
+                            hideStartupVideo: true)
+    emulator.longestDrawing = 0.001
+    emulator.drawingInterval = 0.001
+    emulator.start()
+    defer { emulator.stop() }
+    let snapshots = try run(emulator, frames: 5, speed: .normal)
+    #expect(snapshots.last.frame == 0)
+    #expect(snapshots.last.video.allSatisfy { $0 == 0xFF })
+}
+
+@Test func startupPictureRevealsSettledDrawingAndBlacksOutOnReset() throws {
+    var rom = fillROM()
+    // Identity-map instructions and data before enabling translation, then leave a
+    // full batch without drawing so readiness cannot depend on host scheduling.
+    let setup: [UInt8] = [
+        0x20, 0x3C, 0, 0xFF, 0xC0, 0x40, // MOVE.L #$00FFC040,D0
+        0x4E, 0x7B, 0, 4,                // MOVEC D0,ITT0
+        0x4E, 0x7B, 0, 6,                // MOVEC D0,DTT0
+        0x20, 0x3C, 0, 0, 0x80, 0,       // MOVE.L #$8000,D0
+        0x4E, 0x7B, 0, 3,                // MOVEC D0,TC
+        0x32, 0x3C, 0xFF, 0xFF,          // MOVE.W #$FFFF,D1
+        0x51, 0xC9, 0xFF, 0xFE,          // DBF D1 to itself
+    ]
+    let drawing = Array(rom[0x100..<0x180])
+    rom.replaceSubrange(0x100..<0x100 + setup.count + drawing.count, with: setup + drawing)
+    let emulator = Emulator(machine: try NeXTMachine(rom: rom, model: .m68040), hideStartupVideo: true)
+    emulator.limitsSpeed = true
+    emulator.start()
+    defer { emulator.stop() }
+    let deadline = Date().addingTimeInterval(10)
+    while emulator.latest().frame == 0, emulator.latest().failure == nil, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.001)
+    }
+    let shown = emulator.latest()
+    try #require(shown.failure == nil)
+    try #require(shown.frame > 0)
+    #expect(shown.video[0] != 0xFF)
+    #expect(shown.video[..<0xC000].allSatisfy { $0 == shown.video[0] })
+    emulator.isPaused = true
+    emulator.reset()
+    while emulator.latest().video[0] != 0xFF, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.001)
+    }
+    let reset = emulator.latest()
+    #expect(reset.failure == nil)
+    #expect(reset.frame > shown.frame)
+    #expect(reset.video.allSatisfy { $0 == 0xFF })
+}
