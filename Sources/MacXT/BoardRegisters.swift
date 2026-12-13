@@ -82,7 +82,7 @@ struct BoardRegisters {
          rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         (self.model, self.color, self.turbo) = (model, color, turbo)
         dspBoard = DSPBoard(model: model, turbo: turbo)
-        floppy = floppyDrive && model == .m68040 ? Floppy() : nil
+        floppy = floppyDrive ? Floppy() : nil
         dma.turbo = turbo
         ethernet.turbo = turbo
         kms.revision = turbo ? 1 : 0
@@ -91,7 +91,7 @@ struct BoardRegisters {
         tmc = TMC(station: color, color: color)
         tmc.displaySize = screen == .standard ? nil : (screen.width, screen.height)
         rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
-        esp = ESP(is53C90A: model == .m68040, targets: scsiTargets)
+        esp = ESP(is53C90A: true, targets: scsiTargets)
         systemControl2 = scr2AtReset
         dspBoard.memoryEnable(scr2Byte3: systemControl2[3])
     }
@@ -136,17 +136,14 @@ private struct LevelRule {
 // MARK: - Identity and interrupts
 
 extension BoardRegisters {
-    var isCube030: Bool { model != .m68040 }
-
     fileprivate var scr2AtReset: [UInt8] { turbo ? [0, 0, 0x10, 0x80] : [0, 0, 0, 0] }
 
     var systemControl1: UInt32 {
-        switch (turbo, model == .m68040, color) {
-        case (true, _, true): 0xF000_4000
-        case (true, _, false): 0x0000_4000
-        case (false, true, true): 0x0001_3052
-        case (false, true, false): 0x0001_2052
-        case (false, false, _): 0x0001_0152
+        switch (turbo, color) {
+        case (true, true): 0xF000_4000
+        case (true, false): 0x0000_4000
+        case (false, true): 0x0001_3052
+        case (false, false): 0x0001_2052
         }
     }
 
@@ -228,24 +225,6 @@ extension BoardRegisters {
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
         guard let slot = DMAController.register(at: address) else { return false }
         try dma.writeLong(value, channel: slot.channel, register: slot.register, interrupts: &interruptStatus)
-        return true
-    }
-
-    /// The 68030 board's byte-wide view of a channel CSR.
-    private func cube030CSRChannel(_ address: UInt32) -> Int? {
-        guard isCube030, let slot = DMAController.register(at: address), case .csr = slot.register else { return nil }
-        return slot.channel
-    }
-
-    /// Changes nothing; `mutating` so that a device read does not copy the board to ask
-    /// (see `outlook`).
-    mutating func readDMAByte(at address: UInt32) -> UInt8? {
-        cube030CSRChannel(address).map { UInt8(truncatingIfNeeded: dma.readLong(channel: $0, register: .csr) >> 24) }
-    }
-
-    mutating func writeDMAByte(_ value: UInt8, at address: UInt32) throws -> Bool {
-        guard let channel = cube030CSRChannel(address) else { return false }
-        try dma.writeLong(UInt32(value) << 16, channel: channel, register: .csr, interrupts: &interruptStatus)
         return true
     }
 }
@@ -358,7 +337,7 @@ extension BoardRegisters {
     }
 
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
-        let link = ethernet.link(twistedPair: twistedPairSelected, thinWireOnly: model != .m68040)
+        let link = ethernet.link(twistedPair: twistedPairSelected, thinWireOnly: false)
         return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 }
