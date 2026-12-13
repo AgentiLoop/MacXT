@@ -129,6 +129,9 @@ struct Windowless {
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
                                       dimensionROM: board, dimensionScreen: screen, floppyDrive: true, speed: speed)
             machine.bootROMAtNormalSpeed = true
+            if let disk = try file("--pv-disk") {
+                machine.bus.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
+            }
             if value("--i860")?.lowercased() == "xp" { machine.bus.dimension?.cpu.reset(model: .xp) }
             if let floppy = try file("--floppy") {
                 try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)
