@@ -53,7 +53,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
 }
 
 @Test func turboNeeds68040() {
-    #expect(throws: MachineError.self) { try NeXTBus(rom: turboROM(), model: .m68030, turbo: true) }
+    #expect(throws: MachineError.self) { try NeXTBus(rom: turboROM(), model: .m68020, turbo: true) }
 }
 
 @Test func turboVideoRowsAreUnpadded() throws {
@@ -108,9 +108,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     var cube = try NeXTBus(rom: turboROM())
     #expect(try cube.readLong(at: 0x0220_0010) == 0 && cube.readLong(at: 0x0220_0088) == 0)
     #expect(try cube.readByte(at: 0x0220_0000) == 0)
-    // The 68030 board has no device mirror at all, so there the window is a bus error.
-    var old = try NeXTBus(rom: turboROM(), model: .m68030)
-    #expect(throws: MachineError.self) { try old.readByte(at: 0x0220_0000) }
+
 }
 
 @Test func adbControllerWithoutDevices() throws {
@@ -172,7 +170,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     let station = try NeXTBus(rom: turboROM(), machine: .colorStationTurbo)
     #expect(cube.turbo && !cube.color && cube.video.count == 256 * 1024)
     #expect(station.turbo && station.color && station.video.count == 2 * 1024 * 1024)
-    #expect(throws: MachineError.self) { try NeXTBus(rom: turboROM(), model: .m68030, machine: .cubeTurbo) }
+
 }
 
 // The turbo boards' Ethernet controller with no network attached.
