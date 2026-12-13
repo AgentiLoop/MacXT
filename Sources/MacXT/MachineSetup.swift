@@ -303,6 +303,7 @@ struct MachineItems: View {
                 Button(kind.title + ": " + file) { session.chooseROM(for: kind) }
             }
         }
+        Toggle("SSD Image Cache (next Start)", isOn: $session.solidStateDisk)
         Menu("Custom") {
             Text("CPU: 68040")
             Picker("Board", selection: $session.machine) {
