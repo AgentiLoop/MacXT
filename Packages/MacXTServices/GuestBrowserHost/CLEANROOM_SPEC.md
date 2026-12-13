@@ -26,11 +26,12 @@ ASCII. Pixel buffers are row-major, top row first.
 | `Package.swift` | — | No manifest of its own: target and library product `GuestBrowserHost` and test target `GuestBrowserHostTests` of `Packages/MacXTServices/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/GuestBrowserHost/WebBrowserHost.swift` | 333 | Protocol documentation and `WebBrowserProtocol.port`; `WebBrowserService` (message framing, dispatch, frame pacing); `WebHostServer` (stand-alone loopback listener). |
-| `Sources/GuestBrowserHost/WebFrameEncoder.swift` | 233 | `WebFrameEncoder`: pixel-format conversion with ordered dithering, text sharpening, run-length coding, row/rectangle difference encoding with scroll detection. |
+| `Sources/GuestBrowserHost/WebFrameEncoder.swift` | 295 | `WebFrameEncoder`: pixel-format conversion with ordered dithering, text sharpening, run-length coding, row/rectangle difference encoding with scroll detection. |
 | `Sources/GuestBrowserHost/WebPage.swift` | 424 | Internal `WebPage`: off-screen WKWebView in a never-visible window; address parsing; snapshots; synthetic mouse/scroll/key events; NeXT-font mode script; scroll metrics; uploads/downloads; navigation delegate callbacks. |
 | `Sources/GuestBrowserHost/WebPageScripts.swift` | 126 | Internal `WebPageScripts.selectMenus`: a page script replacing native `<select>` pop-up menus with an in-page list. |
 | `Tests/GuestBrowserHostTests/WebBrowserTests.swift` | 224 | Encoder, framing, address and sharpening tests; see Part 6. |
 | `Tests/GuestBrowserHostTests/PublicServiceTests.swift` | 11 | Registering the service on a `UserNetwork`. |
+| `Tests/GuestBrowserHostTests/WebFrameEncoderReferenceTests.swift` | 157 | Per-pixel reference versions of conversion, sharpening and run-length coding that the encoder must match byte for byte; opt-in benchmark; see Part 6. |
 
 ---
 
@@ -183,6 +184,8 @@ pull = 100 − smoothing. For each pixel and channel R, G, B (the fourth byte is
 = min/max of that channel over the pixel and its in-bounds 8 neighbours (from the input);
 target = low if value − low < high − value, else high; output = value + (target − value) × pull
 / 100 (integer division truncating toward zero).
+Performance: the 3×3 minimum and maximum may be found in two passes (across each row's three
+pixels, then down three rows of those); the results are identical to looking at all nine.
 
 ### 4.4 runLength(data, unit)
 Units = ⌊count / unit⌋ (trailing bytes ignored). Repeat until all units consumed:
@@ -192,6 +195,9 @@ Units = ⌊count / unit⌋ (trailing bytes ignored). Repeat until all units cons
   position where three identical units begin (that unit and the next two equal, with the third
   inside the data). Emit literal − 1 then the units.
 Decoding: count < 128 → count + 1 literal units; ≥ 128 → one unit repeated count − 126 times.
+Performance: units are compared in place (one 16- or 32-bit load for 2- and 4-byte units), never
+through a slice per comparison. Conversion (4.2) decides the depth once per picture and runs one
+loop per depth over raw pointers.
 
 ### 4.5 update(to picture, scrolled)
 picture is in the encoder's format (rowBytes × height). Compare unit = 1 byte for gray (4
@@ -320,6 +326,9 @@ suppressed. Blur of the select, scrolling elsewhere, or resize closes it.
 | `webMessagesAreTakenWhenComplete` | messageLength per letter; U needs its length; P with a 3-byte name and size 65,536 → 65,546; P with size $FFFFFFFF → 7; "z" and "G" → 0. |
 | `webAddressesComeFromWhatIsTyped` | example.com → https; trimmed full URL kept; "next computer" and "nextstep" → DuckDuckGo Lite query; about:blank kept; blank → nil. |
 | `webTextSmoothingIsTakenAwayInPart` | Black/128/white row: middle 128 at 100, 129 at 99, 191 at 50, 255 at 0; ends unchanged. |
+| `webConversionsMatchThePerPixelReference` | For sizes 1×1 to 130×33, every depth and dither offsets 0–3 and 17, conversion equals a per-pixel reference; sharpening at smoothing 0, 1, 50, 99, 100 equals a nine-pixel reference. |
+| `webRunLengthMatchesTheReference` | Lengths 0–4,099, alphabets 1–256, units 1, 2, 4, 8, slices starting at 0 and 1: output equals a slice-comparing reference. |
+| `webEncoderBenchmark` | Opt-in (`MACXT_WEB_BENCHMARK=1`): four 1120 × 832 pages. Reference (release, same checksum): conversion gray/256/4,096/thousands/true colour 7.4/9.2/10.1/10.3/8.5 → 7.1/7.4/8.0/8.2/2.4 ms; sharpening 114 → 39 ms; run-length 126 → 52 ms; update 64 → 37 ms. |
 | `publicServiceRegistration` | The service registers on a UserNetwork at port 3333. |
 
 ## Part 7 — Not modelled

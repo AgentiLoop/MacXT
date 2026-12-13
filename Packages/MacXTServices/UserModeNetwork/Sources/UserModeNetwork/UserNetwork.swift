@@ -149,6 +149,19 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     /// The Internet checksum of `data` added onto `initial`.
     static func checksum<Bytes: Sequence>(_ data: Bytes, sum initial: UInt32 = 0) -> UInt16 where Bytes.Element == UInt8 {
+        // Arrays and slices: whole 16-bit words straight from memory into a wide sum, which
+        // the compiler vectorizes; the end-around carries are folded in once at the end.
+        if let fast = data.withContiguousStorageIfAvailable({ bytes -> UInt16 in
+            let raw = UnsafeRawBufferPointer(bytes)
+            var wide = UInt64(initial)
+            let pairs = raw.count / 2
+            for i in 0..<pairs { wide &+= UInt64(UInt16(bigEndian: raw.loadUnaligned(fromByteOffset: 2 * i, as: UInt16.self))) }
+            if raw.count & 1 == 1 { wide &+= UInt64(raw[raw.count - 1]) << 8 }
+            while wide > 0xFFFF { wide = (wide & 0xFFFF) + (wide >> 16) }
+            return ~UInt16(wide)
+        }) {
+            return fast
+        }
         var sum = initial, high: UInt8?
         for byte in data {
             if let first = high {
@@ -164,7 +177,8 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     }
 
     static func pseudoSum(_ source: UInt32, _ destination: UInt32, _ proto: UInt8, _ length: Int) -> UInt32 {
-        [source >> 16, source & 0xFFFF, destination >> 16, destination & 0xFFFF, UInt32(proto), UInt32(length)].reduce(0, +)
+        // Summed directly: no array is built for every packet.
+        (source >> 16) + (source & 0xFFFF) + (destination >> 16) + (destination & 0xFFFF) + UInt32(proto) + UInt32(length)
     }
 
     private static func isLocal(_ address: UInt32) -> Bool { address & mask == network || address == 0xFFFF_FFFF }

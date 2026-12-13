@@ -31,8 +31,8 @@ public struct WebFrameEncoder {
 
     // MARK: Pixel formats
 
-    /// Ordered dithering thresholds 0…15, four rows of four.
-    private static let bayer: [[Int]] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+    /// Ordered dithering thresholds 0…15, four rows of four, row after row.
+    private static let bayer: [Int] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
     /// `value` (0…255) reduced to 0…`top` with the dither threshold `t` deciding the rounding.
     @inline(__always)
@@ -42,58 +42,110 @@ public struct WebFrameEncoder {
 
     /// RGBX pixels in this encoder's format. `top` is the page's scroll position, so the
     /// dither pattern moves with the page rather than the window.
+    ///
+    /// One loop per depth over raw pointers: the depth is decided once per picture, not per pixel.
     public func converted(_ rgba: UnsafeBufferPointer<UInt8>, top: Int = 0) -> [UInt8] {
-        var out = [UInt8](repeating: 0, count: rowBytes * height)
-        let stride = rowBytes
-        for y in 0..<height {
-            let pattern = Self.bayer[(y + top) & 3]
-            let line = y * stride
-            for x in 0..<width {
-                let p = (y * width + x) * 4
-                let (r, g, b) = (Int(rgba[p]), Int(rgba[p + 1]), Int(rgba[p + 2]))
-                let t = pattern[x & 3]
-                switch depth {
-                case .trueColor:
-                    out.replaceSubrange(line + x * 4..<line + x * 4 + 4, with: [rgba[p], rgba[p + 1], rgba[p + 2], 0xFF])
-                case .gray:
-                    let level = Self.quantize((77 * r + 151 * g + 28 * b) >> 8, 3, t)
-                    out[line + x / 4] |= UInt8(level << (6 - 2 * (x & 3)))
-                case .color256:
-                    out[line + x] = UInt8(Self.quantize(r, 7, t) << 5 | Self.quantize(g, 7, t) << 2 | Self.quantize(b, 3, t))
-                case .thousands:
-                    let pixel = Self.quantize(r, 31, t) << 11 | Self.quantize(g, 63, t) << 5 | Self.quantize(b, 31, t)
-                    out[line + 2 * x] = UInt8(pixel >> 8)
-                    out[line + 2 * x + 1] = UInt8(pixel & 0xFF)
-                case .color:
-                    out[line + 2 * x] = UInt8(Self.quantize(r, 15, t) << 4 | Self.quantize(g, 15, t))
-                    out[line + 2 * x + 1] = UInt8(Self.quantize(b, 15, t) << 4 | 0xF)
+        let stride = rowBytes, (width, height, depth) = (self.width, self.height, self.depth)
+        let total = stride * height
+        precondition(rgba.count >= width * height * 4, "picture smaller than the encoder")
+        guard total > 0, let source = rgba.baseAddress else { return [UInt8](repeating: 0, count: total) }
+        return [UInt8](unsafeUninitializedCapacity: total) { out, made in
+            guard let base = out.baseAddress else { return }
+            base.initialize(repeating: 0, count: total)
+            Self.bayer.withUnsafeBufferPointer { bayer in
+                for y in 0..<height {
+                    let pattern = bayer.baseAddress! + ((y + top) & 3) * 4
+                    let line = base + y * stride
+                    var p = source + y * width * 4
+                    switch depth {
+                    case .trueColor:
+                        for x in 0..<width {
+                            (line + 4 * x).update(from: p, count: 3)
+                            line[4 * x + 3] = 0xFF
+                            p += 4
+                        }
+                    case .gray:
+                        for x in 0..<width {
+                            let level = Self.quantize((77 * Int(p[0]) + 151 * Int(p[1]) + 28 * Int(p[2])) >> 8, 3, pattern[x & 3])
+                            line[x >> 2] |= UInt8(level << (6 - 2 * (x & 3)))
+                            p += 4
+                        }
+                    case .color256:
+                        for x in 0..<width {
+                            let t = pattern[x & 3]
+                            line[x] = UInt8(Self.quantize(Int(p[0]), 7, t) << 5 | Self.quantize(Int(p[1]), 7, t) << 2
+                                            | Self.quantize(Int(p[2]), 3, t))
+                            p += 4
+                        }
+                    case .thousands:
+                        for x in 0..<width {
+                            let t = pattern[x & 3]
+                            let pixel = Self.quantize(Int(p[0]), 31, t) << 11 | Self.quantize(Int(p[1]), 63, t) << 5
+                                | Self.quantize(Int(p[2]), 31, t)
+                            line[2 * x] = UInt8(pixel >> 8)
+                            line[2 * x + 1] = UInt8(pixel & 0xFF)
+                            p += 4
+                        }
+                    case .color:
+                        for x in 0..<width {
+                            let t = pattern[x & 3]
+                            line[2 * x] = UInt8(Self.quantize(Int(p[0]), 15, t) << 4 | Self.quantize(Int(p[1]), 15, t))
+                            line[2 * x + 1] = UInt8(Self.quantize(Int(p[2]), 15, t) << 4 | 0xF)
+                            p += 4
+                        }
+                    }
                 }
             }
+            made = total
         }
-        return out
     }
 
     /// Pushes each colour channel toward the darker or lighter extreme of its 3×3
     /// neighbourhood, taking away `100 − smoothing` percent of anti-aliasing.
+    ///
+    /// The neighbourhood's extremes are found in two passes, across each row and then down
+    /// three rows, which gives the same minimum and maximum as looking at all nine pixels.
     public static func sharpened(_ rgba: [UInt8], width: Int, height: Int, smoothing: Int) -> [UInt8] {
         let pull = 100 - smoothing
+        let count = width * height * 4
+        guard width > 0, height > 0 else { return rgba }
+        precondition(rgba.count >= count, "picture smaller than its size")
         var out = rgba
-        for y in 0..<height {
-            let ys = max(0, y - 1)...min(height - 1, y + 1)
-            for x in 0..<width {
-                let xs = max(0, x - 1)...min(width - 1, x + 1)
-                for channel in 0..<3 {
-                    var low = 255, high = 0
-                    for ny in ys {
-                        for nx in xs {
-                            let v = Int(rgba[(ny * width + nx) * 4 + channel])
-                            low = min(low, v)
-                            high = max(high, v)
+        // Per pixel and channel, the least and greatest of it and its row neighbours.
+        var across = (low: [UInt8](repeating: 0, count: count), high: [UInt8](repeating: 0, count: count))
+        rgba.withUnsafeBufferPointer { source in
+            across.low.withUnsafeMutableBufferPointer { low in
+                across.high.withUnsafeMutableBufferPointer { high in
+                    for y in 0..<height {
+                        let row = y * width * 4
+                        for x in 0..<width {
+                            let left = row + max(0, x - 1) * 4, right = row + min(width - 1, x + 1) * 4, at = row + x * 4
+                            for c in 0..<3 {
+                                let (a, b, m) = (source[left + c], source[right + c], source[at + c])
+                                low[at + c] = min(a, b, m)
+                                high[at + c] = max(a, b, m)
+                            }
                         }
                     }
-                    let at = (y * width + x) * 4 + channel, value = Int(rgba[at])
-                    let target = value - low < high - value ? low : high
-                    out[at] = UInt8(value + (target - value) * pull / 100)
+                }
+            }
+        }
+        out.withUnsafeMutableBufferPointer { out in
+            rgba.withUnsafeBufferPointer { source in
+                across.low.withUnsafeBufferPointer { low in
+                    across.high.withUnsafeBufferPointer { high in
+                        let rowBytes = width * 4
+                        for y in 0..<height {
+                            let above = max(0, y - 1) * rowBytes, row = y * rowBytes, below = min(height - 1, y + 1) * rowBytes
+                            for i in 0..<rowBytes where i & 3 != 3 {
+                                let lowest = Int(min(low[above + i], low[row + i], low[below + i]))
+                                let highest = Int(max(high[above + i], high[row + i], high[below + i]))
+                                let value = Int(source[row + i])
+                                let target = value - lowest < highest - value ? lowest : highest
+                                out[row + i] = UInt8(value + (target - value) * pull / 100)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -104,31 +156,45 @@ public struct WebFrameEncoder {
 
     /// PackBits-like coding of `unit`-byte units: a count below 128 introduces count + 1
     /// literal units, a count of 128 or more one unit repeated count − 126 times.
+    ///
+    /// Units are compared straight in memory; no slice is made per comparison.
     public static func runLength(_ data: ArraySlice<UInt8>, unit: Int) -> [UInt8] {
         let units = data.count / unit
-        let base = data.startIndex
-        func at(_ i: Int) -> ArraySlice<UInt8> { data[base + i * unit..<base + (i + 1) * unit] }
-        func equal(_ i: Int, _ j: Int) -> Bool { at(i).elementsEqual(at(j)) }
-        func repeatsThrice(from i: Int) -> Bool { i + 2 < units && equal(i, i + 1) && equal(i, i + 2) }
-
-        var out: [UInt8] = []
-        var i = 0
-        while i < units {
-            var run = 1
-            while i + run < units, run < 129, equal(i, i + run) { run += 1 }
-            if run >= 2 {
-                out.append(UInt8(run + 126))
-                out += at(i)
-                i += run
-                continue
+        guard units > 0 else { return [] }
+        return data.withUnsafeBufferPointer { buffer in
+            let bytes = buffer.baseAddress!
+            let raw = UnsafeRawPointer(bytes)
+            @inline(__always) func equal(_ i: Int, _ j: Int) -> Bool {
+                let (a, b) = (i * unit, j * unit)
+                switch unit {     // the encoder's units: one load each for 1, 2 and 4 bytes
+                case 1: return bytes[a] == bytes[b]
+                case 2: return raw.loadUnaligned(fromByteOffset: a, as: UInt16.self) == raw.loadUnaligned(fromByteOffset: b, as: UInt16.self)
+                case 4: return raw.loadUnaligned(fromByteOffset: a, as: UInt32.self) == raw.loadUnaligned(fromByteOffset: b, as: UInt32.self)
+                default: return memcmp(raw + a, raw + b, unit) == 0
+                }
             }
-            var literal = 1
-            while i + literal < units, literal < 128, !repeatsThrice(from: i + literal) { literal += 1 }
-            out.append(UInt8(literal - 1))
-            out += data[base + i * unit..<base + (i + literal) * unit]
-            i += literal
+            @inline(__always) func repeatsThrice(from i: Int) -> Bool { i + 2 < units && equal(i, i + 1) && equal(i, i + 2) }
+
+            var out: [UInt8] = []
+            out.reserveCapacity(units * unit + units / 64 + 2)
+            var i = 0
+            while i < units {
+                var run = 1
+                while i + run < units, run < 129, equal(i, i + run) { run += 1 }
+                if run >= 2 {
+                    out.append(UInt8(run + 126))
+                    out.append(contentsOf: UnsafeBufferPointer(start: bytes + i * unit, count: unit))
+                    i += run
+                    continue
+                }
+                var literal = 1
+                while i + literal < units, literal < 128, !repeatsThrice(from: i + literal) { literal += 1 }
+                out.append(UInt8(literal - 1))
+                out.append(contentsOf: UnsafeBufferPointer(start: bytes + i * unit, count: literal * unit))
+                i += literal
+            }
+            return out
         }
-        return out
     }
 
     // MARK: Updates

@@ -26,11 +26,12 @@ never verified.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `UserModeNetwork` and test target `UserModeNetworkTests` of `Packages/MacXTServices/Package.swift` (tools 6.0, macOS 14+). Depends on `MB8795Ethernet` (package `MacXTChips`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/UserModeNetwork/UserNetwork.swift` | 496 | `GuestService` protocol; `UserNetwork`: frame queues, Ethernet/ARP/IP/ICMP/UDP handling, BOOTP/DHCP, RIP, NTP, local DNS, UDP forwarding, timer. |
+| `Sources/UserModeNetwork/UserNetwork.swift` | 510 | `GuestService` protocol; `UserNetwork`: frame queues, Ethernet/ARP/IP/ICMP/UDP handling, BOOTP/DHCP, RIP, NTP, local DNS, UDP forwarding, timer. |
 | `Sources/UserModeNetwork/UserTCP.swift` | 456 | Internal `UserTCP`: TCP flow table and the guest-facing TCP state machine; host-socket and in-process service peers; NetInfo over TCP. |
 | `Sources/UserModeNetwork/NetInfo.swift` | 250 | Internal `NetInfoServer`: fixed read-only NetInfo "network" domain over Sun RPC (port mapper, bootparams WHOAMI, NetInfo binder, NetInfo reads), UDP and TCP record marking. |
 | `Tests/UserModeNetworkTests/NetworkTests.swift` | 24 | ARP through the public frame interface. |
 | `Tests/UserModeNetworkTests/NetInfoTests.swift` | 159 | RPC/NetInfo exchanges byte for byte. |
+| `Tests/UserModeNetworkTests/ChecksumTests.swift` | 41 | Internet checksum against an RFC 1071 reference; opt-in benchmark. |
 
 From MB8795Ethernet: `public protocol NetworkAttachment: AnyObject, Sendable` with
 `transmit(_ frame: [UInt8])` (guest → network) and `receive() -> [UInt8]?` (next frame for
@@ -81,6 +82,9 @@ Lock-protected: inbound frame queue, sent/received counts.
 - Internet checksum: sum big-endian 16-bit words (odd trailing byte as high byte) onto an
   initial sum, fold carries, one's complement.
 - Pseudo-header sum: source hi + lo + destination hi + lo + protocol + length.
+- Performance: for arrays and slices the checksum reads whole 16-bit words from memory into a
+  64-bit sum and folds the carries once at the end (same result: one's-complement addition is
+  order-free); the pseudo-header sum adds its six terms directly, building no array.
 
 ### 3.2 Emitting
 - Frame: destination MAC (given, else guest MAC) + gateway MAC + 2-byte type + payload, zero
@@ -378,6 +382,8 @@ $80000000) + reply) and consume it. Consumed bytes are removed; a partial record
 | `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS checksum "45", independent of names. |
 | `netInfoDomainRelationshipsAndConfiguration` | Nine directories, child lists, parent links, values for a custom configuration. |
 | `netInfoAnswersCallsOverAConnection` | Record marking with a partial second call; a non-final record discards the input. |
+| `internetChecksumMatchesTheReference` | Lengths 0–65,535 (odd and even), initial sums 0, $1234, $3FFFC, arrays and slices at an odd start: equal to an RFC 1071 reference; the RFC's example gives $220D. |
+| `internetChecksumBenchmark` | Opt-in (`MACXT_NET_BENCHMARK=1`, release with `-Xswiftc -enable-testing`): 100,000 changing 1,500-byte packets. Reference: 4.68 s → 4.7 ms, same total. |
 | `netInfoBatchedRecordsPreserveRepliesAndPartialInput` | 256 batched calls at every split point; bad marks discard the rest; zero-length and garbage records produce no reply. |
 
 ## Part 7 — Not modelled
