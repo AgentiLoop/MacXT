@@ -89,8 +89,8 @@ public struct SCSITarget {
         self.init(medium: medium, removable: false, media: Media(data: Data(image)))
     }
 
-    public init(writableDisk url: URL) throws {
-        guard let disk = try? Media(url: url, writable: true), disk.isWritable else {
+    public init(writableDisk url: URL, backend: Media.Backend = .standard) throws {
+        guard let disk = try? Media(url: url, writable: true, backend: backend), disk.isWritable else {
             throw ImageError.cannotOpen(url.path)
         }
         try Self.checkWhole(disk.byteCount, 512)
