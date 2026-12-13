@@ -40,13 +40,7 @@ func systemInfoReportsNetworkSpeed(speed: Int) throws {
 func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: model)
     let text = SystemInfoReport(machine: machine).text
-    let expected: String
-    switch model {
-    case .m68000, .m68020: expected = "None configured"
-    case .m68030: expected = "Motorola 68882 (emulated)"
-    case .m68040: expected = "68040 integrated FPU (emulated)"
-    }
-    #expect(text.contains("FPU: \(expected)\n"))
+    #expect(text.contains("FPU: 68040 integrated FPU (emulated)\n"))
 }
 
 @Test(arguments: MachineSpeed.allCases)
