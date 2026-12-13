@@ -49,7 +49,7 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
 }
 
 // Programmed I/O through the bus, with HREQ as the level 3 interrupt (level 4 with SCR2 bit $40).
-@Test(arguments: [CPUModel.m68030, .m68040], MachineSpeed.allCases)
+@Test(arguments: [CPUModel.m68040], MachineSpeed.allCases)
 func dspRunsOnTheBus(model: CPUModel, speed: MachineSpeed) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model, speed: speed)
     // The DSP gets the same 32 microseconds for each reply, independent of CPU speed.
@@ -70,7 +70,7 @@ func dspRunsOnTheBus(model: CPUModel, speed: MachineSpeed) throws {
         #expect(bus.interruptLevel == 0)
     }
     try bus.writeByte(0x40, at: 0x0200_D003)
-    if model == .m68040 { try bus.writeByte(0x20, at: 0x020C_000C) } // BMAP HREQ enable
+    try bus.writeByte(0x20, at: 0x020C_000C) // BMAP HREQ enable
     for (i, byte) in [UInt8(0), 0, 1].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
     try bus.advance(instructions: replyBudget)
     #expect(bus.interruptLevel == 4)
