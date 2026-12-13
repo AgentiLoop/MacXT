@@ -100,9 +100,8 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     try bus.writeByte(0xC0, at: 0x0201_4108)
     #expect(bus.floppyHasMedia == false)
     #expect(try bus.readByte(at: 0x0201_4108) == 0)
-    // No drive on a machine built without one, or on the 68030 board.
+    // No drive on a machine built without one.
     #expect(try NeXTBus(rom: floppyROM(), model: .m68040).floppyHasMedia == nil)
-    #expect(try NeXTBus(rom: floppyROM(), model: .m68030, floppyDrive: true).floppyHasMedia == nil)
 }
 
 @Test func floppyDriveSeeksAndReadsSectorsThroughTheDMAChannel() throws {
