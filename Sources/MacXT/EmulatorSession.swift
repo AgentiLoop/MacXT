@@ -103,6 +103,7 @@ final class EmulatorSession: ObservableObject {
     }
 
     @Published var hardDiskURL: URL? { didSet { remember() } }
+    @Published var solidStateDisk = false { didSet { remember() } }
     @Published private(set) var cdURL: URL? { didSet { remember() } }
     @Published var cdDrive = true { didSet { remember() } }
     @Published private(set) var floppyURL: URL? { didSet { remember() } }
@@ -235,6 +236,7 @@ final class EmulatorSession: ObservableObject {
         let rom = options.file("--rom")
         if let rom { romURL = rom }
         if let disk = options.file("--hd") { hardDiskURL = disk }
+        solidStateDisk = options.has("--ssd")
         if let disc = options.file("--cd") { cdURL = disc }
         if let disk = options.file("--floppy") { floppyURL = disk }
         cdDrive = !options.has("--no-cd-drive")
@@ -267,7 +269,8 @@ final class EmulatorSession: ObservableObject {
                          atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
                          superCharger: superCharger == .normal ? nil : superCharger.rawValue,
-                         i860XP: i860Model == .xp ? true : nil)
+                         i860XP: i860Model == .xp ? true : nil,
+                         solidStateDisk: solidStateDisk ? true : nil)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -278,6 +281,7 @@ final class EmulatorSession: ObservableObject {
             dimensionURL = file(newValue.dimension)
             screenSizeChoice = ScreenSize.all.contains(newValue.screen) ? newValue.screen : .standard
             hardDiskURL = file(newValue.hardDisk)
+            solidStateDisk = newValue.solidStateDisk == true
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
             floppyLocked = newValue.floppyLocked && floppyURL != nil
@@ -462,7 +466,9 @@ final class EmulatorSession: ObservableObject {
     /// The machine the setup describes, with its disks in and its network attached.
     private func build(rom: URL) throws -> NeXTMachine {
         var targets: [Int: SCSITarget] = [:]
-        if let hardDiskURL { targets[0] = try SCSITarget(writableDisk: hardDiskURL) }
+        if let hardDiskURL {
+            targets[0] = try SCSITarget(writableDisk: hardDiskURL, backend: solidStateDisk ? .solidState : .standard)
+        }
         if cdDrive || cdURL != nil {
             let disc = try cdURL.map { try SessionDiskActions.media(at: $0, for: .cdROM) }
             targets[targets.count] = try SCSITarget(cdROMDrive: disc)
