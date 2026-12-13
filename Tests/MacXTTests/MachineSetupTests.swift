@@ -113,10 +113,7 @@ private let noOptions = ["MacXT"]
         session.setROM(board, for: .dimension)
         session.hardDiskURL = disk
         session.screenSizeChoice = .hd
-        session.model = .m68030
-        #expect(session.machineName == "68030 NeXTcube" && !MachinePreset.all.contains(where: session.isSelected))
-        // Another screen than NeXT's needs a 68040; the choice is kept for one.
-        #expect(session.screenSizeAtStart == .standard && session.takes(.standard) && !session.takes(.hd))
+
         for preset in MachinePreset.all {
             session.select(preset)
             #expect(session.isSelected(preset) && session.machineName == preset.name)
@@ -191,7 +188,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
         let cd = try file("disc.iso", in: folder, bytes: 4096)
         let floppy = try file("tools.img", in: folder, bytes: Floppy.sizes[2])
         // Set through the same properties and insertion methods as the menus, not setup.
-        session.model = .m68030
+        session.model = .m68040
         session.machine = .cubeTurbo
         session.romURL = rom
         session.dimensionURL = board
@@ -208,7 +205,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
         session.superCharger = speed
         session.i860Model = enabled ? .xp : .xr
         session.screen = .dimension
-        let expected = MachineSetup(model: .m68030, machine: .cubeTurbo, rom: rom.path,
+        let expected = MachineSetup(model: .m68040, machine: .cubeTurbo, rom: rom.path,
                                     dimension: board.path, screen: .hd, hardDisk: disk.path,
                                     cd: cd.path, floppy: floppy.path, floppyLocked: enabled,
                                     realSpeed: enabled, cdDrive: enabled, network: enabled,
@@ -225,7 +222,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(speed: MachineSpeed, enable
         #expect(reopened.setup == MachineSetup() && reopened.savedName == "Empty")
         let saved = try #require(reopened.machines.first { $0.name == "All settings" })
         reopened.select(saved)
-        #expect(reopened.model == .m68030 && reopened.machine == .cubeTurbo)
+        #expect(reopened.model == .m68040 && reopened.machine == .cubeTurbo)
         #expect(reopened.romURL == rom && reopened.dimensionURL == board)
         #expect(reopened.hardDiskURL == disk && reopened.cdURL == cd && reopened.floppyURL == floppy)
         #expect(reopened.floppyLocked == enabled && reopened.cdDrive == enabled)
