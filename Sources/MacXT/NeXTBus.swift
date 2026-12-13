@@ -123,6 +123,7 @@ struct NeXTBus: M68KBus {
     let speed: MachineSpeed
     let screen: ScreenSize
     var ram: [UInt8]
+    var pvBlock: PVBlockDevice?
     var video: [UInt8]
 
     /// The board in slot 2, if the machine has one.
@@ -273,6 +274,7 @@ struct NeXTBus: M68KBus {
             return
         }
         board.reset()
+        pvBlock?.reset()
         chip = InterfaceChip()
     }
 
@@ -422,6 +424,11 @@ struct NeXTBus: M68KBus {
             guard let answer else { throw NeXTBusError(address: address, write: false) }
             return answer
         }
+        let pvOffset = address &- PVBlockDevice.base
+        if pvOffset < PVBlockDevice.registerBytes, let pvBlock {
+            try enterDeviceSpace()
+            return UInt8(truncatingIfNeeded: pvBlock.readRegister(pvOffset & ~3) >> ((3 - (pvOffset & 3)) * 8))
+        }
         return try deviceByte(at: address)
     }
 
@@ -570,6 +577,13 @@ struct NeXTBus: M68KBus {
             wakeSlotBoard()
             guard dimension?.board.writeLong(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
             memoryWrites &+= 1
+            return
+        }
+        let pvOffset = address &- PVBlockDevice.base
+        if pvOffset < PVBlockDevice.registerBytes, pvOffset % 4 == 0, let pvBlock {
+            try enterDeviceSpace()
+            pvBlock.writeRegister(value, at: pvOffset, ram: &ram, ramBase: Self.ramBase)
+            if pvOffset == 36, value == 1, pvBlock.completed > 0 { memoryWrites &+= 1 }
             return
         }
         if try setDeviceLong(value, at: BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)) { return }
