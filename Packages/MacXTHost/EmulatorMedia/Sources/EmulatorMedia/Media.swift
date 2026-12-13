@@ -92,6 +92,16 @@ private final class Descriptor {
     init(path: String, wantWrite: Bool) throws {
         let rw = wantWrite ? open(path, O_RDWR) : -1
         if rw >= 0 {
+            var opened = stat()
+            if fstat(rw, &opened) == 0, opened.st_mode & S_IFMT == S_IFREG {
+                var current = stat()
+                guard flock(rw, LOCK_EX | LOCK_NB) == 0,
+                      stat(path, &current) == 0,
+                      current.st_dev == opened.st_dev, current.st_ino == opened.st_ino else {
+                    close(rw)
+                    throw Media.MediaError.cannotOpen(path, "Disk is in use or changed while opening; try again after first aid finishes")
+                }
+            }
             fd = rw
             writable = true
             return
