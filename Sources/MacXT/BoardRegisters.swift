@@ -337,7 +337,7 @@ extension BoardRegisters {
     }
 
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
-        let link = ethernet.link(twistedPair: twistedPairSelected, thinWireOnly: false)
+        let link = ethernet.link(twistedPair: twistedPairSelected)
         return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 }
