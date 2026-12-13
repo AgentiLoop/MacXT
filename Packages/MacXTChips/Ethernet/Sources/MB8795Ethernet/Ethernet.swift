@@ -40,7 +40,7 @@ public struct Ethernet {
         public let write: Bool
     }
 
-    public enum Link { case disconnected, loopback, thinWire, twistedPair }
+    public enum Link { case disconnected, loopback, twistedPair }
 
     public static let speeds = [10, 100, 1000, 2500]
     public static let receiveInterrupt: UInt32 = 0x0000_0200
@@ -247,8 +247,8 @@ public struct Ethernet {
             if turbo || end {
                 let frame = outgoing
                 outgoing.removeAll()
-                if link == .thinWire || link == .twistedPair { network?.transmit(frame) }
-                if link == .thinWire || link == .loopback { enqueue(frame) }
+                if link == .twistedPair { network?.transmit(frame) }
+                if link == .loopback { enqueue(frame) }
             }
         }
         if turbo { txStatus |= Self.txReady }
@@ -267,7 +267,7 @@ public struct Ethernet {
         if held { return nil }
         var moved = false
 
-        if incoming == nil && (link == .thinWire || link == .twistedPair) {
+        if incoming == nil && link == .twistedPair {
             let since = holdStart ?? now
             if megabitsPerSecond > 10 && !dma.ethernetReceiveArmed && now &- since < UInt64(Self.idlePoll) {
                 holdStart = since
