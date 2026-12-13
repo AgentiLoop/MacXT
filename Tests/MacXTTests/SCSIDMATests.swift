@@ -120,11 +120,12 @@ func scsiDMAReadAndInterrupts(model: CPUModel, speed: MachineSpeed) throws {
     var host = try DMAHost(target: dmaTarget(), model: model, speed: speed)
     try host.select([8, 0, 0, 0, 1, 0])
     try host.configure(count: 512, limit: 512)
-    // One 16-byte burst every four device clocks, whatever the Super Charger does to
-    // the processor: 32 bursts carry the block, and each takes `speed` ticks.
-    try host.ticks(32 * speed.rawValue - 1)
+    // One burst every instruction, of 16 bytes at 1× and 1024 or 2048 under the Super
+    // Charger: 32 bursts carry the block, or a single one.
+    let burst = min(512, speed.scsiBurstBytes)
+    try host.ticks(512 / burst - 1)
     #expect(try host.read(4) & 0x80 == 0)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 512 - 16)
+    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + UInt32(512 - burst))
     try host.ticks(1)
     #expect(try host.bytes(512) == Data((0..<512).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
     #expect(try host.read(4) == 0x93)

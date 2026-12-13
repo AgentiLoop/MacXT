@@ -9,6 +9,10 @@ enum MachineSpeed: Int, CaseIterable {
     case normal = 1, double = 2, quadruple = 4
 
     var deviceClocksPerInstruction: Int { 4 / rawValue }
+
+    /// Bytes the SCSI DMA moves per service: the real 16-byte burst at 1×; a pretend
+    /// 1024- or 2048-byte buffer under the Super Charger.
+    var scsiBurstBytes: Int { self == .normal ? 16 : 512 * rawValue }
 }
 
 /// The four NeXT boards MacXT builds, named as the menus show them.

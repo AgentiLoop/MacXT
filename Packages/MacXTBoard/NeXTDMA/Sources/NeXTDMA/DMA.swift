@@ -102,6 +102,9 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
 
     var channels = [Channel](repeating: Channel(), count: 12)
     var scsi = SCSIBurst()
+    /// 16-byte SCSI bursts per service: 1 on real hardware; 64 or 128 (a pretend 1024- or 2048-byte
+    /// buffer) under the Super Charger.
+    public var scsiBurstsPerService = 1
     private var soundOutSent = false
     private var sccToMemory = false
     private var optical = OpticalFIFO()

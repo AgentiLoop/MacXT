@@ -174,10 +174,9 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel, speed: MachineSpeed) throws
         #expect(try host.read(4) == 0x80) // interrupt, DATA OUT phase
         #expect(try host.read(5) == 0x18)
         try host.transfer(count: 1024, limit: 1024, csr: 0x0001_0000, control: 0x30)
-        // A burst every four device clocks: 64 of them carry the kilobyte, and each
-        // takes `speed` ticks, since the Super Charger speeds the processor and not
-        // the controller.
-        try host.ticks(64 * speed.rawValue - 1)
+        // A burst every instruction, of 16 bytes at 1× and 1024 or 2048 under the Super
+        // Charger: 64 of them carry the kilobyte, or a single one.
+        try host.ticks(1024 / min(1024, speed.scsiBurstBytes) - 1)
         #expect(try host.read(4) & 0x80 == 0)
         try host.ticks(1)
         #expect(try host.read(4) == 0x93) // interrupt, count zero, STATUS phase
@@ -196,7 +195,7 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel, speed: MachineSpeed) throws
         #expect(try host.read(4) == 0x91 && host.read(5) == 0x18) // DATA IN; count-zero flag still latched
         for index in UInt32(0)..<1024 { try host.bus.writeByte(0, at: host.buffer + index) }
         try host.transfer(count: 1024, limit: 1024, csr: 0x0005_0000, control: 0x38)
-        try host.ticks(65 * speed.rawValue)
+        try host.ticks(65)
         #expect(try host.bytes(1024) == data)
         #expect(try host.read(5) == 0x10)
         try host.complete()
@@ -206,7 +205,7 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel, speed: MachineSpeed) throws
         try host.select(0, [0x08, 0, 0, 0, 1, 0])
         #expect(try host.read(5) == 0x18)
         try host.transfer(count: 512, limit: 512, csr: 0x0005_0000, control: 0x38)
-        try host.ticks(33 * speed.rawValue)
+        try host.ticks(33)
         #expect(try host.bytes(512) == pattern(512, seed: 99))
         #expect(try host.read(5) == 0x10)
         try host.complete()

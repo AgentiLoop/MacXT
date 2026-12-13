@@ -42,7 +42,7 @@ struct SystemInfoReport: Sendable {
             sheet.add("NeXTdimension screen", Self.size(board.screen))
             sheet.add("NeXTdimension colors", "16,777,216 colors (24-bit)")
         }
-        sheet.add("Disk speed", "SCSI DMA at its own rate, unchanged by Super Charger")
+        sheet.add("Disk speed", "SCSI DMA \(bus.speed.scsiBurstBytes)-byte burst every instruction")
         text = sheet.text
     }
 

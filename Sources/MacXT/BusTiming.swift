@@ -23,8 +23,9 @@ struct BusTiming {
         var optical = 0
     }
 
-    /// A SCSI burst costs this many device clocks, one per instruction at 1×.
-    private static let clocksPerBurst = 4
+    /// A SCSI burst costs one instruction's worth of device clocks, so SCSI bursts every
+    /// instruction and its throughput scales with Super Charger.
+    private var clocksPerBurst: Int { step }
     /// Ethernet's pace when the chip names none, in microseconds.
     private static let ethernetIdlePace = 500
 
@@ -55,8 +56,8 @@ struct BusTiming {
     private mutating func serveSCSI(board: inout BoardRegisters, ram: inout [UInt8]) throws {
         guard !board.scsiQuiet else { return }
         scsiCredit += step
-        guard scsiCredit >= Self.clocksPerBurst else { return }
-        scsiCredit -= Self.clocksPerBurst
+        guard scsiCredit >= clocksPerBurst else { return }
+        scsiCredit -= clocksPerBurst
         try board.scsiIO(ram: &ram)
         if board.scsiQuiet { scsiCredit = 0 }
     }
@@ -88,15 +89,14 @@ struct BusTiming {
     // MARK: Quiet stretches
 
     /// Instructions that can pass before any device needs more than its microsecond count
-    /// moved on. A busy SCSI path allows only those before its next burst: none at 1×,
-    /// where it bursts every instruction, three at 4×.
+    /// moved on. A busy SCSI path allows none: it bursts every instruction at every speed.
     /// It is told the three things of the board it goes by, not handed the board: a board
     /// passed by value is copied whole, and this is asked before every batch.
     func quietInstructions(_ outlook: BoardRegisters.Outlook) -> Int {
         var until = min(due.ethernet, due.microsecond + clocks(microseconds: outlook.quietMicroseconds - 1))
         if outlook.opticalECCPending { until = min(until, due.optical) }
         var ticks = (until - now + step - 1) / step
-        if !outlook.scsiQuiet { ticks = min(ticks, (Self.clocksPerBurst - scsiCredit + step - 1) / step) }
+        if !outlook.scsiQuiet { ticks = min(ticks, (clocksPerBurst - scsiCredit + step - 1) / step) }
         return max(1, ticks) - 1
     }
 

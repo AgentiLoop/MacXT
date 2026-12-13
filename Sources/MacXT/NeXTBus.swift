@@ -27,10 +27,6 @@ struct NeXTBus: M68KBus {
     static let clocksPerInstruction = 4
     static let clocksPerMicrosecond = 25
 
-    /// Thrown by a device access made while the CPU is ahead of device time; the machine
-    /// then runs that instruction again, alone.
-    struct DeviceTimeStale: Error {}
-
     // MARK: - Pieces of the map
 
     /// A run of addresses backed by a byte array.
@@ -139,6 +135,10 @@ struct NeXTBus: M68KBus {
     var needsAttention = false
     /// False while the CPU runs a batch ahead of device time.
     var deviceTimeExact = true
+    /// Instructions of the running batch that are done, and how many of them device time
+    /// has already been moved over (by a device access inside the batch).
+    private var batchDone = 0
+    private var batchCaughtUp = 0
 
     private(set) var memoryWrites = 0
     /// Writes that changed video memory.
@@ -214,6 +214,7 @@ struct NeXTBus: M68KBus {
         timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
         board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
                                scsiTargets: targets, floppyDrive: floppyDrive)
+        board.dma.scsiBurstsPerService = speed.scsiBurstBytes / 16
     }
 
     // MARK: - Time
@@ -243,10 +244,14 @@ struct NeXTBus: M68KBus {
     }
 
     /// Brings device time up to a batch the CPU has run. A RESET in the batch was its last
-    /// instruction: the devices are reset before that instruction's own time passes.
+    /// instruction: the devices are reset before that instruction's own time passes. Time a
+    /// device access already brought forward inside the batch is not passed twice.
     mutating func catchUp(instructions count: Int) throws {
-        guard resetOwed else { return try advance(instructions: count) }
-        try advance(instructions: count - 1)
+        let owed = count - batchCaughtUp
+        batchDone = 0
+        batchCaughtUp = 0
+        guard resetOwed else { return try advance(instructions: owed) }
+        try advance(instructions: owed - 1)
         resetOwed = false
         resetDevices()
         try advance(instructions: 1)
@@ -262,10 +267,21 @@ struct NeXTBus: M68KBus {
         chip = InterfaceChip()
     }
 
-    /// Any access to something other than ROM, RAM and video memory begins here.
+    /// The CPU, before each instruction of a batch: how many of the batch's are done.
+    @inline(__always) mutating func runProgress(_ executed: Int) { batchDone = executed }
+
+    /// Any access to something other than ROM, RAM and video memory begins here. Inside a
+    /// batch, device time is first brought up to the instruction making the access, which
+    /// is then the batch's last: the access sees exactly what it would one step at a time.
     @inline(__always) private mutating func enterDeviceSpace() throws {
-        guard deviceTimeExact else { throw DeviceTimeStale() }
+        if !deviceTimeExact { try bringDeviceTimeForward() }
         needsAttention = true
+    }
+
+    @inline(never) private mutating func bringDeviceTimeForward() throws {
+        try advance(instructions: batchDone - batchCaughtUp)
+        batchCaughtUp = batchDone
+        deviceTimeExact = true
     }
 
     // MARK: - Interrupts
@@ -440,9 +456,9 @@ struct NeXTBus: M68KBus {
             return answer
         }
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
-        if let register = board.readDMALong(at: device) {
+        if board.readDMALong(at: device) != nil {
             try enterDeviceSpace()
-            return register
+            if let register = board.readDMALong(at: device) { return register }
         }
         let high = try readWord(at: address)
         return UInt32(high) << 16 | UInt32(try readWord(at: address &+ 2))

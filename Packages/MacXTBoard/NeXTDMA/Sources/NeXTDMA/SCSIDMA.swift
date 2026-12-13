@@ -128,8 +128,23 @@ extension DMAController {
 
     // MARK: ESP
 
+    /// One service moves up to `scsiBurstsPerService` 16-byte bursts (the Super Charger's
+    /// pretend 1024- or 2048-byte buffer), stopping early at a short burst or the channel's limit,
+    /// so residues and limit interrupts are the same as with one 16-byte burst.
     public mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws -> Bool {
         guard try receiving() else { return false }
+        var filled = false
+        for _ in 0..<scsiBurstsPerService {
+            let one = receiveBurst(nextByte: nextByte, ram: &ram, interrupts: &interrupts)
+            filled = filled || one
+            let atLimit = scsiChannel.next == scsiChannel.limit
+            reachLimit(Port.scsi, &interrupts)
+            guard one, !atLimit, scsi.isEmpty, try receiving() else { break }
+        }
+        return filled
+    }
+
+    private mutating func receiveBurst(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) -> Bool {
         var filled = false
         if !scsi.ready {
             while scsi.fill < 16, let byte = nextByte() { scsi.append(byte) }
@@ -142,13 +157,24 @@ extension DMAController {
             storeWords(ram: &ram, interrupts: &interrupts)
             scsi.settleIfEmpty()
         }
-        reachLimit(Port.scsi, &interrupts)
         return filled
     }
 
     public mutating func scsiSend(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
         guard scsiChannel.enabled else { return false }
         try checkSCSIAlignment()
+        var filled = false
+        for _ in 0..<scsiBurstsPerService {
+            let one = sendBurst(accept: accept, ram: ram)
+            filled = filled || one
+            let atLimit = scsiChannel.next == scsiChannel.limit
+            reachLimit(Port.scsi, &interrupts)
+            guard one, !atLimit, scsi.isEmpty, scsiChannel.enabled else { break }
+        }
+        return filled
+    }
+
+    private mutating func sendBurst(accept: (UInt8) -> Bool, ram: [UInt8]) -> Bool {
         var filled = false
         if !scsi.ready {
             while scsiChannel.next < scsiChannel.limit, scsi.fill < 16, loadWord(ram: ram) {}
@@ -161,7 +187,6 @@ extension DMAController {
             offer(accept)
             scsi.settleIfEmpty()
         }
-        reachLimit(Port.scsi, &interrupts)
         return filled
     }
 
