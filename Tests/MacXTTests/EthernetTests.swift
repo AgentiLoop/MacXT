@@ -29,7 +29,7 @@ private func ethernetROM() -> Data {
 }
 
 @Test func ethernetTransmitInterruptFollowsMask() throws {
-    var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
+    var bus = try NeXTBus(rom: ethernetROM(), model: .m68040)
     try bus.writeLong(0x0000_0400, at: 0x0200_7800)
     try bus.writeByte(0xFF, at: 0x0200_6001)
     #expect(try bus.readByte(at: 0x0200_6001) == 0xAF)
@@ -43,7 +43,7 @@ private func ethernetROM() -> Data {
 
 // The transmit and receive DMA paths with loopback.
 @Test func ethernetLoopbackMovesAFrameByDMA() throws {
-    var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
+    var bus = try NeXTBus(rom: ethernetROM(), model: .m68040)
     let frame: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + (0..<54).map { UInt8($0) }
     for (index, byte) in frame.enumerated() { try bus.writeByte(byte, at: 0x0400_1000 + UInt32(index)) }
     try bus.writeByte(0x02, at: 0x0200_6005)                 // receive broadcast/multicast
@@ -67,7 +67,7 @@ private func ethernetROM() -> Data {
 }
 
 @Test func ethernetTransmitWithoutLoopbackCollides() throws {
-    var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
+    var bus = try NeXTBus(rom: ethernetROM(), model: .m68040)
     try bus.writeByte(0x02, at: 0x0200_6004)                 // disable loopback
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
     try bus.writeLong(0x8400_1040, at: 0x0200_4114)
