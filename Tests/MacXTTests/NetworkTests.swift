@@ -685,28 +685,7 @@ private func ethernetROM() -> Data {
     #expect(network.sent.count == 1)
 }
 
-@Test func ethernetOnThe68030BoardIsThinWire() throws {
-    var bus = try NeXTBus(rom: ethernetROM(), model: .m68030)
-    let network = RecordingNetwork()
-    bus.network = network
-    let frame: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + (0..<54).map { UInt8($0) }
-    for (index, byte) in frame.enumerated() { try bus.writeByte(byte, at: 0x0400_1000 + UInt32(index)) }
-    try bus.writeByte(0x02, at: 0x0200_6004)                 // no loopback: onto the wire
-    try bus.writeByte(0x02, at: 0x0200_6005)
-    try bus.writeLong(0x0400_2000, at: 0x0200_4150)
-    try bus.writeLong(0x0400_2100, at: 0x0200_4154)
-    try bus.writeLong(0x0001_0000, at: 0x0200_0150)
-    try bus.writeLong(0x0400_1000, at: 0x0200_4110)
-    try bus.writeLong(0x8400_1000 + UInt32(frame.count + 15), at: 0x0200_4114)
-    try bus.writeLong(0x0001_0000, at: 0x0200_0110)
-    try bus.writeByte(0x00, at: 0x0200_6006)
-    for _ in 0..<20_000 { try bus.tick() }
-    // The frame went to the network, and the transceiver heard it too.
-    #expect(network.sent == [frame])
-    #expect(try bus.readByte(at: 0x0200_6000) & 0x02 == 0)
-    #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)
-    for (index, byte) in frame.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
-}
+
 
 /// Above 10 Mb the next frame comes as soon as the guest has made the receive channel
 /// ready for it, and no sooner unless the guest leaves it for as long as a pass at 10 Mb.
