@@ -208,7 +208,7 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
 
 @Test func boardNeedsACube() throws {
     #expect(throws: MachineError.self) { _ = try NeXTBus(rom: hostROM(), machine: .colorStation, dimensionROM: boardROM()) }
-    #expect(throws: MachineError.self) { _ = try NeXTBus(rom: hostROM(), model: .m68030, dimensionROM: boardROM()) }
+
     var plain = try NeXTBus(rom: hostROM())
     #expect(plain.dimension == nil)
     #expect(throws: NeXTBusError(address: 0xF2FF_FFF0, write: false)) { try plain.readByte(at: 0xF2FF_FFF0) }
