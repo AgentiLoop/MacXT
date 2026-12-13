@@ -168,7 +168,7 @@ struct NeXTBus: M68KBus {
         let turbo = requested || machine.isTurbo
         let color = machine.isColor
         guard rom.count == 0x1_0000 || rom.count == 0x2_0000 else { throw MachineError.invalidROM(rom.count) }
-        guard model == .m68040 || machine == .cube && !turbo else { throw MachineError.needs68040 }
+        guard model == .m68040 else { throw MachineError.needs68040 }
 
         var targets = scsiTargets
         if let dimensionROM {
@@ -428,7 +428,6 @@ struct NeXTBus: M68KBus {
     private mutating func deviceByte(at address: UInt32) throws -> UInt8 {
         try enterDeviceSpace()
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
-        if let status = board.readDMAByte(at: device) { return status }
         if let byte = try board.readByteIfMapped(at: device) { return byte }
 
         let nobody = NeXTBusError(address: address, write: false)
@@ -513,7 +512,6 @@ struct NeXTBus: M68KBus {
     private mutating func setDeviceByte(_ value: UInt8, at address: UInt32) throws {
         try enterDeviceSpace()
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
-        if try board.writeDMAByte(value, at: device) { return }
         if try board.writeByteIfMapped(value, at: device) { return }
 
         let nobody = NeXTBusError(address: address, write: true)
