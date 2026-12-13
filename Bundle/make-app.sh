@@ -11,6 +11,7 @@ if [[ "$release" == "--release" && ( -z "$sign_id" || "$sign_id" == "-" ) ]]; th
     exit 1
 fi
 
+zsh Bundle/build-first-aid.sh
 swift test --filter webToolsImageMatchesGuestSource
 swift build -c release --product MacXT --arch arm64 --arch x86_64
 bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/MacXT"
@@ -27,6 +28,8 @@ done
 iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
 cp "$bin" "$app/Contents/MacOS/MacXT"
+cp .build/first-aid/nextufs "$app/Contents/MacOS/nextufs"
+cp .build/first-aid/nextufs-LICENSE.txt "$app/Contents/Resources/Licenses/nextufs-LICENSE.txt"
 cp Bundle/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 # The floppy disk with the applications for the guest (Disk > Insert MacXT Tools Disk).
@@ -40,9 +43,11 @@ cp .build/checkouts/DSP/LICENSE "$app/Contents/Resources/Licenses/DSP56001-LICEN
 # strip -x keeps the 6 undefined imports (libSystem symbols the loader needs); everything else goes.
 if [[ -n "$sign_id" && "$sign_id" != "-" ]]; then
     strip -x "$app/Contents/MacOS/MacXT"
+    codesign --force --options runtime --timestamp --sign "$sign_id" "$app/Contents/MacOS/nextufs"
     codesign --force --options runtime --timestamp --sign "$sign_id" --entitlements Bundle/Entitlements.plist "$app"
 else
     strip -x "$app/Contents/MacOS/MacXT"
+    codesign --force --sign - "$app/Contents/MacOS/nextufs"
     codesign --force --sign - "$app"
 fi
 codesign --verify --deep --strict "$app"
