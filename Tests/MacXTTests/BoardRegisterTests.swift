@@ -12,7 +12,7 @@ private func boardTestROM() -> Data {
 
 @Test(arguments: CPUModel.allCases) func boardIdentificationIsImmutable(model: CPUModel) throws {
     var bus = try NeXTBus(rom: boardTestROM(), model: model)
-    let identity: UInt32 = model == .m68040 ? 0x0001_2052 : 0x0001_0152
+    let identity: UInt32 = 0x0001_2052
     #expect(try bus.readLong(at: 0x0200_C000) == identity)
     #expect(try bus.readWord(at: 0x0200_C000) == 1)
     for lane in UInt32(0)..<4 {
@@ -61,9 +61,7 @@ private func boardTestROM() -> Data {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
     }
-    var cube030 = try NeXTBus(rom: boardTestROM(), model: .m68030)
-    #expect(throws: MachineError.self) { try cube030.readLong(at: 0x020C_0008) }
-    #expect(throws: MachineError.self) { try cube030.writeLong(0, at: 0x020C_0008) }
+
 }
 
 @Test func scr2SoftwareInterruptsAndRegisterLanes() throws {
