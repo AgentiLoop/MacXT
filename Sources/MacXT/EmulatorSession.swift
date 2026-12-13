@@ -388,7 +388,11 @@ final class EmulatorSession: ObservableObject {
 
     // MARK: - The machine
 
+    static let firstAidNotice = "Disk first aid"
+    @Published private(set) var checkingDisk = false
+
     func start() {
+        guard !checkingDisk else { return }
         guard model == .m68040 else {
             say("Could not start: MacXT supports only 68040 machines. Choose a supported machine from the Machine menu.")
             return report(ownNotice ?? "")
@@ -400,6 +404,33 @@ final class EmulatorSession: ObservableObject {
         if let gone = needed.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
             return say("Could not start: \(gone.path) is missing")
         }
+        guard let hardDiskURL else { return finishStart(rom: romURL) }
+        let requestedSetup = setup
+        checkingDisk = true
+        say(Self.firstAidNotice)
+        Task { [weak self] in
+            do {
+                let backup = try await Task.detached(priority: .userInitiated) {
+                    try DiskFirstAid.prepare(hardDiskURL)
+                }.value
+                guard let self else { return }
+                self.checkingDisk = false
+                guard self.setup == requestedSetup else {
+                    return self.say("First aid finished, but the machine setup changed. Press Start again.")
+                }
+                self.say(nil)
+                if let backup { DiagnosticLog.shared.write("Disk first aid backup: \(backup.path)") }
+                self.finishStart(rom: romURL)
+            } catch {
+                guard let self else { return }
+                self.checkingDisk = false
+                self.say("Could not start: \(error.localizedDescription)")
+                self.report(self.ownNotice ?? "")
+            }
+        }
+    }
+
+    private func finishStart(rom romURL: URL) {
         do {
             let machine = try build(rom: romURL)
             built = Built(color: machine.bus.color, turbo: machine.bus.turbo, screen: machine.bus.screen,
