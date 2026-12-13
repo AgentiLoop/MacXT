@@ -174,6 +174,7 @@ final class EmulatorSession: ObservableObject {
     private var restoring = false
 
     private var emulator: Emulator?
+    private var pvBlockAttachment: (() throws -> PVBlockDevice)?
     private var player: SoundPlayer?
     private var network: UserNetwork?
     private var activity: (any NSObjectProtocol)?
@@ -237,6 +238,13 @@ final class EmulatorSession: ObservableObject {
         if let rom { romURL = rom }
         if let disk = options.file("--hd") { hardDiskURL = disk }
         solidStateDisk = options.has("--ssd")
+        if options.has("--pv-disk") {
+            guard let path = options.value("--pv-disk"), !path.hasPrefix("--") else {
+                return say("--pv-disk requires a path")
+            }
+            let url = URL(fileURLWithPath: path), writable = !options.has("--pv-read-only")
+            pvBlockAttachment = { try PVBlockDevice(url: url, writable: writable) }
+        }
         if let disc = options.file("--cd") { cdURL = disc }
         if let disk = options.file("--floppy") { floppyURL = disk }
         cdDrive = !options.has("--no-cd-drive")
@@ -481,6 +489,7 @@ final class EmulatorSession: ObservableObject {
                                       screen: board == nil ? screenSizeAtStart : .standard,
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true, speed: superCharger)
+        machine.bus.pvBlock = try pvBlockAttachment?()
         machineSuperCharger = machine.bus.speed
         machine.bootROMAtNormalSpeed = true
         machine.bus.dimension?.cpu.reset(model: i860Model)
