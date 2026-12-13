@@ -40,7 +40,7 @@ host-side `MachineError` that stops the emulation.
 | `SCC.swift` | 56 | A | NeXT address decode, clock byte and interrupt routing around the Z8530 package. |
 | `BusMemory.swift` | 143 | A | Static helpers: undecoded window, BMAP mirror fold, NextBus slot register decode, memory-write-function aliases and truth tables, absent-space rule, video → RGBA. |
 | `NeXTBus.swift` | 512 | A | `NeXTBus` (conforms to `M68KBus`): ROM/RAM/video maps, NBIC, NeXTdimension slot, device dispatch, device-time exactness, timing constants, host-facing accessors. |
-| `BusTiming.swift` | 90 | A | Device time per instruction: SCSI bursts, microsecond ticks, optical ECC steps, Ethernet passes, quiet-time fast-forward. |
+| `BusTiming.swift` | 90 | A | Device time per instruction: SCSI bursts, microsecond ticks, Ethernet passes, quiet-time fast-forward. |
 | `BoardRegisters.swift` | 475 | A | Board state: every on-board device, interrupt status/mask and level encoder, SCR1/SCR2, BMAP, event counter, retrace, device-time hooks, reset. |
 | `BoardRegisterIO.swift` | 398 | A | Byte read/write decode of the board register space, including the drive-less floppy controller subset. |
 | `DSPBoard.swift` | 206 | A | Board side of the DSP56001: host port, SCR2 DSP bits, memory switch, DMA byte movement, CPU interrupt routing. |
@@ -239,7 +239,7 @@ monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byt
   255 − level × 85 (0 = white).
 
 ### 3.3 BusTiming (one `tick` per instruction)
-State: device clocks, SCSI clocks, next microsecond due, Ethernet due, optical due (all 0).
+State: device clocks, SCSI clocks, next microsecond due, Ethernet due (all 0).
 Per tick (k = deviceClocksPerInstruction):
 1. If the SCSI path is busy (not `scsiQuiet`): SCSI clocks += k; when ≥ 4, subtract 4 and run
    one SCSI DMA burst (3.4.7); if SCSI went quiet, SCSI clocks := 0. At most one burst per
@@ -248,16 +248,13 @@ Per tick (k = deviceClocksPerInstruction):
 2. clocks += k. While clocks ≥ microsecond due: due += base MHz; board microsecond
    (3.4.8); then, if active: sound output microsecond, DSP microsecond, SCC DMA
    microsecond; if the floppy event is due, the floppy event.
-3. If clocks ≥ optical due and an ECC step ran: optical due := clocks +
-   ⌈eccStepClocks × base MHz / 25⌉ (eccStepClocks from NeXTOpticalController).
-4. If the board wants an early Ethernet pass in s µs: Ethernet due := min(due, clocks + s ×
+3. If the board wants an early Ethernet pass in s µs: Ethernet due := min(due, clocks + s ×
    base MHz). If clocks ≥ Ethernet due: run an Ethernet pass; due := clocks + (returned µs,
    or 500 if nil) × base MHz.
 
 quietInstructions: 0 unless SCSI quiet; due := min(Ethernet due, microsecond due +
-(board.quietMicroseconds − 1) × base MHz), and min with optical due if an ECC step is
-pending; result = max(1, ⌈(due − clocks) / k⌉) − 1. It is given the board's `outlook`
-(quietMicroseconds, optical ECC pending, SCSI quiet), never the board: a board passed by
+(board.quietMicroseconds − 1) × base MHz); result = max(1, ⌈(due − clocks) / k⌉) − 1. It is given the board's `outlook`
+(quietMicroseconds, SCSI quiet), never the board: a board passed by
 value, or asked through a non-mutating member from inside the bus, is copied whole (1.4 KB),
 and this runs before every batch. `outlook` and `readDMAByte` are `mutating` for that reason
 only; they change nothing.
@@ -271,7 +268,7 @@ result must equal n single ticks.
 
 #### 3.4.1 Contents
 Model, colour, turbo; BMAP (64 bytes); memory timing (5 bytes at $02006010); brightness
-(4 bytes at $02010000; stored only); optical controller; hardclock; device microseconds;
+(4 bytes at $02010000; stored only); hardclock; device microseconds;
 event counter (4 bytes) and its start time; SCR2 (4 bytes); RTC (`RTCSerial`, built from
 the ROM, colour, turbo); KMS; SCC (3.6); DMA controller; ESP (NCR 53C90, the A variant on
 68040 boards, with the SCSI targets); Ethernet; printer; TMC (turbo memory controller;
@@ -331,7 +328,7 @@ floppy drive deadline, hardclock deadline, ESP selection remaining; at least 1.
 `pass(quietMicroseconds: n)`: microseconds += n; ESP and sound output pass n.
 Active flags: sound output (KMS), DSP (`DSPBoard.isActive`), SCC DMA (SCC transmit request
 and DMA SCC data ready; one byte per µs moved from memory to the transmitter), floppy event
-due (drive deadline ≤ now), optical ECC pending.
+due (drive deadline ≤ now).
 
 #### 3.4.9 Ethernet
 `ethernetPassWanted()`: if the DMA reports an Ethernet start or the chip a mode write,
@@ -342,7 +339,7 @@ at the current microsecond; returns µs to the next pass or nil.
 #### 3.4.10 Reset
 Floppy reset (drive reset; DOR, CONFIGURE, SPECIFY, PERPENDICULAR, poll deadline, interrupt
 cleared, status bit $80 cleared; main status kept); BMAP, memory timing, brightness zeroed;
-optical, hardclock reset; SCR2 := reset value; RTC interface reset (battery RAM kept); KMS,
+hardclock reset; SCR2 := reset value; RTC interface reset (battery RAM kept); KMS,
 DMA reset; interrupt status := 0; SCC, ESP, printer reset; retrace due := now + 1,000 µs;
 colour video byte 0 := 0; TMC reset; fresh ADB; Ethernet reset; twisted pair off; mask := 0;
 DSP board reset with SCR2 byte 3. Microseconds are not reset.
@@ -351,7 +348,7 @@ DSP board reset with SCR2 byte 3. Microseconds are not reset.
 
 #### 3.5.1 Contained ranges
 $0200C000–3, $0200C800–3, $0200D000–3, $02007000–3, $02007800–3, $02006010–$02006014,
-$02010000–3, optical registers, $02008000–$02009FFF (DSP), $0200E000–$0200EFFF (KMS),
+$02010000–3, the optical controller's registers (nothing behind them), $02008000–$02009FFF (DSP), $0200E000–$0200EFFF (KMS),
 printer registers, SCC (3.6), colour registers, turbo TMC registers, turbo ADB,
 floppy registers, ESP registers, Ethernet registers (turbo-aware), hardclock registers,
 $0201A000–$0201BFFF (event counter), and on non-turbo 68040 boards BMAP $020C0000–$020C003F
@@ -375,7 +372,7 @@ $0201A000–$0201BFFF (event counter), and on non-turbo 68040 boards BMAP $020C0
    address/direction; the DMA's saved nibble is supplied).
 5. Event counter: lane = A AND 3; reading lane 0 latches (microseconds − start) AND $FFFFF
    big-endian into all four bytes; return byte[lane].
-6. Hardclock; optical; turbo ADB (long read of A AND $FC, nil → bus error; byte lane of it);
+6. Hardclock; optical registers read 0 (MacXT has no optical drive or controller); turbo ADB (long read of A AND $FC, nil → bus error; byte lane of it);
    TMC; colour (RAMDAC read or video byte).
 7. KMS; SCC; brightness; memory timing; interrupt status byte (big-endian); interrupt mask
    byte (turbo: mask without forced bits); SCR2 byte; SCR1 byte; slot ID (3.4.2).
@@ -404,7 +401,7 @@ $0201A000–$0201BFFF (event counter), and on non-turbo 68040 boards BMAP $020C0
 3. DSP host port → `writeHostPort`, DSP interrupt update.
 4. Printer, ESP, Ethernet.
 5. Event counter: store byte; lane 0 also restarts the count (start := now).
-6. Hardclock. Optical (68030 board: register 4 write has bit 1 cleared).
+6. Hardclock. Optical registers: the write is ignored.
 7. Turbo ADB byte write → bus error. TMC write.
 8. Colour: RAMDAC write; or video byte; video command (4) with bit 0 clears $2000.
 9. KMS; SCC; brightness; memory timing; interrupt status byte (merged); interrupt mask byte
@@ -1029,7 +1026,6 @@ environment variable need private images and are skipped otherwise.
 | FloppyTests, FloppyConfigureTests, FloppySpecifyTests, FloppyPerpendicularTests, FloppyDriveTests, FloppyRewriteTests | the drive-less controller subset (3.5) and the drive-backed controller, media changes |
 | ESPTests, ESPSelectionTimingTests, ESPTargetTests, SCSIDMATests, SCSITargetTests, SCSIWriteTests, CDROMDriveTests, DiskClockTests | SCSI controller, DMA bursts, targets, writable disks, CD drive and host discs, clock-time rewrite of stale file systems |
 | EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |
-| OpticalStartupTests | optical registers, startup, Reed–Solomon ECC |
 | DSPBoardTests, DSPHostPortTests | IRQB at block end, host port values and mirror, SCR2 DSP bits |
 | ColorStationTests, TurboBoardTests | identity and memory maps, RGBA conversion, retrace interrupt, Bt463, TMC, ADB, turbo Ethernet, KMS revision and floppy identity |
 | DimensionTests, DimensionScreenTests, I860BootMatrixTests | NeXTdimension map, EEPROM, NBIC, slot access, cube requirement, time keeping, picture publication, bigger board screens and the refused-kernel halt |

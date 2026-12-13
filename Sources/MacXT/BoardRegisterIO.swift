@@ -6,7 +6,6 @@ import MC68HC68T1Clock
 import NCR53C90SCSI
 import NeXTADB
 import NeXTHardclock
-import NeXTOpticalController
 import NeXTPrinterInterface
 import NeXTTurboMemoryController
 
@@ -55,7 +54,7 @@ private enum Port {
     case ethernet
     case eventCounter(Int)
     case hardclock(Int)
-    case optical(Int)
+    case opticalWindow
     case adb
     case tmc(UInt32)
     case ramdac(UInt32)
@@ -87,7 +86,7 @@ private enum Port {
         else if Ethernet.register(a, turbo: turbo) != nil { self = .ethernet }
         else if Self.within(a, 0x0201_A000, 0x2000) { self = .eventCounter(lane) }
         else if let r = Hardclock.register(a) { self = .hardclock(r) }
-        else if let r = OpticalController.register(a) { self = .optical(r) }
+        else if Self.within(a, 0x0201_2000, 0x2000), a & 0x1F <= 0x16 { self = .opticalWindow }
         else if turbo, ADB.contains(a) { self = .adb }
         else if turbo, let r = TMC.register(a) { self = .tmc(r) }
         else if let c = Self.colorSlot(a, color: color, turbo: turbo) { self = c < 4 ? .ramdac(UInt32(c)) : .colorVideo(c - 4) }
@@ -156,8 +155,9 @@ private extension Port {
             return b.eventCounter[lane]
         case .hardclock(let r):
             return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.interruptStatus)
-        case .optical(let r):
-            return b.optical.readByte(r)
+        case .opticalWindow:
+            // No optical drive or controller: its addresses answer, with nothing behind them.
+            return 0
         case .adb:
             guard let long = b.adb.readLong(a & 0xFC) else { throw NeXTBusError(address: a, write: false) }
             return Self.lane(of: long, a)
@@ -219,9 +219,8 @@ private extension Port {
             if lane == 0 { b.eventCounterStart = b.microseconds }
         case .hardclock(let r):
             b.hardclock.writeByte(v, register: r, now: b.microseconds, interrupts: &b.interruptStatus)
-        case .optical(let r):
-            let masked = b.isCube030 && r == 4 ? v & 0xFD : v
-            try b.optical.writeByte(masked, register: r, interrupts: &b.interruptStatus)
+        case .opticalWindow:
+            break
         case .adb:
             throw NeXTBusError(address: a, write: true)
         case .tmc(let r):

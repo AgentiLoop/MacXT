@@ -13,7 +13,6 @@ import NeXTADB
 import NeXTDMA
 import NeXTHardclock
 import NeXTKMS
-import NeXTOpticalController
 import NeXTPrinterInterface
 import NeXTTurboMemoryController
 import NeXTdimension
@@ -39,6 +38,8 @@ struct BoardRegisters {
 
     // Interrupt registers
     var interruptStatus: UInt32 = 0
+    /// SCSI DMA services so far: the emulator does not sleep through a disk wait.
+    private(set) var scsiServices = 0
     var interruptMask: UInt32 = 0
 
     // Device time
@@ -46,7 +47,6 @@ struct BoardRegisters {
     private var nextRetrace: UInt64 = Timing.firstRetrace
 
     // Devices
-    var optical = OpticalController()
     var hardclock = Hardclock()
     var rtc: RTCSerial
     var kms = KMS()
@@ -309,6 +309,7 @@ extension BoardRegisters {
     var scsiQuiet: Bool { esp.dmaIdle && dma.scsiIdle }
 
     mutating func scsiIO(ram: inout [UInt8]) throws {
+        scsiServices &+= 1
         if esp.takeDMAFlush() { try dma.scsiFlush(ram: &ram, interrupts: &interruptStatus) }
         let burst: Bool
         switch (esp.dmaWrites, esp.dmaWrites && esp.dmaWritePrologue()) {
@@ -320,14 +321,6 @@ extension BoardRegisters {
             burst = try dma.scsiReceive(nextByte: { esp.dmaByte() }, ram: &ram, interrupts: &interruptStatus)
         }
         esp.dmaServiceComplete(filledBurst: burst, interrupts: &interruptStatus)
-    }
-
-    var opticalECCPending: Bool { optical.eccPending }
-
-    mutating func opticalECCStep(ram: inout [UInt8]) throws -> Bool {
-        if !optical.eccPending { return false }
-        try optical.eccStep(dma: &dma, ram: &ram, interrupts: &interruptStatus)
-        return true
     }
 
     var floppyHasMedia: Bool? { floppy?.hasMedia }
@@ -392,7 +385,6 @@ extension BoardRegisters {
     /// What device time goes by to tell how long nothing is due.
     struct Outlook {
         let quietMicroseconds: Int
-        let opticalECCPending: Bool
         let scsiQuiet: Bool
     }
 
@@ -401,7 +393,7 @@ extension BoardRegisters {
     /// asked before every batch of instructions.
     var outlook: Outlook {
         mutating get {
-            Outlook(quietMicroseconds: quietMicroseconds, opticalECCPending: opticalECCPending, scsiQuiet: scsiQuiet)
+            Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: scsiQuiet)
         }
     }
 
@@ -456,7 +448,6 @@ extension BoardRegisters {
     mutating func reset() {
         resetFloppy()
         (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), Self.zeros(4))
-        optical.reset(interrupts: &interruptStatus)
         hardclock.reset()
         systemControl2 = scr2AtReset
         rtc.reset()

@@ -9,8 +9,8 @@ lines did not change.
 | Package | What it holds | Modules | Depends on |
 | --- | --- | --- | --- |
 | [`MacXTHost`](MacXTHost/README.md) | Mac-side display, sound and disk images | EmulatorDisplay, EmulatorAudio, EmulatorMedia, EmulatorMediaHost | — |
-| [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC, OpticalECC | MacXTHost |
-| [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController, NeXTOpticalController | MacXTChips, MacXTHost |
+| [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC | MacXTHost |
+| [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController | MacXTChips, MacXTHost |
 | [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, `../I860` |
 | [`MacXTServices`](MacXTServices/README.md) | Network services on the guest's private network | UserModeNetwork, GuestBrowserHost, PostScriptPrinting | MacXTChips |
 
@@ -28,8 +28,7 @@ Only these modules depend on other modules; the rest depend on none.
 | SCSITargetKit | EmulatorMedia |
 | NCR53C90SCSI | SCSITargetKit |
 | NeXTKMS | EmulatorAudio |
-| NeXTOpticalController | OpticalECC |
-| NeXTDMA | NeXTOpticalController, Intel82077, MB8795Ethernet, NeXTKMS |
+| NeXTDMA | Intel82077, MB8795Ethernet, NeXTKMS |
 | NeXTdimension | I860 (external), Bt463RAMDAC |
 | UserModeNetwork | MB8795Ethernet |
 | GuestBrowserHost | UserModeNetwork |

@@ -3,7 +3,7 @@
 Subject: the Swift package at `Packages/MacXTBoard/NeXTDMA/` (library product `NeXTDMA`), the NeXT
 board's Fujitsu MB610313 integrated DMA controller: twelve channels' CSR and pointer
 registers, and the data movement of the channels that transfer (SCSI, floppy over the SCSI
-channel, optical, Ethernet transmit/receive, sound out, DSP, SCC transmit), plus the video
+channel, Ethernet transmit/receive, sound out, DSP, SCC transmit), plus the video
 channel's retrace interrupt.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
@@ -25,27 +25,26 @@ CSR := (CSR AND NOT ENABLE) OR COMPLETE OR BUSEXC.
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTDMA` and test target `NeXTDMATests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `NeXTOpticalController`, `Intel82077` (package `MacXTChips`), `MB8795Ethernet` (package `MacXTChips`), `NeXTKMS`. |
+| `Package.swift` | — | No manifest of its own: target and library product `NeXTDMA` and test target `NeXTDMATests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `Intel82077` (package `MacXTChips`), `MB8795Ethernet` (package `MacXTChips`), `NeXTKMS`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTDMA/DMA.swift` | 457 | `DMAController`: channel table, register decode, CSR commands, limit/chaining logic, Ethernet, optical, sound-out, DSP, SCC and video paths; forwards SCSI/floppy to `SCSIDMA`. |
+| `Sources/NeXTDMA/DMA.swift` | 457 | `DMAController`: channel table, register decode, CSR commands, limit/chaining logic, Ethernet, sound-out, DSP, SCC and video paths; forwards SCSI/floppy to `SCSIDMA`. |
 | `Sources/NeXTDMA/SCSIDMA.swift` | 228 | Internal `SCSIDMA`: the SCSI channel's 16-byte burst FIFO for ESP receive/send, flush, and the floppy's use of the SCSI channel. |
 | `Tests/NeXTDMATests/DMATests.swift` | 60 | Swift Testing; see Part 4. |
 | `Tests/NeXTDMATests/DMABenchmarkTests.swift` | 99 | Swift Testing: traffic checksum, exhaustive register decode, opt-in benchmark; see Part 4. |
 
 Protocols implemented (defined in the dependencies; see their specs): `EthernetDMA`
-(MB8795Ethernet), `SoundOutputDMA` (NeXTKMS), `FloppyDMA` (Intel82077), `OpticalDMA`
-(NeXTOpticalController).
+(MB8795Ethernet), `SoundOutputDMA` (NeXTKMS), `FloppyDMA` (Intel82077).
 
 ---
 
 ## Part 2 — Public interface (must match exactly)
 
-`public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA`
+`public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA`
 
 | Member | Behaviour |
 |---|---|
 | `init()` | All channels CSR 0, pointers 0; flags false. |
-| `enum Unsupported: Error, CustomStringConvertible` | `memoryToMemory` → "Unimplemented DMA memory-to-memory transfer"; `unalignedEthernetReceive` → "Unimplemented unaligned Ethernet receive DMA buffer"; `unalignedOptical` → "Unimplemented unaligned optical DMA buffer"; `unalignedSCSI` → "Unimplemented unaligned SCSI DMA buffer". Cases have no payloads, so the enum is implicitly Equatable (a test compares the thrown value). |
+| `enum Unsupported: Error, CustomStringConvertible` | `memoryToMemory` → "Unimplemented DMA memory-to-memory transfer"; `unalignedEthernetReceive` → "Unimplemented unaligned Ethernet receive DMA buffer"; `unalignedSCSI` → "Unimplemented unaligned SCSI DMA buffer". Cases have no payloads, so the enum is implicitly Equatable (a test compares the thrown value). |
 | `enum Register { case csr, saved(Int), current(Int), initial }` | Pointer index 0–3 = next, limit, start, stop. |
 | `static let ramBase: UInt32 = 0x0400_0000` | |
 | `static var scsiInterrupt: UInt32` | $04000000 (channel 0's bit). |
@@ -66,7 +65,6 @@ Protocols implemented (defined in the dependencies; see their specs): `EthernetD
 | `mutating func floppyToMemory(...)`, `floppyFromMemory(...)` | 3.11. |
 | `mutating func ethernetTransmit(into buffer: inout [UInt8], ram:, interrupts:) -> Bool?` | 3.7. |
 | `mutating func ethernetReceive(_ packet:, position: inout Int, endOfChain: Bool, ram: inout, interrupts:) throws` | 3.7. |
-| `mutating func opticalRead(into:, ram:, interrupts:) throws`, `opticalWrite(from:, ram: inout, interrupts:) throws` | 3.8. |
 | `mutating func soundOut(ram:, interrupts:) -> Range<Int>` | 3.9. |
 | `var dspReady: Bool`; `mutating func dspByte(_ byte:, toMemory:, ram: inout, interrupts:) -> (byte: UInt8, blockEnd: Bool)` | 3.12. |
 | `var sccTransmitReady: Bool`; `mutating func sccTransmitByte(ram:, interrupts:) -> UInt8?` | 3.12. |
@@ -95,8 +93,7 @@ Protocols implemented (defined in the dependencies; see their specs): `EthernetD
 | 10 | R2M | $1C0 | no | yes | $00040000 |
 | 11 | M2R | $1D0 | no | yes | $00080000 |
 
-Per channel: CSR (32-bit), saved[4], current[4]. Controller: soundOutSent, sccToMemory,
-optical FIFO (16 bytes, size, limit), turbo, Ethernet flags, and the SCSI state (3.10).
+Per channel: CSR (32-bit), saved[4], current[4]. Controller: soundOutSent, sccToMemory, turbo, Ethernet flags, and the SCSI state (3.10).
 
 CSR state bits: ENABLE $01000000, SUPDATE $02000000, (READ $04000000), COMPLETE $08000000,
 BUSEXC $10000000. CSR command bits on write: SETENABLE $00010000, SETSUPDATE $00020000,
@@ -134,10 +131,9 @@ direction false; SCC direction false.
 2. Channel 0: SCSI direction toMemory := SETREAD bit; if initbuf, reset the SCSI FIFO.
    Channel 5: SCC toMemory := SETREAD bit.
 3. RESET bit: CSR &= NOT (COMPLETE | SUPDATE | ENABLE).
-4. initbuf on the optical channel: optical FIFO size and limit := 0.
-5. SETSUPDATE: CSR |= SUPDATE.
-6. memToMem := not turbo and channel is R2M or M2R.
-7. SETENABLE: CSR |= ENABLE; if memToMem and current next = current limit, clear ENABLE again.
+4. SETSUPDATE: CSR |= SUPDATE.
+5. memToMem := not turbo and channel is R2M or M2R.
+6. SETENABLE: CSR |= ENABLE; if memToMem and current next = current limit, clear ENABLE again.
 8. CLRCOMPLETE and (turbo or ENABLE now set): clear COMPLETE. (Non-turbo ignores
    CLRCOMPLETE on a disabled channel.) **[compat]**
 9. Store CSR. Ethernet channel → ethernetStarted := true.
@@ -176,29 +172,10 @@ AND 15, and if SUPDATE was clear in the CSR at entry: next := min(limit, (endpoi
 + 16) (includes an extra burst on an aligned endpoint — **[compat]**); if endOfChain: next |=
 BOP. Then finish.
 
-### 3.8 Optical (channel 2, 16-byte burst FIFO)
+### 3.8 Optical (channel 2)
 
-Prologue: not enabled → do nothing (no limit handling). Limit not a multiple of 16 or next not
-a multiple of 4 → throw `unalignedOptical`.
-
-**opticalRead (memory → ECC buffer)**: loop while next < limit:
-1. If FIFO limit < 16: while next < limit and FIFO limit < 16: read the big-endian long at
-   next (index + 4 must fit in RAM, else bus-fault and leave the loop); append its 4 bytes;
-   next += 4; FIFO limit += 4, FIFO size += 4.
-2. FIFO limit < 16 → stop (partial burst stays).
-3. Move bytes from the FIFO (oldest first: index limit − size) to buffer.data[buffer.size]
-   while FIFO size > 0 and buffer.size < buffer.limit.
-4. FIFO still has bytes → stop. Else FIFO limit := 0.
-Then limit handling (3.6).
-
-**opticalWrite (ECC buffer → memory)**: loop while next ≤ limit:
-1. If FIFO limit < 16: while FIFO limit < 16 and buffer.size > 0: FIFO[limit] :=
-   buffer.data[buffer.limit − buffer.size]; buffer.size −= 1; FIFO limit, size += 1.
-2. FIFO limit < 16 → stop.
-3. While next < limit and FIFO size > 0: write 4 bytes FIFO[16 − size …] at next (bus-fault if
-   index + 4 doesn't fit; leave loop); next += 4; size −= 4.
-4. FIFO still has bytes → stop. Else FIFO limit := 0.
-Then limit handling.
+No data path: MacXT has no optical drive. The channel's registers are kept (3.3–3.6) so
+system software can program them.
 
 ### 3.9 soundOut(ram) → Range
 
@@ -284,7 +261,7 @@ read is delivered even after the channel finished.
 | `dmaRegisterDecodeMatchesTheChannelTableEverywhere` | register(at:) equals a plain search of the channel table for every byte address from $01FFFFF0 to $0202000F. |
 | `dmaBenchmark` | Opt-in (`MACXT_DMA_BENCHMARK=1`): the traffic above over 4 MiB, and 163,840 register decodes. Reference (release): traffic 81 → 51 ms, decode 2.83 → 0.54 ms, same checksums. |
 
-Board-level SCSI, floppy, optical, sound and DSP DMA tests live in MacXT.
+Board-level SCSI, floppy, sound and DSP DMA tests live in MacXT.
 
 ## Part 5 — Not modelled
 Memory-to-memory transfers (throw), sound in, printer, SCC receive, any DMA target other than

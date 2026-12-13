@@ -1,6 +1,6 @@
 # MacXTBoard
 
-NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC, optical controller.
+NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC.
 
 One Swift package with one target and one library product per module. Every module keeps
 its own folder with its sources, tests and documents (`CLEANROOM_SPEC.md`, `NOTICE.md`,
@@ -11,13 +11,12 @@ the same as when each was a package of its own.
 
 | Module | Folder | What it is | Depends on, in MacXTBoard | Depends on, other packages |
 | --- | --- | --- | --- | --- |
-| `NeXTDMA` | `NeXTDMA/` | NeXT integrated DMA controller (MB610313): channel registers and transfers | `NeXTOpticalController`, `NeXTKMS` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
+| `NeXTDMA` | `NeXTDMA/` | NeXT integrated DMA controller (MB610313): channel registers and transfers | `NeXTKMS` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
 | `NeXTKMS` | `NeXTKMS/` | Keyboard/mouse/sound (KMS) interface, sound output timing, volume | — | `EmulatorAudio` (MacXTHost) |
 | `NeXTADB` | `NeXTADB/` | ADB controller registers of the turbo boards (no devices) | — | — |
 | `NeXTHardclock` | `NeXTHardclock/` | 16-bit microsecond periodic timer (hardclock) | — | — |
 | `NeXTPrinterInterface` | `NeXTPrinterInterface/` | NeXT Laser Printer interface registers (no printer) | — | — |
 | `NeXTTurboMemoryController` | `NeXTTurboMemoryController/` | Turbo memory controller (TMC) register bank | — | — |
-| `NeXTOpticalController` | `NeXTOpticalController/` | Optical storage processor registers and its ECC engine | — | `OpticalECC` (MacXTChips) |
 
 Package dependencies: `MacXTChips`, `MacXTHost`.
 

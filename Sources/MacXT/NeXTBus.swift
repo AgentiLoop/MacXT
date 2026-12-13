@@ -287,6 +287,7 @@ struct NeXTBus: M68KBus {
     // MARK: - Interrupts
 
     var interruptLevel: Int { board.interruptLevel }
+    var scsiServices: Int { board.scsiServices }
     mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
 
     /// The slot's interrupt line follows the NeXTdimension board's request.

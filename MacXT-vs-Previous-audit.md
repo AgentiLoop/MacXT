@@ -42,7 +42,7 @@ tablet, debugger and recording.
 | Feature | Previous | MacXT | Evidence |
 |---|---|---|---|
 | SCSI devices | 7 targets: HD, CD or floppy each, write protection | HD at ID 0 + one CD-ROM at the next ID | EmulatorSession.swift:434-437 |
-| Magneto-optical | 2 MO drives | Only the controller registers; no MO drive or media option found | BoardRegisterIO.swift:47,79; NeXTOpticalController |
+| Magneto-optical | 2 MO drives | Not supported: optical support was removed; the controller's addresses read 0 | BoardRegisterIO.swift (`opticalWindow`) |
 | Floppy | Up to 4 drives (FLP_MAX_DRIVES) | 1 drive, hot-swap, 720K/1.44M/2.88M | EmulatorSession.swift (floppyDrive: true); COMMAND_LINE.md |
 | Physical CD from the Mac (SuperDrive) | — | **Yes** | README, COMMAND_LINE.md |
 | Bootable OPENSTEP 4.2 CD copy tool | — | **Yes** | README |

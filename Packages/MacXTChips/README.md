@@ -18,11 +18,10 @@ the same as when each was a package of its own.
 | `SCSITargetKit` | `SCSITargetKit/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
 | `MB8795Ethernet` | `MB8795Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
 | `Bt463RAMDAC` | `Bt463RAMDAC/` | Brooktree Bt463 RAMDAC host register interface | — | — |
-| `OpticalECC` | `OpticalECC/` | Cross-interleaved Reed-Solomon code for magneto-optical sectors | — | — |
 
 Package dependencies: `MacXTHost`.
 
-Used by other packages: `NeXTDMA` (MacXTBoard), `NeXTOpticalController` (MacXTBoard), `NeXTdimension` (MacXTDimension), `UserModeNetwork` (MacXTServices). The MacXT app uses every module.
+Used by other packages: `NeXTDMA` (MacXTBoard), `NeXTdimension` (MacXTDimension), `UserModeNetwork` (MacXTServices). The MacXT app uses every module.
 
 ## Tests
 
@@ -34,14 +33,11 @@ runs one module's.
 Opt-in benchmarks (release build, checksums must not change):
 
 ```
-MACXT_ECC_BENCHMARK=1 MACXT_SCSI_BENCHMARK=1 swift test -c release --filter Benchmark
+MACXT_SCSI_BENCHMARK=1 swift test -c release --filter Benchmark
 ```
 
 | Benchmark | Before | After | What changed |
 | --- | --- | --- | --- |
-| Reed–Solomon sector encode ×5,000 | 124 ms | 29.4 ms | Remainder in four locals; doubled power table, no modulo |
-| Reed–Solomon clean decode ×5,000 | 80.3 ms | 27.4 ms | One Horner pass for all four syndromes |
-| Reed–Solomon two-error decode ×5,000 | 81.2 ms | 27.7 ms | Same |
 | SCSI READ(10) 64 KiB ×20,000 | 43 ms | 43 ms | Memory-copy bound; unchanged |
 
 See `../README.md` for how the packages fit together and how to move a module.

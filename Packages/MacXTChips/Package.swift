@@ -15,8 +15,7 @@ let package = Package(
         .library(name: "NCR53C90SCSI", targets: ["NCR53C90SCSI"]),
         .library(name: "SCSITargetKit", targets: ["SCSITargetKit"]),
         .library(name: "MB8795Ethernet", targets: ["MB8795Ethernet"]),
-        .library(name: "Bt463RAMDAC", targets: ["Bt463RAMDAC"]),
-        .library(name: "OpticalECC", targets: ["OpticalECC"])
+        .library(name: "Bt463RAMDAC", targets: ["Bt463RAMDAC"])
     ],
     dependencies: [
         .package(path: "../MacXTHost")
@@ -35,8 +34,6 @@ let package = Package(
         .target(name: "MB8795Ethernet", dependencies: [], path: "MB8795Ethernet/Sources/MB8795Ethernet"),
         .testTarget(name: "MB8795EthernetTests", dependencies: ["MB8795Ethernet"], path: "MB8795Ethernet/Tests/MB8795EthernetTests"),
         .target(name: "Bt463RAMDAC", dependencies: [], path: "Bt463RAMDAC/Sources/Bt463RAMDAC"),
-        .testTarget(name: "Bt463RAMDACTests", dependencies: ["Bt463RAMDAC"], path: "Bt463RAMDAC/Tests/Bt463RAMDACTests"),
-        .target(name: "OpticalECC", dependencies: [], path: "OpticalECC/Sources/OpticalECC"),
-        .testTarget(name: "OpticalECCTests", dependencies: ["OpticalECC"], path: "OpticalECC/Tests/OpticalECCTests")
+        .testTarget(name: "Bt463RAMDACTests", dependencies: ["Bt463RAMDAC"], path: "Bt463RAMDAC/Tests/Bt463RAMDACTests")
     ]
 )

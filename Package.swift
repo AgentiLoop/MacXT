@@ -26,7 +26,6 @@ let package = Package(
         .executableTarget(name: "MacXT", dependencies: [
             .product(name: "EmulatorDisplay", package: "MacXTHost"),
             .product(name: "NeXTKMS", package: "MacXTBoard"),
-            .product(name: "OpticalECC", package: "MacXTChips"),
             .product(name: "Z8530", package: "MacXTChips"),
             .product(name: "EmulatorAudio", package: "MacXTHost"),
             .product(name: "M68K", package: "M68K"),
@@ -47,7 +46,6 @@ let package = Package(
             .product(name: "NeXTPrinterInterface", package: "MacXTBoard"),
             .product(name: "NeXTTurboMemoryController", package: "MacXTBoard"),
             .product(name: "Bt463RAMDAC", package: "MacXTChips"),
-            .product(name: "NeXTOpticalController", package: "MacXTBoard"),
             .product(name: "NeXTDMA", package: "MacXTBoard"),
             .product(name: "NeXTdimension", package: "MacXTDimension")
         ],

@@ -276,6 +276,7 @@ final class Emulator: @unchecked Sendable {
             }
 
             let restBefore = machine.restInstructions
+            let scsiBefore = machine.bus.scsiServices
             while machine.instructions < end {
                 let before = machine.instructions
                 do {
@@ -314,7 +315,10 @@ final class Emulator: @unchecked Sendable {
                 loaded[drive] = holds
             }
 
-            if !turn.limited {
+            if !turn.limited, machine.bus.scsiServices != scsiBefore {
+                // Rest spent waiting on the disk is not slept: the disk is as fast as the host.
+                idleUntil = 0
+            } else if !turn.limited {
                 // Time the guest spent resting passes at its real length.
                 let rested = Double(machine.restInstructions - restBefore) / rate
                 idleUntil = max(idleUntil, Self.hostTime - 0.005) + rested
