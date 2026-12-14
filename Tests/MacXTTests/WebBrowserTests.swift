@@ -366,7 +366,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(infoExecutable.contains("Measured CPU: %.2fx versus 1x; expected %dx."))
     #expect(infoExecutable.contains("1x baseline saved."))
     #expect(infoExecutable.contains("no matching 1x baseline"))
-    for target in ["HD (HOME)", "SSD (/pvdata)"] {
+    for target in ["Boot (HOME)", "SSD (/pvdata)"] {
         #expect(infoExecutable.contains("\(target) read:"))
         #expect(infoExecutable.contains("\(target) write:"))
     }
