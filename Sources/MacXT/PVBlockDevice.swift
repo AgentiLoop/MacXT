@@ -23,6 +23,16 @@ final class PVBlockDevice {
     private(set) var readBytes: UInt64 = 0
     private(set) var writeBytes: UInt64 = 0
     private(set) var flushes: UInt64 = 0
+    private(set) var transfers: UInt64 = 0
+    private(set) var largestTransfer: UInt32 = 0
+    let rootStatus = RootStatus()
+
+    final class RootStatus: @unchecked Sendable {
+        private let lock = NSLock()
+        private var confirmed = false
+        var isConfirmed: Bool { lock.withLock { confirmed } }
+        func set(_ value: Bool) { lock.withLock { confirmed = value } }
+    }
 
     init(url: URL, writable: Bool = true) throws {
         let descriptor = open(url.path, (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW)
