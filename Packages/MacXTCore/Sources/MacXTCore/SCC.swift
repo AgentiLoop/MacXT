@@ -59,8 +59,8 @@ struct SCC {
             try chip.controlWrite(channel, value)
         case .data(let channel):
             chip.send(channel, value)
+            mirrorRequest(into: &interrupts)
         }
-        mirrorRequest(into: &interrupts)
     }
 
     /// A byte that SCC DMA moved from memory into the transmitter.
