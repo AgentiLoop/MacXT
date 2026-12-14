@@ -538,6 +538,7 @@ final class EmulatorSession: ObservableObject {
     private func switchOff() {
         emulator?.stop()
         emulator = nil
+        renderer?.clearVideo()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         player?.stop()
