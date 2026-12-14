@@ -482,6 +482,40 @@ struct NeXTBus: M68KBus {
 
     // MARK: - Writes
 
+    /// Decode an entire alias write once. Boundary crossings keep the ordered byte path.
+    private mutating func writeBlend(_ value: UInt32, at address: UInt32, width: Int) -> Bool {
+        guard let alias = blend(at: address),
+              let last = blend(at: address &+ UInt32(width - 1)),
+              last.function == alias.function,
+              last.target == alias.target &+ UInt32(width - 1) else { return false }
+        if let index = mainMemory.index(of: alias.target, width: UInt32(width)) {
+            ram.withUnsafeMutableBufferPointer { bytes in
+                for lane in 0..<width {
+                    let new = UInt8(truncatingIfNeeded: value >> ((width - lane - 1) * 8))
+                    bytes[index + lane] = BusMemory.combinedByte(old: bytes[index + lane], new: new, function: alias.function)
+                }
+            }
+        } else if let index = videoIndex(alias.target, width: width) {
+            var changed = 0
+            video.withUnsafeMutableBufferPointer { bytes in
+                for lane in 0..<width {
+                    let old = bytes[index + lane]
+                    let new = UInt8(truncatingIfNeeded: value >> ((width - lane - 1) * 8))
+                    let combined = BusMemory.combinedByte(old: old, new: new, function: alias.function)
+                    if old != combined {
+                        bytes[index + lane] = combined
+                        changed += 1
+                    }
+                }
+            }
+            videoWrites &+= changed
+        } else {
+            return false
+        }
+        memoryWrites &+= width
+        return true
+    }
+
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
         if let index = mainMemory.index(of: address, width: 1) {
             ram[index] = value
@@ -549,6 +583,7 @@ struct NeXTBus: M68KBus {
             memoryWrites &+= 1
             return
         }
+        if writeBlend(UInt32(value), at: address, width: 2) { return }
         if let slot = slotAddress(address), !isSlotChip(slot) {
             wakeSlotBoard()
             guard dimension?.board.writeWord(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
@@ -573,6 +608,7 @@ struct NeXTBus: M68KBus {
             memoryWrites &+= 1
             return
         }
+        if writeBlend(value, at: address, width: 4) { return }
         if let slot = slotAddress(address), !isSlotChip(slot) {
             wakeSlotBoard()
             guard dimension?.board.writeLong(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
