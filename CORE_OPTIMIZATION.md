@@ -366,3 +366,33 @@ UnsupportedCPUTests.swift:5, BoardRegisterTests.swift:174 and TurboBoardTests.sw
 Those unrelated files were not changed. No real-guest tests or power measurements
 were run. Commits: 3463a7a tests, c52d793 queue, ef9a463 singleton path.
 Logs: `/tmp/macxt-input-{baseline-tests,before,candidate-tests,after,confirm,singleton,final-benchmark,final-debug,final-release,integration}.log`.
+
+## Screen ROM checksum — cycle 14
+
+ROM checksum calculation uses a 256-entry UInt32 lookup table instead of eight
+bitwise steps per byte (`Packages/MacXTCore/Sources/MacXTCore/ScreenSize.swift:29–40`).
+The table adds 1024 bytes of element storage, excluding array overhead, initialized
+once. The polynomial, initial value, final complement and big-endian stamp remain
+unchanged. No new production dependency or unsafe memory access was added.
+
+Regression tests compare the patched stamp with zlib CRC for three deterministic
+ROM payloads, both pixel formats and classic/turbo layouts. They also check the
+jump hook, unchanged surrounding bytes, original-array preservation and preservation
+of invalid input stamps (`Packages/MacXTCore/Tests/MacXTCoreTests/ROMChecksumTests.swift:30–57`).
+
+Seven-sample Release medians for 50 preparations of a synthetic 128-KiB color ROM:
+original 87.599084 ms; lookup table 29.067166 ms; isolated confirmation 29.020917 ms.
+This is about 67% less elapsed time, or 3.0x throughput, for this preparation path.
+The aggregate stamp checksum stayed 1286256431600 and is asserted by the benchmark.
+The baseline ran alongside the new regression; candidate and confirmation benchmarks
+ran alone. Preparation includes description scanning, copying, patching and CRC;
+fixture generation and initial warm-up are excluded, including first table initialization.
+No whole-app startup, guest execution, CPU utilization or power gain is established.
+
+Run `MACXT_ROM_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter screenROMPreparationBenchmark`.
+Core Debug/Release suites passed (30 discovered, ten optional benchmarks skipped);
+the enabled Release benchmark passed. Source analysis found no issues in both Swift
+files before the final checksum assertion was added. Root integration and real-guest
+boot were not rerun; the earlier legacy CPU-case compilation limitation is unresolved.
+Commits: 266c386 tests/baseline, 62ab6e4 implementation, 26059db pinned checksum.
+Logs: `/tmp/macxt-rom-{baseline,release,after,debug,confirm}.log`.
