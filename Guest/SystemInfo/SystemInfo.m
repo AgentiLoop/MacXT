@@ -39,7 +39,18 @@ static int request(int port, const char *command, char *reply, int capacity)
         if (select(fd + 1, 0, &ready, 0, &timeout) <= 0) goto failed;
         if (getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&error, &length) < 0 || error) goto failed;
     }
-    if (command && write(fd, command, strlen(command)) != strlen(command)) goto failed;
+    if (command) {
+        int sent = 0, total = strlen(command);
+        while (sent < total) {
+            FD_ZERO(&ready); FD_SET(fd, &ready);
+            timeout.tv_sec = 10; timeout.tv_usec = 0;
+            if (select(fd + 1, 0, &ready, 0, &timeout) <= 0) goto failed;
+            n = write(fd, command + sent, total - sent);
+            if (n < 0 && (errno == EINTR || errno == EWOULDBLOCK)) continue;
+            if (n <= 0) goto failed;
+            sent += n;
+        }
+    }
     while (count < capacity - 1) {
         FD_ZERO(&ready); FD_SET(fd, &ready);
         timeout.tv_sec = 10; timeout.tv_usec = 0;
@@ -268,7 +279,7 @@ static void benchmark(char *result)
 {
     id window, fields[ROWS];
     int sock, used, watching, valid;
-    char report[CAPACITY], copied[CAPACITY];
+    char report[CAPACITY], copied[CAPACITY], benchmarkResult[2048];
 }
 - refresh:sender;
 - copy:sender;
@@ -365,49 +376,35 @@ failed:
 }
 - copy:sender
 {
-    struct sockaddr_in address;
-    char answer[16];
-    int host, count = 0, got;
+    char answer[16], complete[8192], command[8224];
     id pasteboard;
 
     if (!valid) { NXBeep(); return self; }
+    if (benchmarkResult[0])
+        sprintf(complete, "%s\nLatest CPU and Disk Benchmark:\n%s\n", copied, benchmarkResult);
+    else
+        sprintf(complete, "%s\n%s\n%s\n%s\n%s\nCPU benchmark: not run.\n", copied, diskRead, diskWrite, ssdRead, ssdWrite);
     pasteboard = [Pasteboard new];
     [pasteboard declareTypes:&NXAsciiPboardType num:1 owner:nil];
-    [pasteboard writeType:NXAsciiPboardType data:copied length:strlen(copied)];
-    /* The Mac copies its own report; the guest sends only this fixed command. */
-    host = socket(AF_INET, SOCK_STREAM, 0);
-    if (host < 0) goto failed;
-    bzero((char *)&address, sizeof address);
-    address.sin_family = AF_INET;
-    address.sin_port = htons(3335);
-    address.sin_addr.s_addr = inet_addr("10.0.2.2");
-    if (connect(host, (struct sockaddr *)&address, sizeof address) < 0) goto closing;
-    if (write(host, "COPY\n", 5) != 5) goto closing;
-    while (count < sizeof answer - 1 && (got = read(host, answer + count, sizeof answer - 1 - count)) > 0) count += got;
-    answer[count] = 0;
-    close(host);
-    if (strcmp(answer, "OK\n") == 0) return self;
-    goto failed;
-closing:
-    close(host);
-failed:
+    [pasteboard writeType:NXAsciiPboardType data:complete length:strlen(complete)];
+    sprintf(command, "COPY %d\n%s", (int)strlen(complete), complete);
+    if (request(3335, command, answer, sizeof answer) && !strcmp(answer, "OK\n")) return self;
     NXRunAlertPanel("System Info", "Copied in NeXTSTEP, but the Mac clipboard was not updated.", "OK", 0, 0);
     return self;
 }
 - runBenchmark:sender
 {
-    char result[2048];
     if (watching) { NXBeep(); return self; }
     [window setTitle:"MacXT System Info - Benchmark running..."];
     [window display];
-    benchmark(result);
+    benchmark(benchmarkResult);
     [window setTitle:"MacXT System Info"];
     [fields[ROWS - 4] setStringValue:diskRead];
     [fields[ROWS - 3] setStringValue:diskWrite];
     [fields[ROWS - 2] setStringValue:ssdRead];
     [fields[ROWS - 1] setStringValue:ssdWrite];
     [window display];
-    NXRunAlertPanel("CPU and Disk Benchmark", "%s", "OK", 0, 0, result);
+    NXRunAlertPanel("CPU and Disk Benchmark", "%s", "OK", 0, 0, benchmarkResult);
     return self;
 }
 - appDidInit:sender
