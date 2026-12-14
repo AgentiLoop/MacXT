@@ -121,7 +121,7 @@ private final class SolidStateStore {
     func read(_ range: Range<Int>) -> Data? {
         lock.lock()
         defer { lock.unlock() }
-        var result = Data(capacity: range.count)
+        var result = Data()
         var offset = range.lowerBound
         while offset < range.upperBound {
             let page = offset / pageSize
@@ -137,6 +137,10 @@ private final class SolidStateStore {
                 data = loaded
             }
             let count = min(range.upperBound - offset, data.count - (offset - start))
+            if count == range.count {
+                return Data(data[(offset - start)..<(offset - start + count)])
+            }
+            if offset == range.lowerBound { result.reserveCapacity(range.count) }
             result.append(data[(offset - start)..<(offset - start + count)])
             offset += count
         }
