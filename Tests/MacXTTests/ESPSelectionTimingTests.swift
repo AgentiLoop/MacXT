@@ -1,5 +1,5 @@
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func selectingBoard(timeout: UInt8 = 1, clock: UInt8 = 2) throws -> BoardRegisters {
     var board = BoardRegisters(model: .m68040)

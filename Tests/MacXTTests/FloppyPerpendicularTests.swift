@@ -1,5 +1,5 @@
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test func floppyPerpendicularConsumesExactlyOneParameter() throws {
     for parameter: UInt8 in [0, 3, 0x12, 0x13, 0x80, 0xFF] {

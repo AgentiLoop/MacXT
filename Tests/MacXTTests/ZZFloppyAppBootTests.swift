@@ -5,7 +5,7 @@ import SCSITargetKit
 import UserModeNetwork
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_FA_HD"] != nil))
 func exploreFloppyAppBoot() throws {

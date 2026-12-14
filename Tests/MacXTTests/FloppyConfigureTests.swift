@@ -1,5 +1,5 @@
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test func floppyConfigureCollectsThreeParametersAndCancelsPoll() throws {
     var board = BoardRegisters(model: .m68040)

@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import Testing
 import Vision
-@testable import MacXT
+@testable import MacXTCore
 
 /// Text recognised on the guest screen, top line first.
 func guestScreenText(_ machine: NeXTMachine, savingTo path: String? = nil) throws -> [String] {

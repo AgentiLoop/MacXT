@@ -2,7 +2,7 @@ import SCSITargetKit
 // TEMPORARY exploration (not to be committed).
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_COLOR_EXPLORE"] != nil))
 func exploreColor() throws {

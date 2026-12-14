@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 /// Execute MOVE.L (A0)+,(A1)+ / BRA, not direct host-side memory writes.
 private func transferMachine(board: MachineType, speed: MachineSpeed, destination: UInt32,

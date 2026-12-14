@@ -2,7 +2,7 @@ import NCR53C90SCSI
 import SCSITargetKit
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func targetROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)

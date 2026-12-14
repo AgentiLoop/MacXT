@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 @testable import GuestBrowserHost
 
 private func key(_ type: NSEvent.EventType, code: UInt16, _ text: String, flags: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> NSEvent {

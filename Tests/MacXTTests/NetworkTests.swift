@@ -2,7 +2,7 @@ import MB8795Ethernet
 import UserModeNetwork
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 @testable import UserModeNetwork
 
 private typealias UserNetwork = UserModeNetwork.UserNetwork

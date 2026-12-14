@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 /// Opt-in release measurements; no wall-clock threshold is a correctness assertion.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_CORE_BENCHMARK"] != nil))

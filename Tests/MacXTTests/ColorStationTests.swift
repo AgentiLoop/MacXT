@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func colorROM() -> Data {
     var rom = Data(repeating: 0, count: 64 * 1024)

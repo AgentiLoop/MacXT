@@ -2,7 +2,7 @@ import NeXTDMA
 import SCSITargetKit
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private struct DMAHost {
     var bus: NeXTBus

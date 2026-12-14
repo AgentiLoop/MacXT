@@ -2,7 +2,7 @@ import EmulatorAudio
 import NeXTKMS
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // Expected behaviour of the keyboard, mouse and sound monitor interface.
 private func kmsROM() -> Data {

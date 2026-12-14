@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // The window server's pixel loop run as a host routine (HostRoutines.swift) must leave a
 // NeXT machine exactly as the instructions do: registers, RAM, video memory, the write

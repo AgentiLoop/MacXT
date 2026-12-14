@@ -1,7 +1,7 @@
 import Foundation
 import MetalKit
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func syntheticROM() -> Data {
     var rom = [UInt8](repeating: 0, count: 128 * 1024)

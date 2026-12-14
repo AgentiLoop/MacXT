@@ -5,7 +5,7 @@ import Foundation
 import I860
 import Testing
 import Vision
-@testable import MacXT
+@testable import MacXTCore
 
 // Expected behaviour of the NeXTdimension board's memory, devices, ROM, NBIC and the
 // NextBus around it.

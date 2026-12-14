@@ -1,7 +1,7 @@
 import SCSITargetKit
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func read10(_ lba: UInt32, count: UInt16 = 1) -> [UInt8] {
     [0x28, 0] + [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: lba >> $0) }

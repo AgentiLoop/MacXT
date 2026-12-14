@@ -3,7 +3,7 @@ import EmulatorMediaHost
 import SCSITargetKit
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func disc(blocks: Int, extra: Int = 0) -> Media {
     Media(data: Data((0..<blocks * 2048 + extra).map { UInt8(truncatingIfNeeded: $0 / 2048 * 16 + $0 % 7) }))

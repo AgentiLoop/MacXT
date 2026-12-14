@@ -1,7 +1,7 @@
 import NeXTDMA
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test func ethernetBulkTransfersMatchBytewiseReference() throws {
     let base = NeXTBus.ramBase

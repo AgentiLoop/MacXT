@@ -2,7 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 private func converterFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-converter-tests-\(UUID().uuidString)")

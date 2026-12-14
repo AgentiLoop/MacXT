@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // Expected behaviour of the Z8530 serial communications controller.
 private func sccROM() -> Data {

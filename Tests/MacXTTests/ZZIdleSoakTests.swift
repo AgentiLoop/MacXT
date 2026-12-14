@@ -4,7 +4,7 @@ import SCSITargetKit
 // over its idle loop as the window app does, to see whether the machine stops.
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SOAK_HD"] != nil))
 func exploreIdleSoak() throws {

@@ -19,7 +19,7 @@ import UserModeNetwork
 // and accepts the English/USA welcome defaults. Use a disposable disk and allow 900 seconds.
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SC_HD"] != nil))
 func exploreSuperChargerBoot() throws {

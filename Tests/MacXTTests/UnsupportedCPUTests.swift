@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test(arguments: [CPUModel.m68000, .m68020])
 func unsupportedCPUsAreRejected(model: CPUModel) throws {

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // The 68040's 128 KiB device bank at $02000000 is mapped again at
 // $02100000. The device decode uses only the low 17 bits of the address.

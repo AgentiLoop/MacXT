@@ -2,7 +2,7 @@ import Foundation
 import SCSITargetKit
 import Testing
 import UserModeNetwork
-@testable import MacXT
+@testable import MacXTCore
 
 /// Requires a patched HD bootstrap and its matching PV root image; never opens the sources writable.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_PV_ROOT_HD"] != nil))

@@ -2,7 +2,7 @@ import EmulatorMedia
 import Intel82077
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // Expected behaviour with a drive connected.
 private func floppyROM() -> Data {

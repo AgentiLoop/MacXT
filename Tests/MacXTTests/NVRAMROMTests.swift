@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // Opt-in v66 ROM diagnostic: external copyrighted assets are never bundled.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_DIAG_ROM"] != nil))

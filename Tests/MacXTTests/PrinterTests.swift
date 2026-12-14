@@ -1,7 +1,7 @@
 import NeXTPrinterInterface
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 // Expected behaviour of the printer interface with no printer connected.
 private func printerROM() -> Data {

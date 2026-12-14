@@ -4,7 +4,7 @@ import ImageIO
 import SCSITargetKit
 import Testing
 import Vision
-@testable import MacXT
+@testable import MacXTCore
 
 /// Opt-in real boot check. The supplied disk is copied before the emulator opens it.
 /// MACXT_STARTUP_HD and MACXT_STARTUP_ROM supply the source disk and ROM;

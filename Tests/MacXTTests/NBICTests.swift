@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import M68K
-@testable import MacXT
+@testable import MacXTCore
 
 // The NextBus interface chip:
 // non-Turbo cube NBIC at $02020000 (64 KiB). Bytes 0–3 are the read/write control

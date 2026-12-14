@@ -7,7 +7,7 @@ import CoreGraphics
 import Foundation
 import Testing
 import Vision
-@testable import MacXT
+@testable import MacXTCore
 
 private func screenTexts(_ machine: NeXTMachine, savingTo path: String? = nil, zoom: [Int]? = nil) throws -> [(text: String, x: Int, y: Int)] {
     let width = machine.bus.screen.width, height = machine.bus.screen.height

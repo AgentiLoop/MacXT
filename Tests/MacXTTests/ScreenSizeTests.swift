@@ -2,7 +2,7 @@ import NeXTdimension
 import Foundation
 import Testing
 import zlib
-@testable import MacXT
+@testable import MacXTCore
 
 /// A ROM with a display-description function of the shape `NeXTBus.describingScreen`
 /// looks for, at $400, and a valid checksum.

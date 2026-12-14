@@ -1,6 +1,6 @@
 import EmulatorDisplay
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test func frameGateWaitsForTheFrameOnTheGPU() {
     let gate = FrameGate()

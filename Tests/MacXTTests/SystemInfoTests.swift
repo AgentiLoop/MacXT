@@ -1,7 +1,7 @@
 import MB8795Ethernet
 import Foundation
 import Testing
-@testable import MacXT
+@testable import MacXTCore
 
 @Test(arguments: MachineSpeed.allCases, MachineType.allCases)
 func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) throws {
