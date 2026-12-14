@@ -102,6 +102,55 @@ private func combined(_ old: UInt8, _ new: UInt8, _ function: UInt32) -> UInt8 {
     }
 }
 
+@Test func mouseRecordsMatchSearchAtLargeDistances() {
+    let distances = [0, 1, 47, 48, 49, 69, 70, 629, 630, 631, 10_000, Int.max]
+    #expect(MouseRecord.ladder.allSatisfy { $0.dx * $0.factor <= 48 && $0.dy * $0.factor <= 48 && $0.reach <= 64 })
+    for width in distances {
+        for height in distances {
+            let coarse = MouseRecord(dx: min(63, width / 10), dy: min(63, height / 10), factor: 10)
+            let seed = MouseRecord.size(coarse.dx, coarse.dy) >= 7 ? coarse : MouseRecord(dx: 0, dy: 0, factor: 1)
+            let expected = MouseRecord.ladder.reduce(seed) { held, next in
+                next.fits(width, height) && next.reach > held.reach ? next : held
+            }
+            for signX in [-1, 1] {
+                for signY in [-1, 1] {
+                    #expect(MouseRecord.toward(width * signX, height * signY)
+                        == MouseRecord(dx: expected.dx * signX, dy: expected.dy * signY, factor: expected.factor))
+                }
+            }
+        }
+    }
+}
+
+@Test func aliasWritesPreserveCopiedMemory() throws {
+    var original = try bus()
+    try original.writeLong(0x1234_5678, at: NeXTBus.ramBase)
+    try original.writeLong(0x1234_5678, at: NeXTBus.videoBase)
+    var copy = original
+    try copy.writeLong(0xFFFF_FFFF, at: 0x1C00_0000)
+    try copy.writeWord(0xFFFF, at: 0x0D00_0000)
+    #expect(try original.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
+    #expect(try original.readLong(at: NeXTBus.videoBase) == 0x1234_5678)
+    #expect(try copy.readLong(at: NeXTBus.ramBase) == 0xFFFF_FFFF)
+    #expect(try copy.readLong(at: NeXTBus.videoBase) == 0xFFFF_5678)
+}
+
+@Test func aliasGuestExecutionMatchesStepwise() throws {
+    var rom = Data(repeating: 0, count: 65_536)
+    rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00])
+    // MOVE.L #$12345678,$1C000000; BRA back to MOVE.L.
+    rom.replaceSubrange(0x100..<0x10C, with: [0x23, 0xFC, 0x12, 0x34, 0x56, 0x78, 0x1C, 0x00, 0x00, 0x00, 0x60, 0xF4])
+    let batched = try NeXTMachine(rom: rom, model: .m68040)
+    let stepwise = try NeXTMachine(rom: rom, model: .m68040)
+    try batched.run(instructions: 10_000)
+    try stepwise.runStepwise(instructions: 10_000)
+    #expect(batched.instructions == 10_000)
+    #expect(batched.cpu.m68040 == stepwise.cpu.m68040)
+    #expect(batched.bus.ram == stepwise.bus.ram)
+    #expect(batched.bus.memoryWrites == stepwise.bus.memoryWrites)
+    #expect(batched.bus.videoWrites == stepwise.bus.videoWrites)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_CORE_BENCHMARK"] != nil))
 func aliasWriteBenchmark() throws {
     var target = try bus()
