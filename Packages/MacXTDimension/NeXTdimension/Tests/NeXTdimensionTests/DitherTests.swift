@@ -74,6 +74,6 @@ func ditherTransferBenchmark() {
         }
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         print("ND DITHER sample \(sample) seconds \(elapsed) checksum \(checksum)")
-        #expect(checksum > 0)
+        #expect(checksum == 2_181_809_783_900_496)
     }
 }
