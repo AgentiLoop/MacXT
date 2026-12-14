@@ -375,6 +375,59 @@ final class EmulatorSession: ObservableObject {
 
     // MARK: - Disks
 
+    func selectSSDImage(_ url: URL, bootstrap: Bool) {
+        let folder = url.deletingLastPathComponent()
+        let ssd = folder.appendingPathComponent("ssd.img")
+        let boot = folder.appendingPathComponent("bootstrap.img")
+        let conventional = ["ssd.img", "bootstrap.img"].contains(url.lastPathComponent)
+        restoring = true
+        if conventional {
+            ssdURL = FileManager.default.fileExists(atPath: ssd.path) ? ssd : nil
+            ssdBootstrapURL = FileManager.default.fileExists(atPath: boot.path) ? boot : nil
+        } else if bootstrap {
+            ssdBootstrapURL = url
+            ssdURL = FileManager.default.fileExists(atPath: ssd.path) ? ssd : nil
+        } else {
+            ssdURL = url
+            ssdBootstrapURL = FileManager.default.fileExists(atPath: boot.path) ? boot : nil
+        }
+        restoring = false
+        remember()
+        say(ssdPairProblem ?? "SSD and bootstrap selected from \(folder.path). Applies on the next Start.")
+    }
+
+    var ssdPairProblem: String? {
+        guard let ssdURL, let ssdBootstrapURL else {
+            return "SSD startup needs ssd.img and bootstrap.img together in the same folder. Choose either file in the SSD menu."
+        }
+        let ssd = ssdURL.resolvingSymlinksInPath().standardizedFileURL
+        let boot = ssdBootstrapURL.resolvingSymlinksInPath().standardizedFileURL
+        guard ssd != boot else { return "SSD and bootstrap must be separate files, not the same image." }
+        guard ssd.lastPathComponent != "bootstrap.img", boot.lastPathComponent != "ssd.img" else {
+            return "SSD and bootstrap are reversed. Select ssd.img as SSD and bootstrap.img as Bootstrap."
+        }
+        guard ssd.deletingLastPathComponent() == boot.deletingLastPathComponent() else {
+            return "SSD and bootstrap are from different folders. Choose a matching pair from one conversion folder."
+        }
+        do {
+            let files = try [ssd, boot].map { try FileManager.default.attributesOfItem(atPath: $0.path) }
+            guard files.allSatisfy({ $0[.type] as? FileAttributeType == .typeRegular && ($0[.size] as? NSNumber)?.int64Value ?? 0 > 0 }) else {
+                return "SSD and bootstrap must be nonempty regular image files."
+            }
+            if let first = files[0][.systemFileNumber] as? NSNumber,
+               let second = files[1][.systemFileNumber] as? NSNumber,
+               first == second, files[0][.systemNumber] as? NSNumber == files[1][.systemNumber] as? NSNumber {
+                return "SSD and bootstrap must be separate files, not hard links to the same image."
+            }
+        } catch {
+            return "Could not read the SSD pair: \(error.localizedDescription)"
+        }
+        if ssdReadOnly || !FileManager.default.isWritableFile(atPath: ssd.path) {
+            return "SSD startup needs a writable SSD. Turn off Read Only and check file permissions."
+        }
+        return nil
+    }
+
     func choose(_ title: String, in folder: String) -> URL? { SessionDiskActions.choose(title, in: folder) }
 
     func newBlankHardDisk() { SessionDiskActions.newBlankHardDisk(session: self) }
@@ -427,8 +480,8 @@ final class EmulatorSession: ObservableObject {
             return report(ownNotice ?? "")
         }
         guard let romURL else { return }
-        if startupSSD && (ssdURL == nil || ssdBootstrapURL == nil || ssdReadOnly) {
-            return say("SSD startup needs a writable SSD and its matching patched bootstrap. Choose both in the SSD menu.")
+        if startupSSD, let problem = ssdPairProblem {
+            return say("Could not start: " + problem)
         }
         switchOff()
 
