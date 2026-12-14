@@ -552,3 +552,47 @@ Logs: `/tmp/macxt-zero-irq-{baseline,oracle,candidate}.log`,
 No parity folders supplied or matched in checked .agent JSON; assumed none configured.
 Running emulator, guest disks and untracked ssd/ were untouched. Broader package
 redesign, full root-suite execution and end-to-end CPU/power validation remain.
+
+## Video-alias snapshot ownership — cycle 19
+
+Retained a Core-only change at
+`Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift:498–513`: combine two/four
+video bytes into a scalar before requesting mutable array storage. Write the
+packed value only when at least one lane differs, preserving the changed-byte
+counter and leaving the existing boundary fallback and RAM path unchanged.
+The original mutable-buffer scope detached shared video storage even for no-op
+writes. A first trial using conditional array subscripts still detached in the
+Release benchmark; it was replaced by the separate scalar computation/store.
+
+The new opt-in benchmark is
+`Packages/MacXTCore/Tests/MacXTCoreTests/CoreHotPathTests.swift:188–215`.
+Each of seven samples holds a fresh reference to the video array during each of
+1,024 no-op alias writes. It compares storage addresses while both arrays live,
+checks write counters and verifies the zero-filled result. Medians in ms:
+
+| Width | Baseline | Final | Storage detachments across seven samples |
+| --- | ---: | ---: | ---: |
+| Word | 4.474583 | 0.012958 | 7,168 → 0 |
+| Long | 4.208792 | 0.014458 | 7,168 → 0 |
+
+This demonstrates removal of copies in the snapshot-held synthetic workload,
+not overall emulator throughput or measured CPU/power savings. The unchanged
+RAM alias benchmark checksum was 55,705,600 before/after; medians 7.846833 and
+8.871458 ms, with final samples spanning 7.832–9.902 ms. No RAM speedup is claimed.
+Changed-video throughput was not benchmarked separately.
+
+Regression coverage at `CoreHotPathTests.swift:217–253` checks all four functions,
+word/long widths and four alignments: no-op storage identity, counters, then a
+changed write that preserves the held snapshot and matches the pixel oracle.
+Full Core Debug and Release suites passed (39 discovered tests, opt-in benchmarks
+disabled); both benchmarks ran separately. Root Release build and five selected
+memory-write-function tests passed, including guest execution and Metal offscreen
+pixels (`Tests/MacXTTests/MemoryWriteFunctionTests.swift:38–135`). Source analysis
+of NeXTBus found no issues. Full root suite and real-guest validation were not run.
+
+Reproduce: `MACXT_ALIAS_SNAPSHOT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter aliasSnapshotWriteBenchmark`.
+Logs: `/tmp/macxt-c19-snapshot-baseline.log`, `/tmp/macxt-c19-final-{debug,release,benchmark,ram}.log`,
+`/tmp/macxt-c19-root-alias.log`. Commits: cc3f003 benchmark, 6bf283f runtime,
+bab3407 regression tests. No parity destinations supplied or found in checked
+.agent JSON; assumed none configured. Running emulator, guest disks and ssd/
+were untouched. Broader profiling, package work and end-to-end validation remain.
