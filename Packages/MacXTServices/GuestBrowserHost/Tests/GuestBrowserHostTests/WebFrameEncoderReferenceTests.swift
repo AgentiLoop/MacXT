@@ -105,10 +105,52 @@ private let depths: [WebFrameEncoder.Depth] = [.gray, .color256, .color, .thousa
                 #expect(rgba.withUnsafeBufferPointer { encoder.converted($0, top: top) } == Reference.converted(rgba, encoder, top: top))
             }
         }
-        for smoothing in [0, 1, 50, 99, 100] {
+        for smoothing in [0, 1, 40, 50, 99, 100] {
             #expect(WebFrameEncoder.sharpened(rgba, width: width, height: height, smoothing: smoothing)
                     == Reference.sharpened(rgba, width: width, height: height, smoothing: smoothing))
         }
+    }
+}
+
+@Test func webSharpeningMatchesAtRowBoundaries() {
+    var state: UInt64 = 71
+    for width in [0, 1, 2, 3, 7, 32, 65] {
+        for height in [0, 1, 2, 3, 4, 5, 8, 17] {
+            let rgba: [UInt8] = (0..<(width * height * 4 + 7)).map { _ in
+                state = state &* 6364136223846793005 &+ 1
+                return UInt8(truncatingIfNeeded: state >> 32)
+            }
+            for smoothing in [0, 1, 40, 50, 99, 100] {
+                let expected = Reference.sharpened(rgba, width: width, height: height, smoothing: smoothing)
+                var actual = WebFrameEncoder.sharpened(rgba, width: width, height: height, smoothing: smoothing)
+                #expect(actual == expected)
+                actual[0] = rgba[0] ^ 255
+                #expect(actual[0] != rgba[0])
+            }
+        }
+    }
+    let tie: [UInt8] = [0, 0, 0, 17, 100, 100, 100, 29, 200, 200, 200, 43]
+    #expect(WebFrameEncoder.sharpened(tie, width: 3, height: 1, smoothing: 0)
+            == [0, 0, 0, 17, 200, 200, 200, 29, 200, 200, 200, 43])
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SHARPEN_BENCHMARK"] == "1"))
+func webSharpeningBenchmark() {
+    for (width, height) in [(1120, 832), (1920, 1080)] {
+        let frames = (0..<4).map { page(width: width, height: height, seed: UInt64($0)) }
+        let expected = frames.map { WebFrameEncoder.sharpened($0, width: width, height: height, smoothing: 40) }
+        let checksum = expected.reduce(UInt64(0)) { total, frame in
+            frame.reduce(total) { ($0 &* 31) &+ UInt64($1) }
+        }
+        #expect(checksum == (width == 1120 ? 15389010899795760164 : 8663531160614944970))
+        var samples: [Double] = []
+        for _ in 0..<7 {
+            let start = ProcessInfo.processInfo.systemUptime
+            let actual = frames.map { WebFrameEncoder.sharpened($0, width: width, height: height, smoothing: 40) }
+            samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            #expect(actual == expected)
+        }
+        print("SHARPEN \(width)x\(height) samples_ms \(samples) median_ms \(samples.sorted()[3]) checksum \(checksum)")
     }
 }
 
