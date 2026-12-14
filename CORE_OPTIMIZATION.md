@@ -396,3 +396,32 @@ files before the final checksum assertion was added. Root integration and real-g
 boot were not rerun; the earlier legacy CPU-case compilation limitation is unresolved.
 Commits: 266c386 tests/baseline, 62ab6e4 implementation, 26059db pinned checksum.
 Logs: `/tmp/macxt-rom-{baseline,release,after,debug,confirm}.log`.
+
+## Core integration validation repair — cycle 15
+
+The root test target failed to compile because four tests still referenced removed
+CPUModel cases. This cycle preserves the current 68040-only production model rather
+than restoring unsupported CPUs. Identifier rejection is now checked at the raw-value
+boundary, including 68000/68020/68030/68060 and an empty string; the available choice
+and 68040 round-trip are pinned (`Tests/MacXTTests/UnsupportedCPUTests.swift:5–14`).
+Color and turbo construction tests exercise available models
+(`Tests/MacXTTests/ColorStationTests.swift:43–45`,
+`Tests/MacXTTests/TurboBoardTests.swift:55–57`). The interrupt-return regression uses
+the eight-byte frame for the supported model
+(`Tests/MacXTTests/BoardRegisterTests.swift:162–183`).
+
+The initial root Debug test build reproduced the missing-case errors. After repair,
+the five directly affected test functions passed in Debug; nine integration test
+functions passed in Release, including NMI transitions, reset memory preservation,
+and color/turbo pixel conversion. Core Debug and Release suites also passed:
+30 discovered, 20 active and ten optional benchmarks skipped. Release MacXT built,
+and source analysis reported no issues in all four edited test files.
+
+This is a validation-enabling change, not a runtime optimization. No speed, CPU or
+power improvement is claimed. The entire root suite and real-guest boot were not run.
+The compiler still reports an unrelated unnecessary `try` in DiskFirstAidTests.swift:83.
+Processor.swift:6–11 still has a stale legacy-decoding comment and commented-out cases;
+production code was deliberately left unchanged.
+
+Commits: e8a4f2b identifier tests, 7156d0d color construction, 8c4296e interrupt frame,
+973fd57 turbo construction. Logs: `/tmp/macxt-core-integration-{before,debug,release,package-debug,package-release,app}.log`.
