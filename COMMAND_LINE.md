@@ -383,10 +383,11 @@ the report and the application shows it line by line:
   colors.
 
 **Refresh** (Command-R) reads the report again. It is of the running machine, not of
-what is chosen for the next Start. **Copy** (Command-C) puts the report on NeXTSTEP's
-pasteboard and asks MacXT to put the same report on the Mac's clipboard. MacXT copies
-its own text: nothing the guest sends reaches the Mac's clipboard, and neither service
-runs a command or writes a file. System Info needs no Internet connection.
+what is chosen for the next Start. **Copy** (Command-C) puts the configuration, all
+four disk status/results rows, and the latest CPU/disk benchmark output on both
+NeXTSTEP's pasteboard and the Mac's clipboard. The guest sends the complete report
+as bounded UTF-8 text; neither service runs a command or writes a file.
+System Info needs no Internet connection.
 
 ### Examples
 
