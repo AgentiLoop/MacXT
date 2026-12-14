@@ -99,6 +99,60 @@ func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
     try await Task.sleep(nanoseconds: 50_000_000)
     #expect(box.copied == [report.text])
 }
+@MainActor @Test func systemInfoCopyIncludesGuestDiskAndBenchmarkResults() async throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
+    let report = SystemInfoReport(machine: machine)
+    let complete = report.text + "Boot (HOME) read: 12.34 MiB/s\nBoot (HOME) write: 5.67 MiB/s\nSeparate SSD (/pvdata): not mounted.\nSSD root uses the Boot (HOME) measurements above.\nMeasured CPU: 2.01x versus 1x\nHost elapsed: 0.123 seconds\n8 MiB per disk; read verified untimed.\n"
+    let wire = Data("COPY \(complete.utf8.count)\n\(complete)".utf8)
+    final class Box: @unchecked Sendable {
+        var copied: [String] = []
+        var sent = Data()
+        var closed = false
+    }
+    for size in [1, 7, wire.count] {
+        let box = Box()
+        let service = SystemInfoClipboardService(report: report) { box.copied.append($0); return true }
+        service.opened(send: { box.sent.append($0) }, close: { box.closed = true })
+        for offset in stride(from: 0, to: wire.count, by: size) {
+            service.received(wire.subdata(in: offset..<min(offset + size, wire.count)))
+        }
+        for _ in 0..<100 where !box.closed { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(box.copied == [complete])
+        #expect(box.sent == Data("OK\n".utf8) && box.closed)
+        service.received(wire)
+        #expect(box.copied.count == 1)
+    }
+}
+
+@MainActor @Test func systemInfoCopyRejectsInvalidOrIncompleteGuestReports() async throws {
+    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
+    let report = SystemInfoReport(machine: machine)
+    let invalid = [Data("COPY 0\n".utf8), Data("COPY 8193\n".utf8), Data("COPY -1\n".utf8),
+                   Data("COPY nope\n".utf8), Data("COPY 3\nabc".utf8), Data("COPY 2\nabc".utf8),
+                   Data("COPY 18\nMacXT System Info\n".utf8) + Data([0]),
+                   Data("COPY 18\nMacXT System Info\n".utf8) + Data([255]),
+                   Data(repeating: 65, count: 8209)]
+    for input in invalid {
+        final class Box: @unchecked Sendable { var closed = false }
+        let box = Box()
+        let service = SystemInfoClipboardService(report: report) { _ in
+            Issue.record("Invalid report reached clipboard"); return false
+        }
+        service.opened(send: { _ in }, close: { box.closed = true })
+        service.received(input)
+        #expect(box.closed)
+    }
+    let incomplete = SystemInfoClipboardService(report: report) { _ in
+        Issue.record("Incomplete report reached clipboard"); return false
+    }
+    incomplete.opened(send: { _ in }, close: {})
+    incomplete.received(Data("COPY 100\nMacXT System Info\n".utf8))
+    incomplete.closed()
+    incomplete.received(Data(repeating: 65, count: 82))
+    try await Task.sleep(nanoseconds: 50_000_000)
+}
+
+
 
 @Test func systemInfoHostTimingDoesNotCopyGuestText() throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
