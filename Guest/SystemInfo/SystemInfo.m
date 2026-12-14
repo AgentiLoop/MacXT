@@ -14,8 +14,8 @@
 #import <sys/stat.h>
 #define ROWS 28
 #define CAPACITY 4096
-static char diskRead[160] = "HD (HOME) read: run Benchmark (cached file I/O).";
-static char diskWrite[160] = "HD (HOME) write: run Benchmark (includes fsync).";
+static char diskRead[160] = "Boot (HOME) read: run Benchmark (cached file I/O).";
+static char diskWrite[160] = "Boot (HOME) write: run Benchmark (includes fsync).";
 static char ssdRead[160] = "SSD (/pvdata) read: run Benchmark (cached file I/O).";
 static char ssdWrite[160] = "SSD (/pvdata) write: run Benchmark (includes fsync).";
 
@@ -73,6 +73,10 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
     int fd = -1, block, i, n, done, speed = 0;
     sprintf(diskRead, "%s read: unavailable (directory missing).", label);
     sprintf(diskWrite, "%s write: unavailable (directory missing).", label);
+    if (!strcmp(label, "SSD (/pvdata)")) {
+        strcpy(diskRead, "Separate SSD (/pvdata): not mounted.");
+        strcpy(diskWrite, "SSD root uses the Boot (HOME) measurements above.");
+    }
     if (!home || strlen(home) > 900 || stat(home, &target) != 0) return;
     if (!strcmp(label, "SSD (/pvdata)")) {
         if (stat("/dev/pv0", &device) != 0 || (device.st_mode & S_IFMT) != S_IFBLK || target.st_dev != device.st_rdev) {
@@ -81,8 +85,8 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
             return;
         }
     } else if (stat("/", &device) != 0 || target.st_dev != device.st_dev) {
-        strcpy(diskRead, "HD (HOME) read: unavailable; HOME is not on the boot disk.");
-        strcpy(diskWrite, "HD (HOME) write: unavailable; HOME is not on the boot disk.");
+        strcpy(diskRead, "Boot (HOME) read: unavailable; HOME is not on the boot disk.");
+        strcpy(diskWrite, "Boot (HOME) write: unavailable; HOME is not on the boot disk.");
         return;
     }
     sprintf(diskRead, "%s read: measurement failed (I/O, timer or verification).", label);
@@ -255,7 +259,7 @@ static void cpuBenchmark(char *result)
 static void benchmark(char *result)
 {
     cpuBenchmark(result);
-    diskBenchmark(getenv("HOME"), "HD (HOME)", diskRead, diskWrite);
+    diskBenchmark(getenv("HOME"), "Boot (HOME)", diskRead, diskWrite);
     diskBenchmark("/pvdata", "SSD (/pvdata)", ssdRead, ssdWrite);
     sprintf(result + strlen(result), "\n\n%s\n%s\n%s\n%s\n8 MiB per disk; includes timing requests and cache; read verified untimed.", diskRead, diskWrite, ssdRead, ssdWrite);
 }
