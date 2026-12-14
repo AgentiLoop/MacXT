@@ -54,6 +54,34 @@ Quadra 700).
 
 The [user guide](USERGUIDE.md) has the steps for both.
 
+Bootstrap + SSD pairing
+
+Keep `bootstrap.img` and `ssd.img` from the **same conversion** together in one folder.
+In either SSD image picker, choose either file: MacXT automatically selects its companion
+and assigns both roles correctly. A missing companion clears the old selection rather
+than leaving an image from another folder attached. Choose **Startup: SSD** to boot the
+pair; selecting files does not restart a running guest.
+
+Before SSD startup, MacXT rejects missing or empty images, directories, reversed roles,
+different folders, the same file (including symlinks or hard links), and a read-only SSD.
+Do not mix a NeXTSTEP bootstrap with an OPENSTEP SSD, or combine separate conversions.
+These are **file-selection checks, not proof that the image contents belong together**
+and not verification of a completed guest boot.
+
+**Machine > Save Current as…** saves both image paths and the HD/SSD startup choice with
+the machine. A pair that fails validation cannot replace a named machine or the last
+remembered setup. Selecting a saved machine or reopening MacXT restores both paths and
+rechecks the files; SSD startup checks them again. No permanent “verified” flag is trusted.
+If files were moved or removed, select either image from the pair's new folder and save
+again. The last setup is remembered automatically and waits for Start on launch.
+Standalone PV data disks without a bootstrap remain supported when startup is HD.
+
+These persistence safeguards require a build containing this change; updating these
+docs does not update an already downloaded app. Keep backups and shut down inside the
+guest before quitting or switching disks. SSD startup remains experimental.
+
+### 
+
 ### What works
 
 - **Machines.** NeXTcube, NeXTstation Color, NeXTcube Turbo and NeXTstation Turbo Color.
