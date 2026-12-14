@@ -53,6 +53,8 @@ struct MachineSetup: Codable, Equatable {
     var solidStateDisk: Bool? = nil
     var ssd: String? = nil
     var ssdReadOnly: Bool? = nil
+    var startupSSD: Bool? = nil
+    var ssdBootstrap: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -60,7 +62,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, realSpeed, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case superCharger = "superTurbo"
-        case i860XP, solidStateDisk, ssd, ssdReadOnly
+        case i860XP, solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap
     }
 }
 
