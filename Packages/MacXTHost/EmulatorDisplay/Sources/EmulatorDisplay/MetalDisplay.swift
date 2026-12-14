@@ -234,7 +234,7 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         shape = Shape(kind: PictureFormat.rgba.rawValue, width: UInt32(width), height: UInt32(height))
         super.init()
 
-        upload([UInt8](repeating: 255, count: width * height * 4), width: width, height: height)
+        upload([UInt8](repeating: 0, count: width * height * 4), format: .rgbx, width: width, height: height, rowBytes: width * 4)
         watch(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification)
         watch(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification)
     }
