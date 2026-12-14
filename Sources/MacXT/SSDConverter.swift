@@ -21,7 +21,11 @@ enum SSDConverter {
 
     static func patchedKernel(_ original: Data) throws -> Data {
         let hash = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
-        guard hash == "f1c68dcb7e99e71c7ada5b1ca733b238b90ed337e8fb9512161e2a7120090ddb" else {
+        let supported = [
+            "f1c68dcb7e99e71c7ada5b1ca733b238b90ed337e8fb9512161e2a7120090ddb", // NeXTSTEP 3.3
+            "9330f78076fe5074a04914369aa9d0923e6115c979f5b0144f18a7b0e71fb3a3", // OPENSTEP 4.2
+        ]
+        guard supported.contains(hash) else {
             throw Failure(message: "This kernel is not supported by the SSD converter. The original HD has not been changed.")
         }
         func word(_ data: Data, _ offset: Int) -> Int {
