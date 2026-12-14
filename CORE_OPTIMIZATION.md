@@ -509,3 +509,46 @@ Logs: `/tmp/macxt-counter-{baseline-debug,baseline,inline-debug,inline-debug-fix
 No parity folders were supplied or matched in the checked .agent JSON; assumed none
 configured, so no mirroring performed. Running emulator, guest disks and untracked
 ssd/ were untouched. Broader package redesign remains incomplete.
+
+## Interrupt fast-path experiments — cycle 18
+
+No production change retained. Tested a zero-pending early return in
+`Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift:150–157`, then an explicit
+borrowing getter with the original rules. Neither demonstrated a useful gain.
+A mutating getter trial did not compile because the nonmutating bus property at
+`NeXTBus.swift:300` accesses it; that variant was abandoned without changing callers.
+A malformed intermediate borrowing edit was repaired before compilation.
+
+Existing benchmark (`Packages/MacXTCore/Tests/MacXTCoreTests/InterruptPriorityTests.swift:44–81`):
+1,048,576 status-update/decode iterations, 4096 warm-ups and seven samples per case.
+All timing runs below were isolated from other tests; medians in milliseconds:
+
+| Workload / SCR2 | Baseline | Zero-pending guard | Borrowing getter | Restored |
+| --- | ---: | ---: | ---: | ---: |
+| Masked / 0 | 27.843500 | 27.833167 | 27.948292 | 27.826208 |
+| Masked / 128 | 27.866500 | 27.784750 | 27.959833 | 27.826250 |
+| Low / 0 | 27.809542 | 27.907667 | 27.961542 | 27.899792 |
+| Low / 128 | 27.738125 | 27.922333 | 28.026500 | 27.867875 |
+| Mixed / 0 | 27.875875 | 27.892000 | 28.027042 | 28.306333 |
+| Mixed / 128 | 27.853750 | 27.950667 | 27.988125 | 27.885208 |
+
+Checksums matched throughout: masked 0, low 3014656, mixed 4718592/4751360.
+Small differences and restored-baseline variation do not establish a speedup or
+meaningful regression. Board-copy overhead remains an unverified hypothesis;
+these measurements do not identify the bottleneck. Do not repeat these candidates
+without new profiling evidence. No whole-emulator throughput or power claim.
+
+Both compiling candidates passed the ordered-rule oracle in Debug
+(`InterruptPriorityTests.swift:15–42`). After restoration, full Core Debug and
+Release suites passed (37 discovered tests, with opt-in benchmarks disabled),
+the isolated interrupt benchmark passed, and source analysis found no issues.
+Git diff confirmed exact restoration before this report was added. No root-suite,
+app build or real-guest validation was rerun this cycle: runtime code is unchanged.
+
+Reproduce: `MACXT_INTERRUPT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter interruptPriorityBenchmark`.
+Logs: `/tmp/macxt-zero-irq-{baseline,oracle,candidate}.log`,
+`/tmp/macxt-inplace-irq-build.log`, `/tmp/macxt-borrow-irq-{oracle,benchmark}.log`,
+`/tmp/macxt-irq-restored-{debug,release,benchmark}.log`.
+No parity folders supplied or matched in checked .agent JSON; assumed none configured.
+Running emulator, guest disks and untracked ssd/ were untouched. Broader package
+redesign, full root-suite execution and end-to-end CPU/power validation remain.
