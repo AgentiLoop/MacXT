@@ -137,4 +137,41 @@ Root integration tests were retried and still do not compile: missing m68000 at 
 
 No real-guest boot, end-to-end performance measurement, deployment, publication or notarization ran. Integration verification and broader profiling remain outstanding.
 
+
+
+## Color scanout experiments — cycle 6
+
+Added an independent RGBA oracle that checks all 65,536 input words on both standard
+row layouts, including ignored low nibbles, opaque alpha, trailing input bytes and
+output copy independence (`Packages/MacXTCore/Tests/MacXTCoreTests/ColorConversionTests.swift:14–41`).
+The opt-in benchmark at lines 44–62 performs 100 conversions per sample, seven samples,
+and pins sampled-byte checksums to 14,994 (classic) and 15,351 (turbo).
+Run `MACXT_COLOR_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter colorConversionBenchmark`.
+
+| Implementation | Classic median | Turbo median | Decision |
+| --- | ---: | ---: | --- |
+| Original scalar loop | 13.849 ms | 13.846 ms | Baseline |
+| Explicit eight-lane SIMD expansion | 16.327 ms | 16.324 ms | Rejected |
+| Packed RGB arithmetic, one multiply | 14.516 ms | 14.514 ms | Rejected |
+| Restored original, isolated benchmark | 13.866 ms | 13.888 ms | Retained |
+
+Both candidates passed the exhaustive word oracle but were slower. The original
+`BusMemory.swift` was restored exactly, confirmed by git diff. No production optimization,
+whole-emulator speedup, or CPU/power reduction is claimed. These warm repeated-frame
+measurements do not establish behavior for every screen size or guest workload.
+A final benchmark concurrent with the full suite measured 16.812/14.173 ms; do not
+compare those contended timings with isolated results.
+
+Final Debug and Release Core suites passed (15 discovered tests; four opt-in benchmarks
+skipped in Debug, three in Release with the color benchmark enabled). Source analysis
+reported no issues in the new test file. The root Release MacXT product built successfully.
+Root integration tests and real-guest boots were not rerun; the previously documented
+legacy-CPU compilation blocker remains unresolved. Existing Core edits, disks and the
+running emulator were not modified.
+
+Logs: `/tmp/macxt-core-color-{before,candidate,packed,release,restored,final,debug,app}.log`.
+The initial explicit SIMD build required the compiler-suggested `truncatingIfNeeded:`
+initializer label before its successful correctness/benchmark run; that experiment was
+subsequently removed. Tests and benchmark were introduced in commit `3e7e45f`.
+
 Local evidence under `/tmp/`: `macxt-board-{before,after}.log`, `macxt-chips-{before,fixed}.log`, `macxt-display-{baseline,after}.log`, `macxt-dimension-{before,after}.log` (after is the rejected candidate), `macxt-host-{before,after}.log`, `macxt-services-{before,after,final}.log`, `macxt-packages-{core-final,dimension-final,app-build,integration}.log`. Logs are local artifacts, not committed fixtures.
