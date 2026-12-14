@@ -40,8 +40,8 @@ private func colorROM() -> Data {
     #expect(throws: MachineError.self) { try cube.writeByte(0, at: 0x0201_8180) }
 }
 
-@Test(arguments: [CPUModel.m68000, .m68020]) func colorStationNeeds68040(model: CPUModel) {
-    #expect(throws: MachineError.self) { try NeXTBus(rom: colorROM(), model: model, machine: .colorStation) }
+@Test(arguments: CPUModel.allCases) func colorStationAcceptsAvailableCPU(model: CPUModel) throws {
+    _ = try NeXTBus(rom: colorROM(), model: model, machine: .colorStation)
 }
 
 @Test func colorPixelsBecomeRGBA() throws {
