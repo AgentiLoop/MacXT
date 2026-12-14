@@ -25,6 +25,21 @@ import Testing
     reopened.select(try #require(reopened.machines.first))
     #expect(reopened.hardDiskURL == hd && reopened.ssdURL == ssd)
     let remembered = store.last
+    let bootstrap = URL(fileURLWithPath: "/tmp/ssd-bootstrap.img")
+    session.ssdReadOnly = false
+    session.ssdBootstrapURL = bootstrap
+    session.startupSSD = true
+    let selected = EmulatorSession(store: store, arguments: ["MacXT"])
+    #expect(selected.startupSSD && selected.startupDiskURL == bootstrap)
+    selected.startupSSD = false
+    #expect(selected.startupDiskURL == hd && selected.ssdURL == ssd)
+    selected.startupSSD = true
+    #expect(selected.startupDiskURL == bootstrap && selected.hardDiskURL == hd)
+    let explicit = EmulatorSession(arguments: ["MacXT", "--startup", "ssd", "--ssd-bootstrap", bootstrap.path, "--pv-disk", ssd.path, "--hd", hd.path])
+    #expect(explicit.startupSSD && explicit.startupDiskURL == bootstrap && explicit.hardDiskURL == hd)
+    let invalid = EmulatorSession(arguments: ["MacXT", "--startup", "invalid"])
+    #expect(invalid.notice == "--startup requires hd or ssd")
+    store.last = remembered
     let cli = EmulatorSession(store: store, arguments: ["MacXT", "--pv-disk", ssd.path, "--hd", hd.path, "--pv-read-only"])
     #expect(cli.ssdURL == ssd && cli.hardDiskURL == hd && cli.ssdReadOnly)
     #expect(store.last == remembered)
