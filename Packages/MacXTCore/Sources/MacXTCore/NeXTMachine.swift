@@ -35,14 +35,20 @@ struct MouseRecord: Equatable {
 
     func fits(_ width: Int, _ height: Int) -> Bool { dx * factor <= width && dy * factor <= height }
 
+    /// Small records never move either axis more than 48 pixels. Preserve ladder order for ties.
+    private static let smallRecords: [MouseRecord] = (0..<49 * 49).map { index in
+        ladder.reduce(MouseRecord(dx: 0, dy: 0, factor: 1)) { held, next in
+            next.fits(index / 49, index % 49) && next.reach > held.reach ? next : held
+        }
+    }
+
     /// The record whose accelerated movement gets furthest toward (x, y) without passing it.
     static func toward(_ x: Int, _ y: Int) -> MouseRecord {
         let width = abs(x), height = abs(y)
         let coarse = MouseRecord(dx: Swift.min(63, width / 10), dy: Swift.min(63, height / 10), factor: 10)
-        let seed = size(coarse.dx, coarse.dy) >= 7 ? coarse : MouseRecord(dx: 0, dy: 0, factor: 1)
-        let pick = ladder.reduce(seed) { held, next in
-            next.fits(width, height) && next.reach > held.reach ? next : held
-        }
+        // A valid coarse record reaches at least 70 pixels; the small ladder reaches at most 64.
+        let pick = size(coarse.dx, coarse.dy) >= 7 ? coarse
+            : smallRecords[Swift.min(width, 48) * 49 + Swift.min(height, 48)]
         return MouseRecord(dx: pick.dx * x.signum(), dy: pick.dy * y.signum(), factor: pick.factor)
     }
 }
