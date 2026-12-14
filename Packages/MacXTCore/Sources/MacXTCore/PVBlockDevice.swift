@@ -112,18 +112,28 @@ final class PVBlockDevice {
         let index = Int(address - ramBase), count = Int(length)
         guard index <= ram.count, count <= ram.count - index else { status = .invalidRange; return }
         let diskOffset = off_t(lba) * 512
-        ram.withUnsafeMutableBytes { memory in
+        func transfer(_ operation: (Int) -> Int) {
             var done = 0
             while done < count {
-                let pointer = memory.baseAddress!.advanced(by: index + done)
-                let moved = command == 1
-                    ? pread(fd, pointer, count - done, diskOffset + off_t(done))
-                    : pwrite(fd, pointer, count - done, diskOffset + off_t(done))
+                let moved = operation(done)
                 if moved < 0 && errno == EINTR { continue }
                 guard moved > 0 else { status = .ioError; break }
                 done += moved
             }
             completed = UInt32(done)
+        }
+        if command == 1 {
+            ram.withUnsafeMutableBytes { memory in
+                transfer { done in
+                    pread(fd, memory.baseAddress!.advanced(by: index + done), count - done, diskOffset + off_t(done))
+                }
+            }
+        } else {
+            ram.withUnsafeBytes { memory in
+                transfer { done in
+                    pwrite(fd, memory.baseAddress!.advanced(by: index + done), count - done, diskOffset + off_t(done))
+                }
+            }
         }
         if command == 1 { readBytes += UInt64(completed) }
         else { writeBytes += UInt64(completed) }
