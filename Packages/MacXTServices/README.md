@@ -64,5 +64,32 @@ Checksums remain 15389010899795760164 and 8663531160614944970, pinned in the ben
 Reference tests cover zero dimensions, single rows/columns, three-row ring wraparound,
 random RGB/alpha, trailing bytes, copy independence, tie-breaking and smoothing endpoints.
 Debug/Release package tests and the Release MacXT product build passed.
+### Sparse browser updates
+
+Column-bound discovery reuses the existing changed-row classification, skipping
+unchanged rows inside a band. Rectangle payloads still include those rows; scrolling
+uses the classification for the selected shift. No wire-format change is intended.
+
+Reproduce with `MACXT_SPARSE_BENCHMARK=1 swift test -c release -Xswiftc -enable-testing --filter webSparseUpdateBenchmark`.
+The workload alternates two 1120×832 frames, with one changed byte at the middle
+column every eighth row. Seven samples of 100 updates follow warmup; medians in ms:
+
+| Depth | Original | Changed-row scan | Confirmation |
+| --- | --- | --- | --- |
+| 256 colors | 43.706 | 9.746 | 9.754 |
+| True color | 170.374 | 34.356 | 34.287 |
+
+A second original run measured 43.561/170.339 ms. This sparse workload uses about
+78%/80% less elapsed time; it is not a claim about dense updates, guest throughput,
+CPU utilization or power. Combined forward/backward packet checksums remain
+7650190190836670304 and 4215821728691200792, pinned to the original implementation.
+Every timed packet is checked after timing against the warmed forward/backward packet.
+Regression tests reconstruct sparse frames across all five depths, widths 1/7/65,
+and changed-row spacings 1/7/8/9/47/48, checking unchanged rows within each payload.
+Existing scrolling tests, Debug/Release package suites, the enabled benchmark,
+source analysis and the Release MacXT product build passed. Real-guest validation
+and root integration tests were not rerun.
+
+
 
 See `../README.md` for how the packages fit together and how to move a module.
