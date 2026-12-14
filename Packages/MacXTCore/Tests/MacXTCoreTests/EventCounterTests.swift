@@ -40,7 +40,7 @@ private func counterBytes(_ board: inout BoardRegisters, base: UInt32 = counterB
     let snapshot = board
     board.microseconds = 0x56789
     #expect(try counterBytes(&board) == [0, 5, 0x67, 0x89])
-    #expect(Array(snapshot.eventCounter) == [0, 1, 0x23, 0x45])
+    #expect((0..<4).map { snapshot.eventCounter[$0] } == [0, 1, 0x23, 0x45])
     try board.writeByte(0, at: counterBase)
     try board.writeByte(0xAA, at: counterBase + 3)
     board.reset()

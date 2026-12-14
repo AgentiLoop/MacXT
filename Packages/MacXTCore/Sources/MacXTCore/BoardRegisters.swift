@@ -32,7 +32,7 @@ struct BoardRegisters {
     var brightness = Self.zeros(4)
     var colorVideo = Self.zeros(3)
     var systemControl2 = Self.zeros(4)
-    var eventCounter = Self.zeros(4)
+    var eventCounter = SIMD4<UInt8>(repeating: 0)
     var eventCounterStart: UInt64 = 0
     var twistedPairSelected = false
 
