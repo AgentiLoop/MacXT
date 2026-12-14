@@ -67,3 +67,35 @@ Before this report, the baseline diff changed only `Sources/MacXT/BusMemory.swif
 - Passing tests do not prove all guest workloads or disk integrity.
 - Verification logs are local `/tmp` artifacts, not committed fixtures.
 - This continuation did not publish or notarize a release.
+
+## MacXTCore package continuation — December 14, 2026
+
+This bounded pass does not inherit the earlier boot-matrix verification.
+
+Commit 168a943 batches alias word/long writes while preserving boundary fallback and byte counters (Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift:485–517,572–628).
+
+Commit 8ae3390 replaces mouse ladder scans with a 49×49 lookup and coarse-record shortcut, preserving tie order (Packages/MacXTCore/Sources/MacXTCore/NeXTMachine.swift:27–53). The table holds 2,401 three-Int records and initializes lazily once.
+
+Commit 00e4517 adds copy isolation, synthetic 68040 batched-versus-stepwise execution, and large signed mouse-distance tests (Packages/MacXTCore/Tests/MacXTCoreTests/CoreHotPathTests.swift:105–152).
+
+### Release measurements
+
+Seven-sample medians, one million operations per sample:
+
+RAM alias long writes: 0.026856625 seconds before, 0.007856042 seconds final; approximately 3.42× throughput. Checksum unchanged at 55,705,600.
+
+Mouse record selection: 0.052146750 seconds before, 0.002665917 seconds final; approximately 19.56× throughput. Checksum unchanged at 166,236,357.
+
+These are microbenchmarks, not whole-emulator speedups. Mouse timing excludes lazy table initialization because correctness tests run first. Alias timing measures RAM, not video.
+
+Command: `MACXT_CORE_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --no-parallel`.
+
+Logs: /tmp/macxtcore-redesign-focused-before.log; /tmp/macxtcore-redesign-alias-after.log; /tmp/macxtcore-redesign-mouse-after.log; /tmp/macxtcore-redesign-final.log.
+
+### Verification and limits
+
+All 9 standalone package release tests passed in 0.568 seconds, including both benchmarks. The release executable built successfully with `swift build -c release --product MacXT` (log: /tmp/macxtcore-redesign-app-build.log).
+
+Root integration tests did not compile. The compiler reports missing legacy CPU cases at Tests/MacXTTests/ColorStationTests.swift:43, Tests/MacXTTests/UnsupportedCPUTests.swift:5, Tests/MacXTTests/BoardRegisterTests.swift:174, and Tests/MacXTTests/TurboBoardTests.swift:56 (log: /tmp/macxtcore-redesign-integration.log).
+
+Existing Processor.swift and MachineTypes.swift edits were preserved; unsupported CPU cases were not restored. No real-guest boot matrix or deployment ran. Full integration verification and broader profiling remain outstanding; this is not a completed whole-core redesign.
