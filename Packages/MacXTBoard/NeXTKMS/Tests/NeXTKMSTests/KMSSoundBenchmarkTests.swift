@@ -63,9 +63,11 @@ private let kmsSoundChecksums = [187782, 474090, -323268, 71586, 45030, 35563, 2
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_KMS_BENCHMARK"] == "1"))
 func kmsSoundBenchmark() throws {
     for (mode, deemphasis) in [(UInt8(0), false), (0, true), (0x30, true)] {
-        let start = ProcessInfo.processInfo.systemUptime
-        let checksum = try played(mode: mode, deemphasis: deemphasis, volume: 0x47, rounds: 4_000)
-        print(String(format: "KMS BENCH mode %02X deemphasis %d: %.6f s checksum %d", mode, deemphasis ? 1 : 0,
-                     ProcessInfo.processInfo.systemUptime - start, checksum))
+        for volume: UInt8? in [nil, 0x47] {
+            let start = ProcessInfo.processInfo.systemUptime
+            let checksum = try played(mode: mode, deemphasis: deemphasis, volume: volume, rounds: 4_000)
+            print(String(format: "KMS BENCH mode %02X deemphasis %d volume %d: %.6f s checksum %d", mode, deemphasis ? 1 : 0,
+                         volume.map(Int.init) ?? -1, ProcessInfo.processInfo.systemUptime - start, checksum))
+        }
     }
 }
