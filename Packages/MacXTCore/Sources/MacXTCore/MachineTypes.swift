@@ -19,7 +19,6 @@ enum MachineSpeed: Int, CaseIterable {
 enum MachineType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
-
     case cube = "NeXTcube"
     case colorStation = "NeXTstation Color"
     case cubeTurbo = "NeXTcube Turbo"

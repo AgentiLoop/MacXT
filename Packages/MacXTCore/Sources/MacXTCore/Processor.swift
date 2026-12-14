@@ -6,9 +6,9 @@ import M68K
 /// The processor families a saved setup may name. Only the 68040 can be chosen today; the
 /// older names stay decodable so setups written by earlier versions still load.
 enum CPUModel: String, Identifiable {
-    case m68000 = "68000"
-    case m68020 = "68020"
-
+    //case m68000 = "68000"
+    //case m68020 = "68020"
+    //case m68030 = "68030"
     case m68040 = "68040"
 
     var id: String { rawValue }
