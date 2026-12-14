@@ -40,4 +40,29 @@ MACXT_WEB_BENCHMARK=1 MACXT_NET_BENCHMARK=1 swift test -c release -Xswiftc -enab
 | Run-length coding, 4 pages × 3 units | 126 ms | 52 ms | Units compared in place, one load each |
 | Frame updates, 8 pages at 256 colours | 64 ms | 37 ms | Same run-length coder |
 
+### Rolling-row sharpening
+
+The separable sharpening pass retains only three rows of horizontal extrema instead
+of two full-frame scratch arrays. Scratch payload is `8 * width * min(height, 3)`
+bytes, excluding input/output arrays and allocation overhead: 26,880 instead of
+7,454,720 bytes at 1120×832; 46,080 instead of 16,588,800 bytes at 1920×1080.
+This is an allocation-size calculation, not a measured process-memory reduction.
+
+Reproduce with `MACXT_SHARPEN_BENCHMARK=1 swift test -c release --filter webSharpeningBenchmark`.
+Four deterministic frames at smoothing 40, seven samples after warmup, median milliseconds:
+
+| Size | Original isolated run | Rolling rows | Confirmation |
+| --- | --- | --- | --- |
+| 1120×832 | 37.253 | 32.468 | 32.275 |
+| 1920×1080 | 71.962 | 74.314 | 72.337 |
+
+A separate original run alongside the full test suite measured 41.438/82.461 ms,
+showing run-to-run variation. Retained for bounded scratch memory and the smaller
+frame improvement; no 1920×1080 speedup is claimed (isolated results were slightly
+slower). No guest throughput, CPU utilization or power savings were measured.
+Checksums remain 15389010899795760164 and 8663531160614944970, pinned in the benchmark.
+Reference tests cover zero dimensions, single rows/columns, three-row ring wraparound,
+random RGB/alpha, trailing bytes, copy independence, tie-breaking and smoothing endpoints.
+Debug/Release package tests and the Release MacXT product build passed.
+
 See `../README.md` for how the packages fit together and how to move a module.
