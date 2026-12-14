@@ -175,3 +175,38 @@ initializer label before its successful correctness/benchmark run; that experime
 subsequently removed. Tests and benchmark were introduced in commit `3e7e45f`.
 
 Local evidence under `/tmp/`: `macxt-board-{before,after}.log`, `macxt-chips-{before,fixed}.log`, `macxt-display-{baseline,after}.log`, `macxt-dimension-{before,after}.log` (after is the rejected candidate), `macxt-host-{before,after}.log`, `macxt-services-{before,after,final}.log`, `macxt-packages-{core-final,dimension-final,app-build,integration}.log`. Logs are local artifacts, not committed fixtures.
+
+## Packed white-frame scan — cycle 9
+
+MacXTCore's renderer checks four monochrome pixels per complete byte, with a masked
+partial-byte tail, rather than extracting each two-bit pixel. Color scans are unchanged.
+The pure predicate is used by upload after its existing length guard
+(`Packages/MacXTCore/Sources/MacXTCore/MetalDisplay.swift:22–51`).
+
+An independent scalar oracle checks every individual bit flip in small frames across
+all four formats, eleven widths (including partial bytes), three padding sizes, and
+three rows with no trailing padding required. This covers invisible alpha, RGB444's
+unused nibble, gray tail bits and row padding (`Packages/MacXTCore/Tests/MacXTCoreTests/WhiteFrameTests.swift:6–57`).
+
+Run `MACXT_WHITE_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter whiteFrameBenchmark`.
+Seven samples of 100 checks alternate frames with different padding, after warmup.
+Every sample asserts 100 white results or zero for a visible nonwhite pixel.
+
+| Frame / nonwhite location | Original median ms | Byte scan | Confirmation |
+| --- | ---: | ---: | ---: |
+| 1120×832 / all white | 35.797 | 9.014 | 9.150 |
+| 1120×832 / last pixel | 35.761 | 9.020 | 9.150 |
+| 1920×1080 / all white | 79.002 | 19.786 | 20.082 |
+| 1920×1080 / last pixel | 79.104 | 19.785 | 20.082 |
+
+This is about 3.9–4.0× throughput for full monochrome scans, not whole-emulator speed.
+Early-exit totals were below 0.0003 ms for 100 checks and are too short for meaningful
+performance comparisons. No color, real-guest, CPU-utilization or power gain is claimed.
+Debug and Release Core suites passed (17 discovered tests, five opt-in benchmarks
+skipped); the enabled white-frame benchmark and root Release MacXT build passed.
+Source analysis reported no issues. Root integration and real-guest tests were not
+rerun; the previously recorded legacy-CPU compilation issue was not addressed.
+Existing Processor.swift/MachineTypes.swift edits and the running emulator were untouched.
+
+Commits: f86ec99 (pure predicate), 9d43783 (oracle/benchmark). Logs:
+`/tmp/macxt-white-{extract,baseline-tests,before,candidate-tests,after,debug,confirm,app}.log`.
