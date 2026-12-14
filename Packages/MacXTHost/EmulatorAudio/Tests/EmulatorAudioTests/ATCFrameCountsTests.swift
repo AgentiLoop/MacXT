@@ -79,19 +79,53 @@ private func changes(_ bytes: [UInt8], _ result: [UInt8]) -> [Int: UInt8] {
     #expect(changes(bytes, bytes.map { filter.pass($0, sixteenBitWords: true) }) == [48: 0xFF])
 }
 
+@Test func atcPassiveTransitionsRequireRestart() {
+    let bytes = sound(frame(bits: 5) + [0, 16], location: 1024)
+    for cut in [0, 23, 24, 1023, 1043, 1044, 1045, 1066, bytes.count] {
+        for disable in [false, true] {
+            var filter = ATCFrameCounts()
+            for byte in bytes.prefix(cut) { _ = filter.pass(byte, sixteenBitWords: true) }
+            filter.enabled = !disable
+            #expect(filter.pass(0xA5, sixteenBitWords: disable) == 0xA5)
+            filter.enabled = true
+            #expect(bytes.map { filter.pass($0, sixteenBitWords: true) } == bytes)
+            filter.restart()
+            #expect(changes(bytes, bytes.map { filter.pass($0, sixteenBitWords: true) }) == [1044: 0xFF, 1102: 0xFF])
+        }
+    }
+    var disabled = ATCFrameCounts(enabled: false)
+    disabled.restart()
+    #expect(!disabled.enabled)
+    #expect(bytes.map { disabled.pass($0, sixteenBitWords: true) } == bytes)
+}
+
+@Test func atcAllPresenceCountsAndStreamEnd() {
+    for bits in 0...256 {
+        let length = 54 + 2 * ((bits + 3) / 4)
+        let bytes = sound(frame(bits: bits) + frame(bits: bits, count: UInt8(length)) + [0, 16], location: 24)
+        let padded = bytes + [UInt8](repeating: 0, count: 200)
+        #expect(changes(padded, filtered(padded)) == [44: 0xFF, 44 + 2 * length: 0xFF])
+    }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ATC_BENCHMARK"] == "1"))
 func atcFilterBenchmark() {
     var frames: [UInt8] = []
     for n in 0..<20_000 { frames += frame(bits: n % 257, count: 0) }
     let stream = sound(frames)
     let plain = [UInt8](repeating: 0x5A, count: stream.count)
-    for (name, bytes) in [("atc", stream), ("passive", plain)] {
-        var checksum = 0
-        let start = ProcessInfo.processInfo.systemUptime
-        for _ in 0..<5 {
-            var filter = ATCFrameCounts()
-            for byte in bytes { checksum &+= Int(filter.pass(byte, sixteenBitWords: true)) }
+    for (name, bytes, expected) in [("atc", stream, 1_202_590_410), ("passive", plain, 1_067_653_800)] {
+        var samples: [Double] = []
+        for _ in 0..<7 {
+            var checksum = 0
+            let start = ProcessInfo.processInfo.systemUptime
+            for _ in 0..<5 {
+                var filter = ATCFrameCounts()
+                for byte in bytes { checksum &+= Int(filter.pass(byte, sixteenBitWords: true)) }
+            }
+            samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            #expect(checksum == expected)
         }
-        print(String(format: "ATC BENCH %@ %.6f s checksum %d", name, ProcessInfo.processInfo.systemUptime - start, checksum))
+        print("ATC \(name) samples_ms \(samples) median_ms \(samples.sorted()[3]) checksum \(expected)")
     }
 }
