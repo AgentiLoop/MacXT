@@ -60,6 +60,40 @@ page/cache boundaries, write invalidation, independent returned data, and a trun
 file's failed read, plus the opt-in benchmark. Debug/Release package suites and the
 Release MacXT product build passed after restoring the original implementation.
 
+### ATC passive-stream fast path — cycle 7
+
+`ATCFrameCounts.pass` returns immediately once the stream is passive, avoiding
+unused position increments and enable/word-width checks. Only `restart()` leaves
+that stage, resetting the position as before (EmulatorAudio/Sources/EmulatorAudio/ATCFrameCounts.swift:59–79).
+No changes were made to active frame parsing or the audio render callback.
+
+Seven-sample Release medians, five passes over each stream per sample:
+
+| Stream | Before | After | Confirmation |
+| --- | ---: | ---: | ---: |
+| 20,000 ATC frames | 35.623 ms | 33.721 ms | 32.942 ms |
+| Same-length non-ATC stream | 15.202 ms | 12.163 ms | 12.031 ms |
+
+The passive-stream reduction was about 20–21%. Active-stream baseline samples
+varied from 33.700 to 36.355 ms; no active-path speedup is claimed. These are
+filter microbenchmarks, not measured guest throughput, CPU use or power savings.
+Run `MACXT_ATC_BENCHMARK=1 swift test -c release --filter atcFilterBenchmark`.
+Checksums are pinned to 1202590410 (ATC) and 1067653800 (passive).
+
+New regression coverage checks disable/word-width transitions during the header,
+frames and end of stream, sticky passive behavior, restart, preserved disabled
+state, all 257 presence-bit counts, valid explicit counts, and trailing bytes
+(EmulatorAudio/Tests/EmulatorAudioTests/ATCFrameCountsTests.swift:82–109).
+Debug and Release Host suites passed: 17 media, 9 display and 18 audio tests
+discovered, with five opt-in benchmarks skipped. The separately enabled ATC
+benchmark passed; source analysis found no issues; root Release MacXT build passed.
+Root integration tests and real-guest playback were not rerun. Existing Core edits,
+guest disks and the running emulator were left untouched.
+
+Commits: `7fd3924` tests/benchmark, `f7f411c` implementation. Local logs:
+`/tmp/macxt-atc-{original,regression,baseline-tests,before,candidate-tests,after,debug,confirm,app}.log`.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
