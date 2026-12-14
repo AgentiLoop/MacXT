@@ -283,6 +283,7 @@ struct MenuCommands: Commands {
             if let session {
             Group {
                 Button("New Blank Hard Disk Image…", action: session.newBlankHardDisk)
+                Button("Convert HD to SSD…") { SSDConverter.present(for: session) }
                 Button(session.creatingDiskImage ? "Creating Bootable CD Copy…" : "Create Bootable OPENSTEP CD Copy…",
                        action: session.createBootableOpenStepCD)
                     .disabled(session.creatingDiskImage)
