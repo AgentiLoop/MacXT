@@ -152,18 +152,15 @@ enum SystemInfoBenchmark {
     private static func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
 }
 
-/// Port 3335: one short command — COPY puts the report on the Mac's clipboard, TIME answers
-/// the host's uptime, BENCH runs `SystemInfoBenchmark`. Anything else ends the connection.
+/// Port 3335: COPY copies the host report; COPY <bytes> accepts a bounded complete
+/// guest report. TIME answers host uptime; BENCH runs `SystemInfoBenchmark`.
 final class SystemInfoClipboardService: GuestService {
-    private enum Command: String, CaseIterable {
-        case copy = "COPY\n", time = "TIME\n", bench = "BENCH\n"
-    }
-
-    private static let longest = 6
+    private static let maximumReport = 8192
 
     private let report: SystemInfoReport
     private let copy: @MainActor @Sendable (String) -> Bool
     private var typed = Data()
+    private var payloadLength: Int?
     private var done = false
     private var reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)?
 
@@ -182,26 +179,56 @@ final class SystemInfoClipboardService: GuestService {
 
     func received(_ data: Data) {
         guard !done, let reply else { return }
-        guard typed.count + data.count <= Self.longest else { return finish(reply, with: nil) }
+        guard data.count <= Self.maximumReport + 16 - typed.count else { return finish(reply, with: nil) }
         typed += data
-        let text = String(decoding: typed, as: UTF8.self)
-        guard Command.allCases.contains(where: { $0.rawValue.utf8.starts(with: typed) }) else {
+        if payloadLength == nil {
+            guard let newline = typed.firstIndex(of: 10) else {
+                if typed.count > 15 { finish(reply, with: nil) }
+                return
+            }
+            guard let command = String(data: typed.prefix(upTo: newline), encoding: .utf8) else {
+                return finish(reply, with: nil)
+            }
+            let body = Data(typed.suffix(from: typed.index(after: newline)))
+            if command.hasPrefix("COPY ") {
+                let digits = command.dropFirst(5)
+                guard !digits.isEmpty, digits.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+                      let length = Int(digits), length > 0, length <= Self.maximumReport else {
+                    return finish(reply, with: nil)
+                }
+                payloadLength = length
+                typed = body
+            } else {
+                guard body.isEmpty else { return finish(reply, with: nil) }
+                switch command {
+                case "TIME":
+                    finish(reply, with: String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime))
+                case "BENCH":
+                    finish(reply, with: (try? SystemInfoBenchmark.text()) ?? "CPU speed not verified: isolated workload failed.\n")
+                case "COPY":
+                    copyReport(report.text, reply: reply)
+                default:
+                    finish(reply, with: nil)
+                }
+                return
+            }
+        }
+        guard let length = payloadLength else { return }
+        guard typed.count <= length else { return finish(reply, with: nil) }
+        guard typed.count == length else { return }
+        guard let text = String(data: typed, encoding: .utf8),
+              text.hasPrefix("MacXT System Info\n"), !text.utf8.contains(0) else {
             return finish(reply, with: nil)
         }
-        guard let command = Command(rawValue: text) else { return }
-        switch command {
-        case .time:
-            finish(reply, with: String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime))
-        case .bench:
-            let answer = (try? SystemInfoBenchmark.text()) ?? "CPU speed not verified: isolated workload failed.\n"
-            finish(reply, with: answer)
-        case .copy:
-            done = true
-            let copy = self.copy, text = report.text
-            Task { @MainActor in
-                reply.send(Data((copy(text) ? "OK\n" : "ERROR\n").utf8))
-                reply.close()
-            }
+        copyReport(text, reply: reply)
+    }
+
+    private func copyReport(_ text: String, reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)) {
+        done = true
+        let copy = self.copy
+        Task { @MainActor in
+            reply.send(Data((copy(text) ? "OK\n" : "ERROR\n").utf8))
+            reply.close()
         }
     }
 
