@@ -284,3 +284,41 @@ Source analysis found no issues in the added tests or the candidate. Root integr
 and real-guest tests were not rerun; existing legacy-CPU edits remain untouched.
 Tests/baseline commit: c5fc848. Local logs:
 `/tmp/macxt-interrupt-{baseline-tests,before,candidate-tests,after,inline,debug,restored-tests,restored,app}.log`.
+
+## SCSI scheduling fast path — cycle 12
+
+When SCSI needs service every instruction, `BoardRegisters.outlook` now returns
+an immediate deadline without inspecting unrelated device deadlines
+(`Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift:373–378`). The normal
+quiet-device path is unchanged. `BusTiming` still executes the normal tick and
+all due device work; no DMA bursts or guest instructions are skipped.
+
+Regression coverage compares batched advancement with individual ticks, with and
+without an 8 KiB SCSI read, on classic/turbo boards and all three speeds. Checks
+include RAM, time, interrupts, SCSI service counts, DMA pointers, ESP registers,
+floppy polling and the transition back to quiet scheduling
+(`Packages/MacXTCore/Tests/MacXTCoreTests/SchedulingTests.swift:6–69`).
+
+Seven-sample Release medians for one million scheduling queries:
+
+| State | Original ms | Optimized ms | Confirmation ms | Checksum |
+| --- | ---: | ---: | ---: | ---: |
+| Idle SCSI | 6.815 | 6.857 | 6.531 | 5847204 |
+| Active SCSI read | 6.161 | 2.137 | 2.141 | 0 |
+
+The active case uses about 65% less elapsed time in this microbenchmark. No idle
+improvement is claimed. The benchmark varies board time synthetically and holds
+an active transfer pending; it measures query overhead, not disk throughput or
+whole-emulator CPU/power. No real-guest speed or power measurement was performed.
+
+Run `MACXT_SCHEDULING_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter scsiSchedulingBenchmark`.
+
+Debug and Release Core suites passed (25 discovered tests, eight opt-in benchmarks
+skipped), as did the enabled benchmark, source analysis and Release MacXT build.
+Root integration and real-guest tests were not rerun. Existing Processor.swift and
+MachineTypes.swift edits were preserved. The initial test fixture incorrectly used
+a bus-mirrored ESP address directly on BoardRegisters; corrected to its canonical
+address before committing the baseline.
+
+Commits: 628e853 (tests/benchmark), 1d8ef70 (fast path).
+Logs: `/tmp/macxt-scheduling-{baseline,baseline-fixed,before,candidate-tests,after,app,debug,confirm}.log`.
