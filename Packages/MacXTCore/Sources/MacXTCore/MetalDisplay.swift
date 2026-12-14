@@ -23,8 +23,13 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         let (w, h) = screen.sides
         let row = format.rowBytes(width: w)
         guard bytes.count >= (h - 1) * rowBytes + row else { return clearVideo() }
-        // Ignore row padding and unused bits: only visible RGB determines a white flash.
-        let white = bytes.withUnsafeBufferPointer { pixels in
+        guard !Self.pictureIsWhite(bytes, format: format, width: w, height: h, rowBytes: rowBytes) else { return clearVideo() }
+        super.upload(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
+    }
+
+    // Ignore row padding and unused bits: only visible RGB determines a white flash.
+    nonisolated static func pictureIsWhite(_ bytes: [UInt8], format: PictureFormat, width w: Int, height h: Int, rowBytes: Int) -> Bool {
+        bytes.withUnsafeBufferPointer { pixels in
             for y in 0..<h {
                 let start = y * rowBytes
                 switch format {
@@ -41,8 +46,6 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
             }
             return true
         }
-        guard !white else { return clearVideo() }
-        super.upload(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
     }
 
     func upload(_ pixels: [UInt8], screen: ScreenSize = .standard) {
