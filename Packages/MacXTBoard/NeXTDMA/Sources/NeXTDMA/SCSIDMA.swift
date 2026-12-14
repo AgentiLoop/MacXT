@@ -45,10 +45,11 @@ struct SCSIBurst {
     /// Appends the four bytes of `ram` from `at`.
     mutating func appendWord(_ ram: [UInt8], at: Int) {
         makeRoom(4)
-        storage[tail] = ram[at]
-        storage[tail + 1] = ram[at + 1]
-        storage[tail + 2] = ram[at + 2]
-        storage[tail + 3] = ram[at + 3]
+        ram.withUnsafeBufferPointer { source in
+            storage.withUnsafeMutableBufferPointer { destination in
+                (destination.baseAddress! + tail).update(from: source.baseAddress! + at, count: 4)
+            }
+        }
         tail += 4
     }
 
@@ -66,10 +67,11 @@ struct SCSIBurst {
 
     /// Moves the first four bytes into `ram` from `at`.
     mutating func moveWord(into ram: inout [UInt8], at: Int) {
-        ram[at] = storage[head]
-        ram[at + 1] = storage[head + 1]
-        ram[at + 2] = storage[head + 2]
-        ram[at + 3] = storage[head + 3]
+        storage.withUnsafeBufferPointer { source in
+            ram.withUnsafeMutableBufferPointer { destination in
+                (destination.baseAddress! + at).update(from: source.baseAddress! + head, count: 4)
+            }
+        }
         head += 4
         if head == tail { (head, tail) = (0, 0) }
     }
