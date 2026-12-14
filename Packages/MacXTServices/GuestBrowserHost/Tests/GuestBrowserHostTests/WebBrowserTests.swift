@@ -187,6 +187,65 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(sizes[1] * 3 < sizes[3] * 2)
     #expect(sizes[2] * 3 < sizes[3] * 2)
 }
+@Test func webSparseBandsPreserveUnchangedRows() throws {
+    for depth in [WebFrameEncoder.Depth.gray, .color256, .color, .thousands, .trueColor] {
+        for width in [1, 7, 65] {
+            for gap in [1, 7, 8, 9, 47, 48] {
+                let height = 101
+                var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
+                let before = [UInt8](repeating: 0, count: encoder.rowBytes * height)
+                var after = before
+                for y in stride(from: 0, to: height, by: gap) {
+                    after[y * encoder.rowBytes + (y % encoder.rowBytes)] = 0xFF
+                }
+                _ = encoder.update(to: before)
+                let packet = encoder.update(to: after)
+                var rebuilt = before
+                for rect in try rectangles(packet, depth: depth) {
+                    let count = encoder.bytes(rect.width), left = encoder.bytes(rect.x)
+                    for row in 0..<rect.height {
+                        let start = (rect.y + row) * encoder.rowBytes + left
+                        let payload = rect.pixels[row * count..<(row + 1) * count]
+                        #expect(payload.elementsEqual(after[start..<start + count]))
+                        rebuilt.replaceSubrange(start..<start + count, with: payload)
+                    }
+                }
+                #expect(rebuilt == after)
+                #expect(encoder.update(to: after).isEmpty)
+                #expect(!encoder.update(to: before).isEmpty)
+            }
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SPARSE_BENCHMARK"] == "1"))
+func webSparseUpdateBenchmark() {
+    for depth in [WebFrameEncoder.Depth.color256, .trueColor] {
+        let width = 1120, height = 832
+        var encoder = WebFrameEncoder(width: width, height: height, depth: depth)
+        let before = [UInt8](repeating: 0, count: encoder.rowBytes * height)
+        var after = before
+        for y in stride(from: 0, to: height, by: 8) {
+            after[y * encoder.rowBytes + encoder.bytes(width / 2)] = 0xFF
+        }
+        _ = encoder.update(to: before)
+        let forward = encoder.update(to: after), backward = encoder.update(to: before)
+        let checksum = (forward + backward).reduce(UInt64(0)) { ($0 &* 31) &+ UInt64($1) }
+        #expect(checksum == (depth == .color256 ? 7650190190836670304 : 4215821728691200792))
+        var samples: [Double] = []
+        for _ in 0..<7 {
+            var packets: [[UInt8]] = []
+            packets.reserveCapacity(100)
+            let start = ProcessInfo.processInfo.systemUptime
+            for n in 0..<100 { packets.append(encoder.update(to: n & 1 == 0 ? after : before)) }
+            samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            for (n, packet) in packets.enumerated() { #expect(packet == (n & 1 == 0 ? forward : backward)) }
+        }
+        print("SPARSE depth \(depth.rawValue) samples_ms \(samples) median_ms \(samples.sorted()[3]) checksum \(checksum)")
+    }
+}
+
+
 
 @Test func webMessagesAreTakenWhenComplete() {
     func length(_ text: String, _ rest: [UInt8] = []) -> Int? { WebBrowserService.messageLength(Array(text.utf8) + rest) }
