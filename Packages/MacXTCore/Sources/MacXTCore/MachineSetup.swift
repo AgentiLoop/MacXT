@@ -205,7 +205,7 @@ extension EmulatorSession {
     }
 
     func save(named raw: String) {
-        guard let name = tidy(raw) else { return }
+        guard let name = tidy(raw), validateSSDPairForSaving() else { return }
         let entry = SavedMachine(name: name, setup: setup)
         if let slot = machines.firstIndex(where: { $0.name == name }) {
             machines[slot] = entry
