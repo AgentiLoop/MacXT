@@ -28,9 +28,13 @@ private func wordAlignedHits(of needle: [UInt8], in hay: ArraySlice<UInt8>) -> [
 
 /// Reflected CRC-32 (polynomial $EDB88320) as the ROM's self test computes it.
 private struct ROMChecksum {
+    private static let table: [UInt32] = (0..<256).map { byte in
+        (0..<8).reduce(UInt32(byte)) { c, _ in c & 1 == 0 ? c >> 1 : (c >> 1) ^ 0xEDB8_8320 }
+    }
+
     static func of<C: Collection>(_ bytes: C) -> [UInt8] where C.Element == UInt8 {
         let sum = bytes.reduce(UInt32.max) { crc, byte in
-            (0..<8).reduce(crc ^ UInt32(byte)) { c, _ in c & 1 == 0 ? c >> 1 : (c >> 1) ^ 0xEDB8_8320 }
+            (crc >> 8) ^ table[Int((crc ^ UInt32(byte)) & 0xFF)]
         }
         return be32(Int(~sum))
     }
