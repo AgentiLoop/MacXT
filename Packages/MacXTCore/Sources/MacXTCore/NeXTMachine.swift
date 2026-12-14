@@ -61,17 +61,36 @@ private struct InputDesk {
         case buttons(left: Bool, right: Bool)
     }
 
-    var events: [Event] = []
+    private var events: [Event] = []
+    private var eventHead = 0
     var driftX = 0, driftY = 0
     var nextMotionAt = 0
     var heldLeft = false, heldRight = false
     var sentLeft = false, sentRight = false
 
+    var hasEvents: Bool { eventHead < events.count }
     var hasDrift: Bool { driftX != 0 || driftY != 0 }
-    var hasWork: Bool { !events.isEmpty || hasDrift }
+    var hasWork: Bool { hasEvents || hasDrift }
+
+    mutating func append(_ event: Event) { events.append(event) }
+
+    mutating func takeEvent() -> Event {
+        let event = events[eventHead]
+        eventHead += 1
+        if eventHead == events.count {
+            events.removeAll(keepingCapacity: true)
+            eventHead = 0
+        } else if eventHead >= 1024, eventHead >= events.count - eventHead {
+            // Compact only after consuming at least half: amortized constant-time dequeue.
+            events.removeFirst(eventHead)
+            eventHead = 0
+        }
+        return event
+    }
 
     mutating func clear() {
         events = []
+        eventHead = 0
         driftX = 0; driftY = 0
         nextMotionAt = 0
     }
@@ -177,7 +196,7 @@ final class NeXTMachine {
 
 extension NeXTMachine {
     func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) {
-        desk.events.append(.press(keycode, modifiers: modifiers, down: down))
+        desk.append(.press(keycode, modifiers: modifiers, down: down))
     }
 
     func mouseMove(dx: Int, dy: Int) {
@@ -187,16 +206,16 @@ extension NeXTMachine {
 
     func mouseButton(left: Bool, down: Bool) {
         if left { desk.heldLeft = down } else { desk.heldRight = down }
-        desk.events.append(.buttons(left: desk.heldLeft, right: desk.heldRight))
+        desk.append(.buttons(left: desk.heldLeft, right: desk.heldRight))
     }
 
     private func handOverInput() throws {
         // Movement that is not due yet is the usual case while the pointer moves, and it
         // is settled without asking the bus (which costs a copy of the bus).
-        if desk.events.isEmpty, instructions < desk.nextMotionAt { return }
+        if !desk.hasEvents, instructions < desk.nextMotionAt { return }
         if bus.keyboardMouseRecordPending { return }
-        guard desk.events.isEmpty else {
-            switch desk.events.removeFirst() {
+        if desk.hasEvents {
+            switch desk.takeEvent() {
             case let .press(code, modifiers, down):
                 try bus.key(code, modifiers: modifiers, down: down)
             case let .buttons(left, right):
