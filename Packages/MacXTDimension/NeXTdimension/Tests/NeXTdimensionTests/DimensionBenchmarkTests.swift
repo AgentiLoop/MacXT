@@ -45,9 +45,15 @@ func dimensionBenchmark() {
     let checksum = memoryTraffic(&board, rounds: 2_000)
     let traffic = ProcessInfo.processInfo.systemUptime - start
     let vram = [UInt8](repeating: 0x5A, count: 8 << 20)
-    start = ProcessInfo.processInfo.systemUptime
-    var pixels = 0
-    for _ in 0..<50 { pixels &+= DimensionBoard.rgba(vram: vram, enabled: true, screen: .hd).count }
-    let picture = ProcessInfo.processInfo.systemUptime - start
-    print(String(format: "ND BENCH memory %.6f s checksum %d, picture %.6f s (%d bytes)", traffic, checksum, picture, pixels))
+    for enabled in [false, true] {
+        start = ProcessInfo.processInfo.systemUptime
+        var pixels = 0
+        for _ in 0..<50 {
+            let picture = DimensionBoard.rgba(vram: vram, enabled: enabled, screen: .hd)
+            pixels &+= Int(picture[0]) + Int(picture[picture.count - 1])
+        }
+        let picture = ProcessInfo.processInfo.systemUptime - start
+        print("ND BENCH memory \(traffic) s checksum \(checksum), enabled \(enabled) picture \(picture) s checksum \(pixels)")
+        #expect(pixels == (enabled ? 17250 : 12750))
+    }
 }
