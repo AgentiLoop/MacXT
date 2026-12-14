@@ -115,38 +115,38 @@ public struct WebFrameEncoder {
         guard width > 0, height > 0 else { return rgba }
         precondition(rgba.count >= count, "picture smaller than its size")
         var out = rgba
-        // Per pixel and channel, the least and greatest of it and its row neighbours.
-        var across = (low: [UInt8](repeating: 0, count: count), high: [UInt8](repeating: 0, count: count))
+        // Only three horizontal-extrema rows are needed for each output row.
+        let rowBytes = width * 4
+        let scratchCount = min(height, 3) * rowBytes
+        var across = (low: [UInt8](repeating: 0, count: scratchCount), high: [UInt8](repeating: 0, count: scratchCount))
         rgba.withUnsafeBufferPointer { source in
             across.low.withUnsafeMutableBufferPointer { low in
                 across.high.withUnsafeMutableBufferPointer { high in
-                    for y in 0..<height {
-                        let row = y * width * 4
+                    func fillRow(_ y: Int) {
+                        let row = y * rowBytes, slot = (y % 3) * rowBytes
                         for x in 0..<width {
                             let left = row + max(0, x - 1) * 4, right = row + min(width - 1, x + 1) * 4, at = row + x * 4
                             for c in 0..<3 {
                                 let (a, b, m) = (source[left + c], source[right + c], source[at + c])
-                                low[at + c] = min(a, b, m)
-                                high[at + c] = max(a, b, m)
+                                low[slot + x * 4 + c] = min(a, b, m)
+                                high[slot + x * 4 + c] = max(a, b, m)
                             }
                         }
                     }
-                }
-            }
-        }
-        out.withUnsafeMutableBufferPointer { out in
-            rgba.withUnsafeBufferPointer { source in
-                across.low.withUnsafeBufferPointer { low in
-                    across.high.withUnsafeBufferPointer { high in
-                        let rowBytes = width * 4
+                    fillRow(0)
+                    out.withUnsafeMutableBufferPointer { out in
                         for y in 0..<height {
-                            let above = max(0, y - 1) * rowBytes, row = y * rowBytes, below = min(height - 1, y + 1) * rowBytes
+                            if y + 1 < height { fillRow(y + 1) }
+                            let above = (max(0, y - 1) % 3) * rowBytes
+                            let row = (y % 3) * rowBytes
+                            let below = (min(height - 1, y + 1) % 3) * rowBytes
+                            let outputRow = y * rowBytes
                             for i in 0..<rowBytes where i & 3 != 3 {
                                 let lowest = Int(min(low[above + i], low[row + i], low[below + i]))
                                 let highest = Int(max(high[above + i], high[row + i], high[below + i]))
-                                let value = Int(source[row + i])
+                                let value = Int(source[outputRow + i])
                                 let target = value - lowest < highest - value ? lowest : highest
-                                out[row + i] = UInt8(value + (target - value) * pull / 100)
+                                out[outputRow + i] = UInt8(value + (target - value) * pull / 100)
                             }
                         }
                     }
