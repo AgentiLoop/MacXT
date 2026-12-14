@@ -63,5 +63,30 @@ Regression coverage includes queue compaction, copy isolation, offsets, sentinel
 partial receive bursts, short RAM and bus faults, chained buffers, and send backpressure
 with burst budgets of 1, 64 and 128. The Board Release tests and the MacXT Release
 executable build passed. No guest boot or end-to-end performance measurement was performed.
+### Muted KMS output follow-up
+
+When KMS is muted and de-emphasis is disabled, output is filled with silence instead
+of decoding and processing each input sample. Enabled de-emphasis still processes
+samples while muted to preserve filter history. DMA scheduling is unchanged.
+
+Run the opt-in benchmark with `MACXT_KMS_MUTED_BENCHMARK=1 swift test -c release --filter kmsMutedBenchmark`.
+Each timing is the median of seven samples of 4,000 DMA batches with 2 KiB of sample
+input per batch, including sink draining and checksum calculation.
+
+| Muted mode | Baseline | Candidate | Confirmation |
+| --- | --- | --- | --- |
+| Normal, filter off | 4.722 ms | 0.857 ms | 0.885 ms |
+| Doubled with silence, filter off | 8.373 ms | 1.360 ms | 1.380 ms |
+| Normal, filter on | 4.651 ms | 4.645 ms | 4.709 ms |
+| Doubled with silence, filter on | 8.387 ms | 8.395 ms | 8.511 ms |
+
+Checksums, sample counts and DMA request counts passed. Regression coverage includes
+all four modes, partial frames, nonzero slice offsets, channel gains, mute transitions,
+filter history, direct output commands, interrupt state and DMA timing. Debug and
+Release Board tests and the root Release MacXT product build passed. These are local
+microbenchmarks, not measured guest-throughput, CPU-utilization or power savings.
+No improvement is claimed for enabled filters.
+
+
 
 See `../README.md` for how the packages fit together and how to move a module.
