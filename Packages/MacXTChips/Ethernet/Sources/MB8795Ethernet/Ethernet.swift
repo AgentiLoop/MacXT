@@ -170,22 +170,26 @@ public struct Ethernet {
 
     private func accepts(_ frame: [UInt8]) -> Bool {
         guard frame.count >= 6 else { return false }
-        let destination = frame[0..<6]
-        let broadcast = destination.allSatisfy { $0 == 0xFF }
         if turbo {
             guard rxMode & 0x80 != 0 else { return false }
-            return rxMode & 0x01 != 0 || broadcast || (rxMode & 0x02 != 0 && destination.elementsEqual(nodeID))
+            if rxMode & 0x01 != 0 { return true }
+        } else {
+            switch rxMode & 0x03 {
+            case 0: return false
+            case 3: return true
+            default: break
+            }
         }
+        let destination = frame[0..<6]
+        if destination.allSatisfy({ $0 == 0xFF }) { return true }
+        if turbo { return rxMode & 0x02 != 0 && destination.elementsEqual(nodeID) }
         let compared = rxMode & 0x10 != 0 ? 5 : 6
-        let own = destination.prefix(compared).elementsEqual(nodeID.prefix(compared))
+        if destination.prefix(compared).elementsEqual(nodeID.prefix(compared)) { return true }
         let multicast = frame[0] & 0x01 != 0
         switch rxMode & 0x03 {
-        case 0: return false
         case 1:
-            let group = multicast && frame[0] & 0xFE == nodeID[0] && frame[1...2].elementsEqual(nodeID[1...2])
-            return broadcast || own || group
-        case 2: return broadcast || own || multicast
-        default: return true
+            return multicast && frame[0] & 0xFE == nodeID[0] && frame[1...2].elementsEqual(nodeID[1...2])
+        default: return multicast
         }
     }
 
