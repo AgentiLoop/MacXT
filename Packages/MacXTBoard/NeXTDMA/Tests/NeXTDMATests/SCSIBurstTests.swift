@@ -54,6 +54,71 @@ import Testing
     }
 }
 
+@Test func scsiReceivePreservesPartialBurstsAndMemoryFaults() throws {
+    for size in [0, 2, 4, 6, 12, 16, 32] {
+        var dma = DMAController(), interrupts: UInt32 = 0
+        var ram = [UInt8](repeating: 0xAA, count: size)
+        try dma.writeLong(DMAController.ramBase, channel: 0, register: .initial, interrupts: &interrupts)
+        try dma.writeLong(DMAController.ramBase + 16, channel: 0, register: .current(1), interrupts: &interrupts)
+        try dma.writeLong(0x0005_0000, channel: 0, register: .csr, interrupts: &interrupts)
+        var supplied = 0
+        #expect(try !dma.scsiReceive(nextByte: {
+            guard supplied < 7 else { return nil }
+            defer { supplied += 1 }
+            return UInt8(supplied)
+        }, ram: &ram, interrupts: &interrupts))
+        #expect(ram == [UInt8](repeating: 0xAA, count: size))
+        #expect(try dma.scsiReceive(nextByte: {
+            guard supplied < 16 else { return nil }
+            defer { supplied += 1 }
+            return UInt8(supplied)
+        }, ram: &ram, interrupts: &interrupts))
+        let transferred = min(size & ~3, 16)
+        #expect(Array(ram.prefix(transferred)) == (0..<transferred).map { UInt8($0) })
+        #expect(ram.dropFirst(transferred).allSatisfy { $0 == 0xAA })
+        #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(transferred))
+        #expect(dma.readLong(channel: 0, register: .csr) == (size < 16 ? 0x1800_0000 : 0x0800_0000))
+        #expect(interrupts == DMAController.scsiInterrupt)
+    }
+}
+
+@Test func scsiBurstChainingAndBackpressureMatchBytes() throws {
+    for budget in [1, 64, 128] {
+        var dma = DMAController(), interrupts: UInt32 = 0
+        dma.scsiBurstsPerService = budget
+        var ram = [UInt8](repeating: 0, count: 32)
+        for (index, offset) in [0, 16, 16, 32].enumerated() {
+            try dma.writeLong(DMAController.ramBase + UInt32(offset), channel: 0, register: .current(index), interrupts: &interrupts)
+        }
+        try dma.writeLong(0x0007_0000, channel: 0, register: .csr, interrupts: &interrupts)
+        var supplied = 0
+        for _ in 0..<2 {
+            _ = try dma.scsiReceive(nextByte: {
+                guard supplied < 32 else { return nil }
+                defer { supplied += 1 }
+                return UInt8(supplied)
+            }, ram: &ram, interrupts: &interrupts)
+        }
+        #expect(ram == (0..<32).map { UInt8($0) })
+        #expect(dma.readLong(channel: 0, register: .csr) == 0x0800_0000)
+        try dma.writeLong(DMAController.ramBase, channel: 0, register: .initial, interrupts: &interrupts)
+        try dma.writeLong(0x0011_0000, channel: 0, register: .csr, interrupts: &interrupts)
+        var received: [UInt8] = []
+        for _ in 0..<16 {
+            var allowance = 3
+            _ = try dma.scsiSend(accept: {
+                guard allowance > 0 else { return false }
+                allowance -= 1
+                received.append($0)
+                return true
+            }, ram: ram, interrupts: &interrupts)
+            // A filled final burst can remain buffered after the limit disabled DMA.
+            if received.count < 32 { try dma.writeLong(0x0001_0000, channel: 0, register: .csr, interrupts: &interrupts) }
+        }
+        #expect(received == ram)
+    }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BURST_BENCHMARK"] == "1"))
 func scsiBurstStorageBenchmark() {
     let source = (0..<64).map { UInt8($0) }
