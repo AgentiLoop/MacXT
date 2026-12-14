@@ -171,7 +171,7 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     try machine.run(instructions: 1)
     #expect(!machine.cpu.isStopped && machine.cpu.programCounter == 0x208)
     #expect(machine.bus.interruptLevel == 0)
-    let frame: UInt32 = 0x0401_0000 - (model == .m68000 ? 6 : 8)
+    let frame: UInt32 = 0x0401_0000 - 8
     #expect(try machine.bus.readWord(at: frame) == 0x2100)
     #expect(try machine.bus.readLong(at: frame + 2) == 0x104)
     try machine.run(instructions: 1) // RTE restores the stopped instruction's successor.
