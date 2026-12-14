@@ -292,7 +292,9 @@ public struct DimensionBoard: I860Bus {
         case .dataPath(let offset):
             activity &+= 1
             if offset + width <= DataPathChip.ditherBytes {
-                return dataPath.dither[offset..<offset + width].reduce(0) { $0 << 8 | T($1) }
+                return dataPath.dither.withUnsafeBytes {
+                    T(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: T.self))
+                }
             }
             return T(truncatingIfNeeded: dataPath.read(offset))
         case .ramdac(let register):
@@ -323,8 +325,8 @@ public struct DimensionBoard: I860Bus {
             flash.write(top, cell)
         case .dataPath(let offset):
             if offset + width <= DataPathChip.ditherBytes {
-                for byte in 0..<width {
-                    dataPath.dither[offset + byte] = UInt8(truncatingIfNeeded: value >> (8 * (width - 1 - byte)))
+                dataPath.dither.withUnsafeMutableBytes {
+                    $0.storeBytes(of: value.bigEndian, toByteOffset: offset, as: T.self)
                 }
             } else {
                 dataPath.write(UInt32(value), offset)
