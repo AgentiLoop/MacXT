@@ -52,8 +52,8 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try cube.readLong(at: 0x0200_7800) == 0)
 }
 
-@Test func turboNeeds68040() {
-    #expect(throws: MachineError.self) { try NeXTBus(rom: turboROM(), model: .m68020, turbo: true) }
+@Test(arguments: CPUModel.allCases) func turboAcceptsAvailableCPU(model: CPUModel) throws {
+    _ = try NeXTBus(rom: turboROM(), model: model, turbo: true)
 }
 
 @Test func turboVideoRowsAreUnpadded() throws {
