@@ -411,12 +411,12 @@ struct EmulatorView: View {
                         Button("Bootstrap: " + (session.name(of: session.ssdBootstrapURL) ?? "Choose…")) {
                             guard let disk = session.choose("Choose the patched bootstrap matching this PV SSD",
                                                             in: "Documents") else { return }
-                            session.ssdBootstrapURL = disk
+                            session.selectSSDImage(disk, bootstrap: true)
                         }
                         Button("Choose PV SSD Image…") {
                             guard let disk = session.choose("Choose the separate PV SSD image (requires a guest driver)",
                                                             in: "Documents") else { return }
-                            session.ssdURL = disk
+                            session.selectSSDImage(disk, bootstrap: false)
                         }
                         Toggle("Read Only (next Start)", isOn: $session.ssdReadOnly)
                         Button("None (next Start)") { session.ssdURL = nil }
