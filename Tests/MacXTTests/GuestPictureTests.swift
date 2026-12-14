@@ -128,7 +128,17 @@ private struct Board: CustomStringConvertible {
     try expectBlack()
 }
 
-
+@Test @MainActor func guestWindowBackgroundIsBlackWithoutVideo() throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    let view = GuestView(frame: window.contentView!.bounds, device: MTLCreateSystemDefaultDevice())
+    view.isPaused = true
+    window.contentView = view
+    #expect(window.backgroundColor == .black)
+    #expect(view.layer?.backgroundColor == NSColor.black.cgColor)
+    #expect(view.layer?.isOpaque == true)
+    window.contentView = nil
+}
 
 // MACXT_PICTURE_BENCHMARK=1 swift test -c release --filter pictureHandoverBenchmark
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_PICTURE_BENCHMARK"] == "1")) @MainActor
