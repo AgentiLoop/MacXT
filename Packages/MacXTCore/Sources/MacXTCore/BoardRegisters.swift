@@ -372,7 +372,9 @@ extension BoardRegisters {
     /// asked before every batch of instructions.
     var outlook: Outlook {
         mutating get {
-            Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: scsiQuiet)
+            // Busy SCSI requires the next instruction; other deadlines cannot shorten it.
+            guard scsiQuiet else { return Outlook(quietMicroseconds: 1, scsiQuiet: false) }
+            return Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: true)
         }
     }
 
