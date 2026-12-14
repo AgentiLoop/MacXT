@@ -73,5 +73,6 @@ func screenROMPreparationBenchmark() throws {
         samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
         #expect(last == expected)
     }
+    #expect(checksum == 1_286_256_431_600)
     print("ROM preparations=50 samples_ms=\(samples) median_ms=\(samples.sorted()[3]) checksum=\(checksum)")
 }
