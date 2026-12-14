@@ -326,6 +326,9 @@ final class GuestView: MTKView {
         hub.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         Self.keyboardThieves.forEach { hub.removeObserver(self, name: $0, object: nil) }
         guard let host = window else { return }
+        host.backgroundColor = .black
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.isOpaque = true
         hub.addObserver(self, selector: #selector(hostWindowResignedKey(_:)),
                         name: NSWindow.didResignKeyNotification, object: host)
         for name in Self.keyboardThieves {
