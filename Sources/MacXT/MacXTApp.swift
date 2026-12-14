@@ -388,6 +388,15 @@ struct EmulatorView: View {
                 Group {
                     Menu(session.machineName) { MachineItems(session: session) }
                         .help("The machine that Start builds: a ready-made one, or one you saved with its disks")
+                    Menu("Startup: " + (session.startupSSD ? "SSD" : "HD")) {
+                        Text("Applies on Start, not Reset")
+                        Picker("Startup Volume", selection: $session.startupSSD) {
+                            Text("HD").tag(false)
+                            Text("SSD (PV root)").tag(true)
+                        }
+                        Text(session.startedVolume)
+                    }
+                    .help("HD uses the HD image. SSD uses its separate patched bootstrap and PV image.")
                     Menu("HD: " + (session.name(of: session.hardDiskURL) ?? "Choose…")) {
                         Button("Choose Hard Disk Image…") {
                             guard let disk = session.choose("Choose a hard disk or PV bootstrap image (it will be written to)",
@@ -398,7 +407,12 @@ struct EmulatorView: View {
                     }
                     Menu("SSD: " + (session.name(of: session.ssdURL) ?? "None")) {
                         Text("PV SSD — requires a guest driver")
-                        Text("Root boot requires a matching patched HD bootstrap")
+                        Text("SSD startup uses a separate patched bootstrap")
+                        Button("Bootstrap: " + (session.name(of: session.ssdBootstrapURL) ?? "Choose…")) {
+                            guard let disk = session.choose("Choose the patched bootstrap matching this PV SSD",
+                                                            in: "Documents") else { return }
+                            session.ssdBootstrapURL = disk
+                        }
                         Button("Choose PV SSD Image…") {
                             guard let disk = session.choose("Choose the separate PV SSD image (requires a guest driver)",
                                                             in: "Documents") else { return }
