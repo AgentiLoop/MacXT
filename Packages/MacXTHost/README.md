@@ -40,5 +40,26 @@ MACXT_SOUND_RENDER_BENCHMARK=1 MACXT_SOUND_BENCHMARK=1 MACXT_ATC_BENCHMARK=1 \
 | Sound append + take batches | 54.2 ms | 2.4 ms | Block copies in and out of the ring |
 | Sound oversized appends | 13.6 ms | 0.39 ms | Same |
 | ATC filter, ATC stream / other stream | 52.2 / 15.0 ms | 33.0 / 15.0 ms | Stage state in stored fields, changed in place |
+### SSD spanning-read experiment
+
+Run `MACXT_SSD_SPAN_BENCH=1 swift test -c release --filter ssdSpanningReadBenchmark`
+for 1,024 reads per sample from a warmed 4 MiB cache. Seven-sample Release medians
+on the development Mac (milliseconds; not guest throughput or power measurements):
+
+| Read size | Original | Pre-sized buffer copy | Direct byte append | Original rerun |
+| --- | --- | --- | --- | --- |
+| 512 bytes | 0.880 | 0.901 | 0.903 | 0.896 |
+| 64 KiB | 1.836 | 2.350 | 1.828 | 1.894 |
+| 256 KiB | 4.759 | 6.507 | 4.684 | 4.800 |
+
+Neither candidate was retained: pre-sizing regressed, while direct byte append's
+small change did not justify replacing the simpler slice append with unsafe pointer
+access. Checksums stayed 250756, 252417 and 252033 respectively. The original
+implementation remains. `SSDSpanningReadTests.swift` retains full-byte checks across
+page/cache boundaries, write invalidation, independent returned data, and a truncated
+file's failed read, plus the opt-in benchmark. Debug/Release package suites and the
+Release MacXT product build passed after restoring the original implementation.
+
+
 
 See `../README.md` for how the packages fit together and how to move a module.
