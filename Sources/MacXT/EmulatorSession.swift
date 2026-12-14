@@ -105,6 +105,10 @@ final class EmulatorSession: ObservableObject {
     @Published var hardDiskURL: URL? { didSet { remember() } }
     @Published var ssdURL: URL? { didSet { remember() } }
     @Published var ssdReadOnly = false { didSet { remember() } }
+    @Published var startupSSD = false { didSet { remember() } }
+    @Published var ssdBootstrapURL: URL? { didSet { remember() } }
+    @Published private(set) var startedVolume = "Not started"
+    var startupDiskURL: URL? { startupSSD ? ssdBootstrapURL : hardDiskURL }
     @Published private(set) var cdURL: URL? { didSet { remember() } }
     @Published var cdDrive = true { didSet { remember() } }
     @Published private(set) var floppyURL: URL? { didSet { remember() } }
@@ -247,6 +251,13 @@ final class EmulatorSession: ObservableObject {
             ssdURL = URL(fileURLWithPath: path)
             ssdReadOnly = options.has("--pv-read-only")
         }
+        ssdBootstrapURL = options.file("--ssd-bootstrap")
+        if let startup = options.value("--startup") {
+            guard startup == "hd" || startup == "ssd" else {
+                return say("--startup requires hd or ssd")
+            }
+            startupSSD = startup == "ssd"
+        }
         if let disc = options.file("--cd") { cdURL = disc }
         if let disk = options.file("--floppy") { floppyURL = disk }
         cdDrive = !options.has("--no-cd-drive")
@@ -280,7 +291,8 @@ final class EmulatorSession: ObservableObject {
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
                          superCharger: superCharger == .normal ? nil : superCharger.rawValue,
                          i860XP: i860Model == .xp ? true : nil,
-                         ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil)
+                         ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
+                         startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -293,6 +305,8 @@ final class EmulatorSession: ObservableObject {
             hardDiskURL = file(newValue.hardDisk)
             ssdURL = file(newValue.ssd)
             ssdReadOnly = newValue.ssdReadOnly == true
+            startupSSD = newValue.startupSSD == true
+            ssdBootstrapURL = file(newValue.ssdBootstrap)
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
             floppyLocked = newValue.floppyLocked && floppyURL != nil
@@ -413,13 +427,16 @@ final class EmulatorSession: ObservableObject {
             return report(ownNotice ?? "")
         }
         guard let romURL else { return }
+        if startupSSD && (ssdURL == nil || ssdBootstrapURL == nil || ssdReadOnly) {
+            return say("SSD startup needs a writable SSD and its matching patched bootstrap. Choose both in the SSD menu.")
+        }
         switchOff()
 
-        let needed = [romURL, hardDiskURL, ssdURL, cdURL, floppyURL, dimensionURL].compactMap { $0 }
+        let needed = [romURL, startupDiskURL, ssdURL, cdURL, floppyURL, dimensionURL].compactMap { $0 }
         if let gone = needed.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
             return say("Could not start: \(gone.path) is missing")
         }
-        guard let hardDiskURL else { return finishStart(rom: romURL) }
+        guard let hardDiskURL = startupDiskURL else { return finishStart(rom: romURL) }
         let requestedSetup = setup
         checkingDisk = true
         say(Self.firstAidNotice)
@@ -467,6 +484,7 @@ final class EmulatorSession: ObservableObject {
             player = SoundPlayer(buffer: emulator.sound)
             running = true
             hasMachine = true
+            startedVolume = startupSSD ? "Started: SSD via bootstrap (root unverified)" : "Started: HD (root unverified)"
             report("Started \(romURL.lastPathComponent)")
         } catch {
             say("Could not start: \(error)")
@@ -477,7 +495,7 @@ final class EmulatorSession: ObservableObject {
     /// The machine the setup describes, with its disks in and its network attached.
     private func build(rom: URL) throws -> NeXTMachine {
         var targets: [Int: SCSITarget] = [:]
-        if let hardDiskURL {
+        if let hardDiskURL = startupDiskURL {
             targets[0] = try SCSITarget(writableDisk: hardDiskURL, backend: .standard)
         }
         if cdDrive || cdURL != nil {
@@ -529,6 +547,7 @@ final class EmulatorSession: ObservableObject {
         running = false
         hasMachine = false
         hasCDDrive = false
+        startedVolume = "Not started"
         say(nil)
     }
 
