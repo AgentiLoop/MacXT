@@ -322,3 +322,47 @@ address before committing the baseline.
 
 Commits: 628e853 (tests/benchmark), 1d8ef70 (fast path).
 Logs: `/tmp/macxt-scheduling-{baseline,baseline-fixed,before,candidate-tests,after,app,debug,confirm}.log`.
+
+## Input backlog drain — cycle 13
+
+`InputDesk` now consumes events through a head index instead of moving every
+remaining event on every delivery. Compaction occurs only after at least 1024
+consumed events and at least half of the array has been consumed. A full drain
+keeps capacity for reuse; reset releases it. Singleton queues use direct last-element
+removal (`Packages/MacXTCore/Sources/MacXTCore/NeXTMachine.swift:64–96`).
+This changes total backlog removal from quadratic to amortized linear work without
+changing guest record backpressure or event order. Retained allocation capacity can
+remain at the largest prior queue size until reset; this is not a memory-footprint win.
+
+Regression coverage mixes 4096 key/button events, appends while partly drained,
+checks unread-record backpressure/no overrun, refills after draining, and resets a
+partly consumed backlog with pending motion
+(`Packages/MacXTCore/Tests/MacXTCoreTests/InputQueueTests.swift:20–77`).
+
+Seven-sample Release medians for draining 32768 events, grouped by queue size:
+
+| Queue size | Original ms | Final candidate ms | Isolated confirmation ms |
+| --- | ---: | ---: | ---: |
+| 1 | 3.467482 | 3.415695 | 3.323288 |
+| 64 | 3.514367 | 3.267162 | 3.147291 |
+| 4096 | 5.338875 | 3.294459 | 3.171627 |
+| 32768 | 17.970042 | 3.362583 | 3.200250 |
+
+The largest backlog took about 81–82% less time. No confident small-queue speedup
+is claimed. Checksums stayed 61580184322048 for singleton batches and
+61580199002112 for other sizes. The first head-index candidate slowed singletons
+(3.691/3.890 ms); a direct singleton path removed that measured regression.
+The final-candidate run included concurrent regression tests; confirmation ran the
+benchmark alone. Timing includes machine stepping and KMS reads, excludes enqueue
+and machine initialization, and includes clock-call overhead per batch. This is a
+synthetic backlog, not evidence of normal typing latency or guest CPU/power gains.
+
+Run `MACXT_INPUT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter inputQueueBenchmark`.
+
+Final Debug/Release Core suites passed (28 discovered tests, nine optional benchmarks
+skipped). Root integration was attempted with the existing input/motion test but
+failed to compile because removed CPU cases remain in ColorStationTests.swift:43,
+UnsupportedCPUTests.swift:5, BoardRegisterTests.swift:174 and TurboBoardTests.swift:56.
+Those unrelated files were not changed. No real-guest tests or power measurements
+were run. Commits: 3463a7a tests, c52d793 queue, ef9a463 singleton path.
+Logs: `/tmp/macxt-input-{baseline-tests,before,candidate-tests,after,confirm,singleton,final-benchmark,final-debug,final-release,integration}.log`.
