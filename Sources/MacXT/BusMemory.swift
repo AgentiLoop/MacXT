@@ -68,17 +68,18 @@ enum BusMemory {
         }
     }
 
-    /// Per function, 16 entries indexed by old level × 4 + new level.
-    private static let pixelTable: [UInt8] = (0..<64).map { i in
-        UInt8(combine(i >> 4, i >> 2 & 3, i & 3))
+    /// Per function, 256 entries combine two adjacent pixels at once.
+    private static let pixelTable: [UInt8] = (0..<1024).map { i in
+        let function = i >> 8, old = i >> 4 & 15, new = i & 15
+        return UInt8(combine(function, old >> 2, new >> 2) << 2
+                     | combine(function, old & 3, new & 3))
     }
 
     static func combinedByte(old: UInt8, new: UInt8, function: UInt32) -> UInt8 {
-        let base = Int(function & 3) << 4
-        return stride(from: 0, to: 8, by: 2).reduce(UInt8(0)) { byte, shift in
-            let index = base | Int(old >> shift & 3) << 2 | Int(new >> shift & 3)
-            return byte | pixelTable[index] << shift
-        }
+        let base = Int(function & 3) << 8
+        let low = base | Int(old & 15) << 4 | Int(new & 15)
+        let high = base | Int(old >> 4) << 4 | Int(new >> 4)
+        return pixelTable[low] | pixelTable[high] << 4
     }
 
     // MARK: Picture
