@@ -249,3 +249,38 @@ Logs: `/tmp/macxt-pv-{baseline,before,candidate,after,debug,confirm,app}.log`.
 
 Commits: f86ec99 (pure predicate), 9d43783 (oracle/benchmark). Logs:
 `/tmp/macxt-white-{extract,baseline-tests,before,candidate-tests,after,debug,confirm,app}.log`.
+
+## Interrupt priority decoding — cycle 11
+
+Added an ordered-rule oracle covering all pairs of interrupt bits, four masks,
+four SCR2 values and classic/turbo boards, plus 20,000 deterministic status/mask
+samples per board (`Packages/MacXTCore/Tests/MacXTCoreTests/InterruptPriorityTests.swift:5–43`).
+The benchmark at lines 45–81 cycles masked, low-priority and mixed single-bit
+statuses for 1,048,576 decodes per sample, seven samples per case, with SCR2 NMI
+enable both off and on. Totals are checked against the oracle.
+
+Run `MACXT_INTERRUPT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter interruptPriorityBenchmark`.
+
+| Workload / SCR2 | Original median ms | Direct checks | Direct + inline hint | Restored original |
+| --- | ---: | ---: | ---: | ---: |
+| Masked / 0 | 28.022 | 28.186 | 28.196 | 28.256 |
+| Masked / 128 | 27.806 | 28.190 | 28.190 | 28.264 |
+| Low / 0 | 27.817 | 28.277 | 28.275 | 28.265 |
+| Low / 128 | 27.815 | 28.277 | 28.275 | 28.263 |
+| Mixed / 0 | 27.856 | 28.579 | 28.245 | 28.640 |
+| Mixed / 128 | 27.865 | 28.242 | 28.241 | 28.309 |
+
+Neither direct priority checks nor an explicit inlining hint showed a convincing
+benefit. The restored baseline also shifted, so the small differences are not
+attributed confidently to either implementation. Both candidates were rejected;
+BoardRegisters.swift was restored exactly, confirmed by git diff. No production
+speedup, guest CPU reduction or power saving is claimed. The benchmark includes
+status mutation and getter invocation, not only the priority arithmetic. The inline
+trial ran concurrently with the oracle; other benchmark runs were isolated.
+
+Final Debug and Release Core suites passed (23 discovered tests, seven opt-in
+benchmarks skipped); the enabled benchmark and root Release MacXT build passed.
+Source analysis found no issues in the added tests or the candidate. Root integration
+and real-guest tests were not rerun; existing legacy-CPU edits remain untouched.
+Tests/baseline commit: c5fc848. Local logs:
+`/tmp/macxt-interrupt-{baseline-tests,before,candidate-tests,after,inline,debug,restored-tests,restored,app}.log`.
