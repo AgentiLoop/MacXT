@@ -61,8 +61,10 @@ public struct ATCFrameCounts {
     }
 
     public mutating func pass(_ byte: UInt8, sixteenBitWords: Bool) -> UInt8 {
-        defer { position += 1 }
+        // Only restart can leave the passive stage; its stream position is no longer used.
+        guard stage != .passive else { return byte }
         guard enabled, sixteenBitWords else { stage = .passive; return byte }
+        defer { position += 1 }
         switch stage {
         case .passive:
             return byte
