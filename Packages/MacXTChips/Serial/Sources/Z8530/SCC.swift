@@ -61,8 +61,8 @@ private enum ResetKind {
 
 /// Register files of one channel.
 private struct Channel {
-    var read = [UInt8](repeating: 0, count: 16)
-    var write = [UInt8](repeating: 0, count: 16)
+    var read = SIMD16<UInt8>()
+    var write = SIMD16<UInt8>()
     var received: UInt8 = 0
 
     var receiveInterruptsOff: Bool { write[1] & 0x18 == 0 }
