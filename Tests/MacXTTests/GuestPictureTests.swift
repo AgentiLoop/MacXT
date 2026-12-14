@@ -89,6 +89,46 @@ private struct Board: CustomStringConvertible {
         #expect(black && blank.prefix(4) == [0, 0, 0, 255], "blanked board \(width)x\(height)")
     }
 }
+@Test @MainActor func missingAndWhiteVideoRenderBlack() throws {
+    let renderer = try MetalDisplay(device: try #require(MTLCreateSystemDefaultDevice()))
+    let screen = ScreenSize.standard
+
+    func expectBlack() throws {
+        let pixels = try renderer.renderOffscreen(width: 16, height: 12)
+        #expect(stride(from: 0, to: pixels.count, by: 4).allSatisfy {
+            Array(pixels[$0..<$0 + 4]) == [0, 0, 0, 255]
+        })
+    }
+    try expectBlack()
+    for color in [false, true] {
+        let count = BusMemory.pictureBytes(color: color, turbo: false, screen: screen)
+        let white = [UInt8](repeating: color ? 0xFF : 0, count: count)
+        renderer.upload(video: white, color: color, turbo: false, screen: screen)
+        try expectBlack()
+        renderer.upload(video: [], color: color, turbo: false, screen: screen)
+        try expectBlack()
+        renderer.upload(video: Array(white.dropLast()), color: color, turbo: false, screen: screen)
+        try expectBlack()
+    }
+    let rgba = [UInt8](repeating: 255, count: screen.width * screen.height * 4)
+    renderer.upload(rgba, screen: screen)
+    try expectBlack()
+    let vram = [UInt8](repeating: 255, count: DimensionBoard.rowPixels(screen) * screen.height * 4)
+    renderer.upload(board: vram, enabled: true, screen: screen)
+    try expectBlack()
+    renderer.upload(board: [], enabled: false, screen: screen)
+    try expectBlack()
+    // One black pixel makes this a real picture, not a blank white frame.
+    var video = [UInt8](repeating: 0, count: BusMemory.pictureBytes(color: false, turbo: false, screen: screen))
+    video[0] = 0xC0
+    renderer.upload(video: video, color: false, turbo: false, screen: screen)
+    #expect(try renderer.renderOffscreen(width: screen.width, height: screen.height)
+            == asRendered(NeXTBus.rgba(video: video)))
+    renderer.upload(video: [], color: false, turbo: false, screen: screen)
+    try expectBlack()
+}
+
+
 
 // MACXT_PICTURE_BENCHMARK=1 swift test -c release --filter pictureHandoverBenchmark
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_PICTURE_BENCHMARK"] == "1")) @MainActor

@@ -15,28 +15,51 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         try super.init(device: device, width: w, height: h)
     }
 
-    func upload(_ pixels: [UInt8], screen: ScreenSize = .standard) {
-        let (w, h) = screen.sides
-        super.upload(pixels, width: w, height: h)
+    func clearVideo() {
+        super.upload([0, 0, 0, 255], format: .rgbx, width: 1, height: 1, rowBytes: 4)
     }
 
-    /// The CPU board's video memory as it lies, from its first byte to at least the last
-    /// pixel shown: the GPU makes the colours of it (as `NeXTBus.rgba` would).
-    func upload(video: [UInt8], color: Bool, turbo: Bool, screen: ScreenSize) {
+    private func uploadPicture(_ bytes: [UInt8], format: PictureFormat, screen: ScreenSize, rowBytes: Int) {
         let (w, h) = screen.sides
+        let row = format.rowBytes(width: w)
+        guard bytes.count >= (h - 1) * rowBytes + row else { return clearVideo() }
+        // Ignore row padding and unused bits: only visible RGB determines a white flash.
+        let white = bytes.withUnsafeBufferPointer { pixels in
+            for y in 0..<h {
+                let start = y * rowBytes
+                switch format {
+                case .gray2:
+                    for x in 0..<w where (pixels[start + x / 4] >> (6 - (x & 3) * 2)) & 3 != 0 { return false }
+                case .rgb444:
+                    for x in 0..<w where pixels[start + x * 2] != 255 || pixels[start + x * 2 + 1] & 0xF0 != 0xF0 { return false }
+                case .rgba, .rgbx:
+                    for x in 0..<w {
+                        let p = start + x * 4
+                        if pixels[p] != 255 || pixels[p + 1] != 255 || pixels[p + 2] != 255 { return false }
+                    }
+                }
+            }
+            return true
+        }
+        guard !white else { return clearVideo() }
+        super.upload(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
+    }
+
+    func upload(_ pixels: [UInt8], screen: ScreenSize = .standard) {
+        uploadPicture(pixels, format: .rgba, screen: screen, rowBytes: screen.width * 4)
+    }
+
+    /// The CPU board's video memory as it lies; absent or entirely white video is black.
+    func upload(video: [UInt8], color: Bool, turbo: Bool, screen: ScreenSize) {
         let format: PictureFormat = color ? .rgb444 : .gray2
         let pitch = BusMemory.rowPixels(turbo: turbo, screen: screen)
-        super.upload(video, format: format, width: w, height: h, rowBytes: format.rowBytes(width: pitch))
+        uploadPicture(video, format: format, screen: screen, rowBytes: format.rowBytes(width: pitch))
     }
 
-    /// The NeXTdimension board's video memory as it lies (as `DimensionBoard.rgba` would
-    /// show it); a blanked display is black.
+    /// The NeXTdimension board's video memory; a blanked display is black.
     func upload(board vram: [UInt8], enabled: Bool, screen: ScreenSize) {
-        guard enabled else {
-            return upload(DimensionBoard.rgba(vram: vram, enabled: false, screen: screen), screen: screen)
-        }
-        let (w, h) = screen.sides
-        super.upload(vram, format: .rgbx, width: w, height: h, rowBytes: DimensionBoard.rowPixels(screen) * 4)
+        guard enabled else { return clearVideo() }
+        uploadPicture(vram, format: .rgbx, screen: screen, rowBytes: DimensionBoard.rowPixels(screen) * 4)
     }
 }
 
