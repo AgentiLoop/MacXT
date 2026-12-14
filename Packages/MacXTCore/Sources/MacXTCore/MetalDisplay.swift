@@ -34,7 +34,9 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
                 let start = y * rowBytes
                 switch format {
                 case .gray2:
-                    for x in 0..<w where (pixels[start + x / 4] >> (6 - (x & 3) * 2)) & 3 != 0 { return false }
+                    for byte in 0..<(w / 4) where pixels[start + byte] != 0 { return false }
+                    let tail = w & 3
+                    if tail != 0, pixels[start + w / 4] >> (8 - tail * 2) != 0 { return false }
                 case .rgb444:
                     for x in 0..<w where pixels[start + x * 2] != 255 || pixels[start + x * 2 + 1] & 0xF0 != 0xF0 { return false }
                 case .rgba, .rgbx:
