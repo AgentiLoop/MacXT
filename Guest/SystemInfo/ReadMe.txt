@@ -44,10 +44,10 @@ at the running setting, not proof of a 2x/4x physical-disk speedup.
 The window is busy while the benchmark runs. Failures are shown explicitly.
 For terminal use: SystemInfo.app/SystemInfo --benchmark
 
-Copy (Command-C) puts the configuration report on the NeXTSTEP pasteboard and
-asks MacXT to put the same configuration report on the Mac clipboard.
-Benchmark results are shown separately and are not included in Copy.
-
+Copy (Command-C) puts the same complete report on the NeXTSTEP pasteboard and
+Mac clipboard: configuration, all four disk status/results rows, and the latest
+CPU and disk benchmark output, including timing and verification notes. Before
+running a benchmark, Copy includes the disk prompts and a CPU not-run status.
 
 Build with NEXTSTEP Developer tools, from this directory:
     mkdir SystemInfo.app
@@ -58,8 +58,9 @@ Build with NEXTSTEP Developer tools, from this directory:
 The original magnifying-glass icon is generated on the host with
     python3 MakeIcon.py SystemInfo.tiff
 The private gateway service on TCP port 3334 sends a bounded UTF-8 report and
-closes. Port 3335 accepts "COPY" to copy MacXT's own configuration report,
-"TIME" for host monotonic seconds, and "BENCH" for the isolated CPU check.
-Guest text never
-reaches the Mac clipboard. These services do not execute guest commands or
-write guest files. No Internet connection is required.
+closes. Port 3335 accepts "COPY" for legacy host-only copies, "COPY <bytes>"
+followed by a newline and up to 8192 bytes of UTF-8 report text for complete
+copies, "TIME" for host monotonic seconds, and "BENCH" for the isolated CPU
+check. Complete copies include guest-generated text on the Mac clipboard.
+These services do not execute guest commands or write guest files.
+No Internet connection is required.
