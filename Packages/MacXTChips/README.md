@@ -47,5 +47,36 @@ MACXT_SCSI_BENCHMARK=1 swift test -c release --filter Benchmark
 | Benchmark | Before | After | What changed |
 | --- | --- | --- | --- |
 | SCSI READ(10) 64 KiB ×20,000 | 43 ms | 43 ms | Memory-copy bound; unchanged |
+### Ethernet receive-filter follow-up
+
+Receive filtering checks disabled and promiscuous modes before comparing destination
+addresses. Broadcast and own-address matches also return without subsequent comparisons.
+The six-byte minimum, variant-specific mode semantics, DMA padding and scheduling remain
+covered through the public controller interface.
+
+Run `MACXT_ETHERNET_FILTER_BENCHMARK=1 swift test -c release --filter receiveFilterBenchmark`.
+Local medians of seven samples, each processing 100,000 supplied 60-byte own-address
+frames through controller I/O with a synthetic network and DMA sink:
+
+| Variant / mode | Baseline | Candidate | Confirmation |
+| --- | --- | --- | --- |
+| Classic / disabled | 1.988 ms | 0.717 ms | 0.729 ms |
+| Classic / promiscuous | 6.776 ms | 5.395 ms | 5.370 ms |
+| Classic / normal | 6.883 ms | 6.691 ms | 6.755 ms |
+| Turbo / disabled | 0.692 ms | 0.715 ms | 0.696 ms |
+| Turbo / promiscuous | 5.356 ms | 5.347 ms | 5.290 ms |
+| Turbo / own-address enabled | 6.180 ms | 6.103 ms | 5.960 ms |
+
+The substantial measured gains are in classic disabled and promiscuous modes; no
+material improvement is claimed for the other cases. These are microbenchmarks, not
+network-throughput, guest CPU-utilization or power measurements. Benchmarks assert
+received frame/byte totals and final packet contents. Regression tests compare an
+independent predicate across all 256 receive modes on both variants, short frames,
+broadcast, multicast groups, each differing destination lane, five-byte matching,
+and short/full-size padding; they also check interrupts and scheduling.
+Debug/Release Chips tests, enabled benchmark assertions, source analysis and the root
+Release MacXT product build passed. No live emulator or guest disk was modified.
+
+
 
 See `../README.md` for how the packages fit together and how to move a module.
