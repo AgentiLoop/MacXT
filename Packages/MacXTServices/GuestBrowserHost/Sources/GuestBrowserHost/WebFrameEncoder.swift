@@ -271,7 +271,7 @@ public struct WebFrameEncoder {
             }
             // Columns: from the first unit that differs in any row to the end of the last one.
             var left = unitsPerRow, right = 0
-            for y in row..<end {
+            for y in row..<end where changed[y] {
                 guard let other = counterpart(y, shift) else { left = 0; right = unitsPerRow; break }
                 if let units = differingUnits(y * stride, other * stride) {
                     left = min(left, units.first)
