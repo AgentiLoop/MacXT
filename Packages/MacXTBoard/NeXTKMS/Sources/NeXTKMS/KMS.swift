@@ -315,6 +315,13 @@ public struct KMS {
         let out = [Int16](unsafeUninitializedCapacity: frames * 2 * copies) { slots, made in
             bytes.withUnsafeBufferPointer { source in
                 func sample(_ at: Int) -> Double { Double(Int16(bitPattern: UInt16(source[at]) << 8 | UInt16(source[at + 1]))) }
+                if !deemphasis && !muted && leftGain == 1 && rightGain == 1 && copies == 1 {
+                    for i in 0..<frames * 2 {
+                        slots[i] = Int16(bitPattern: UInt16(source[2 * i]) << 8 | UInt16(source[2 * i + 1]))
+                    }
+                    made = frames * 2
+                    return
+                }
                 var o = 0
                 for frame in 0..<frames {
                     let left = sample(4 * frame), right = sample(4 * frame + 2)
