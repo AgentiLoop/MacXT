@@ -75,6 +75,7 @@ private struct InputDesk {
     mutating func append(_ event: Event) { events.append(event) }
 
     mutating func takeEvent() -> Event {
+        if events.count == 1 { return events.removeLast() }
         let event = events[eventHead]
         eventHead += 1
         if eventHead == events.count {
