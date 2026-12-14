@@ -51,6 +51,15 @@ public struct WebFrameEncoder {
         guard total > 0, let source = rgba.baseAddress else { return [UInt8](repeating: 0, count: total) }
         return [UInt8](unsafeUninitializedCapacity: total) { out, made in
             guard let base = out.baseAddress else { return }
+            if depth == .trueColor {
+                base.initialize(from: source, count: total)
+                base.withMemoryRebound(to: UInt32.self, capacity: total / 4) { pixels in
+                    let opaque = UInt32(0xFF00_0000).littleEndian
+                    for i in 0..<total / 4 { pixels[i] |= opaque }
+                }
+                made = total
+                return
+            }
             base.initialize(repeating: 0, count: total)
             Self.bayer.withUnsafeBufferPointer { bayer in
                 for y in 0..<height {
@@ -58,12 +67,7 @@ public struct WebFrameEncoder {
                     let line = base + y * stride
                     var p = source + y * width * 4
                     switch depth {
-                    case .trueColor:
-                        for x in 0..<width {
-                            (line + 4 * x).update(from: p, count: 3)
-                            line[4 * x + 3] = 0xFF
-                            p += 4
-                        }
+                    case .trueColor: break
                     case .gray:
                         for x in 0..<width {
                             let level = Self.quantize((77 * Int(p[0]) + 151 * Int(p[1]) + 28 * Int(p[2])) >> 8, 3, pattern[x & 3])
