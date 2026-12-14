@@ -57,6 +57,24 @@ private func withSSDImage(_ body: (URL, Data) throws -> Void) throws {
     #expect(throws: (any Error).self) { try Media(url: URL(fileURLWithPath: "/dev/null"), backend: .solidState) }
 }
 
+@Test func solidStateReadResultsRemainIndependent() throws {
+    try withSSDImage { url, original in
+        let disk = try Media(url: url, writable: true, backend: .solidState)
+        for range in [512..<1024, 65536..<131072, original.count - 17..<original.count] {
+            let saved = try #require(disk.read(range))
+            #expect(saved.startIndex == 0)
+            var changed = saved
+            changed[0] ^= 0xFF
+            #expect(disk.read(range) == original.subdata(in: range))
+            #expect(disk.write([0xA5], at: range.lowerBound))
+            #expect(saved == original.subdata(in: range))
+            let reread = try #require(disk.read(range))
+            #expect(reread[0] == 0xA5)
+            #expect(changed[0] == original[range.lowerBound] ^ 0xFF)
+        }
+    }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SSD_BENCH"] == "1"))
 func solidStateBackendBenchmark() throws {
     try withSSDImage { url, bytes in
