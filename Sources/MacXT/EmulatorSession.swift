@@ -103,7 +103,8 @@ final class EmulatorSession: ObservableObject {
     }
 
     @Published var hardDiskURL: URL? { didSet { remember() } }
-    @Published var solidStateDisk = false { didSet { remember() } }
+    @Published var ssdURL: URL? { didSet { remember() } }
+    @Published var ssdReadOnly = false { didSet { remember() } }
     @Published private(set) var cdURL: URL? { didSet { remember() } }
     @Published var cdDrive = true { didSet { remember() } }
     @Published private(set) var floppyURL: URL? { didSet { remember() } }
@@ -174,7 +175,6 @@ final class EmulatorSession: ObservableObject {
     private var restoring = false
 
     private var emulator: Emulator?
-    private var pvBlockAttachment: (() throws -> PVBlockDevice)?
     private var player: SoundPlayer?
     private var network: UserNetwork?
     private var activity: (any NSObjectProtocol)?
@@ -237,13 +237,15 @@ final class EmulatorSession: ObservableObject {
         let rom = options.file("--rom")
         if let rom { romURL = rom }
         if let disk = options.file("--hd") { hardDiskURL = disk }
-        solidStateDisk = options.has("--ssd")
+        if options.has("--ssd") {
+            return say("--ssd image caching has been removed. Use --pv-disk <image> for a PV SSD.")
+        }
         if options.has("--pv-disk") {
             guard let path = options.value("--pv-disk"), !path.hasPrefix("--") else {
                 return say("--pv-disk requires a path")
             }
-            let url = URL(fileURLWithPath: path), writable = !options.has("--pv-read-only")
-            pvBlockAttachment = { try PVBlockDevice(url: url, writable: writable) }
+            ssdURL = URL(fileURLWithPath: path)
+            ssdReadOnly = options.has("--pv-read-only")
         }
         if let disc = options.file("--cd") { cdURL = disc }
         if let disk = options.file("--floppy") { floppyURL = disk }
@@ -278,7 +280,7 @@ final class EmulatorSession: ObservableObject {
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
                          superCharger: superCharger == .normal ? nil : superCharger.rawValue,
                          i860XP: i860Model == .xp ? true : nil,
-                         solidStateDisk: solidStateDisk ? true : nil)
+                         ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -289,7 +291,8 @@ final class EmulatorSession: ObservableObject {
             dimensionURL = file(newValue.dimension)
             screenSizeChoice = ScreenSize.all.contains(newValue.screen) ? newValue.screen : .standard
             hardDiskURL = file(newValue.hardDisk)
-            solidStateDisk = newValue.solidStateDisk == true
+            ssdURL = file(newValue.ssd)
+            ssdReadOnly = newValue.ssdReadOnly == true
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
             floppyLocked = newValue.floppyLocked && floppyURL != nil
@@ -412,7 +415,7 @@ final class EmulatorSession: ObservableObject {
         guard let romURL else { return }
         switchOff()
 
-        let needed = [romURL, hardDiskURL, cdURL, floppyURL, dimensionURL].compactMap { $0 }
+        let needed = [romURL, hardDiskURL, ssdURL, cdURL, floppyURL, dimensionURL].compactMap { $0 }
         if let gone = needed.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
             return say("Could not start: \(gone.path) is missing")
         }
@@ -475,7 +478,7 @@ final class EmulatorSession: ObservableObject {
     private func build(rom: URL) throws -> NeXTMachine {
         var targets: [Int: SCSITarget] = [:]
         if let hardDiskURL {
-            targets[0] = try SCSITarget(writableDisk: hardDiskURL, backend: solidStateDisk ? .solidState : .standard)
+            targets[0] = try SCSITarget(writableDisk: hardDiskURL, backend: .standard)
         }
         if cdDrive || cdURL != nil {
             let disc = try cdURL.map { try SessionDiskActions.media(at: $0, for: .cdROM) }
@@ -489,7 +492,7 @@ final class EmulatorSession: ObservableObject {
                                       screen: board == nil ? screenSizeAtStart : .standard,
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true, speed: superCharger)
-        machine.bus.pvBlock = try pvBlockAttachment?()
+        machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
         machineSuperCharger = machine.bus.speed
         machine.bootROMAtNormalSpeed = true
         machine.bus.dimension?.cpu.reset(model: i860Model)
