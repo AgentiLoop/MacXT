@@ -85,6 +85,7 @@ private func time(in data: Data) -> UInt32 {
     #expect(time(in: read(&target, block: superblock / 512, count: 16)) == UInt32(now + 5))
 
     // A new label moves the root partition: the old superblock is no longer one.
+    target = try SCSITarget(image: image, medium: .disk) // Release the writable image's exclusive lock.
     var stored = try Data(contentsOf: url)
     stored.replaceSubrange(superblock + 32..<superblock + 36, with: bytes(stale))
     try stored.write(to: url)
