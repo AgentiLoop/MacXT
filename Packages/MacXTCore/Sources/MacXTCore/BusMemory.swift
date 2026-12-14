@@ -142,24 +142,19 @@ enum BusMemory {
         }
     }
 
+    private static let grayQuads: [SIMD4<UInt32>] = (0..<256).map { byte in
+        SIMD4(grays[byte >> 6], grays[byte >> 4 & 3], grays[byte >> 2 & 3], grays[byte & 3])
+    }
+
     private static func grayRow(_ video: UnsafePointer<UInt8>, _ first: Int, _ out: UnsafeMutablePointer<UInt32>, _ width: Int) {
         let source = video + first / 4
-        grays.withUnsafeBufferPointer { palette in
-            // Four pixels of one byte are written together; a whole byte holds four whole pixels.
-            var x = 0
-            for _ in 0..<(width >> 2) {
-                let byte = source[x >> 2]
-                out[x] = palette[Int(byte >> 6 & 3)]
-                out[x + 1] = palette[Int(byte >> 4 & 3)]
-                out[x + 2] = palette[Int(byte >> 2 & 3)]
-                out[x + 3] = palette[Int(byte & 3)]
-                x += 4
+        grayQuads.withUnsafeBufferPointer { palette in
+            for group in 0..<(width >> 2) {
+                UnsafeMutableRawPointer(out + group * 4).storeBytes(of: palette[Int(source[group])], as: SIMD4<UInt32>.self)
             }
-            for _ in 0..<(width & 3) {
-                let byte = source[x >> 2]
-                out[x] = palette[Int(byte >> UInt8(6 - (x & 3) * 2) & 3)]
-                x += 1
-            }
+        }
+        for x in (width & ~3)..<width {
+            out[x] = grays[Int(source[x >> 2] >> UInt8(6 - (x & 3) * 2) & 3)]
         }
     }
 }
