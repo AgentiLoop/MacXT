@@ -307,6 +307,10 @@ public struct KMS {
         let frames = bytes.count / 4
         guard frames > 0 else { return sink.append([]) }
         let (deemphasis, muted) = (volume.deemphasis, volume.muted)
+        if muted && !deemphasis {
+            sink.append([Int16](repeating: 0, count: frames * 2 * copies))
+            return
+        }
         let (leftGain, rightGain) = (volume.gain[0], volume.gain[1])
         var (leftFilter, rightFilter) = (filters[0], filters[1])
         @inline(__always) func level(_ x: Double, _ gain: Double) -> Int16 {
