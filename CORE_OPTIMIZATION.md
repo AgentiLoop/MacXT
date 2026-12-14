@@ -99,3 +99,42 @@ All 9 standalone package release tests passed in 0.568 seconds, including both b
 Root integration tests did not compile. The compiler reports missing legacy CPU cases at Tests/MacXTTests/ColorStationTests.swift:43, Tests/MacXTTests/UnsupportedCPUTests.swift:5, Tests/MacXTTests/BoardRegisterTests.swift:174, and Tests/MacXTTests/TurboBoardTests.swift:56 (log: /tmp/macxtcore-redesign-integration.log).
 
 Existing Processor.swift and MachineTypes.swift edits were preserved; unsupported CPU cases were not restored. No real-guest boot matrix or deployment ran. Full integration verification and broader profiling remain outstanding; this is not a completed whole-core redesign.
+
+## Sequential package pass — December 14, 2026
+
+This is a targeted six-package performance pass, not an exhaustive redesign or a claim that every inefficiency has been found. These are isolated measurements, not whole-emulator speedups.
+
+### Measurements
+
+Board unity-gain KMS sound without deemphasis/repetition: 6.547 → 2.542 ms (2.58× throughput). All six sound configuration checksums matched.
+
+Chips SCC loopback, five-sample median: 6.517 → 3.473 ms (1.88×). Checksum 127,493,856.
+
+Core 100 monochrome conversions, five-sample median: 14.510 → 4.865 ms (2.98×). Checksum 15,045.
+
+Host cache-resident 64 KiB reads: 40,612.2 → 88,481.8 MiB/s (2.18×). The benchmark uses six alternating backend runs and sorted sample index 3. Smaller reads did not improve: 512-byte reads changed from 668.1 to 646.5 MiB/s; 4096-byte reads from 4968.4 to 4876.6 MiB/s. Standard-backend timings also declined in that run.
+
+Services four true-color conversions, including checksum reduction: 2.238 → 1.224 ms (1.83×). Aggregate checksum unchanged at 5,618,405,096. First candidate run: 1.221 ms; final run after removing bypassed loop: 1.224 ms.
+
+Dimension blanked-fill experiment: 7.416 → 23.800 ms, rejected and reverted. Only the stronger pixel-consuming benchmark was retained.
+
+Board and Services measurements are individual runs, not statistical confidence intervals.
+
+### Changes and coverage
+
+1. Board integer decode fast path: `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:318–324`. Commits `d905564`, `a79308f`.
+2. Chips inline SIMD16 register files: `Packages/MacXTChips/Serial/Sources/Z8530/SCC.swift:63–65`. Added copy/reset and loopback coverage. Commits `6429fc8`, `ad503be`.
+3. Core four-pixel lookup and tail: `Packages/MacXTCore/Sources/MacXTCore/BusMemory.swift:145–159`. Scalar packed-byte oracle for standard turbo/non-turbo scanout: `Packages/MacXTCore/Tests/MacXTCoreTests/DisplayConversionTests.swift:6–24`. Commits `6774b52`, `adb0e12`.
+4. Dimension pixel-consuming enabled/blanked benchmark: `Packages/MacXTDimension/NeXTdimension/Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift:47–58`. No production change retained. Commit `f94e29f`.
+5. Host single-page reads bypass assembly buffer: `Packages/MacXTHost/EmulatorMedia/Sources/EmulatorMedia/Media.swift:124–147`. Zero-based indexing and result ownership across writes: `Packages/MacXTHost/EmulatorMedia/Tests/EmulatorMediaTests/SolidStateTests.swift:60–76`. Commits `5087447`, `7e01661`.
+6. Services contiguous true-color copy and opaque alpha pass: `Packages/MacXTServices/GuestBrowserHost/Sources/GuestBrowserHost/WebFrameEncoder.swift:54–62`. Existing scalar oracle covers odd widths, depths, scroll offsets and varying alpha: `Packages/MacXTServices/GuestBrowserHost/Tests/GuestBrowserHostTests/WebFrameEncoderReferenceTests.swift:99–113`. Commit `0761035`.
+
+### Verification and limits
+
+All six standalone package release test commands succeeded. Disabled opt-in benchmarks are skipped; reported test totals do not mean every benchmark executed. Core and Dimension were rerun after final changes/revert. The release executable built with `swift build -c release --product MacXT`.
+
+Root integration tests were retried and still do not compile: missing m68000 at `Tests/MacXTTests/ColorStationTests.swift:43`, `UnsupportedCPUTests.swift:5`, `BoardRegisterTests.swift:174`; missing m68020 at `TurboBoardTests.swift:56`. Existing Processor.swift and MachineTypes.swift edits remain untouched. Unsupported CPUs were not restored.
+
+No real-guest boot, end-to-end performance measurement, deployment, publication or notarization ran. Integration verification and broader profiling remain outstanding.
+
+Local evidence under `/tmp/`: `macxt-board-{before,after}.log`, `macxt-chips-{before,fixed}.log`, `macxt-display-{baseline,after}.log`, `macxt-dimension-{before,after}.log` (after is the rejected candidate), `macxt-host-{before,after}.log`, `macxt-services-{before,after,final}.log`, `macxt-packages-{core-final,dimension-final,app-build,integration}.log`. Logs are local artifacts, not committed fixtures.
