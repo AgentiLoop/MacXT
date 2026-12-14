@@ -109,7 +109,7 @@ enum SSDConverter {
             throw Failure(message: "Conversion requires a clean, single-partition NeXT disk with its filesystem at byte 163840. Shut down the guest cleanly first.")
         }
         // mkdir, unlike createDirectory, rejects any pre-existing destination.
-        guard mkdir(folder.path, 0700) == 0 else {
+        guard mkdir(folder.path, 0o700) == 0 else {
             throw Failure(message: "Choose a new destination folder. Existing files and folders are never replaced.")
         }
         var complete = false
@@ -123,17 +123,6 @@ enum SSDConverter {
         func run(_ arguments: [String]) throws {
             try runHelper(helper, arguments: arguments, output: output, errors: errors)
         }
-        try run(["browse", "--raw", source.path, "/sdmach"])
-        let kernel = try Data(contentsOf: output)
-        try patchedKernel(kernel).write(to: kernelFile)
-        try run(["browse", "--raw", source.path, "/private/etc/fstab"])
-        let fstab = try String(contentsOf: output, encoding: .utf8)
-        let entries = fstab.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
-            .map { $0.split(whereSeparator: { $0.isWhitespace }).map(String.init) }.filter { !$0.isEmpty }
-        guard entries.count == 1, entries[0].count >= 4,
-              entries[0][0] == "/dev/sd0a", entries[0][1] == "/", entries[0][2] == "4.3" else {
-            throw Failure(message: "Conversion currently supports one root filesystem on /dev/sd0a, without additional fstab mounts.")
-        }
         for target in [pair.ssd, pair.bootstrap] {
             if clonefile(source.path, target.path, 0) != 0 { try FileManager.default.copyItem(at: source, to: target) }
         }
@@ -142,6 +131,18 @@ enum SSDConverter {
               before.st_size == after.st_size, before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
               before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else {
             throw Failure(message: "The source changed during conversion. No converted images were kept.")
+        }
+        // Inspect a private copy: the original remains exclusively locked throughout.
+        try run(["browse", "--raw", pair.bootstrap.path, "/sdmach"])
+        let kernel = try Data(contentsOf: output)
+        try patchedKernel(kernel).write(to: kernelFile)
+        try run(["browse", "--raw", pair.bootstrap.path, "/private/etc/fstab"])
+        let fstab = try String(contentsOf: output, encoding: .utf8)
+        let entries = fstab.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
+            .map { $0.split(whereSeparator: { $0.isWhitespace }).map(String.init) }.filter { !$0.isEmpty }
+        guard entries.count == 1, entries[0].count >= 4,
+              entries[0][0] == "/dev/sd0a", entries[0][1] == "/", entries[0][2] == "4.3" else {
+            throw Failure(message: "Conversion currently supports one root filesystem on /dev/sd0a, without additional fstab mounts.")
         }
         // Keep the SSD's own boot kernel in sync so both copies contain the same driver.
         for target in [pair.bootstrap, pair.ssd] {
