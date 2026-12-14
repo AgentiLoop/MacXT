@@ -497,18 +497,19 @@ struct NeXTBus: M68KBus {
             }
         } else if let index = videoIndex(alias.target, width: width) {
             var changed = 0
-            video.withUnsafeMutableBufferPointer { bytes in
-                for lane in 0..<width {
-                    let old = bytes[index + lane]
-                    let new = UInt8(truncatingIfNeeded: value >> ((width - lane - 1) * 8))
-                    let combined = BusMemory.combinedByte(old: old, new: new, function: alias.function)
-                    if old != combined {
-                        bytes[index + lane] = combined
-                        changed += 1
-                    }
-                }
+            var combined: UInt32 = 0
+            for lane in 0..<width {
+                let old = video[index + lane]
+                let new = UInt8(truncatingIfNeeded: value >> ((width - lane - 1) * 8))
+                let byte = BusMemory.combinedByte(old: old, new: new, function: alias.function)
+                combined = combined << 8 | UInt32(byte)
+                if old != byte { changed += 1 }
             }
-            videoWrites &+= changed
+            if changed != 0 {
+                if width == 2 { Cells.put(UInt16(truncatingIfNeeded: combined), in: &video, at: index) }
+                else { Cells.put(combined, in: &video, at: index) }
+                videoWrites &+= changed
+            }
         } else {
             return false
         }
