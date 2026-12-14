@@ -10,21 +10,33 @@ import Testing
     defer { defaults.removePersistentDomain(forName: domain) }
     let store = MachineStore(defaults: defaults)
     let session = EmulatorSession(store: store, arguments: ["MacXT"])
-    #expect(!session.solidStateDisk)
-    session.solidStateDisk = true
+    #expect(session.ssdURL == nil && !session.ssdReadOnly)
+    let hd = URL(fileURLWithPath: "/tmp/bootstrap.img")
+    let ssd = URL(fileURLWithPath: "/tmp/root-ssd.img")
+    session.hardDiskURL = hd
+    session.ssdURL = ssd
+    session.ssdReadOnly = true
     session.save(named: "SSD")
     let reopened = EmulatorSession(store: store, arguments: ["MacXT"])
-    #expect(reopened.solidStateDisk && reopened.setup.solidStateDisk == true)
+    #expect(reopened.hardDiskURL == hd && reopened.ssdURL == ssd && reopened.ssdReadOnly)
+    #expect(reopened.setup.ssd == ssd.path && reopened.setup.ssdReadOnly == true)
     reopened.setup = MachineSetup()
-    #expect(!reopened.solidStateDisk)
+    #expect(reopened.ssdURL == nil && !reopened.ssdReadOnly)
     reopened.select(try #require(reopened.machines.first))
-    #expect(reopened.solidStateDisk)
+    #expect(reopened.hardDiskURL == hd && reopened.ssdURL == ssd)
     let remembered = store.last
-    let cli = EmulatorSession(store: store, arguments: ["MacXT", "--ssd", "--hd", "/tmp/example.img"])
-    #expect(cli.solidStateDisk && cli.hardDiskURL?.path == "/tmp/example.img")
+    let cli = EmulatorSession(store: store, arguments: ["MacXT", "--pv-disk", ssd.path, "--hd", hd.path, "--pv-read-only"])
+    #expect(cli.ssdURL == ssd && cli.hardDiskURL == hd && cli.ssdReadOnly)
     #expect(store.last == remembered)
-    let old = try JSONEncoder().encode(MachineSetup())
-    #expect(try JSONDecoder().decode(MachineSetup.self, from: old).solidStateDisk == nil)
+    let old = try JSONEncoder().encode(MachineSetup(solidStateDisk: true))
+    let legacy = try JSONDecoder().decode(MachineSetup.self, from: old)
+    reopened.setup = legacy
+    #expect(reopened.ssdURL == nil && !reopened.ssdReadOnly)
+    #expect(reopened.setup.solidStateDisk == nil)
+    let removed = EmulatorSession(arguments: ["MacXT", "--ssd"])
+    #expect(removed.notice?.contains("image caching has been removed") == true && !removed.hasMachine)
+    let missing = EmulatorSession(arguments: ["MacXT", "--pv-disk"])
+    #expect(missing.notice == "--pv-disk requires a path")
 }
 
 @Test func solidStateSCSICommandsAndWritesMatchStandard() throws {
