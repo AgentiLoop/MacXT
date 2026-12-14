@@ -468,3 +468,44 @@ Logs: `/tmp/macxt-scc-routing-{debug-baseline,baseline,candidate,fixed,confirm,d
 No parity destinations were supplied or matched in the checked .agent JSON; assumed
 none configured, so no mirroring was performed. Broader package redesign and end-to-end
 performance/power verification remain incomplete.
+
+## Inline event-counter latch — cycle 17
+
+The four-byte event-counter latch now uses inline `SIMD4<UInt8>` rather than a
+copy-on-write array (`Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift:35`).
+The indexed read/write logic is unchanged (`BoardRegisterIO.swift:150–155,217–219`).
+This removes the latch's separate array storage without changing other board latches.
+
+New coverage checks lane-0 latching, stable subsequent lanes, 20-bit wrapping,
+large elapsed values, mirrored addresses, writes/restart, copied-board isolation
+and reset preservation (`Packages/MacXTCore/Tests/MacXTCoreTests/EventCounterTests.swift:11–50`).
+The initial candidate test build exposed an array-only assertion; it was changed
+to indexed lane extraction before successful validation.
+
+Seven-sample Release medians for 200,000 four-lane reads, following 1,000 warm-ups:
+
+| Workload | Array baseline ms | Inline isolated ms |
+| --- | ---: | ---: |
+| Unique board | 3.575833 | 3.438250 |
+| Board snapshot retained each iteration | 55.120917 | 40.974458 |
+
+Checksums stayed 50788960 and 76282753. The snapshot workload elapsed time fell
+about 26%; the unique-board difference is small. The baseline ran with the two
+small correctness tests; the isolated candidate ran only the benchmark. An earlier
+candidate measurement alongside the full suite was noisy (4.978125 / 46.188625 ms)
+and is not used as an isolated comparison. These are synthetic measurements, not
+whole-emulator throughput or CPU/power evidence. Benchmark: EventCounterTests.swift:53–97.
+
+Validation: full Core Debug and Release suites passed (37 discovered; Debug skips
+12 opt-in benchmarks, Release enables this benchmark and skips the other 11).
+All 16 root BoardRegisterTests functions passed in Debug and Release, including
+bus-level event-counter timing and mirrors (Tests/MacXTTests/BoardRegisterTests.swift:325–338).
+Release MacXT built; source analysis reported no issues in both changed Swift files.
+Full root suite, real-guest boot and end-to-end power/performance validation remain undone.
+
+Commits: 502e3ae baseline tests/benchmark; 9507b6c inline storage and assertion fix.
+Reproduce: `MACXT_COUNTER_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter eventCounterReadBenchmark`.
+Logs: `/tmp/macxt-counter-{baseline-debug,baseline,inline-debug,inline-debug-fixed,inline-release,inline-isolated,integration-debug,integration-release,app}.log`.
+No parity folders were supplied or matched in the checked .agent JSON; assumed none
+configured, so no mirroring performed. Running emulator, guest disks and untracked
+ssd/ were untouched. Broader package redesign remains incomplete.
