@@ -185,3 +185,31 @@ func mouseRecordBenchmark() {
     #expect(checksum > 0)
     print("CORE mouse median: \(samples.sorted()[3]) s; checksum \(checksum)")
 }
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ALIAS_SNAPSHOT_BENCHMARK"] != nil))
+func aliasSnapshotWriteBenchmark() throws {
+    for width in [2, 4] {
+        var target = try bus()
+        var samples: [Double] = []
+        var copies = 0
+        for _ in 0..<7 {
+            let start = ProcessInfo.processInfo.systemUptime
+            for _ in 0..<1024 {
+                let snapshot = target.video
+                try withExtendedLifetime(snapshot) {
+                    if width == 2 { try target.writeWord(0, at: 0x0D00_0000) }
+                    else { try target.writeLong(0, at: 0x0D00_0000) }
+                    snapshot.withUnsafeBufferPointer { before in
+                        target.video.withUnsafeBufferPointer { after in
+                            if before.baseAddress != after.baseAddress { copies += 1 }
+                        }
+                    }
+                }
+            }
+            samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        #expect(target.memoryWrites == 7 * 1024 * width)
+        #expect(target.videoWrites == 0)
+        #expect(target.video.allSatisfy { $0 == 0 })
+        print("alias snapshot width \(width) samples_ms \(samples) median_ms \(samples.sorted()[3]) copies \(copies)")
+    }
+}
