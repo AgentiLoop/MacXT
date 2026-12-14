@@ -2,13 +2,13 @@ import Foundation
 import Testing
 @testable import MacXTCore
 
-@Test(arguments: [CPUModel.m68000, .m68020])
-func unsupportedCPUsAreRejected(model: CPUModel) throws {
-    let rom = Data(repeating: 0, count: 64 * 1024)
-    #expect {
-        try NeXTMachine(rom: rom, model: model)
-    } throws: { error in
-        guard case MachineError.needs68040 = error else { return false }
-        return true
-    }
+@Test(arguments: ["68000", "68020", "68030", "68060", ""])
+func unsupportedCPUIdentifiersAreRejected(identifier: String) {
+    #expect(CPUModel(rawValue: identifier) == nil)
+}
+
+@Test func availableCPUModelsContainOnly68040() {
+    #expect(CPUModel.allCases == [.m68040])
+    #expect(CPUModel(rawValue: "68040") == .m68040)
+    #expect(CPUModel.m68040.id == "68040")
 }
