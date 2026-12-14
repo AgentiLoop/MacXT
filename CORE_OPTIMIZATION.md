@@ -425,3 +425,46 @@ production code was deliberately left unchanged.
 
 Commits: e8a4f2b identifier tests, 7156d0d color construction, 8c4296e interrupt frame,
 973fd57 turbo construction. Logs: `/tmp/macxt-core-integration-{before,debug,release,package-debug,package-release,app}.log`.
+
+## SCC interrupt routing — cycle 16
+
+Successful control writes previously mirrored the chip interrupt twice: once in the
+control branch's defer and again after the switch. Data writes now mirror within
+their own branch; control writes retain the defer, including on errors. Clock-select
+accesses remain independent of the interrupt mirror
+(`Packages/MacXTCore/Sources/MacXTCore/SCC.swift:52–64`).
+
+New regressions cover both channels, master-enable transitions with a pending source,
+transmit clearing, register-8 sends, reset, unrelated interrupt bits, failed writes
+with deliberately stale board status, and clock-select access
+(`Packages/MacXTCore/Tests/MacXTCoreTests/SCCRoutingTests.swift:14–63`).
+
+Seven-sample Release medians for one million pairs of WR9 register writes (four
+control-port byte writes per pair), after 10,000 warm-up pairs:
+
+| Pending source | Baseline ms | Candidate ms | Isolated confirmation ms |
+| --- | ---: | ---: | ---: |
+| No | 9.484750 | 9.521000 | 8.839167 |
+| Yes | 16.382125 | 9.399667 | 9.110875 |
+
+The pending-source candidate is about 43% lower elapsed time in this synthetic
+workload; the no-pending candidate shows no improvement. Checksums remain
+5558154420000000 and 5558285492000000. Baseline/candidate ran alongside the three
+small routing tests; confirmation ran only the benchmark. These short measurements
+are not whole-emulator throughput, guest CPU utilization or power measurements.
+The benchmark implementation is SCCRoutingTests.swift:65–97.
+
+Core Debug and Release suites passed (34 discovered, 23 active, 11 optional benchmarks
+skipped); the enabled benchmark also passed. All ten root SCC integration test
+functions passed in Debug and Release. Release MacXT built. Source analysis reported
+no issues in both Swift files. An initial edit-tool application corrupted two read-path
+lines; the build caught it, those lines were restored, and the final production diff
+is only the movement of one mirror call. Full root suite and real-guest boot were not
+run; the unrelated DiskFirstAidTests.swift:83 warning remains.
+
+Commits: 0e040db coverage/benchmark; 6def7df production change.
+Run `MACXT_SCC_ROUTING_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter serialControlRoutingBenchmark`.
+Logs: `/tmp/macxt-scc-routing-{debug-baseline,baseline,candidate,fixed,confirm,debug,release,integration-debug,integration-release,app}.log`.
+No parity destinations were supplied or matched in the checked .agent JSON; assumed
+none configured, so no mirroring was performed. Broader package redesign and end-to-end
+performance/power verification remain incomplete.
