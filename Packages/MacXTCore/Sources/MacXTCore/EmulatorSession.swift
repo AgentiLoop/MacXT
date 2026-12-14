@@ -320,12 +320,21 @@ final class EmulatorSession: ObservableObject {
             superCharger = newValue.superCharger.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
             i860Model = newValue.i860XP == true ? .xp : .xr
             restoring = false
-            remember()
+            if validateSSDPairForSaving() { remember() }
         }
+    }
+
+    /// Standalone PV disks remain usable without an SSD-startup bootstrap.
+    func validateSSDPairForSaving() -> Bool {
+        guard startupSSD || ssdBootstrapURL != nil else { return true }
+        guard let problem = ssdPairProblem else { return true }
+        say("SSD pair needs attention: " + problem)
+        return false
     }
 
     private func remember() {
         guard remembers, !restoring else { return }
+        if startupSSD || ssdBootstrapURL != nil, ssdPairProblem != nil { return }
         store?.last = SavedMachine(name: savedName ?? "", setup: setup)
     }
 
