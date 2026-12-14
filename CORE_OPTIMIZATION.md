@@ -208,5 +208,44 @@ Source analysis reported no issues. Root integration and real-guest tests were n
 rerun; the previously recorded legacy-CPU compilation issue was not addressed.
 Existing Processor.swift/MachineTypes.swift edits and the running emulator were untouched.
 
+
+
+## PV block writes with shared RAM — cycle 10
+
+Disk writes now borrow immutable RAM bytes; only disk reads request mutable bytes.
+This avoids triggering a whole-array copy when another owner retains guest RAM.
+The shared completion loop preserves partial-transfer accounting and EINTR retries;
+range validation, permissions and flush behavior are unchanged
+(`Packages/MacXTCore/Sources/MacXTCore/PVBlockDevice.swift:97–139`).
+
+Regression coverage checks 512/4096/65536-byte transfers, unaligned RAM offsets,
+untouched boundary bytes, disk contents, retained snapshots, read-only rejection,
+invalid ranges/commands and partial reads after truncating a disposable image
+(`Packages/MacXTCore/Tests/MacXTCoreTests/PVTransferTests.swift:21–89`).
+
+Run `MACXT_PV_WRITE_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter pvSharedRAMWriteBenchmark`.
+Seven samples each perform 100 warmed-cache 64-KiB writes from 8-MiB RAM. The shared
+case retains a snapshot across each write; the unique case does not. Each case checks
+checksum 63700 and disk contents; the benchmark checks total written bytes.
+
+| RAM ownership | Original median ms | Immutable write | Confirmation |
+| --- | ---: | ---: | ---: |
+| Unique | 0.271 | 0.229 | 0.236 |
+| Shared | 15.826 | 0.234 | 0.236 |
+
+The shared-RAM microbenchmark takes about 98.5% less elapsed time. This deliberately
+exercises copy-on-write pressure, not a measured real-guest workload. Unique-buffer
+measurements are very short; no general storage-speed gain is claimed. Writes are
+page-cache operations without per-write fsync, not durable-storage throughput.
+No whole-emulator speed, CPU-utilization or power improvement has been measured.
+
+Debug and Release Core suites passed (21 discovered tests, six opt-in benchmarks
+skipped), as did the enabled benchmark, source analysis and root Release MacXT build.
+Root integration and real-guest tests were not rerun; the previously recorded legacy
+CPU issue remains outside this change. Existing Processor.swift/MachineTypes.swift
+edits, ssd/ and the running emulator were left untouched.
+Commits: ccfc5f2 (coverage/baseline), 6826ca0 (immutable write access).
+Logs: `/tmp/macxt-pv-{baseline,before,candidate,after,debug,confirm,app}.log`.
+
 Commits: f86ec99 (pure predicate), 9d43783 (oracle/benchmark). Logs:
 `/tmp/macxt-white-{extract,baseline-tests,before,candidate-tests,after,debug,confirm,app}.log`.
