@@ -213,3 +213,41 @@ func aliasSnapshotWriteBenchmark() throws {
         print("alias snapshot width \(width) samples_ms \(samples) median_ms \(samples.sorted()[3]) copies \(copies)")
     }
 }
+
+@Test func unchangedVideoAliasesKeepSharedStorage() throws {
+    var target = try bus()
+    for function in UInt32(0)..<4 {
+        for width in [2, 4] {
+            for offset in UInt32(0)..<4 {
+                let address = NeXTBus.videoBase + offset
+                try target.writeLong(0x5555_5555, at: address)
+                let snapshot = target.video
+                let writes = target.memoryWrites, changes = target.videoWrites
+                let identity: UInt32 = function == 0 ? 0xFFFF_FFFF : 0
+                let alias = 0x0C00_0000 + function * 0x0100_0000 + offset
+                try withExtendedLifetime(snapshot) {
+                    if width == 2 { try target.writeWord(UInt16(truncatingIfNeeded: identity), at: alias) }
+                    else { try target.writeLong(identity, at: alias) }
+                    snapshot.withUnsafeBufferPointer { before in
+                        target.video.withUnsafeBufferPointer { after in
+                            #expect(before.baseAddress == after.baseAddress)
+                        }
+                    }
+                    #expect(target.memoryWrites == writes + width)
+                    #expect(target.videoWrites == changes)
+                    #expect(target.video == snapshot)
+                    let different: UInt32 = function == 0 ? 0 : 0xFFFF_FFFF
+                    if width == 2 { try target.writeWord(UInt16(truncatingIfNeeded: different), at: alias) }
+                    else { try target.writeLong(different, at: alias) }
+                    #expect(target.videoWrites == changes + width)
+                    #expect(target.memoryWrites == writes + width * 2)
+                    for lane in 0..<width {
+                        let expected = combined(0x55, UInt8(truncatingIfNeeded: different), function)
+                        #expect(target.video[Int(offset) + lane] == expected)
+                        #expect(snapshot[Int(offset) + lane] == 0x55)
+                    }
+                }
+            }
+        }
+    }
+}
