@@ -19,7 +19,7 @@ private func lineUpload(length: Int) -> Data {
     return Data([3]) + Data("\(digits) f\n%!".utf8) + Data([0])
 }
 
-@Suite(.serialized) struct LPDLineTests {
+extension PostScriptPrintingTests {
     @Test func preservesEverySplitAndMaximumLine() {
         for length in [4, 1023, 1024] {
             let transfer = Data([2]) + Data("lp\n".utf8) + lineUpload(length: length)
