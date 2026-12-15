@@ -234,6 +234,52 @@ Swift files passed. Logs: `/tmp/macxt-c28-*.log`. No guest disk or running emula
 was modified.
 
 
+### Outbound IP frame assembly
+
+Ethernet assembly now reserves the final frame capacity and appends the IP header
+and payload slice separately. This removes the intermediate `header + piece`
+array while keeping the existing header encoder, checksum, fragment boundaries,
+padding, queue limit and independently owned output frames. ARP uses the same
+assembler with its existing payload and destination MAC.
+
+Implementation: `UserModeNetwork/Sources/UserModeNetwork/UserNetwork.swift:192–217`.
+Regression: `UserModeNetwork/Tests/UserModeNetworkTests/IPEmissionTests.swift:5–58`.
+An independent byte encoder checks every output byte, including checksum, fragment
+offsets, flags, addresses and padding. Cases cover empty payloads, Ethernet padding
+boundaries, 1,480-byte fragment boundaries, 65,515-byte payloads, retained outputs,
+explicit/default destinations, two protocol values, the 512-frame queue limit and
+identification wraparound (including IDs consumed by dropped frames).
+
+From this package directory:
+
+```
+MACXT_IP_EMISSION_BENCHMARK=1 swift test -c release --filter ipEmissionBenchmark
+```
+
+The benchmark at `IPEmissionTests.swift:60–88` uses 4,096 datagrams per sample,
+a fresh network for each sample, one warmup and seven measurements. The timer runs
+inside the network queue and includes IP/frame construction, locked enqueue/dequeue
+and retaining every output frame. Fixture/reference construction, network setup,
+output capacity reservation, exact byte comparisons and shutdown are excluded.
+Each datagram is drained immediately, avoiding queue drops. The 8,192-byte case
+produces six fragments per datagram. Runs are separate from other test suites,
+not all host activity; no sockets or real guest are involved.
+
+| IP payload bytes | Original median ms | Direct assembly ms | Confirmation ms |
+| --- | --- | --- | --- |
+| 32 | 1.857 | 1.675 | 1.646 |
+| 1,460 | 2.010 | 1.710 | 1.686 |
+| 8,192 | 11.867 | 9.814 | 9.394 |
+
+These are synthetic emission/drain measurements, not real-network throughput,
+whole-emulator CPU, power or process-memory measurements. Header construction
+still uses temporary arrays; this change does not claim allocation-free encoding.
+
+Validation: Services Debug/Release suites, the separately enabled benchmark, all
+397 reported root Release tests, Release MacXT build and source analysis of both
+changed Swift files passed. Logs: `/tmp/macxt-c29-*.log`.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
