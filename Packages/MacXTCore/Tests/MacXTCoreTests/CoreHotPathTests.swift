@@ -251,3 +251,40 @@ func aliasSnapshotWriteBenchmark() throws {
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ALIAS_CHANGED_BENCHMARK"] != nil))
+func aliasChangedVideoBenchmark() throws {
+    for width in [2, 4] {
+        var target = try bus()
+        let cells = 4096, passes = 64
+        for cell in 0..<cells {
+            let address = 0x0D00_0000 + UInt32(cell * width)
+            if width == 2 { try target.writeWord(0xFFFF, at: address) }
+            else { try target.writeLong(0xFFFF_FFFF, at: address) }
+        }
+        var samples: [Double] = []
+        for sample in -1..<7 {
+            let writes = target.memoryWrites, changes = target.videoWrites
+            let start = ProcessInfo.processInfo.systemUptime
+            for pass in 0..<passes {
+                let function = UInt32(pass & 3)
+                let alias = 0x0C00_0000 + function * 0x0100_0000
+                let value: UInt32 = function == 0 ? 0 : 0xFFFF_FFFF
+                for cell in 0..<cells {
+                    let address = alias + UInt32(cell * width)
+                    if width == 2 { try target.writeWord(UInt16(truncatingIfNeeded: value), at: address) }
+                    else { try target.writeLong(value, at: address) }
+                }
+            }
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            #expect(target.memoryWrites == writes + cells * passes * width)
+            #expect(target.videoWrites == changes + cells * passes * width)
+            #expect(target.video.prefix(cells * width).allSatisfy { $0 == 255 })
+            #expect(target.video.dropFirst(cells * width).allSatisfy { $0 == 0 })
+            if sample >= 0 { samples.append(elapsed) }
+        }
+        let checksum = target.video.reduce(UInt64(0)) { $0 + UInt64($1) }
+        #expect(checksum == UInt64(cells * width * 255))
+        print("alias changed width \(width) samples_ms \(samples) median_ms \(samples.sorted()[3]) checksum \(checksum)")
+    }
+}
