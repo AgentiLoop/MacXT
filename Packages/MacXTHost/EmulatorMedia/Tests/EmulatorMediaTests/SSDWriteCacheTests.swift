@@ -69,6 +69,25 @@ func ssdWriteCacheBenchmark() throws {
     }
 }
 
+@Test func ssdFullPageReplacementPreservesSnapshotsAndShortTail() throws {
+    try withWriteCacheImage { url, original in
+        let disk = try Media(url: url, writable: true, backend: .solidState)
+        var expected = original
+        for range in [0..<65536, 65536..<196608, 66 * 65536..<original.count] {
+            let saved = try #require(disk.read(range))
+            for value: UInt8 in [0x5A, 0xA5] {
+                let patch = [UInt8](repeating: value, count: range.count)
+                #expect(disk.write(patch, at: range.lowerBound))
+                expected.replaceSubrange(range, with: patch)
+                #expect(disk.read(range) == Data(patch))
+                #expect(saved == original.subdata(in: range))
+            }
+        }
+        #expect(disk.read(0..<original.count) == expected)
+        #expect(try Data(contentsOf: url) == expected)
+    }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SSD_WRITE_ONLY_BENCH"] == "1"))
 func ssdWriteOnlyBenchmark() throws {
     try withWriteCacheImage { url, original in
