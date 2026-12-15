@@ -3,458 +3,385 @@ import MB8795Ethernet
 import NeXTKMS
 import NeXTOpticalController
 
-/// The NeXT board's integrated DMA controller (Fujitsu MB610313): twelve channels of CSR and
-/// pointer registers, and the data paths of the channels that move bytes.
 public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     public enum Unsupported: Error, CustomStringConvertible {
         case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
-
         public var description: String {
-            let what = switch self {
-            case .memoryToMemory: "DMA memory-to-memory transfer"
-            case .unalignedEthernetReceive: "unaligned Ethernet receive DMA buffer"
-            case .unalignedOptical: "unaligned optical DMA buffer"
-            case .unalignedSCSI: "unaligned SCSI DMA buffer"
+            switch self {
+            case .memoryToMemory: return "Unimplemented DMA memory-to-memory transfer"
+            case .unalignedEthernetReceive: return "Unimplemented unaligned Ethernet receive DMA buffer"
+            case .unalignedOptical: return "Unimplemented unaligned optical DMA buffer"
+            case .unalignedSCSI: return "Unimplemented unaligned SCSI DMA buffer"
             }
-            return "Unimplemented " + what
         }
     }
-
     public enum Register { case csr, saved(Int), current(Int), initial }
-
     public static let ramBase: UInt32 = 0x0400_0000
-    public static var scsiInterrupt: UInt32 { Port.table[Port.scsi].interrupt }
-
+    public static var scsiInterrupt: UInt32 { 0x0400_0000 }
     public var turbo = false
     public private(set) var ethernetSavedNibble: UInt8 = 0
     public var ethernetStarted = false
+    public var scsiBurstsPerService = 1
+    var scsi = SCSIBurst()
 
-    // MARK: Channel model
-
-    /// Where a channel's registers sit and which line it raises.
-    struct Port {
-        let base: UInt32
-        let hasSaved: Bool
-        let hasInitial: Bool
-        let interrupt: UInt32
-
-        static let scsi = 0, soundOut = 1, optical = 2, scc = 5, dsp = 6
-        static let ethernetTransmit = 7, ethernetReceive = 8, video = 9, r2m = 10, m2r = 11
-
-        static let table: [Port] = [
-            Port(base: 0x010, hasSaved: true, hasInitial: true, interrupt: 0x0400_0000),
-            Port(base: 0x040, hasSaved: true, hasInitial: true, interrupt: 0x0080_0000),
-            Port(base: 0x050, hasSaved: false, hasInitial: true, interrupt: 0x0200_0000),
-            Port(base: 0x080, hasSaved: true, hasInitial: true, interrupt: 0x0040_0000),
-            Port(base: 0x090, hasSaved: false, hasInitial: true, interrupt: 0x0100_0000),
-            Port(base: 0x0C0, hasSaved: false, hasInitial: false, interrupt: 0x0020_0000),
-            Port(base: 0x0D0, hasSaved: false, hasInitial: true, interrupt: 0x0010_0000),
-            Port(base: 0x110, hasSaved: true, hasInitial: true, interrupt: 0x1000_0000),
-            Port(base: 0x150, hasSaved: true, hasInitial: true, interrupt: 0x0800_0000),
-            Port(base: 0x180, hasSaved: false, hasInitial: false, interrupt: 0x0000_0020),
-            Port(base: 0x1C0, hasSaved: false, hasInitial: true, interrupt: 0x0004_0000),
-            Port(base: 0x1D0, hasSaved: false, hasInitial: true, interrupt: 0x0008_0000),
-        ]
-    }
-
-    /// CSR state bits as stored.
-    struct State: OptionSet {
-        let rawValue: UInt32
-        static let enable = State(rawValue: 0x0100_0000)
-        static let singleUpdate = State(rawValue: 0x0200_0000)
-        static let complete = State(rawValue: 0x0800_0000)
-        static let busException = State(rawValue: 0x1000_0000)
-    }
-
-    /// CSR command bits as written.
-    private enum Command {
-        static let setEnable: UInt32 = 0x0001_0000
-        static let setSingleUpdate: UInt32 = 0x0002_0000
-        static let setRead: UInt32 = 0x0004_0000
-        static let clearComplete: UInt32 = 0x0008_0000
-        static let reset: UInt32 = 0x0010_0000
-        static func initBuffer(turbo: Bool) -> UInt32 { turbo ? 0x0080_0000 : 0x0020_0000 }
-    }
-
-    struct Channel {
-        var state = State()
-        // Inline storage: per-byte pointer updates need no heap array or uniqueness check.
-        var saved = SIMD4<UInt32>()
-        /// next, limit, start, stop
-        var pointers = SIMD4<UInt32>()
-
-        var next: UInt32 { get { pointers[0] } set { pointers[0] = newValue } }
-        var limit: UInt32 { get { pointers[1] } set { pointers[1] = newValue } }
-        var enabled: Bool { state.contains(.enable) }
-
-        /// Load the second buffer (start/stop) into next/limit.
+    private struct Channel {
+        var status: UInt32 = 0
+        var saved = [UInt32](repeating: 0, count: 4)
+        var pointers = [UInt32](repeating: 0, count: 4)
+        var next: UInt32 {
+            get { pointers[0] }
+            set { pointers[0] = newValue }
+        }
+        var limit: UInt32 {
+            get { pointers[1] }
+            set { pointers[1] = newValue }
+        }
+        var enabled: Bool { status & 0x0100_0000 != 0 }
+        var chained: Bool { status & 0x0200_0000 != 0 }
+        var complete: Bool { status & 0x0800_0000 != 0 }
+        mutating func fault() { status = (status & ~0x0100_0000) | 0x1800_0000 }
         mutating func chain() {
             next = pointers[2]
             limit = pointers[3]
-            state.remove(.singleUpdate)
-        }
-
-        mutating func busFault() {
-            state.remove(.enable)
-            state.formUnion([.complete, .busException])
+            status &= ~0x0200_0000
         }
     }
-
-    var channels = [Channel](repeating: Channel(), count: 12)
-    var scsi = SCSIBurst()
-    /// 16-byte SCSI bursts per service: 1 on real hardware; 64 or 128 (a pretend 1024- or 2048-byte
-    /// buffer) under the Super Charger.
-    public var scsiBurstsPerService = 1
-    private var soundOutSent = false
+    private var channels = [Channel](repeating: Channel(), count: 12)
+    private var optical = SCSIBurst()
+    private var soundOutstanding = false
     private var sccToMemory = false
-    private var optical = OpticalFIFO()
+    private static let offsets: [UInt32] = [0x10, 0x40, 0x50, 0x80, 0x90, 0xC0, 0xD0, 0x110, 0x150, 0x180, 0x1C0, 0x1D0]
+    private static let lines: [UInt32] = [0x0400_0000, 0x0080_0000, 0x0200_0000, 0x0040_0000, 0x0100_0000, 0x0020_0000, 0x0010_0000, 0x1000_0000, 0x0800_0000, 0x20, 0x0004_0000, 0x0008_0000]
 
     public init() {}
-
-    // MARK: Shared helpers
-
-    /// RAM index of a DMA address, if it is inside main memory of `count` bytes.
-    static func index(_ address: UInt32, span: Int = 1, in count: Int) -> Int? {
-        guard address >= ramBase else { return nil }
-        let i = Int(address - ramBase)
-        return i + span <= count ? i : nil
-    }
-
-    /// The limit interrupt: complete when next reaches limit, chaining if a second buffer is
-    /// queued; then raise the line whenever COMPLETE is set.
-    mutating func reachLimit(_ c: Int, _ interrupts: inout UInt32) {
-        if channels[c].next == channels[c].limit {
-            channels[c].state.insert(.complete)
-            if channels[c].state.contains(.singleUpdate) {
-                channels[c].chain()
-            } else {
-                channels[c].state.remove(.enable)
-            }
-        }
-        if channels[c].state.contains(.complete) { interrupts |= Port.table[c].interrupt }
-    }
-
-    // MARK: Registers
-
     public static func register(at address: UInt32) -> (channel: Int, register: Register)? {
-        guard (0x0200_0000 ..< 0x0202_0000).contains(address), address & 3 == 0 else { return nil }
-        let offset = (address - 0x0200_0000) & 0x1EFFF
-        guard offset < decodeLimit else { return nil }
-        let code = decodeTable[Int(offset >> 2)]
-        let c = Int(code >> 4)
-        switch code & 15 {
-        case 0: return (c, .csr)
-        case let k where k <= 4: return (c, .current(Int(k) - 1))
-        case let k where k <= 8: return (c, .saved(Int(k) - 5))
-        case 9: return (c, .initial)
-        default: return nil
-        }
-    }
-
-    /// Every register offset lies below this (the last initial-buffer register is $43D0).
-    private static let decodeLimit: UInt32 = 0x4400
-
-    /// One byte per long offset below `decodeLimit`: channel << 4 | kind, where kind 0 is the
-    /// CSR, 1–4 current pointers, 5–8 saved pointers, 9 the initial buffer, and $F nothing.
-    /// Built by searching the channel table in its order, so the first match wins as it would
-    /// in a search; a register access then costs one load instead of a twelve-entry search.
-    private static let decodeTable: [UInt8] = (0 ..< decodeLimit / 4).map { long in
-        let offset = long * 4
-        for (c, port) in Port.table.enumerated() {
-            let pointerBase = 0x4000 + port.base
-            let channel = UInt8(c) << 4
-            if offset == port.base { return channel }
-            if (pointerBase ..< pointerBase + 16).contains(offset) { return channel | UInt8(1 + (offset - pointerBase) / 4) }
-            if port.hasSaved, (pointerBase - 16 ..< pointerBase).contains(offset) {
-                return channel | UInt8(5 + (offset - (pointerBase - 16)) / 4)
+        guard (0x0200_0000..<0x0202_0000).contains(address), address & 3 == 0 else { return nil }
+        let offset = (address - 0x0200_0000) & ~0x1000
+        for (channel, base) in offsets.enumerated() {
+            if offset == base { return (channel, .csr) }
+            if offset >= base + 0x4000 && offset <= base + 0x400C {
+                return (channel, .current(Int((offset - base - 0x4000) / 4)))
             }
-            if port.hasInitial, offset == 0x4200 + port.base { return channel | 9 }
+            if [0, 1, 3, 7, 8].contains(channel), offset >= base + 0x3FF0, offset <= base + 0x3FFC {
+                return (channel, .saved(Int((offset - base - 0x3FF0) / 4)))
+            }
+            if channel != 5 && channel != 9 && offset == base + 0x4200 { return (channel, .initial) }
         }
-        return 0x0F
+        return nil
     }
-
     public func readLong(channel: Int, register: Register) -> UInt32 {
-        let ch = channels[channel]
         switch register {
-        case .csr: return ch.state.rawValue
-        case let .saved(i): return ch.saved[i]
-        case let .current(i): return ch.pointers[i]
-        case .initial: return ch.next
+        case .csr: return channels[channel].status
+        case let .saved(index): return channels[channel].saved[index]
+        case let .current(index): return channels[channel].pointers[index]
+        case .initial: return channels[channel].next
         }
     }
-
     public mutating func writeLong(_ value: UInt32, channel: Int, register: Register, interrupts: inout UInt32) throws {
         switch register {
-        case let .saved(i): channels[channel].saved[i] = value
-        case let .current(i): channels[channel].pointers[i] = value
+        case let .saved(index): channels[channel].saved[index] = value
+        case let .current(index): channels[channel].pointers[index] = value
         case .initial:
             channels[channel].next = value
-            if channel == Port.scsi { scsi.restart(offset: Int(value & 15)) }
+            if channel == 0 { scsi.restart(offset: Int(value & 15)) }
         case .csr:
-            try command(value, channel: channel, interrupts: &interrupts)
+            let initialize = value & (turbo ? 0x0080_0000 : 0x0020_0000) != 0
+            if channel == 0 {
+                scsi.toMemory = value & 0x0004_0000 != 0
+                if initialize { scsi.restart(offset: 0) }
+            }
+            if channel == 5 { sccToMemory = value & 0x0004_0000 != 0 }
+            if value & 0x0010_0000 != 0 { channels[channel].status &= ~0x0B00_0000 }
+            if channel == 2 && initialize { optical.restart(offset: 0) }
+            if value & 0x0002_0000 != 0 { channels[channel].status |= 0x0200_0000 }
+            if value & 0x0001_0000 != 0 && (turbo || channel < 10 || channels[channel].next != channels[channel].limit) {
+                channels[channel].status |= 0x0100_0000
+            }
+            if value & 0x0008_0000 != 0 && (turbo || channels[channel].enabled) { channels[channel].status &= ~0x0800_0000 }
+            if channel == 7 || channel == 8 { ethernetStarted = true }
+            if !channels[channel].complete { interrupts &= ~Self.lines[channel] }
+            if !turbo && channel >= 10 && value & 0x0001_0000 != 0 && channels[10].enabled && channels[11].enabled {
+                throw Unsupported.memoryToMemory
+            }
         }
     }
-
-    private mutating func command(_ value: UInt32, channel c: Int, interrupts: inout UInt32) throws {
-        let has = { (bit: UInt32) in value & bit != 0 }
-        let initBuffer = has(Command.initBuffer(turbo: turbo))
-        if c == Port.scsi {
-            scsi.toMemory = has(Command.setRead)
-            if initBuffer { scsi.restart(offset: 0) }
-        } else if c == Port.scc {
-            sccToMemory = has(Command.setRead)
-        }
-
-        var ch = channels[c]
-        if has(Command.reset) { ch.state.subtract([.complete, .singleUpdate, .enable]) }
-        if initBuffer, c == Port.optical { optical.clear() }
-        if has(Command.setSingleUpdate) { ch.state.insert(.singleUpdate) }
-        let memoryToMemory = !turbo && (c == Port.r2m || c == Port.m2r)
-        if has(Command.setEnable) {
-            ch.state.insert(.enable)
-            if memoryToMemory, ch.next == ch.limit { ch.state.remove(.enable) }
-        }
-        if has(Command.clearComplete), turbo || ch.enabled { ch.state.remove(.complete) }
-        channels[c] = ch
-
-        if c == Port.ethernetTransmit || c == Port.ethernetReceive { ethernetStarted = true }
-        if !ch.state.contains(.complete) { interrupts &= ~Port.table[c].interrupt }
-        if has(Command.setEnable), memoryToMemory, channels[Port.r2m].enabled, channels[Port.m2r].enabled {
-            throw Unsupported.memoryToMemory
-        }
-    }
-
     public mutating func reset() {
-        for c in channels.indices { channels[c].state = [] }
-        soundOutSent = false
+        for index in channels.indices { channels[index].status = 0 }
+        soundOutstanding = false
         scsi.restart(offset: 0)
         scsi.toMemory = false
         sccToMemory = false
     }
-
-    // MARK: Ethernet
-
-    public var transmitBusException: Bool { channels[Port.ethernetTransmit].state.contains(.busException) }
-
-    public var ethernetReceiveArmed: Bool {
-        channels[Port.ethernetReceive].state.isSuperset(of: [.enable, .singleUpdate])
-    }
-
-    public var ethernetSavedLimit: UInt32 { channels[Port.ethernetReceive].saved[1] }
-
-    private mutating func finishEthernet(_ c: Int, fault: Bool, _ interrupts: inout UInt32) {
-        var ch = channels[c]
-        ch.state.insert(.complete)
-        if fault {
-            ch.state.insert(.busException)
-            ch.state.remove(.enable)
-        } else if !ch.state.contains(.singleUpdate) {
-            ch.state.remove(.enable)
-        } else {
-            ch.chain()
-            if turbo { ch.saved[0] = ch.next }
+    private mutating func end(_ channel: Int, _ interrupts: inout UInt32) {
+        if channels[channel].next == channels[channel].limit {
+            channels[channel].status |= 0x0800_0000
+            if channels[channel].chained { channels[channel].chain() }
+            else { channels[channel].status &= ~0x0100_0000 }
         }
-        channels[c] = ch
-        interrupts |= Port.table[c].interrupt
+        if channels[channel].complete { interrupts |= Self.lines[channel] }
     }
-
+    private func index(_ address: UInt32, count: Int, capacity: Int) -> Int? {
+        guard address >= Self.ramBase else { return nil }
+        let start = Int(address - Self.ramBase)
+        guard start <= capacity, count <= capacity - start else { return nil }
+        return start
+    }
+    private func available(_ address: UInt32, capacity: Int) -> Int {
+        guard let start = index(address, count: 0, capacity: capacity) else { return 0 }
+        return capacity - start
+    }
+    public mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
+        if soundOutstanding {
+            soundOutstanding = false
+            if channels[1].enabled { end(1, &interrupts) }
+        }
+        guard channels[1].enabled else { return 0..<0 }
+        channels[1].next &= ~3
+        channels[1].limit &= ~3
+        guard channels[1].next < channels[1].limit else { return 0..<0 }
+        let count = min(Int(channels[1].limit - channels[1].next), 2048)
+        guard let start = index(channels[1].next, count: count, capacity: ram.count) else {
+            channels[1].fault()
+            return 0..<0
+        }
+        channels[1].next += UInt32(count)
+        soundOutstanding = true
+        return start..<(start + count)
+    }
+    public var dspReady: Bool { channels[6].enabled && channels[6].next < channels[6].limit }
+    public mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8], interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
+        guard dspReady else { return (0, false) }
+        guard let start = index(channels[6].next, count: 1, capacity: ram.count) else { channels[6].fault(); return (0, false) }
+        let result: UInt8
+        if toMemory { ram[start] = byte; result = 0 } else { result = ram[start] }
+        channels[6].next += 1
+        let last = channels[6].next == channels[6].limit
+        if last { end(6, &interrupts) }
+        return (result, last)
+    }
+    public var sccTransmitReady: Bool { channels[5].enabled && !sccToMemory && channels[5].next < channels[5].limit }
+    public mutating func sccTransmitByte(ram: [UInt8], interrupts: inout UInt32) -> UInt8? {
+        guard sccTransmitReady else { return nil }
+        guard let start = index(channels[5].next, count: 1, capacity: ram.count) else { channels[5].fault(); return nil }
+        let result = ram[start]
+        channels[5].next += 1
+        end(5, &interrupts)
+        return result
+    }
+    public mutating func videoRetrace(interrupts: inout UInt32) {
+        if channels[9].limit == 0xEA { channels[9].status |= 0x0800_0000; interrupts |= Self.lines[9] }
+    }
+    private mutating func finishEthernet(_ channel: Int, fault: Bool, interrupts: inout UInt32) {
+        channels[channel].status |= 0x0800_0000
+        if fault { channels[channel].fault() }
+        else if channels[channel].chained {
+            channels[channel].chain()
+            if turbo { channels[channel].saved[0] = channels[channel].next }
+        } else { channels[channel].status &= ~0x0100_0000 }
+        interrupts |= Self.lines[channel]
+    }
+    public var transmitBusException: Bool { channels[7].status & 0x1000_0000 != 0 }
+    public var ethernetReceiveArmed: Bool { channels[8].enabled && channels[8].chained }
+    public var ethernetSavedLimit: UInt32 { channels[8].saved[1] }
     public mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool? {
-        let c = Port.ethernetTransmit
-        guard channels[c].enabled else { return nil }
-        let address = channels[c].next
-        let rawLimit = channels[c].limit
+        guard channels[7].enabled else { return nil }
+        let rawLimit = channels[7].limit
         let limit = rawLimit & 0x3FFF_FFFF
-        if buffer.isEmpty { channels[c].saved[0] = address }
-        let requested = limit < address ? 0 : Int(limit - address)
-        let available = Self.index(address, span: 0, in: ram.count).map { ram.count - $0 } ?? 0
-        let count = min(requested, available, max(0, 65_536 - buffer.count))
-        if count > 0 {
-            let start = Int(address - Self.ramBase)
-            buffer += ram[start ..< start + count]
+        let start = channels[7].next
+        if buffer.isEmpty { channels[7].saved[0] = start }
+        let wanted = limit >= start ? Int(limit - start) : 0
+        let copied = min(wanted, available(start, capacity: ram.count), max(0, 65536 - buffer.count))
+        if copied > 0 {
+            let offset = Int(start - Self.ramBase)
+            buffer.append(contentsOf: ram[offset..<(offset + copied)])
         }
-        channels[c].next = address &+ UInt32(count)
-        let fault = limit < address || count != requested
-        finishEthernet(c, fault: fault, &interrupts)
+        channels[7].next += UInt32(copied)
+        let fault = limit < start || copied != wanted
+        finishEthernet(7, fault: fault, interrupts: &interrupts)
         return !fault && rawLimit & 0x8000_0000 != 0
     }
-
-    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool,
-                                         ram: inout [UInt8], interrupts: inout UInt32) throws {
-        let c = Port.ethernetReceive
-        guard channels[c].enabled else { return }
-        let address = channels[c].next
-        let limit = channels[c].limit
-        guard address & 15 == 0, limit & 15 == 0 else { throw Unsupported.unalignedEthernetReceive }
-        let chainedAtEntry = channels[c].state.contains(.singleUpdate)
-        if position == 0 { channels[c].saved[0] = address }
-        let requested = limit < address ? 0 : min(Int(limit - address), packet.count - position)
-        let available = Self.index(address, span: 0, in: ram.count).map { ram.count - $0 } ?? 0
-        let count = min(requested, available)
-        if count > 0 {
-            let at = Int(address - Self.ramBase)
-            ram.replaceSubrange(at ..< at + count, with: packet[position ..< position + count])
+    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard channels[8].enabled else { return }
+        let start = channels[8].next, limit = channels[8].limit
+        guard (start | limit) & 15 == 0 else { throw Unsupported.unalignedEthernetReceive }
+        let chained = channels[8].chained
+        if position == 0 { channels[8].saved[0] = start }
+        let wanted = min(limit >= start ? Int(limit - start) : 0, packet.count - position)
+        let copied = min(wanted, available(start, capacity: ram.count))
+        if copied > 0 {
+            let offset = Int(start - Self.ramBase)
+            ram.replaceSubrange(offset..<(offset + copied), with: packet[position..<(position + copied)])
         }
-        position += count
-        let endpoint = address &+ UInt32(count)
-        channels[c].next = endpoint
-        let fault = limit < address || count != requested
-        if !fault, position == packet.count {
-            channels[c].saved[1] = endpoint
+        position += copied
+        channels[8].next += UInt32(copied)
+        let fault = limit < start || copied != wanted
+        if !fault && position == packet.count {
+            let end = channels[8].next
+            channels[8].saved[1] = end
             if turbo {
-                ethernetSavedNibble = UInt8(endpoint & 15)
-                if !chainedAtEntry { channels[c].next = min(limit, (endpoint & ~15) &+ 16) }
+                ethernetSavedNibble = UInt8(end & 15)
+                if !chained { channels[8].next = min(limit, (end & ~15) + 16) }
             }
-            if endOfChain { channels[c].next |= 0x4000_0000 }
+            if endOfChain { channels[8].next |= 0x4000_0000 }
         }
-        finishEthernet(c, fault: fault, &interrupts)
+        finishEthernet(8, fault: fault, interrupts: &interrupts)
     }
-
-    // MARK: Optical
-
-    /// The optical channel's 16-byte burst buffer.
-    private struct OpticalFIFO {
-        var bytes = [UInt8](repeating: 0, count: 16)
-        var size = 0
-        var limit = 0
-        var full: Bool { limit >= 16 }
-        mutating func clear() { (size, limit) = (0, 0) }
-    }
-
-    /// Checks shared by both optical directions; false when the channel is off.
-    private func opticalReady() throws -> Bool {
-        let ch = channels[Port.optical]
-        guard ch.enabled else { return false }
-        guard ch.limit & 15 == 0, ch.next & 3 == 0 else { throw Unsupported.unalignedOptical }
-        return true
-    }
-
     public mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {
-        guard try opticalReady() else { return }
-        let c = Port.optical
-        bursts: while channels[c].next < channels[c].limit {
-            while !optical.full, channels[c].next < channels[c].limit {
-                guard let at = Self.index(channels[c].next, span: 4, in: ram.count) else {
-                    channels[c].busFault()
-                    break bursts
-                }
-                optical.bytes.replaceSubrange(optical.limit ..< optical.limit + 4, with: ram[at ..< at + 4])
-                channels[c].next += 4
-                optical.limit += 4
-                optical.size += 4
+        guard channels[2].enabled else { return }
+        guard channels[2].next & 3 == 0, channels[2].limit & 15 == 0 else { throw Unsupported.unalignedOptical }
+        transfer: while channels[2].next < channels[2].limit {
+            while !optical.ready && optical.count < 16 && channels[2].next < channels[2].limit {
+                guard let start = index(channels[2].next, count: 4, capacity: ram.count) else { channels[2].fault(); break transfer }
+                optical.appendWord(ram, at: start)
+                channels[2].next += 4
             }
-            guard optical.full else { break }
-            while optical.size > 0, buffer.size < buffer.limit {
-                buffer.data[buffer.size] = optical.bytes[optical.limit - optical.size]
+            if !optical.ready {
+                guard optical.count == 16 else { break }
+                optical.ready = true
+            }
+            while !optical.isEmpty && buffer.size < buffer.limit {
+                buffer.data[buffer.size] = optical.removeFirst()
                 buffer.size += 1
-                optical.size -= 1
             }
-            guard optical.size == 0 else { break }
-            optical.limit = 0
+            if !optical.isEmpty { break }
+            optical.restart(offset: 0)
         }
-        reachLimit(c, &interrupts)
+        end(2, &interrupts)
     }
-
     public mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws {
-        guard try opticalReady() else { return }
-        let c = Port.optical
-        bursts: while channels[c].next <= channels[c].limit {
-            while !optical.full, buffer.size > 0 {
-                optical.bytes[optical.limit] = buffer.data[buffer.limit - buffer.size]
+        guard channels[2].enabled else { return }
+        guard channels[2].next & 3 == 0, channels[2].limit & 15 == 0 else { throw Unsupported.unalignedOptical }
+        transfer: while channels[2].next <= channels[2].limit {
+            while !optical.ready && optical.count < 16 && buffer.size > 0 {
+                optical.append(buffer.data[buffer.limit - buffer.size])
                 buffer.size -= 1
-                optical.limit += 1
-                optical.size += 1
             }
-            guard optical.full else { break }
-            while channels[c].next < channels[c].limit, optical.size > 0 {
-                guard let at = Self.index(channels[c].next, span: 4, in: ram.count) else {
-                    channels[c].busFault()
-                    break bursts
+            if !optical.ready {
+                guard optical.count == 16 else { break }
+                optical.ready = true
+            }
+            while optical.count >= 4 && channels[2].next < channels[2].limit {
+                guard let start = index(channels[2].next, count: 4, capacity: ram.count) else { channels[2].fault(); break transfer }
+                optical.moveWord(into: &ram, at: start)
+                channels[2].next += 4
+            }
+            if !optical.isEmpty { break }
+            optical.restart(offset: 0)
+        }
+        end(2, &interrupts)
+    }
+    private func checkSCSI() throws {
+        guard channels[0].next & 3 == 0, channels[0].limit & 15 == 0 else { throw Unsupported.unalignedSCSI }
+    }
+    private mutating func storeSCSI(ram: inout [UInt8], interrupts: inout UInt32) {
+        while scsi.count >= 4 && channels[0].next < channels[0].limit {
+            guard let start = index(channels[0].next, count: 4, capacity: ram.count) else {
+                channels[0].fault()
+                end(0, &interrupts)
+                return
+            }
+            scsi.moveWord(into: &ram, at: start)
+            channels[0].next += 4
+        }
+    }
+    public mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws -> Bool {
+        guard channels[0].enabled && scsi.toMemory else { return false }
+        try checkSCSI()
+        var anyFilled = false
+        for _ in 0..<max(0, scsiBurstsPerService) {
+            var filled = false
+            if !scsi.ready {
+                while scsi.fill < 16, let byte = nextByte() { scsi.append(byte) }
+                if scsi.fill == 16 { scsi.ready = true; filled = true; anyFilled = true }
+            }
+            if scsi.ready { storeSCSI(ram: &ram, interrupts: &interrupts); scsi.settleIfEmpty() }
+            let reached = channels[0].next == channels[0].limit
+            end(0, &interrupts)
+            guard filled && !reached && scsi.isEmpty && channels[0].enabled && scsi.toMemory else { break }
+            try checkSCSI()
+        }
+        return anyFilled
+    }
+    public mutating func scsiSend(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
+        guard channels[0].enabled else { return false }
+        try checkSCSI()
+        var anyFilled = false
+        for _ in 0..<max(0, scsiBurstsPerService) {
+            var filled = false
+            if !scsi.ready {
+                while channels[0].next < channels[0].limit && scsi.fill < 16 {
+                    guard let start = index(channels[0].next, count: 4, capacity: ram.count) else { channels[0].fault(); break }
+                    scsi.appendWord(ram, at: start)
+                    channels[0].next += 4
                 }
-                let from = 16 - optical.size
-                ram.replaceSubrange(at ..< at + 4, with: optical.bytes[from ..< from + 4])
-                channels[c].next += 4
-                optical.size -= 4
+                if scsi.fill == 16 { scsi.ready = true; filled = true; anyFilled = true }
             }
-            guard optical.size == 0 else { break }
-            optical.limit = 0
+            if scsi.ready {
+                while let byte = scsi.first, accept(byte) { _ = scsi.removeFirst() }
+                scsi.settleIfEmpty()
+            }
+            let reached = channels[0].next == channels[0].limit
+            end(0, &interrupts)
+            guard filled && !reached && scsi.isEmpty && channels[0].enabled else { break }
         }
-        reachLimit(c, &interrupts)
+        return anyFilled
     }
-
-    // MARK: Sound out
-
-    public mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
-        let c = Port.soundOut
-        if soundOutSent {
-            soundOutSent = false
-            if channels[c].enabled { reachLimit(c, &interrupts) }
-        }
-        guard channels[c].enabled else { return 0 ..< 0 }
-        channels[c].next &= ~3
-        channels[c].limit &= ~3
-        let (next, limit) = (channels[c].next, channels[c].limit)
-        guard next < limit else { return 0 ..< 0 }
-        let count = min(Int(limit - next), 2048)
-        guard let first = Self.index(next, span: count, in: ram.count) else {
-            channels[c].busFault()
-            return 0 ..< 0
-        }
-        channels[c].next += UInt32(count)
-        soundOutSent = true
-        return first ..< first + count
+    public var scsiIdle: Bool {
+        !channels[0].enabled || (scsi.isEmpty && !scsi.ready && !channels[0].complete && channels[0].next != channels[0].limit && channels[0].next & 3 == 0 && channels[0].limit & 15 == 0)
     }
-
-    // MARK: DSP, SCC, video
-
-    public var dspReady: Bool {
-        let ch = channels[Port.dsp]
-        return ch.enabled && ch.next < ch.limit
-    }
-
-    public mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8],
-                                 interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
-        let c = Port.dsp
-        // One read of the channel; it is written back only when it changes.
-        let (next, limit) = (channels[c].next, channels[c].limit)
-        guard channels[c].enabled, next < limit else { return (0, false) }
-        guard let at = Self.index(next, in: ram.count) else {
-            channels[c].busFault()
-            return (0, false)
-        }
-        let value: UInt8
-        if toMemory {
-            ram[at] = byte
-            value = 0
+    public mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard channels[0].enabled && scsi.toMemory else { return }
+        if turbo {
+            for _ in 0..<16 {
+                guard channels[0].next < channels[0].limit else { break }
+                guard let start = index(channels[0].next, count: 1, capacity: ram.count) else { channels[0].fault(); break }
+                ram[start] = scsi.isEmpty ? 0 : scsi.removeFirst()
+                channels[0].next += 1
+            }
         } else {
-            value = ram[at]
+            try checkSCSI()
+            guard channels[0].next < channels[0].limit else { return }
+            scsi.pad(to: 4)
+            if let start = index(channels[0].next, count: 4, capacity: ram.count) {
+                scsi.moveWord(into: &ram, at: start)
+                channels[0].next += 4
+            } else { channels[0].fault() }
         }
-        channels[c].next = next + 1
-        let end = next + 1 == limit
-        if end { reachLimit(c, &interrupts) }
-        return (value, end)
+        scsi.settleIfEmpty()
+        end(0, &interrupts)
     }
-
-    public var sccTransmitReady: Bool {
-        let ch = channels[Port.scc]
-        return ch.enabled && !sccToMemory && ch.next < ch.limit
-    }
-
-    public mutating func sccTransmitByte(ram: [UInt8], interrupts: inout UInt32) -> UInt8? {
-        let c = Port.scc
-        guard sccTransmitReady else { return nil }
-        guard let at = Self.index(channels[c].next, in: ram.count) else {
-            channels[c].busFault()
-            return nil
+    public mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard channels[0].enabled else { return }
+        try checkSCSI()
+        while channels[0].enabled {
+            if !scsi.ready {
+                while scsi.count < 16, let byte = nextByte() { scsi.append(byte) }
+                guard scsi.count == 16 else { break }
+                scsi.ready = true
+            }
+            storeSCSI(ram: &ram, interrupts: &interrupts)
+            guard scsi.isEmpty else { break }
+            scsi.ready = false
         }
-        channels[c].next += 1
-        reachLimit(c, &interrupts)
-        return ram[at]
+        end(0, &interrupts)
     }
-
-    public mutating func videoRetrace(interrupts: inout UInt32) {
-        let c = Port.video
-        guard channels[c].limit == 0xEA else { return }
-        channels[c].state.insert(.complete)
-        interrupts |= Port.table[c].interrupt
+    public mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
+        guard channels[0].enabled || scsi.ready else { return }
+        try checkSCSI()
+        while (channels[0].enabled && channels[0].next < channels[0].limit) || scsi.ready {
+            if !scsi.ready {
+                while channels[0].next < channels[0].limit && scsi.count < 16 {
+                    guard let start = index(channels[0].next, count: 4, capacity: ram.count) else { channels[0].fault(); break }
+                    scsi.appendWord(ram, at: start)
+                    channels[0].next += 4
+                }
+                guard scsi.count == 16 else { break }
+                scsi.ready = true
+            }
+            while let byte = scsi.first, accept(byte) { _ = scsi.removeFirst() }
+            guard scsi.isEmpty else { break }
+            scsi.ready = false
+        }
+        end(0, &interrupts)
     }
 }
