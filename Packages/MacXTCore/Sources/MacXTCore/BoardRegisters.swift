@@ -13,6 +13,7 @@ import NeXTADB
 import NeXTDMA
 import NeXTHardclock
 import NeXTKMS
+import NeXTOpticalController
 import NeXTPrinterInterface
 import NeXTTurboMemoryController
 import NeXTdimension
@@ -47,6 +48,7 @@ struct BoardRegisters {
     private var nextRetrace: UInt64 = Timing.firstRetrace
 
     // Devices
+    var optical = OpticalController()
     var hardclock = Hardclock()
     var rtc: RTCSerial
     var kms = KMS()
@@ -302,6 +304,14 @@ extension BoardRegisters {
         esp.dmaServiceComplete(filledBurst: burst, interrupts: &interruptStatus)
     }
 
+    var opticalECCPending: Bool { optical.eccPending }
+
+    mutating func opticalECCStep(ram: inout [UInt8]) throws -> Bool {
+        if !optical.eccPending { return false }
+        try optical.eccStep(dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        return true
+    }
+
     var floppyHasMedia: Bool? { floppy?.hasMedia }
 
     mutating func insertFloppy(_ media: Media?) throws {
@@ -365,6 +375,7 @@ extension BoardRegisters {
     struct Outlook {
         let quietMicroseconds: Int
         let scsiQuiet: Bool
+        var opticalECCPending: Bool = false
     }
 
     /// Changes nothing. `mutating` so that it is reached in place: asked of the board
@@ -373,8 +384,8 @@ extension BoardRegisters {
     var outlook: Outlook {
         mutating get {
             // Busy SCSI requires the next instruction; other deadlines cannot shorten it.
-            guard scsiQuiet else { return Outlook(quietMicroseconds: 1, scsiQuiet: false) }
-            return Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: true)
+            guard scsiQuiet else { return Outlook(quietMicroseconds: 1, scsiQuiet: false, opticalECCPending: opticalECCPending) }
+            return Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: true, opticalECCPending: opticalECCPending)
         }
     }
 
@@ -429,6 +440,7 @@ extension BoardRegisters {
     mutating func reset() {
         resetFloppy()
         (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), Self.zeros(4))
+        optical.reset(interrupts: &interruptStatus)
         hardclock.reset()
         systemControl2 = scr2AtReset
         rtc.reset()
