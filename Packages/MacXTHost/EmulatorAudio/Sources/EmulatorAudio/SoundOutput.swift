@@ -113,7 +113,7 @@ public final class SoundPlayer {
             failure = "Could not create the stereo audio format."
             return
         }
-        let source = AVAudioSourceNode(format: format) { _, _, count, output in
+        let source = AVAudioSourceNode(format: format) { @Sendable _, _, count, output in
             let channels = UnsafeMutableAudioBufferListPointer(output)
             if let first = channels.first?.mData {
                 let second = channels.count > 1 ? channels[1].mData?.assumingMemoryBound(to: Float.self) : nil
