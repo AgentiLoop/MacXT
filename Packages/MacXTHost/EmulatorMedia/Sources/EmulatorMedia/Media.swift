@@ -164,8 +164,12 @@ private final class SolidStateStore {
             let start = page * pageSize
             let lower = max(offset, start)
             let upper = min(offset + bytes.count, start + pageSize)
-            pages[page]?.replaceSubrange((lower - start)..<(upper - start),
-                                         with: bytes[(lower - offset)..<(upper - offset)])
+            if lower == start && upper == min(start + pageSize, size) {
+                pages[page] = Data(bytes[(lower - offset)..<(upper - offset)])
+            } else {
+                pages[page]?.replaceSubrange((lower - start)..<(upper - start),
+                                             with: bytes[(lower - offset)..<(upper - offset)])
+            }
         }
         return true
     }
