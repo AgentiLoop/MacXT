@@ -212,7 +212,7 @@ struct NeXTBus: M68KBus {
         }
         blendsWrites = !turbo && !color
         foldsMirror = model == .m68040
-        timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
+        timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 50 : 25)
         board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
                                scsiTargets: targets, floppyDrive: floppyDrive)
         board.dma.scsiBurstsPerService = speed.scsiBurstBytes / 16
@@ -227,7 +227,7 @@ struct NeXTBus: M68KBus {
     /// Instructions that take at least `microseconds` of device time, rounded up.
     static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal, turbo: Bool = false) -> Int {
         let cost = speed.deviceClocksPerInstruction
-        return (microseconds * (turbo ? 33 : 25) + cost - 1) / cost
+        return (microseconds * (turbo ? 50 : 25) + cost - 1) / cost
     }
 
     func instructions(forMicroseconds microseconds: Int) -> Int {
