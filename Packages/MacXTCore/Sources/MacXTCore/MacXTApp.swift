@@ -386,6 +386,14 @@ struct EmulatorView: View {
         .toolbar {
             ToolbarItemGroup {
                 Group {
+                    Button("Start") {
+                        session.askForROMs()
+                        session.start()
+                    }
+                    Button(session.running ? "Pause" : "Resume", action: session.togglePause)
+                        .disabled(!session.hasMachine)
+                    Button("Reset", action: session.reset)
+                        .disabled(!session.hasMachine)
                     Menu(session.machineName) { MachineItems(session: session) }
                         .help("The machine that Start builds: a ready-made one, or one you saved with its disks")
                     Menu("Startup: " + (session.startupSSD ? "SSD" : "HD")) {
@@ -426,14 +434,6 @@ struct EmulatorView: View {
                         .help("CD-ROM drive: an image file or a disc in one of this Mac's drives")
                     Menu(session.name(of: session.floppyURL) ?? "Floppy…") { DriveItems(session: session, drive: .floppy) }
                         .help("Floppy disk drive: an image file of 720 KB, 1.44 MB or 2.88 MB")
-                    Button("Start") {
-                        session.askForROMs()
-                        session.start()
-                    }
-                    Button(session.running ? "Pause" : "Resume", action: session.togglePause)
-                        .disabled(!session.hasMachine)
-                    Button("Reset", action: session.reset)
-                        .disabled(!session.hasMachine)
                 }
                 .controlSize(.small)
                 .disabled(session.checkingDisk)
