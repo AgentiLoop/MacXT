@@ -36,8 +36,8 @@ private func scheduledBoard(turbo: Bool, speed: MachineSpeed, transfer: Bool) th
             for transfer in [false, true] {
                 var batched = try scheduledBoard(turbo: turbo, speed: speed, transfer: transfer)
                 var reference = try scheduledBoard(turbo: turbo, speed: speed, transfer: transfer)
-                var fast = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
-                var slow = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 33 : 25)
+                var fast = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 50 : 25)
+                var slow = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 50 : 25)
                 var actual = [UInt8](repeating: 0xA5, count: 16384)
                 var expected = actual
                 for count in [1, 3, 29, 100, 500, 10_000] {
