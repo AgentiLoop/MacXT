@@ -40,7 +40,7 @@ import Testing
     for image in [ssd, bootstrap] {
         try Data([1, 2, 3, 4]).write(to: image)
     }
-    #require(session.ssdPairProblem == nil)
+    try #require(session.ssdPairProblem == nil)
     session.save(named: "SSD")
     let selected = EmulatorSession(store: store, arguments: ["MacXT"])
     #expect(selected.startupSSD && selected.startupDiskURL == bootstrap)
