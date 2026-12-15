@@ -5,8 +5,7 @@ private enum Word: UInt32, CaseIterable {
     case identity = 0, control = 16, horizontal = 136, vertical = 140
 
     init?(covering offset: UInt32) {
-        guard let word = Word.allCases.first(where: { (0..<4).contains(offset &- $0.rawValue) }) else { return nil }
-        self = word
+        self.init(rawValue: offset & ~3)
     }
 
     /// Slot of the word in `TMC.words`.
@@ -51,8 +50,8 @@ public struct TMC {
     public let systemControl1: UInt32
     public var displaySize: (width: Int, height: Int)?
 
-    /// Indexed by `Word.index`: a fixed array, no hashing and no optional to unwrap.
-    private var words = [UInt32](repeating: 0, count: 4)
+    /// Inline register bank: copies need no shared allocation or write-time detachment.
+    private var words = SIMD4<UInt32>(repeating: 0)
     private var nmi: UInt8 = 0
     private var video: UInt8 = 0
 
