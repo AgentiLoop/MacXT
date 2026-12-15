@@ -103,12 +103,12 @@ for (const [i, x] of [0.235, 0.355].entries()) {
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillStyle = "#c73ba2";
-  g.fillText("X", -26, 6);
+  g.fillText("X", -26, 22);
   g.fillStyle = "#f2c230";
-  g.fillText("T", 30, 6);
-  g.font = "bold 34px Helvetica, Arial, sans-serif";
+  g.fillText("T", 30, 22);
+  g.font = "300 42px Helvetica Neue, Helvetica, Arial, sans-serif";
   g.fillStyle = "#d9d9db";
-  g.fillText("Mac", 0, -52);
+  g.fillText("Mac", 0, -50);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
