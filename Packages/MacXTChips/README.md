@@ -79,4 +79,40 @@ Release MacXT product build passed. No live emulator or guest disk was modified.
 
 
 
+### SCC inline-channel storage experiment — cycle 24
+
+The retained regression checks that copying an SCC with a selected register preserves
+independent register selection, channel registers, receive flags and pending interrupts;
+resetting channel A in the copy leaves channel B and the original chip intact
+(Serial/Tests/Z8530Tests/SCCPerformanceTests.swift:54–81).
+
+The new opt-in `serialCopyMutationBenchmark` copies a configured chip 200,000 times,
+mutates alternating channels, reads both channels and checks the original's interrupt
+state. One warm-up precedes seven measured samples; checksum is 32693856. The existing
+loopback benchmark runs 1,000,000 send/read pairs with checksum 127493856 (five samples,
+no separate warm-up). Run them separately to avoid concurrent benchmark interference:
+
+```
+MACXT_SCC_COPY_BENCHMARK=1 swift test -c release --filter serialCopyMutationBenchmark
+MACXT_SCC_BENCHMARK=1 swift test -c release --filter serialLoopbackBenchmark
+```
+
+Local Release medians in milliseconds:
+
+| Workload | Original array | Two fields, getter | Two fields, borrowing accessor | Restored array |
+| --- | ---: | ---: | ---: | ---: |
+| Copied-chip mutation | 6.573 | 1.329 | 2.815 | 7.178 |
+| In-place loopback | 3.630 | 4.889 | 9.505 | 3.797 |
+
+Both trials stored the channels directly in the SCC instead of an array and yielded
+the chosen field for mutation. They improved the copy-heavy synthetic workload but
+regressed loopback. Neither was retained; production SCC.swift was restored exactly.
+No guest workload frequency, whole-emulator speedup or CPU/power benefit is established.
+Do not repeat these two storage/accessor trials without a new workload or design.
+
+Final Chips Debug/Release suites passed (31 discovered tests across seven suites,
+optional benchmarks disabled); both benchmarks passed separately. All 396 root Release
+tests passed, the Release MacXT product built, and test source analysis found no issues.
+Regression/benchmark commit: `339cb94`. Logs: `/tmp/macxt-c24-{baseline,before-copy,before-loop,after-copy,after-loop,borrow-copy,borrow-loop,restored-copy,restored-loop,restored-release,debug,root,app}.log`.
+
 See `../README.md` for how the packages fit together and how to move a module.
