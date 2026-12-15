@@ -1,115 +1,103 @@
-// Clean-room turbo-board ADB controller, written from CLEANROOM_SPEC.md only.
-
-/// The long registers of the ADB page, numbered by their place in it: one every eight
-/// bytes from the start of the page, and the two data registers from $80.
-private enum Slot: Int {
-    case pending, mask, softSet, config, control, state, command, bitCount
-    case dataLow = 16, dataHigh
-
-    /// The register that begins at byte `offset` of the page, if one does.
-    init?(offset: UInt32) {
-        guard offset & 7 == 0 else { return nil }
-        self.init(rawValue: Int(offset >> 3))
-    }
-
-    var readable: Bool { self != .softSet && self != .control }
-    /// Status only changes through the control register's commands.
-    var writable: Bool { self != .state }
-    /// Writes here always bring the interrupt line up to date.
-    var touchesLine: Bool { rawValue <= Slot.softSet.rawValue }
-}
-
-/// Bits of the interrupt-status register.
-private enum Cause {
-    static let reject: UInt32 = 0x01
-    static let access: UInt32 = 0x04
-    static let busReset: UInt32 = 0x08
-}
-
-/// Bits of the status register.
-private struct Flags: OptionSet {
-    let rawValue: UInt32
-    static let request = Flags(rawValue: 0x02)
-    static let timeout = Flags(rawValue: 0x04)
-    static let dataPending = Flags(rawValue: 0x08)
-    static let resetting = Flags(rawValue: 0x10)
-    static let accessing = Flags(rawValue: 0x20)
-    static let polling = Flags(rawValue: 0x40)
-}
+// Turbo-board ADB controller page at $02208000, written from CLEANROOM_SPEC.md.
+// No ADB devices are attached: every bus transaction times out.
 
 public struct ADB {
     public static let interrupt: UInt32 = 0x0000_2000
 
-    /// Separate inline banks omit the unused gap in the hardware register page.
-    private var registers = SIMD8<UInt32>(repeating: 0)
-    private var data = SIMD2<UInt32>(repeating: 0)
-    private subscript(slot: Slot) -> UInt32 {
-        get { slot.rawValue < 8 ? registers[slot.rawValue] : data[slot.rawValue - 16] }
-        set {
-            if slot.rawValue < 8 { registers[slot.rawValue] = newValue }
-            else { data[slot.rawValue - 16] = newValue }
-        }
-    }
-    private var flags: Flags {
-        get { Flags(rawValue: self[.state]) }
-        set { self[.state] = newValue.rawValue }
-    }
+    // Interrupt-status bits.
+    private static let reject: UInt32 = 0x01
+    private static let access: UInt32 = 0x04
+    private static let busReset: UInt32 = 0x08
+
+    // Status bits.
+    private static let request: UInt32 = 0x02
+    private static let timeout: UInt32 = 0x04
+    private static let dataPending: UInt32 = 0x08
+    private static let resetting: UInt32 = 0x10
+    private static let accessing: UInt32 = 0x20
+    private static let polling: UInt32 = 0x40
+
+    private var interruptStatus: UInt32 = 0
+    private var interruptMask: UInt32 = 0
+    private var configuration: UInt32 = 0
+    private var status: UInt32 = 0
+    private var command: UInt32 = 0
+    private var bitCount: UInt32 = 0
+    private var data0: UInt32 = 0
+    private var data1: UInt32 = 0
 
     public init() {}
 
-    public static func contains(_ address: UInt32) -> Bool { address & 0xFFFF_FF00 == 0x0220_8000 }
+    public static func contains(_ address: UInt32) -> Bool {
+        address & 0xFFFF_FF00 == 0x0220_8000
+    }
 
     public func readLong(_ register: UInt32) -> UInt32? {
-        guard let slot = Slot(offset: register), slot.readable else { return nil }
-        return self[slot]
+        switch register {
+        case 0x00: return interruptStatus
+        case 0x08: return interruptMask
+        case 0x18: return configuration
+        case 0x28: return status
+        case 0x30: return command
+        case 0x38: return bitCount
+        case 0x80: return data0
+        case 0x88: return data1
+        default: return nil
+        }
     }
 
     public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool {
-        guard let slot = Slot(offset: register), slot.writable else { return false }
         var raised = false
-        switch slot {
-        case .pending: self[.pending] &= ~value
-        case .softSet: self[.pending] |= value
-        case .bitCount: self[.bitCount] = value & 0x7F
-        case .control: raised = perform(value)
-        default: self[slot] = value
+        switch register {
+        case 0x00: interruptStatus &= ~value
+        case 0x08: interruptMask = value
+        case 0x10: interruptStatus |= value
+        case 0x18: configuration = value
+        case 0x20: raised = control(value)
+        case 0x30: command = value
+        case 0x38: bitCount = value & 0x7F
+        case 0x80: data0 = value
+        case 0x88: data1 = value
+        default: return false
         }
-        if slot.touchesLine || raised {
-            let live = self[.pending] & self[.mask] != 0
-            interrupts = live ? interrupts | Self.interrupt : interrupts & ~Self.interrupt
+        if register <= 0x10 || raised {
+            if interruptStatus & interruptMask != 0 {
+                interrupts |= ADB.interrupt
+            } else {
+                interrupts &= ~ADB.interrupt
+            }
         }
         return true
     }
 
-    private mutating func raise(_ causes: UInt32) {
-        let allowed = flags.contains(.polling) ? causes & ~Cause.access : causes
-        self[.pending] |= allowed
-    }
-
-    /// The control register's commands; true when one of them raised a cause.
-    private mutating func perform(_ control: UInt32) -> Bool {
+    /// Runs the control register's commands; true if any of them raised an interrupt cause.
+    private mutating func control(_ bits: UInt32) -> Bool {
         var raised = false
-        if control & 0x08 != 0 {
-            flags.remove(.polling)
-            raise(Cause.busReset)
+        if bits & 0x08 != 0 {
+            status &= ~ADB.polling
+            raise(ADB.busReset)
             raised = true
         }
-        if control & 0x04 != 0 {
-            if !flags.isDisjoint(with: [.resetting, .polling, .accessing]) {
-                raise(Cause.reject)
+        if bits & 0x04 != 0 {
+            if status & (ADB.resetting | ADB.polling | ADB.accessing) != 0 {
+                raise(ADB.reject)
             } else {
-                // Nobody on the bus answers.
-                flags.subtract([.dataPending, .request])
-                flags.insert(.timeout)
-                raise(Cause.access)
+                status = status & ~(ADB.dataPending | ADB.request) | ADB.timeout
+                raise(ADB.access)
             }
             raised = true
         }
-        if control & 0x02 != 0 { flags.remove(.polling) }
-        if control & 0x01 != 0, !flags.isDisjoint(with: [.resetting, .accessing]), !flags.contains(.polling) {
-            raise(Cause.reject)
+        if bits & 0x02 != 0 {
+            status &= ~ADB.polling
+        }
+        if bits & 0x01 != 0, status & (ADB.resetting | ADB.accessing) != 0, status & ADB.polling == 0 {
+            raise(ADB.reject)
             raised = true
         }
         return raised
+    }
+
+    private mutating func raise(_ causes: UInt32) {
+        interruptStatus |= status & ADB.polling != 0 ? causes & ~ADB.access : causes
     }
 }
