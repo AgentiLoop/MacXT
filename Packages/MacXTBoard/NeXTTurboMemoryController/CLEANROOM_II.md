@@ -84,7 +84,10 @@ porch 8, sync 8, back porch $30, display $340 (832 lines).
 | true | true | $FFFF5FDF | NeXTstation Turbo Color |
 
 (In each value the CPU-type nibble at bits 15–12 is 8, 4 or 5; a station also sets the four
-slot bits 31–28; the remaining bits encode 33 MHz and 100 ns memory, and unused bits are 1.)
+slot bits 31–28; unused bits are 1.) **[compat]** MacXT Turbo processors now run at **50 MHz**,
+not 33 MHz. The identity words above remain unchanged for ROM compatibility; they do not
+set the processor's execution frequency. Keep the 100 ns memory encoding and the existing
+register test vectors unchanged.
 
 ### 4.4 Writes
 
