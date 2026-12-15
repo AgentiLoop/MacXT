@@ -102,14 +102,17 @@ func ssdWriteOnlyBenchmark() throws {
                         _ = try #require(disk.read(0..<(64 * pageSize)))
                     }
                     var elapsed = 0.0
+                    var snapshotElapsed = 0.0
                     var succeeded = true
                     for batch in 0..<32 {
                         let patch = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 13 + batch + 7) }
                         var snapshots: [Data] = []
                         if mode == "snapshots" {
+                            let snapshotStart = ProcessInfo.processInfo.systemUptime
                             for page in 0..<64 {
                                 snapshots.append(try #require(disk.read(page * pageSize..<(page + 1) * pageSize)))
                             }
+                            snapshotElapsed += ProcessInfo.processInfo.systemUptime - snapshotStart
                         }
                         let start = ProcessInfo.processInfo.systemUptime
                         for page in 0..<64 {
@@ -127,7 +130,7 @@ func ssdWriteOnlyBenchmark() throws {
                     #expect(try Data(contentsOf: url) == expected)
                     #expect(disk.read(0..<original.count) == expected)
                     if sample >= 0 {
-                        print("SSD WRITE ONLY mode \(mode) size \(size) sample \(sample) seconds \(elapsed)")
+                        print("SSD WRITE ONLY mode \(mode) size \(size) sample \(sample) seconds \(elapsed) snapshotSeconds \(snapshotElapsed) combinedSeconds \(elapsed + snapshotElapsed)")
                     }
                     withExtendedLifetime(disk) {}
                 }
