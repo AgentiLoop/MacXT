@@ -1,116 +1,71 @@
-// Clean-room turbo memory controller (TMC), written from CLEANROOM_SPEC.md only.
-
-/// The four-byte registers, each named by the offset of its first (most significant) byte.
-private enum Word: UInt32, CaseIterable {
-    case identity = 0, control = 16, horizontal = 136, vertical = 140
-
-    init?(covering offset: UInt32) {
-        self.init(rawValue: offset & ~3)
-    }
-
-    /// Slot of the word in `TMC.words`.
-    var index: Int {
-        switch self {
-        case .identity: 0
-        case .control: 1
-        case .horizontal: 2
-        case .vertical: 3
-        }
-    }
-
-    /// Bit position of `offset`'s byte within the word, big-endian.
-    func shift(for offset: UInt32) -> UInt32 { (3 - (offset - rawValue)) * 8 }
-
-    var resetValue: UInt32 {
-        switch self {
-        case .identity: 0
-        case .control: 0x0D17_038F
-        case .horizontal: Timing(frontPorch: 0x18, sync: 0x20, backPorch: 0x48, display: 1120 / 4).packed
-        case .vertical: Timing(frontPorch: 0x08, sync: 0x08, backPorch: 0x30, display: 832).packed
-        }
-    }
-}
-
-/// One direction of the video timing generator, as the registers pack it.
-private struct Timing {
-    var frontPorch, sync, backPorch, display: UInt32
-    var packed: UInt32 { frontPorch << 25 | sync << 19 | backPorch << 12 | display }
-}
-
-/// Bits of the video control byte.
-private enum Video {
-    static let pending: UInt8 = 0x01
-    static let retraceEnabled: UInt8 = 0x02
-}
-
 public struct TMC {
     public static let videoInterrupt: UInt32 = 0x0000_2000
     public static let nmiInterrupt: UInt32 = 0x8000_0000
-
     public let systemControl1: UInt32
     public var displaySize: (width: Int, height: Int)?
 
-    /// Inline register bank: copies need no shared allocation or write-time detachment.
-    private var words = SIMD4<UInt32>(repeating: 0)
+    private var memory: UInt32 = 0x0D17_038F
     private var nmi: UInt8 = 0
     private var video: UInt8 = 0
+    private var horizontal: UInt32 = 0x3104_8118
+    private var vertical: UInt32 = 0x1043_0340
 
     public init(station: Bool, color: Bool) {
-        let kind: UInt32 = !station ? 0x0000_8000 : color ? 0xF000_5000 : 0xF000_4000
-        systemControl1 = 0x0FFF_0FDF | kind
-        reset()
+        systemControl1 = station ? (color ? 0xFFFF_5FDF : 0xFFFF_4FDF) : 0x0FFF_8FDF
     }
 
     public static func register(_ address: UInt32) -> UInt32? {
-        address >> 16 == 0x0220 && address & 0xFF00 != 0x8000 ? address & 0xFFFF : nil
-    }
-
-    public mutating func reset() {
-        for word in Word.allCases { words[word.index] = word.resetValue }
-        nmi = 0
-        video = 0
-    }
-
-    private func visible(_ word: Word) -> UInt32 {
-        switch (word, displaySize) {
-        case (.identity, _): return systemControl1
-        case (.horizontal, let size?): return words[word.index] & ~0xFFF | UInt32(size.width / 4)
-        case (.vertical, let size?): return words[word.index] & ~0xFFF | UInt32(size.height)
-        default: return words[word.index]
-        }
+        guard address >> 16 == 0x0220, !(0x0220_8000...0x0220_80FF).contains(address) else { return nil }
+        return address & 0xFFFF
     }
 
     public func readByte(_ offset: UInt32) -> UInt8 {
-        if let word = Word(covering: offset) {
-            return UInt8(truncatingIfNeeded: visible(word) >> word.shift(for: offset))
-        }
+        let word: UInt32
         switch offset {
+        case 0...3: word = systemControl1
+        case 16...19: word = memory
         case 35: return nmi
         case 128: return video
+        case 136...139:
+            word = displaySize.map { (horizontal & ~0xFFF) | UInt32($0.width / 4) } ?? horizontal
+        case 140...143:
+            word = displaySize.map { (vertical & ~0xFFF) | UInt32($0.height) } ?? vertical
         default: return 0
         }
+        return UInt8(truncatingIfNeeded: word >> ((3 - (offset & 3)) * 8))
     }
 
     public mutating func writeByte(_ value: UInt8, offset: UInt32, interrupts: inout UInt32) {
+        let shift = (3 - (offset & 3)) * 8
+        let keep = ~(UInt32(0xFF) << shift)
         switch offset {
+        case 16...19:
+            let byte = offset == 18 ? value & ~4 : value
+            memory = (memory & keep) | UInt32(byte) << shift
         case 35:
             nmi = value & 1
-            interrupts = nmi != 0 ? interrupts | Self.nmiInterrupt : interrupts & ~Self.nmiInterrupt
+            interrupts = (interrupts & ~Self.nmiInterrupt) | (nmi == 0 ? 0 : Self.nmiInterrupt)
         case 128:
-            video = value & ~Video.pending
-            if value & Video.pending != 0 { interrupts &= ~Self.videoInterrupt }
-        default:
-            guard let word = Word(covering: offset), word != .identity else { return }
-            // No parity memory: that control bit never sticks.
-            let byte = offset == 18 ? value & ~0x04 : value
-            let shift = word.shift(for: offset)
-            words[word.index] = words[word.index] & ~(0xFF << shift) | UInt32(byte) << shift
+            video = value & ~1
+            if value & 1 != 0 { interrupts &= ~Self.videoInterrupt }
+        case 136...139: horizontal = (horizontal & keep) | UInt32(value) << shift
+        case 140...143: vertical = (vertical & keep) | UInt32(value) << shift
+        default: break
         }
     }
 
     public mutating func videoRetrace(interrupts: inout UInt32) {
-        guard video & Video.retraceEnabled != 0 else { return }
-        video |= Video.pending
-        interrupts |= Self.videoInterrupt
+        if video & 2 != 0 {
+            video |= 1
+            interrupts |= Self.videoInterrupt
+        }
+    }
+
+    public mutating func reset() {
+        memory = 0x0D17_038F
+        nmi = 0
+        video = 0
+        horizontal = 0x3104_8118
+        vertical = 0x1043_0340
     }
 }
