@@ -1,5 +1,7 @@
-// Clean-room per-instruction device timing: SCSI bursts, microsecond ticks,
+// Clean-room per-instruction device timing: SCSI bursts, microsecond ticks, optical ECC steps,
 // Ethernet passes and quiet-time fast-forward, written from CLEANROOM_SPEC.md (3.3) only.
+
+import NeXTOpticalController
 
 /// Device time, counted in board clocks (25 or 33 per microsecond). The CPU core is untimed:
 /// every instruction is worth `deviceClocksPerInstruction` clocks, and the devices are
@@ -19,6 +21,7 @@ struct BusTiming {
     private struct Deadlines {
         var microsecond = 0
         var ethernet = 0
+        var optical = 0
     }
 
     /// A SCSI burst costs one instruction's worth of device clocks, so SCSI bursts every
@@ -45,6 +48,7 @@ struct BusTiming {
             due.microsecond += baseCPUFrequencyMHz
             try microsecond(board: &board, ram: &ram)
         }
+        try serveOptical(board: &board, ram: &ram)
         try serveEthernet(board: &board, ram: &ram)
     }
 
@@ -68,6 +72,12 @@ struct BusTiming {
         if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
     }
 
+    private mutating func serveOptical(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        guard now >= due.optical, try board.opticalECCStep(ram: &ram) else { return }
+        let stepClocks = OpticalController.eccStepClocks * baseCPUFrequencyMHz
+        due.optical = now + (stepClocks + 24) / 25
+    }
+
     private mutating func serveEthernet(board: inout BoardRegisters, ram: inout [UInt8]) throws {
         if let soon = board.ethernetPassWanted() {
             due.ethernet = min(due.ethernet, now + clocks(microseconds: soon))
@@ -84,7 +94,8 @@ struct BusTiming {
     /// It is told the three things of the board it goes by, not handed the board: a board
     /// passed by value is copied whole, and this is asked before every batch.
     func quietInstructions(_ outlook: BoardRegisters.Outlook) -> Int {
-        let until = min(due.ethernet, due.microsecond + clocks(microseconds: outlook.quietMicroseconds - 1))
+        var until = min(due.ethernet, due.microsecond + clocks(microseconds: outlook.quietMicroseconds - 1))
+        if outlook.opticalECCPending { until = min(until, due.optical) }
         var ticks = (until - now + step - 1) / step
         if !outlook.scsiQuiet { ticks = min(ticks, (clocksPerBurst - scsiCredit + step - 1) / step) }
         return max(1, ticks) - 1
