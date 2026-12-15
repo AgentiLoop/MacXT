@@ -39,6 +39,7 @@ let package = Package(
             .product(name: "NeXTPrinterInterface", package: "MacXTBoard"),
             .product(name: "NeXTTurboMemoryController", package: "MacXTBoard"),
             .product(name: "Bt463RAMDAC", package: "MacXTChips"),
+            .product(name: "NeXTOpticalController", package: "MacXTBoard"),
             .product(name: "NeXTDMA", package: "MacXTBoard"),
             .product(name: "NeXTdimension", package: "MacXTDimension")
         ],
