@@ -271,7 +271,7 @@ fileprivate final class Flow: @unchecked Sendable {
     private var writesInFlight = 0
     private var windowAdvertised = 65_535
     // Host → guest
-    private var outgoing: [UInt8] = []
+    private var outgoing: ArraySlice<UInt8> = []
     private var sendUnacknowledged: UInt32
     private var sendNext: UInt32
     private var sendHighest: UInt32
@@ -408,7 +408,13 @@ fileprivate final class Flow: @unchecked Sendable {
                 finAcknowledged = true
                 newly -= 1
             }
+            // Advancing the slice avoids shifting every outstanding byte on each ACK.
             outgoing.removeFirst(min(newly, outgoing.count))
+            if outgoing.isEmpty {
+                outgoing = []
+            } else if outgoing.startIndex >= Self.readLimit / 2 && outgoing.startIndex >= outgoing.count {
+                outgoing = Array(outgoing)[...]
+            }
             sendUnacknowledged = acknowledgement
             if Self.ahead(acknowledgement, of: sendNext) > 0 { sendNext = acknowledgement }
             duplicates = 0
@@ -432,7 +438,8 @@ fileprivate final class Flow: @unchecked Sendable {
             guard room > 0 else { break }
             let count = min(segmentSize, outgoing.count - offset, room)
             let end = offset + count == outgoing.count
-            emit(sendNext, end ? [.ack, .psh] : .ack, outgoing[offset..<offset + count])
+            let start = outgoing.startIndex + offset
+            emit(sendNext, end ? [.ack, .psh] : .ack, outgoing[start..<start + count])
             sendNext &+= UInt32(count)
             offset += count
         }
