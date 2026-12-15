@@ -1,28 +1,8 @@
-// Clean-room NeXT magneto-optical disk controller (formatter + ECC engine without a drive),
-// written from CLEANROOM_SPEC.md only.
-
 import OpticalECC
 
 public protocol OpticalDMA {
-    /// Memory → buffer: fill `data[size...]` up to `limit`.
     mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws
-    /// Buffer → memory: drain from `data[limit − size]` down to size 0.
     mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws
-}
-
-/// CSR2 (register 6) bits.
-private struct ControlTwo: OptionSet {
-    let rawValue: UInt8
-    static let toggle = ControlTwo(rawValue: 0x04)
-    static let clear = ControlTwo(rawValue: 0x08)
-    static let blocks = ControlTwo(rawValue: 0x10)
-    static let diskSized = ControlTwo(rawValue: 0x20)
-    static let eccOff = ControlTwo(rawValue: 0x40)
-}
-
-/// Where the ECC engine is in a transfer.
-private enum Engine {
-    case done, filling, correcting, draining, waiting
 }
 
 public struct OpticalController {
@@ -35,266 +15,191 @@ public struct OpticalController {
             }
         }
     }
-
     public static let interrupt: UInt32 = 0x0000_2000
     public static let eccStepClocks = 250
     public static let dataSize = 1024, diskSize = 1296
-
     public struct Buffer {
         public var data = [UInt8](repeating: 0, count: OpticalController.diskSize)
         public var size = 0
         public var limit = OpticalController.dataSize
         public init() {}
     }
-
-    private static let eccDone: UInt8 = 0x08
-    private static let dataError: UInt8 = 0x80
-
-    private var trackHigh: UInt8 = 0
-    private var trackLow: UInt8 = 0
-    private var sector: UInt8 = 0
-    private var sectorCountByte: UInt8 = 0
-    private var sectorCount = 0
-    private var status: UInt8 = 0
-    private var mask: UInt8 = 0
-    /// Registers $06–$16.
-    private var control = [UInt8](repeating: 0, count: 17)
-
-    private var buffers = [Buffer(), Buffer()]
-    private var inputIndex = 0
-    private var writing = false
-    private var engine = Engine.done
-    private var repeatBlock = false
     public private(set) var eccPending = false
+    private enum Phase { case idle, loading, coding, unloading, parked }
+    private var phase = Phase.idle
+    private var registers = [UInt8](repeating: 0, count: 23)
+    private var sectors = 0
+    private var writing = false
+    private var another = false
+    private var intake = Buffer()
+    private var outlet = Buffer()
+    private var bypass: Bool { registers[6] & 0x40 != 0 }
+    private var diskSized: Bool { registers[6] & 0x20 != 0 }
+    private var doubleSector: Bool { registers[6] & 0x10 != 0 }
 
     public init() {}
-
-    private var csr2: ControlTwo { ControlTwo(rawValue: control[0]) }
-    private var errorStatus: UInt8 {
-        get { control[4] }
-        set { control[4] = newValue }
-    }
-    private var eccCount: UInt8 {
-        get { control[5] }
-        set { control[5] = newValue }
-    }
-
-    // Changed in place: no copy of the buffer out and back per field.
-    private var input: Buffer {
-        get { buffers[inputIndex] }
-        _modify { yield &buffers[inputIndex] }
-    }
-    private var output: Buffer {
-        get { buffers[1 - inputIndex] }
-        _modify { yield &buffers[1 - inputIndex] }
-    }
-    private mutating func swapBuffers() { inputIndex = 1 - inputIndex }
-
     public static func register(_ address: UInt32) -> Int? {
-        guard (0x0201_2000..<0x0201_4000).contains(address) else { return nil }
-        let offset = Int(address & 0x1F)
-        return offset <= 0x16 ? offset : nil
+        guard (0x0201_2000..<0x0201_4000).contains(address), address & 31 <= 22 else { return nil }
+        return Int(address & 31)
     }
-
     public mutating func reset(interrupts: inout UInt32) {
-        self = OpticalController()
+        self = Self()
         interrupts &= ~Self.interrupt
     }
-
-    // MARK: Registers
-
     public func readByte(_ register: Int) -> UInt8 {
-        switch register {
-        case 0: return trackHigh
-        case 1: return trackLow
-        case 2: return sector & 0x0F
-        case 3: return sectorCountByte
-        case 4: return status
-        case 5: return mask
-        default: return control[register - 6]
-        }
+        precondition((0...22).contains(register))
+        return registers[register] & (register == 2 ? 0x0F : 0xFF)
     }
-
-    public mutating func writeByte(_ value: UInt8, register: Int, interrupts: inout UInt32) throws {
-        switch register {
-        case 0: trackHigh = value
-        case 1: trackLow = value
-        case 2: sector = value
-        case 3:
-            sectorCountByte = value
-            sectorCount = value == 0 ? 256 : Int(value)
-        case 4:
-            if value & 0x02 != 0 { throw Unsupported.floppySelect }
-            status &= ~(value & 0xFC)
-        case 5: mask = value
-        case 6: writeCSR2(value)
-        case 7: writeCSR1(value)
-        case 0x0A, 0x0B: break
-        default: control[register - 6] = value
-        }
-        updateLine(&interrupts)
+    private mutating func refresh(_ interrupts: inout UInt32) {
+        interrupts = (interrupts & ~Self.interrupt) | (registers[4] & registers[5] == 0 ? 0 : Self.interrupt)
     }
-
-    private mutating func writeCSR2(_ value: UInt8) {
-        control[0] = value
-        let bits = ControlTwo(rawValue: value)
-        if bits.contains(.toggle) { swapBuffers() }
-        if bits.contains(.clear) {
-            for i in buffers.indices {
-                buffers[i].size = 0
-                buffers[i].limit = Self.dataSize
-            }
-        }
-        status &= ~0x03
+    private mutating func report(_ bits: UInt8, _ interrupts: inout UInt32) {
+        registers[4] |= bits
+        refresh(&interrupts)
     }
-
-    private mutating func writeCSR1(_ value: UInt8) {
-        control[1] = value
-        if value == 0 {
-            engine = .done
-            eccPending = false
-            eccCount = 0
-            errorStatus = 0
-        }
-        if value & 0x80 != 0 { begin(writing: false) }
-        if value & 0x40 != 0 { begin(writing: true) }
-        if value & 0x20 != 0 { control[2] = 0; control[3] = 0 }
-    }
-
-    private mutating func updateLine(_ interrupts: inout UInt32) {
-        if status & mask != 0 { interrupts |= Self.interrupt } else { interrupts &= ~Self.interrupt }
-    }
-
-    private mutating func raise(_ bit: UInt8, _ interrupts: inout UInt32) {
-        status |= bit
-        updateLine(&interrupts)
-    }
-
-    // MARK: Engine
-
-    private mutating func begin(writing: Bool) {
-        guard engine == .done else { return }
+    private mutating func exchange() { swap(&intake, &outlet) }
+    private mutating func start(writing: Bool) {
+        guard phase == .idle else { return }
         self.writing = writing
-        engine = writing ? .filling : .correcting
-        if csr2.contains(.blocks) { repeatBlock = true }
+        if doubleSector { another = true }
         if writing {
-            input.size = 0
-            input.limit = Self.dataSize
-        }
+            intake.size = 0
+            intake.limit = Self.dataSize
+            phase = .loading
+        } else { phase = .coding }
         eccPending = true
     }
-
-    private mutating func finishSequence(_ interrupts: inout UInt32) {
-        if repeatBlock {
-            repeatBlock = false
-            if writing {
-                input.size = 0
-                engine = .filling
-            } else {
-                engine = .correcting
+    public mutating func writeByte(_ value: UInt8, register: Int, interrupts: inout UInt32) throws {
+        precondition((0...22).contains(register))
+        switch register {
+        case 4:
+            guard value & 2 == 0 else { throw Unsupported.floppySelect }
+            registers[4] &= ~(value & 0xFC)
+        case 10, 11: break
+        default:
+            registers[register] = value
+            switch register {
+            case 3: sectors = value == 0 ? 256 : Int(value)
+            case 6:
+                if value & 4 != 0 { exchange() }
+                if value & 8 != 0 {
+                    intake.size = 0
+                    outlet.size = 0
+                    intake.limit = Self.dataSize
+                    outlet.limit = Self.dataSize
+                }
+            case 7:
+                if value == 0 {
+                    phase = .idle
+                    eccPending = false
+                    registers[10] = 0
+                    registers[11] = 0
+                }
+                if value & 0x80 != 0 { start(writing: false) }
+                if value & 0x40 != 0 { start(writing: true) }
+                if value & 0x20 != 0 {
+                    registers[8] = 0
+                    registers[9] = 0
+                }
+            default: break
             }
-            eccPending = true
-            return
         }
-        engine = .done
-        if csr2.contains(.eccOff) { raise(Self.eccDone, &interrupts) }
+        refresh(&interrupts)
     }
-
-    private mutating func decode(_ interrupts: inout UInt32) throws {
-        if csr2.contains(.eccOff) && !csr2.contains(.diskSized) {
-            if csr2.contains(.blocks) && repeatBlock { swapBuffers() }
-            return
-        }
-        guard input.size == Self.diskSize else { throw Unsupported.eccBufferState }
-        input.size = Self.dataSize
-        input.limit = Self.dataSize
-        if let corrected = ReedSolomon.decodeSector(&buffers[inputIndex].data) {
-            if eccCount == 0 { eccCount = UInt8(min(corrected, 255)) }
-        } else {
-            errorStatus = 0x01
-            raise(Self.dataError, &interrupts)
-        }
-        swapBuffers()
-    }
-
     private mutating func encode() throws {
-        if csr2.contains(.eccOff) && csr2.contains(.diskSized) {
-            if csr2.contains(.blocks) && !repeatBlock { swapBuffers() }
+        if bypass && diskSized {
+            if doubleSector && !another { exchange() }
             return
         }
-        guard input.limit == Self.dataSize else { throw Unsupported.eccBufferState }
-        input.size = Self.diskSize
-        input.limit = Self.diskSize
-        ReedSolomon.encodeSector(&buffers[inputIndex].data)
-        swapBuffers()
+        guard intake.limit == Self.dataSize else { throw Unsupported.eccBufferState }
+        intake.size = Self.diskSize
+        intake.limit = Self.diskSize
+        ReedSolomon.encodeSector(&intake.data)
+        exchange()
     }
-
+    private mutating func check(_ interrupts: inout UInt32) throws {
+        if bypass && !diskSized {
+            if doubleSector && another { exchange() }
+            return
+        }
+        guard intake.size == Self.diskSize else { throw Unsupported.eccBufferState }
+        intake.size = Self.dataSize
+        intake.limit = Self.dataSize
+        if let corrections = ReedSolomon.decodeSector(&intake.data) {
+            if registers[11] == 0 { registers[11] = UInt8(min(corrections, 255)) }
+        } else {
+            registers[10] = 1
+            report(0x80, &interrupts)
+        }
+        exchange()
+    }
+    private mutating func finish(_ interrupts: inout UInt32) {
+        if another {
+            another = false
+            if writing {
+                intake.size = 0
+                phase = .loading
+            } else { phase = .coding }
+            eccPending = true
+        } else {
+            phase = .idle
+            eccPending = false
+            if bypass { report(8, &interrupts) }
+        }
+    }
     public mutating func eccStep<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard eccPending else { return }
         eccPending = false
-        let eccOff = csr2.contains(.eccOff)
-
-        switch engine {
-        case .done:
-            return
-
-        case .filling:
-            if input.size < input.limit {
-                input.limit = csr2.contains(.diskSized) ? Self.diskSize : Self.dataSize
-                let before = input.size
-                try dma.opticalRead(into: &buffers[inputIndex], ram: ram, interrupts: &interrupts)
-                if input.size == before {
-                    errorStatus = 0x08     // DMA starved
-                    raise(Self.dataError, &interrupts)
+        switch phase {
+        case .idle: break
+        case .loading:
+            if intake.size < intake.limit {
+                intake.limit = diskSized ? Self.diskSize : Self.dataSize
+                let before = intake.size
+                try dma.opticalRead(into: &intake, ram: ram, interrupts: &interrupts)
+                if intake.size == before {
+                    registers[10] = 8
+                    report(0x80, &interrupts)
                 }
             }
-            if input.size == input.limit { engine = .correcting }
-
-        case .correcting where writing:
-            if eccOff {
-                try decode(&interrupts)
-                finishSequence(&interrupts)
-                return
-            }
-            try encode()
-            engine = .waiting
-            if sectorCount == 1 { raise(Self.eccDone, &interrupts) }
-
-        case .correcting:
-            if eccOff {
-                if csr2.contains(.blocks) {
-                    input.size = Self.dataSize
-                    input.limit = Self.dataSize
+            if intake.size == intake.limit { phase = .coding }
+            eccPending = true
+        case .coding:
+            if writing {
+                if bypass {
+                    try check(&interrupts)
+                    finish(&interrupts)
+                } else {
+                    try encode()
+                    phase = .parked
+                    if sectors == 1 { report(8, &interrupts) }
+                    eccPending = true
                 }
-                try encode()
             } else {
-                // Without a drive a disk sector never arrives.
-                guard input.size == Self.diskSize else { eccPending = true; return }
-                try decode(&interrupts)
-                if sectorCount == 0 { raise(Self.eccDone, &interrupts) }
+                if bypass {
+                    if doubleSector { intake.size = Self.dataSize; intake.limit = Self.dataSize }
+                    try encode()
+                    phase = .unloading
+                } else if intake.size == Self.diskSize {
+                    try check(&interrupts)
+                    if sectors == 0 { report(8, &interrupts) }
+                    phase = .unloading
+                }
+                eccPending = true
             }
-            engine = .draining
-
-        case .draining:
-            let before = output.size
-            try dma.opticalWrite(from: &buffers[1 - inputIndex], ram: &ram, interrupts: &interrupts)
-            if output.size == before {
-                finishSequence(&interrupts)
-                return
-            }
-            if output.size == 0 {
-                try dma.opticalWrite(from: &buffers[1 - inputIndex], ram: &ram, interrupts: &interrupts)
-                finishSequence(&interrupts)
-                return
-            }
-
-        case .waiting:
-            if output.size == 0 {
-                finishSequence(&interrupts)
-                if sectorCount > 0 { begin(writing: true) }
-                return
-            }
+        case .unloading:
+            let before = outlet.size
+            try dma.opticalWrite(from: &outlet, ram: &ram, interrupts: &interrupts)
+            if outlet.size == before { finish(&interrupts) }
+            if outlet.size == 0 {
+                try dma.opticalWrite(from: &outlet, ram: &ram, interrupts: &interrupts)
+                finish(&interrupts)
+            } else if outlet.size != before { eccPending = true }
+        case .parked:
+            if outlet.size == 0 {
+                finish(&interrupts)
+                if phase == .idle && sectors > 0 { start(writing: true) }
+            } else { eccPending = true }
         }
-        eccPending = true
     }
 }
