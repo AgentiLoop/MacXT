@@ -175,6 +175,64 @@ private func printTransfer(controlFirst: Bool = false, control: Data = printCont
         #expect(probe.bytes == [0])
         receiver.closed()
     }
+    @Test func largeUploadsPreserveFragmentsAndFileBoundaries() {
+        let document = printPS + Data((0..<131_072).map { UInt8(truncatingIfNeeded: $0) })
+        for controlFirst in [false, true] {
+            let transfer = printTransfer(controlFirst: controlFirst, document: document)
+            for size in [1, 1460, 65_536] {
+                let probe = PrintProbe(), receiver = probe.service()
+                var fragments: [Data] = []
+                for start in stride(from: 0, to: transfer.count, by: size) {
+                    let fragment = transfer[start..<min(start + size, transfer.count)]
+                    fragments.append(fragment)
+                    receiver.received(fragment)
+                }
+                #expect(fragments.reduce(into: Data()) { $0.append($1) } == transfer)
+                #expect(probe.bytes == [0, 0, 0, 0])
+                #expect(probe.submitted.count == 1)
+                #expect(probe.submitted.first?.data == document)
+                probe.acknowledge(true)
+                #expect(probe.ended.wait(timeout: .now() + 2) == .success)
+                #expect(probe.bytes == [0, 0, 0, 0, 0])
+                receiver.closed()
+            }
+        }
+        let probe = PrintProbe(), receiver = probe.service()
+        receiver.received(Data("\u{2}lp\n".utf8) + printFile(3, "fA001next", document))
+        receiver.received(Data([1, 10]))
+        receiver.received(printFile(2, "cfA001next", printControl) + printFile(3, "fA001next", printPS))
+        #expect(probe.submitted.count == 1)
+        #expect(probe.submitted.first?.data == printPS)
+        receiver.closed()
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_LPD_BENCHMARK"] == "1"))
+    func fragmentedUploadBenchmark() {
+        for size in [65_536, 1_000_000, 4_000_000] {
+            let document = printPS + Data(repeating: 0x61, count: size - printPS.count)
+            let transfer = printTransfer(document: document)
+            for chunk in [1460, 65_536] {
+                let fragments = stride(from: 0, to: transfer.count, by: chunk).map {
+                    transfer[$0..<min($0 + chunk, transfer.count)]
+                }
+                var samples: [Double] = []
+                for sample in 0..<8 {
+                    let probe = PrintProbe(), receiver = probe.service()
+                    let start = ProcessInfo.processInfo.systemUptime
+                    for fragment in fragments { receiver.received(fragment) }
+                    let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+                    #expect(probe.bytes == [0, 0, 0, 0])
+                    #expect(probe.submitted.count == 1)
+                    #expect(probe.submitted.first?.data == document)
+                    receiver.closed()
+                    if sample > 0 { samples.append(elapsed) }
+                }
+                print("LPD bytes=\(size) chunk=\(chunk) median_ms=\(samples.sorted()[3]) samples_ms=\(samples)")
+            }
+        }
+    }
+
+
 
     @Test func hostArgumentsKeepPSRawAndDoNotInterpretTitle() {
         let job = PostScriptJob(data: printPS, title: "-d other; $(touch /tmp/no)", copies: 2)
