@@ -68,6 +68,7 @@ public struct RTCSerial {
     private var ram = [UInt8](repeating: 0, count: 32)
     /// seconds, minutes, hours, day of week, date, month, year
     private var time = [UInt8](repeating: 0, count: 7)
+    private var latchedSecond: Int?
     private var status: UInt8 = 0
     private var clockControl: UInt8 = 0x80
     private var interruptControl: UInt8 = 0
@@ -228,6 +229,7 @@ public struct RTCSerial {
         case 0x20...0x26:
             let index = Int(address - 0x20)
             time[index] = value & Self.timeMasks[index]
+            latchedSecond = nil
             if running { adoptGuestTime() }
         case 0x31:
             let starting = value & Self.start != 0 && !running
@@ -268,6 +270,8 @@ public struct RTCSerial {
     /// Copy the current time into the registers.
     private mutating func latch() {
         let s = readSeconds() + offset
+        guard latchedSecond != s else { return }
+        latchedSecond = s
         var days = s / 86_400
         if days * 86_400 > s { days -= 1 }
         let secondOfDay = s - days * 86_400
