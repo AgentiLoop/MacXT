@@ -1,81 +1,60 @@
-/// Watches whether the guest picture keeps reaching the screen. Asked about once a second.
+// Display and main-thread liveness from CLEANROOM_II.md, sections 4.7–4.8.
 public struct DisplayWatchdog {
     public enum Event: Equatable {
         case frozen, unseen
         case recovered(after: Double)
     }
-
     public static let patience = 5.0
-
-    /// One stretch of standing still, split into sub-stretches by window visibility.
-    private struct Stall {
-        let began: Double
-        var visible: Bool
-        var visibilitySince: Double
-        var reportedThisStretch = false
-        var reportedAnything = false
-    }
-
-    private var stall: Stall?
-
+    private var began: Double?
+    private var stretch = 0.0
+    private var visible = false
+    private var reported = false
+    private var reportedAny = false
     public init() {}
-
     public mutating func check(behind: Bool, inSight: Bool, now: Double) -> Event? {
         guard behind else {
-            defer { stall = nil }
-            guard let stall, stall.reportedAnything else { return nil }
-            return .recovered(after: now - stall.began)
+            let event: Event? = began.flatMap { reportedAny ? .recovered(after: now - $0) : nil }
+            self = Self()
+            return event
         }
-        guard var current = stall, current.visible == inSight else {
-            var fresh = stall ?? Stall(began: now, visible: inSight, visibilitySince: now)
-            fresh.visible = inSight
-            fresh.visibilitySince = now
-            fresh.reportedThisStretch = false
-            stall = fresh
+        if began == nil {
+            began = now
+            stretch = now
+            visible = inSight
             return nil
         }
-        guard !current.reportedThisStretch, now - current.visibilitySince >= Self.patience else { return nil }
-        current.reportedThisStretch = true
-        current.reportedAnything = true
-        stall = current
+        if visible != inSight {
+            visible = inSight
+            stretch = now
+            reported = false
+            return nil
+        }
+        guard !reported, now - stretch >= Self.patience else { return nil }
+        reported = true
+        reportedAny = true
         return inSight ? .frozen : .unseen
     }
 }
 
-/// Measures how long the main thread takes to answer a question posted to it.
 public struct MainThreadPulse {
     public enum Step: Equatable {
         case ask, wait
         case silent(Double)
     }
-
-    private enum Question {
-        case none
-        case pending(since: Double, complained: Bool)
-    }
-
-    private var question = Question.none
-
+    private var pending: Double?
+    private var reported = false
     public init() {}
-
     public mutating func tick(now: Double) -> Step {
-        switch question {
-        case .none:
-            question = .pending(since: now, complained: false)
+        guard let pending else {
+            self.pending = now
             return .ask
-        case .pending(_, true):
-            return .wait
-        case let .pending(since, false):
-            let silence = now - since
-            guard silence >= DisplayWatchdog.patience else { return .wait }
-            question = .pending(since: since, complained: true)
-            return .silent(silence)
         }
+        guard !reported, now - pending >= 5 else { return .wait }
+        reported = true
+        return .silent(now - pending)
     }
-
     public mutating func answered(now: Double) -> Double? {
-        defer { question = .none }
-        if case let .pending(since, true) = question { return now - since }
-        return nil
+        defer { pending = nil; reported = false }
+        return pending.flatMap { reported ? now - $0 : nil }
     }
 }
