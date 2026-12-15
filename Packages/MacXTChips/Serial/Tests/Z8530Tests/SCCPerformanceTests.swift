@@ -50,3 +50,56 @@ func serialLoopbackBenchmark() throws {
         #expect(checksum == 127493856)
     }
 }
+
+@Test func serialCopiedChannelsKeepSelectionAndResetIndependent() throws {
+    var original = try loopbackChip()
+    original.send(0, 0x12)
+    original.send(1, 0x34)
+    try original.controlWrite(0, 12)
+    var copy = original
+    try copy.controlWrite(1, 0xA7)
+    try original.controlWrite(0, 0x5C)
+    for (channel, expected): (Int, UInt8) in [(0, 0x5C), (1, 0)] {
+        try original.controlWrite(channel, 12)
+        #expect(original.controlRead(channel) == expected)
+    }
+    for (channel, expected): (Int, UInt8) in [(0, 0), (1, 0xA7)] {
+        try copy.controlWrite(channel, 12)
+        #expect(copy.controlRead(channel) == expected)
+    }
+    try copy.controlWrite(0, 9)
+    try copy.controlWrite(0, 0x88)
+    #expect(copy.controlRead(0) & 1 == 0)
+    #expect(copy.controlRead(1) & 1 == 1)
+    #expect(original.controlRead(0) & 1 == 1)
+    #expect(original.controlRead(1) & 1 == 1)
+    #expect(copy.dataRead(1) == 0x34)
+    #expect(!copy.interruptRequest)
+    #expect(original.interruptRequest)
+    #expect(original.dataRead(0) == 0x12)
+    #expect(original.dataRead(1) == 0x34)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SCC_COPY_BENCHMARK"] == "1"))
+func serialCopyMutationBenchmark() throws {
+    var original = try loopbackChip()
+    original.send(0, 0x12)
+    original.send(1, 0x34)
+    for sample in -1..<7 {
+        var checksum = 0
+        let start = ProcessInfo.processInfo.systemUptime
+        for i in 0..<200_000 {
+            var copy = original
+            let channel = i & 1
+            copy.send(channel, UInt8(truncatingIfNeeded: i))
+            checksum &+= Int(copy.dataRead(channel))
+            checksum &+= Int(copy.dataRead(channel ^ 1))
+            checksum &+= original.interruptRequest ? 1 : 0
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        #expect(checksum == 32693856)
+        #expect(original.controlRead(0) & 1 == 1)
+        #expect(original.controlRead(1) & 1 == 1)
+        print("SCC COPY sample \(sample) seconds \(elapsed) checksum \(checksum)")
+    }
+}
