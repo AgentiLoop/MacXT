@@ -108,7 +108,9 @@ public struct Floppy {
     private var presentCylinder = 0
     private var status = Status()
     private var opcode: UInt8?
-    private var params: [UInt8] = []
+    private var params = SIMD8<UInt8>(repeating: 0)
+    private var parameterCount = 0
+    private var parametersRemaining = 0
     private var results: [UInt8] = []
     private var work = Work.idle
 
@@ -204,7 +206,8 @@ public struct Floppy {
     private mutating func cancel(_ interrupts: inout UInt32) {
         acknowledge(&interrupts)
         opcode = nil
-        params = []
+        parameterCount = 0
+        parametersRemaining = 0
         results = []
         work = .idle
         deadline = nil
@@ -258,13 +261,16 @@ public struct Floppy {
         let command: UInt8
         if let pending = opcode {
             command = pending
-            params.append(byte)
+            params[parameterCount] = byte
+            parameterCount += 1
+            parametersRemaining -= 1
         } else {
             command = byte
             opcode = byte
-            params = []
+            parameterCount = 0
+            parametersRemaining = Self.parameterCounts[Int(command & 0x1F), default: 0]
         }
-        guard params.count >= Self.parameterCounts[Int(command & 0x1F), default: 0] else { return }
+        guard parametersRemaining == 0 else { return }
         opcode = nil
         try execute(command, now: now, interrupts: &interrupts)
     }
@@ -354,7 +360,7 @@ public struct Floppy {
         head = Int(params[0] >> 2 & 1)
         var delay: UInt64 = 0
         var job = Transfer(operation: operation, remaining: 0, fill: 0)
-        let p = params.map(Int.init)
+        let p = SIMD8<Int>(truncatingIfNeeded: params)
         if operation == .format {
             sector = 1
             job.remaining = p[2]
