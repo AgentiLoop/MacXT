@@ -189,8 +189,14 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     // MARK: Frames to the guest
 
-    private func emitFrame(_ type: UInt16, to mac: [UInt8]? = nil, _ payload: [UInt8]) {
-        var frame = (mac ?? guestMAC) + Self.gatewayMAC + Self.bytes(type) + payload
+    private func emitFrame<Bytes: Collection>(_ type: UInt16, to mac: [UInt8]? = nil,
+                                               header: [UInt8] = [], _ payload: Bytes) where Bytes.Element == UInt8 {
+        var frame = mac ?? guestMAC
+        frame.reserveCapacity(max(60, 14 + header.count + payload.count))
+        frame.append(contentsOf: Self.gatewayMAC)
+        frame.append(contentsOf: Self.bytes(type))
+        frame.append(contentsOf: header)
+        frame.append(contentsOf: payload)
         if frame.count < 60 { frame += repeatElement(0, count: 60 - frame.count) }
         lock.withLock { if toGuest.count - toGuestHead < 512 { toGuest.append(frame) } }
     }
@@ -206,7 +212,7 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
             header += Self.bytes(UInt16(start / 8) | (more ? 0x2000 : 0)) + [64, proto, 0, 0]
             header += Self.bytes(source) + Self.bytes(target)
             Self.put(Self.checksum(header), into: &header, at: 10)
-            emitFrame(0x0800, header + piece)
+            emitFrame(0x0800, header: header, piece)
             start = piece.endIndex
         } while start < payload.count
     }
