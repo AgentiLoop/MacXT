@@ -185,4 +185,36 @@ attribute was caught by compilation and corrected before final validation.
 Commits: `a993a49` benchmark, `b9e104b` replacement, `f692074` regression.
 Logs: `/tmp/macxt-c22-{before,after,confirm,candidate-tests,root,fixed-release,fixed-debug,write-read}.log`.
 
+### SSD partial-write failure recovery — cycle 23
+
+The always-enabled `ssdPartialWriteFailureReloadsChangedPrefix` regression runs its
+fault case in a separate process, using the current SwiftPM testing helper and test
+bundle. Only that child lowers `RLIMIT_FSIZE` and ignores `SIGXFSZ`; the parent suite
+keeps its limits and signal handling. A 60-second watchdog kills a stuck child.
+This launcher was verified with this checkout's Swift 6.4.2 SwiftPM helper; it requires
+that helper's `--test-bundle-path` argument, not an arbitrary Xcode test runner
+(EmulatorMedia/Tests/EmulatorMediaTests/SSDPartialWriteTests.swift:6–26).
+
+A disposable image has five resident pages, including a short final page, and retained
+snapshots. A write starts 19 bytes before a page boundary and spans four pages. The
+child's file-size limit permits only a prefix ending 23 bytes into the third page;
+the transfer then fails with `EFBIG`. The test checks the exact changed prefix and
+unchanged suffix on disk, complete cached readback, preserved snapshots, and a
+successful full retry after restoring the limit
+(EmulatorMedia/Tests/EmulatorMediaTests/SSDPartialWriteTests.swift:28–64).
+This exercises actual file I/O and cache recovery without adding a production test
+hook. Production code was left unchanged; no performance improvement is claimed.
+
+Run `swift test --filter ssdPartialWriteFailureReloadsChangedPrefix` in this package.
+Host Debug/Release suites passed (22 media, 9 display, 18 audio discovered; opt-in
+benchmarks disabled), with the isolated child also passing. Root Release suite passed
+all 396 discovered tests; Release MacXT built; test source analysis reported no issues.
+The initial nested `swift test --skip-build` launcher waited on its parent's SwiftPM
+build lock and timed out; invoking the current helper directly resolved that failure.
+
+Commit: `77890c3` regression. Logs: `/tmp/macxt-c23-{partial-debug,child-debug,host-debug,host-release,root,app}.log`.
+Remaining: write-only comparison against the older invalidating cache, broader package
+redesign, and real-guest CPU/power validation. This covers file-size-limit failure,
+not every disk error or a crash-durability guarantee.
+
 See `../README.md` for how the packages fit together and how to move a module.
