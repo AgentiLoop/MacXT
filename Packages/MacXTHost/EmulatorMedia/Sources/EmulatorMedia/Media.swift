@@ -150,13 +150,24 @@ private final class SolidStateStore {
     func write(_ bytes: [UInt8], at offset: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        if !bytes.isEmpty {
-            let affected = offset / pageSize ... (offset + bytes.count - 1) / pageSize
+        guard !bytes.isEmpty else { return true }
+        let affected = offset / pageSize ... (offset + bytes.count - 1) / pageSize
+        guard handle.pwrite(bytes, at: offset) else {
+            // A failed transfer may have changed a prefix of any affected page.
             for page in affected { pages.removeValue(forKey: page) }
             order.removeAll { affected.contains($0) }
+            return false
         }
-        // Invalidate before writing, including when a partial write subsequently fails.
-        return handle.pwrite(bytes, at: offset)
+        // Keep resident pages coherent without rereading them or changing FIFO order.
+        // Missing pages remain absent; the cache never grows on a write.
+        for page in affected where pages[page] != nil {
+            let start = page * pageSize
+            let lower = max(offset, start)
+            let upper = min(offset + bytes.count, start + pageSize)
+            pages[page]?.replaceSubrange((lower - start)..<(upper - start),
+                                         with: bytes[(lower - offset)..<(upper - offset)])
+        }
+        return true
     }
 }
 
