@@ -45,10 +45,11 @@ public final class WebBrowserService: GuestService, @unchecked Sendable {
 
     /// The length of the message at the front of `data`: nil until enough is known, 0 for
     /// something that is not this protocol.
-    static func messageLength(_ data: [UInt8]) -> Int? {
-        guard let first = data.first else { return nil }
-        let letter = Character(UnicodeScalar(first))
-        func word(_ at: Int) -> Int { Int(data[at]) << 8 | Int(data[at + 1]) }
+    static func messageLength(_ data: [UInt8], at start: Int = 0) -> Int? {
+        guard start < data.count else { return nil }
+        let letter = Character(UnicodeScalar(data[start]))
+        let available = data.count - start
+        func word(_ at: Int) -> Int { Int(data[start + at]) << 8 | Int(data[start + at + 1]) }
         switch letter {
         case "B", "F", "R", "X", "A": return 1
         case "T", "D", "N": return 2
@@ -57,12 +58,12 @@ public final class WebBrowserService: GuestService, @unchecked Sendable {
         case "H": return 6
         case "M", "K": return 7
         case "U":
-            return data.count < 3 ? nil : 3 + word(1)
+            return available < 3 ? nil : 3 + word(1)
         case "P":
-            guard data.count >= 3 else { return nil }
+            guard available >= 3 else { return nil }
             let name = word(1)
-            guard data.count >= 7 + name else { return nil }
-            let size = data[3 + name..<7 + name].reduce(0) { $0 << 8 | Int($1) }
+            guard available >= 7 + name else { return nil }
+            let size = data[start + 3 + name..<start + 7 + name].reduce(0) { $0 << 8 | Int($1) }
             return 7 + name + (size == 0xFFFF_FFFF ? 0 : size)
         default:
             return 0
@@ -78,11 +79,17 @@ public final class WebBrowserService: GuestService, @unchecked Sendable {
 
     func consume(_ data: Data, deliver: ([UInt8]) -> Void) {
         input += data
-        while let length = Self.messageLength(input) {
-            if length == 0 { input.removeAll(); return }        // not a browser
-            guard input.count >= length else { return }
-            let message = Array(input.prefix(length))
-            input.removeFirst(length)
+        var consumed = 0
+        defer {
+            if consumed == input.count { input.removeAll() }
+            else if consumed > 0 { input.removeFirst(consumed) }
+        }
+        while let length = Self.messageLength(input, at: consumed) {
+            if length == 0 { consumed = input.count; return }   // not a browser
+            guard input.count - consumed >= length else { return }
+            let end = consumed + length
+            let message = Array(input[consumed..<end])
+            consumed = end
             deliver(message)
         }
     }
