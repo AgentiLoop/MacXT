@@ -191,10 +191,8 @@ public final class SoundBuffer: @unchecked Sendable {
             counted.rendered += available
             if available < frames {
                 let silence = frames - available
-                if playing {
-                    gap = silence
-                } else if let sofar = gap {
-                    gap = sofar + silence > Self.longestGap ? nil : sofar + silence
+                if let pending = playing ? 0 : gap {
+                    gap = silence <= Self.longestGap - pending ? pending + silence : nil
                 }
                 playing = false
             }

@@ -194,6 +194,29 @@ private func play(_ buffer: SoundBuffer, _ frames: Int) {
 }
 
 
+@Test func soundGapAccountingIsIndependentOfRenderPartition() {
+    let lead = SoundBuffer.rate / 20
+    for silence in [0, 1, SoundBuffer.longestGap - 1, SoundBuffer.longestGap,
+                    SoundBuffer.longestGap + 1, SoundBuffer.longestGap * 2] {
+        for first in Set([0, min(1, silence), silence / 2, silence]) {
+            let buffer = SoundBuffer()
+            buffer.append([Int16](repeating: 4096, count: lead * 2))
+            play(buffer, lead + first)
+            if first < silence { play(buffer, silence - first) }
+            buffer.append([Int16](repeating: 8192, count: lead * 2))
+            var left: Float = -1, right: Float = -1
+            buffer.render(left: &left, right: &right, frames: 1)
+            #expect(left == 0.25 && right == 0.25)
+            #expect(buffer.pendingFrames == lead - 1)
+            #expect(buffer.tally == SoundBuffer.Tally(
+                rendered: lead + 1,
+                missing: silence <= SoundBuffer.longestGap ? silence : 0,
+                dropped: 0))
+        }
+    }
+}
+
+
 @Test func soundRenderJoinsAFrameSplitAtTheRingsEnd() {
     let capacity = SoundBuffer.rate * 2
     for mono in [false, true] {
