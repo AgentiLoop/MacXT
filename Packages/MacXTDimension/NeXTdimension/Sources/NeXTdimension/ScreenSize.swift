@@ -1,108 +1,71 @@
+// Screen geometry and guest patches from CLEANROOM_II.md, sections 4.1 and 4.9–4.10.
 import Foundation
 
-/// A picture size the NeXTdimension can be asked to drive.
 public struct ScreenSize: Hashable, Codable, Sendable {
     public let width: Int
     public let height: Int
-
-    public init(width: Int, height: Int) {
-        (self.width, self.height) = (width, height)
-    }
-
-    /// The board's own 1120 × 832 MegaPixel picture.
+    public init(width: Int, height: Int) { self.width = width; self.height = height }
     public static let standard = Self(width: 1120, height: 832)
-    /// A modern 1080p picture, which needs bigger video memory and patched software.
     public static let hd = Self(width: 1920, height: 1080)
     public static let all: [Self] = [.standard, .hd]
-
-    /// For menus: "1120 × 832".
-    public var name: String { [width, height].map(String.init).joined(separator: " × ") }
-    /// For the command line: "1120x832".
-    public var option: String { [width, height].map(String.init).joined(separator: "x") }
+    public var name: String { "\(width) × \(height)" }
+    public var option: String { "\(width)x\(height)" }
 }
 
-// MARK: - Geometry
-
 public extension DimensionBoard {
-    /// Pixels in one row of the standard board's video memory (wider than the 1120 shown).
     static let videoRowPixels = 1152
-
     static func rowPixels(_ screen: ScreenSize) -> Int {
         screen == .standard ? videoRowPixels : screen.width
     }
-
-    /// Video memory big enough for the picture plus a few spare bytes, as a power of two,
-    /// never less than the board's 4 MiB.
     static func videoMemoryBytes(_ screen: ScreenSize) -> Int {
-        let wanted = rowPixels(screen) * 4 * screen.height + 16
-        var size = 4 << 20
-        while size < wanted { size <<= 1 }
-        return size
+        let required = rowPixels(screen) * 4 * screen.height + 16
+        var capacity = 4 << 20
+        while capacity < required { capacity *= 2 }
+        return capacity
     }
-
     static func banks(_ screen: ScreenSize) -> [Int] {
-        screen == .standard ? defaultBanks : Array(repeating: 16, count: 4)
+        screen == .standard ? defaultBanks : [16, 16, 16, 16]
     }
-}
 
-// MARK: - Teaching guest software a bigger screen
-
-/// One i860 instruction in the ND kernel that hard-codes the standard screen, and what it
-/// must become. Only the 16-bit immediate changes.
-private struct KernelConstant {
-    let original: UInt32
-    let immediate: UInt32
-    var replacement: UInt32 { original & 0xFFFF_0000 | immediate }
-}
-
-public extension DimensionBoard {
-    /// Rewrites the five screen constants of the ND kernel already loaded in main memory.
-    /// Each instruction must appear exactly once in the first megabyte, else nothing changes.
     mutating func describeScreenToKernel() -> Bool {
-        let extent = UInt32(vramBytes >> 16), row = UInt32(rowPixels)
-        guard extent <= 0xFFFF, row * 4 <= 0xFFFF else { return false }
-        let constants = [
-            KernelConstant(original: 0xEC15_0040, immediate: extent),
-            KernelConstant(original: 0xEC13_0040, immediate: extent),
-            KernelConstant(original: 0xE415_1200, immediate: row * 4),
-            KernelConstant(original: 0xE41C_0480, immediate: row),
-            KernelConstant(original: 0xE410_0480, immediate: row),
-        ]
-        let byWord = Dictionary(uniqueKeysWithValues: constants.enumerated().map { ($1.original, $0) })
-        return withMainMemory { memory -> Bool in
-            let words = memory.bindMemory(to: UInt32.self).prefix(1 << 18)
-            var hits = [Int: [Int]]()
-            for (index, raw) in zip(words.indices, words) {
-                let word = UInt32(bigEndian: raw)
-                guard (0x39...0x3B).contains(word >> 26), word >> 26 != 0x3A,
-                      let which = byWord[word] else { continue }
-                hits[which, default: []].append(index)
+        let extent = vramBytes >> 16
+        let stride = rowPixels * 4
+        guard extent <= 0xFFFF, stride <= 0xFFFF else { return false }
+        let originals: [UInt32] = [0xEC150040, 0xEC130040, 0xE4151200, 0xE41C0480, 0xE4100480]
+        let replacements = [extent, extent, stride, rowPixels, rowPixels]
+        return withMainMemory { memory in
+            var locations = [Int](repeating: -1, count: originals.count)
+            var counts = [Int](repeating: 0, count: originals.count)
+            for offset in Swift.stride(from: 0, to: 1 << 20, by: 4) {
+                let word = UInt32(bigEndian: memory.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+                if let index = originals.firstIndex(of: word) {
+                    counts[index] += 1
+                    locations[index] = offset
+                }
             }
-            guard constants.indices.allSatisfy({ hits[$0]?.count == 1 }) else { return false }
-            for (which, places) in hits {
-                words.base[places[0]] = constants[which].replacement.bigEndian
+            guard counts.allSatisfy({ $0 == 1 }) else { return false }
+            for index in originals.indices {
+                let word = originals[index] & 0xFFFF0000 | UInt32(replacements[index])
+                memory.storeBytes(of: word.bigEndian, toByteOffset: locations[index], as: UInt32.self)
             }
             return true
         }
     }
 
-    /// Changes the screen size a NeXTSTEP 3.3 or OPENSTEP 4.2 ND Window Server driver
-    /// registers (pushed as PEA 832; PEA 1120 before a known call sequence).
     static func describingScreen(_ screen: ScreenSize, inDriver data: inout Data) {
         guard screen.width < 0x8000, screen.height < 0x8000 else { return }
-        let pushes: [UInt8] = [0x48, 0x78, 0x03, 0x40, 0x48, 0x78, 0x04, 0x60, 0x42, 0xA7]
+        let source = [UInt8](data)
+        let prefix: [UInt8] = [0x48, 0x78, 0x03, 0x40, 0x48, 0x78, 0x04, 0x60, 0x42, 0xA7]
         let tails: [[UInt8]] = [[0x2F, 0x02, 0x2F, 0x0A], [0x32, 0x42, 0x2F, 0x09, 0x2F, 0x0A]]
-        let bytes = [UInt8](data)
-        var cursor = bytes.startIndex
-        while let found = bytes[cursor...].firstRange(of: pushes) {
-            cursor = found.lowerBound + 1
-            let after = bytes[found.upperBound...]
-            guard tails.contains(where: { after.starts(with: $0) }) else { continue }
-            let at = data.startIndex + found.lowerBound
-            for (offset, value) in [(2, screen.height), (6, screen.width)] {
-                data[at + offset] = UInt8(value >> 8)
-                data[at + offset + 1] = UInt8(value & 0xFF)
-            }
+        guard source.count >= 14 else { return }
+        for offset in 0...(source.count - 14) {
+            guard source[offset..<offset + 10].elementsEqual(prefix),
+                  tails.contains(where: { offset + 10 + $0.count <= source.count && source[offset + 10..<offset + 10 + $0.count].elementsEqual($0) }) else { continue }
+            let base = data.startIndex + offset
+            data[base + 2] = UInt8(truncatingIfNeeded: screen.height >> 8)
+            data[base + 3] = UInt8(truncatingIfNeeded: screen.height)
+            data[base + 6] = UInt8(truncatingIfNeeded: screen.width >> 8)
+            data[base + 7] = UInt8(truncatingIfNeeded: screen.width)
         }
     }
 }
