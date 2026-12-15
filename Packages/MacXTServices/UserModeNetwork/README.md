@@ -56,4 +56,32 @@ both changed Swift files passed analysis. Logs: `/tmp/macxt-c41-*.log`.
 The test fixture initially needed a closing parenthesis and an explicit byte-array
 type; both were fixed before the passing baseline.
 
+
+
+## Streaming checksum accumulation — cycle 43
+
+`Sources/UserModeNetwork/UserNetwork.swift:165–174` now consumes generic sequences
+as byte pairs and folds end-around carries after every word. It first folds the
+UInt32 initial sum, so neither large seeds nor long streams can overflow the
+fallback accumulator. An odd final byte is padded with zero. This replaces the
+per-byte optional state and deferred UInt32 accumulation; the contiguous-storage
+fast path and network protocol behavior are unchanged.
+
+`Tests/UserModeNetworkTests/ChecksumTests.swift:5–12` uses an independent UInt64
+reference accumulator. The added stream coverage at lines 30–69 checks empty,
+odd/even, 65,535-byte and 131,074–131,076-byte inputs, four initial sums including
+UInt32.max, a single-pass iterator with consumption counters, lazy mapping,
+arrays, offset slices and deterministic nonuniform data.
+
+Before the implementation change, the focused Debug test built and the test
+helper terminated with signal 5. No stack trace was emitted. Afterward the focused
+checksum tests, complete Services Debug/Release suites, all 397 reported root
+Release tests and Release MacXT build passed. Both changed Swift files passed
+analysis. Logs: `/tmp/macxt-c43-*.log`. Implementation/tests: `3fad0fc`.
+
+This is a bounded-stream correctness redesign, not a measured speedup. It does
+not establish a guest-triggerable crash, real-guest improvement, CPU/power saving
+or reduced allocation count. The test deliberately exercises the generic helper
+beyond ordinary packet sizes; the unchanged contiguous path is not redesigned.
+
 Commits: `77e8c0f` tests/baseline, `90ad3c4` implementation.
