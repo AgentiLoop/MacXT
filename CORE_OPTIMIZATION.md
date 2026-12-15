@@ -596,3 +596,36 @@ Logs: `/tmp/macxt-c19-snapshot-baseline.log`, `/tmp/macxt-c19-final-{debug,relea
 bab3407 regression tests. No parity destinations supplied or found in checked
 .agent JSON; assumed none configured. Running emulator, guest disks and ssd/
 were untouched. Broader profiling, package work and end-to-end validation remain.
+
+## Changed-video alias measurement — cycle 20
+
+Added an opt-in benchmark at
+`Packages/MacXTCore/Tests/MacXTCoreTests/CoreHotPathTests.swift:255–291`
+(commit 8bd2365). Each sample performs 262,144 word or long alias writes:
+4,096 cells over 64 passes cycling through all four functions. Every byte changes.
+One warm-up is excluded, followed by seven measured samples. Counter deltas,
+active pixels, untouched trailing bytes and checksums are checked outside timing.
+No snapshots are held; cycle 19 covers no-op/shared-storage separately.
+
+Initial word/long medians: 2.534833/2.577500 ms. Restored-production medians:
+2.524042/2.687042 ms. Checksums: 2,088,960/4,177,920.
+
+A read-only buffer-scope trial around NeXTBus.swift:501–507 passed correctness
+and snapshot checks but produced word/long medians 2.562958/2.657250 ms, offering
+no demonstrated benefit. Trial timing ran alongside three tests, unlike the
+standalone baseline/restored runs; this is not a controlled speed comparison.
+Reverted exactly (git diff empty). No runtime optimization or CPU/power gain is
+claimed. This benchmark uses extreme pixel values, not representative guests.
+
+Core Debug/Release suites passed (40 discovered tests, opt-ins disabled); the
+changed-video benchmark passed separately. Test-file source analysis was clean.
+Root Release built and ran 396 tests, failing with two issues at
+`Tests/MacXTTests/SolidStateDiskTests.swift:33,37`. Both reproduced in isolation.
+Cause remains undiagnosed; no SSD behavior was changed. Full-root green status
+remains blocked. Real-guest and end-to-end CPU/power validation were not run.
+
+Reproduce: `MACXT_ALIAS_CHANGED_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter aliasChangedVideoBenchmark`.
+Logs: `/tmp/macxt-c20-{baseline,buffer-trial,restored,debug,release,root-suite,ssd-isolated}.log`.
+No parity destinations supplied/found in checked .agent JSON; assumed none
+configured. Existing untracked ssd/ was not edited. Broader profiling/package
+redesign and SSD-selection integration-failure diagnosis remain.
