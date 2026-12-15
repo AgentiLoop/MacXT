@@ -9,6 +9,7 @@ let package = Package(
     name: "MacXTChips",
     platforms: [.macOS(.v14)],
     products: [
+        .library(name: "OpticalECC", targets: ["OpticalECC"]),
         .library(name: "Z8530", targets: ["Z8530"]),
         .library(name: "MC68HC68T1Clock", targets: ["MC68HC68T1Clock"]),
         .library(name: "Intel82077", targets: ["Intel82077"]),
@@ -21,6 +22,8 @@ let package = Package(
         .package(path: "../MacXTHost")
     ],
     targets: [
+        .target(name: "OpticalECC", dependencies: [], path: "OpticalECC/Sources/OpticalECC"),
+        .testTarget(name: "OpticalECCTests", dependencies: ["OpticalECC"], path: "OpticalECC/Tests/OpticalECCTests"),
         .target(name: "Z8530", dependencies: [], path: "Serial/Sources/Z8530"),
         .testTarget(name: "Z8530Tests", dependencies: ["Z8530"], path: "Serial/Tests/Z8530Tests"),
         .target(name: "MC68HC68T1Clock", dependencies: [], path: "Clock/Sources/MC68HC68T1Clock"),
