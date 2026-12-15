@@ -9,6 +9,7 @@ let package = Package(
     name: "MacXTBoard",
     platforms: [.macOS(.v14)],
     products: [
+        .library(name: "NeXTOpticalController", targets: ["NeXTOpticalController"]),
         .library(name: "NeXTDMA", targets: ["NeXTDMA"]),
         .library(name: "NeXTKMS", targets: ["NeXTKMS"]),
         .library(name: "NeXTADB", targets: ["NeXTADB"]),
@@ -21,7 +22,9 @@ let package = Package(
         .package(path: "../MacXTHost")
     ],
     targets: [
-        .target(name: "NeXTDMA", dependencies: [.product(name: "Intel82077", package: "MacXTChips"), .product(name: "MB8795Ethernet", package: "MacXTChips"), "NeXTKMS"], path: "NeXTDMA/Sources/NeXTDMA"),
+        .target(name: "NeXTOpticalController", dependencies: [.product(name: "OpticalECC", package: "MacXTChips")], path: "NeXTOpticalController/Sources/NeXTOpticalController"),
+        .testTarget(name: "NeXTOpticalControllerTests", dependencies: ["NeXTOpticalController"], path: "NeXTOpticalController/Tests/NeXTOpticalControllerTests"),
+        .target(name: "NeXTDMA", dependencies: [.product(name: "Intel82077", package: "MacXTChips"), .product(name: "MB8795Ethernet", package: "MacXTChips"), "NeXTKMS", "NeXTOpticalController"], path: "NeXTDMA/Sources/NeXTDMA"),
         .testTarget(name: "NeXTDMATests", dependencies: ["NeXTDMA"], path: "NeXTDMA/Tests/NeXTDMATests"),
         .target(name: "NeXTKMS", dependencies: [.product(name: "EmulatorAudio", package: "MacXTHost")], path: "NeXTKMS/Sources/NeXTKMS"),
         .testTarget(name: "NeXTKMSTests", dependencies: ["NeXTKMS", .product(name: "EmulatorAudio", package: "MacXTHost")], path: "NeXTKMS/Tests/NeXTKMSTests"),
