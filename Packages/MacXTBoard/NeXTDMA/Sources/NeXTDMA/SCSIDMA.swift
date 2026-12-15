@@ -67,12 +67,16 @@ struct SCSIBurst {
 
     /// Moves the first four bytes into `ram` from `at`.
     mutating func moveWord(into ram: inout [UInt8], at: Int) {
+        moveWords(into: &ram, at: at, count: 4)
+    }
+
+    mutating func moveWords(into ram: inout [UInt8], at: Int, count: Int) {
         storage.withUnsafeBufferPointer { source in
             ram.withUnsafeMutableBufferPointer { destination in
-                (destination.baseAddress! + at).update(from: source.baseAddress! + head, count: 4)
+                (destination.baseAddress! + at).update(from: source.baseAddress! + head, count: count)
             }
         }
-        head += 4
+        head += count
         if head == tail { (head, tail) = (0, 0) }
     }
 }
@@ -110,7 +114,16 @@ extension DMAController {
     }
 
     private mutating func storeWords(ram: inout [UInt8], interrupts: inout UInt32) {
-        while scsi.count >= 4, storeWord(ram: &ram, interrupts: &interrupts) {}
+        let next = scsiChannel.next
+        guard scsi.count >= 4, next < scsiChannel.limit else { return }
+        let count = min(scsi.count & ~3, Int(scsiChannel.limit - next))
+        guard let at = Self.index(next, span: count, in: ram.count) else {
+            // Preserve complete-word progress and the first failing address at RAM's edge.
+            while scsi.count >= 4, storeWord(ram: &ram, interrupts: &interrupts) {}
+            return
+        }
+        scsi.moveWords(into: &ram, at: at, count: count)
+        scsiChannel.next += UInt32(count)
     }
 
     /// Reads one long from memory into the burst; false (after a bus fault) if out of RAM.
