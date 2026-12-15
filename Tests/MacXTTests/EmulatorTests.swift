@@ -268,7 +268,7 @@ func superChargerScalesRAMWorkWithoutAcceleratingDeviceTime(board: MachineType, 
     let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
     machine.bus.clockSeconds = 1_000_000
     let count = machine.bus.instructions(forMicroseconds: 32_000)
-    let baselineCount = board.isTurbo ? 264_000 : 200_000
+    let baselineCount = board.isTurbo ? 400_000 : 200_000
     #expect(count == baselineCount * speed.rawValue)
     try machine.run(instructions: count, skippingIdle: true)
     #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(count / 2))
@@ -295,7 +295,7 @@ func superChargerKeepsPeripheralSecondsAndFractionalInstructionTime(board: Machi
     reference.clockSeconds = 1_000_000
     accelerated.clockSeconds = 1_000_000
     let second = reference.instructions(forMicroseconds: 1_000_000)
-    #expect(second == (board.isTurbo ? 8_250_000 : 6_250_000))
+    #expect(second == (board.isTurbo ? 12_500_000 : 6_250_000))
     #expect(accelerated.instructionsPerSecond == second * speed.rawValue)
     try reference.advance(instructions: second)
     try accelerated.advance(instructions: second * speed.rawValue)
@@ -314,7 +314,7 @@ func superChargerKeepsPeripheralSecondsAndFractionalInstructionTime(board: Machi
 func superChargerEmulatorPacesTheSelectedInstructionBudget(board: MachineType, speed: MachineSpeed) throws {
     let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board, speed: speed)
     let budget = machine.bus.instructions(forMicroseconds: 200_000)
-    #expect(budget == (board.isTurbo ? 1_650_000 : 1_250_000) * speed.rawValue)
+    #expect(budget == (board.isTurbo ? 2_500_000 : 1_250_000) * speed.rawValue)
     let emulator = Emulator(machine: machine)
     emulator.limitsSpeed = true
     let start = ProcessInfo.processInfo.systemUptime
