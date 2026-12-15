@@ -261,6 +261,7 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     }
 
     public func upload(_ pixels: [UInt8], width: Int, height: Int) {
+        guard width > 0, width <= pixels.count / 4 else { return }
         upload(pixels, format: .rgba, width: width, height: height, rowBytes: width * 4)
     }
 
@@ -268,9 +269,12 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     /// `bytes`. The last row need not be followed by the gap the others have. Bytes that do
     /// not reach the end of the last row leave the picture as it was.
     public func upload(_ bytes: [UInt8], format: PictureFormat, width: Int, height: Int, rowBytes: Int) {
-        let row = format.rowBytes(width: width)
-        let texels = row / format.texelBytes
-        guard width > 0, height > 0, rowBytes >= row, bytes.count >= (height - 1) * rowBytes + row else { return }
+        guard width > 0, height > 0, rowBytes > 0,
+              width <= Int(UInt32.max), height <= Int(UInt32.max) else { return }
+        let texels = width / format.texelPixels + (width % format.texelPixels == 0 ? 0 : 1)
+        guard texels <= bytes.count / format.texelBytes else { return }
+        let row = texels * format.texelBytes
+        guard rowBytes >= row, height - 1 <= (bytes.count - row) / rowBytes else { return }
         if picture.pixelFormat != format.textureFormat || picture.width != texels || picture.height != height {
             guard let resized = Self.pictureTexture(on: device, format: format, width: width, height: height) else { return }
             picture = resized
@@ -280,7 +284,7 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         bytes.withUnsafeBytes {
             guard let base = $0.baseAddress else { return }
             // Whole rows with their gaps in one go; a last row that stops short of its gap by itself.
-            let whole = $0.count >= height * rowBytes ? height : height - 1
+            let whole = height <= $0.count / rowBytes ? height : height - 1
             if whole > 0 {
                 picture.replace(region: MTLRegionMake2D(0, 0, texels, whole), mipmapLevel: 0,
                                 withBytes: base, bytesPerRow: rowBytes)
