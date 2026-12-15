@@ -94,6 +94,47 @@ Commits: `7fd3924` tests/benchmark, `f7f411c` implementation. Local logs:
 `/tmp/macxt-atc-{original,regression,baseline-tests,before,candidate-tests,after,debug,confirm,app}.log`.
 
 
+### SSD resident-page write-through — cycle 21
+
+Successful writes now patch only resident cache pages after the positioned file
+write succeeds, rather than invalidating them and forcing the next read to reload
+64 KiB. Missing pages are not admitted by writes, and successful writes preserve
+FIFO order. Failed transfers still invalidate every affected page because a prefix
+may already have reached the file. The existing lock covers both file and cache
+updates (EmulatorMedia/Sources/EmulatorMedia/Media.swift:150–171).
+
+Run `MACXT_SSD_WRITE_CACHE_BENCH=1 swift test -c release --filter ssdWriteCacheBenchmark`
+in this package. Each sample performs 2,048 write/read pairs across 64 warmed pages,
+with one warm-up and seven measured samples. Each size repeatedly writes the same
+pattern; this is a cache-resident synthetic workload, not guest or durable-storage
+throughput. Checksums are 526336 for every sample.
+
+| Write/read size | Baseline | Candidate with suite | Isolated confirmation |
+| --- | ---: | ---: | ---: |
+| 512 bytes | 12.016 ms | 7.317 ms | 7.003 ms |
+| 4 KiB | 12.091 ms | 7.519 ms | 7.007 ms |
+| 64 KiB | 14.825 ms | 15.426 ms | 11.856 ms |
+
+Small write/read pairs improved in both candidate runs. Full-page timings varied,
+including a slower suite run; no stable full-page speedup is claimed. Write-only
+workloads now incur resident-page copying and were not benchmarked. No whole-guest
+CPU/power saving is established. The prior spanning-read experiments were not repeated.
+
+Regression coverage checks resident and absent pages, boundary-spanning/full-page/
+short-final-page writes, retained read snapshots, eviction/revisit, empty and invalid
+writes, and complete on-disk contents
+(EmulatorMedia/Tests/EmulatorMediaTests/SSDWriteCacheTests.swift:14–42).
+Failed partial writes were not fault-injected. Debug/Release Host suites passed
+(19 media, 9 display, 18 audio discovered; optional benchmarks skipped except the
+write-cache benchmark in the measured Release run). Both changed Swift files passed
+source analysis. Full root Release suite built and passed all 396 discovered tests
+before and after the cache change. The SSD-selection fixes already present at
+`264c345` passed; this cycle did not modify those tests.
+
+Commits: `1eb1501` tests/benchmark, `96d808e` implementation. Local logs:
+`/tmp/macxt-c21-{ssd-selection,root-release,root-after,host-debug,write-before,write-after,write-confirm}.log`.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
