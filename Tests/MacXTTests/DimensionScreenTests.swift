@@ -188,6 +188,33 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     let alone = try NeXTMachine(rom: hostROM(), model: .m68040, scsiTargets: [0: plain], dimensionScreen: .hd)
     var aloneTarget = try #require(alone.bus[scsiTarget: 0])
     #expect(read(&aloneTarget, block: 0, count: 8) == image && alone.bus.dimension == nil)
+
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-dimension-\(UUID().uuidString).img")
+    try image.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    for (rom, screen) in [(Optional(boardROM()), ScreenSize.hd), (boardROM(), .standard), (nil, .hd)] {
+        var bus = try NeXTBus(rom: hostROM(), dimensionROM: rom, dimensionScreen: screen)
+        bus.pvBlock = try PVBlockDevice(url: url)
+        let base = PVBlockDevice.base
+        let destination = NeXTBus.ramBase + 4096
+        let wanted = rom != nil && screen == .hd ? expected : image
+        for _ in 0..<2 {
+            for (block, count) in [(0, 8), (3, 1), (5, 1)] {
+                bus.ram.replaceSubrange(4095..<8193, with: repeatElement(UInt8(0xA5), count: 4098))
+                try bus.writeLong(UInt32(block), at: base + 24)
+                try bus.writeLong(destination, at: base + 28)
+                try bus.writeLong(UInt32(count * 512), at: base + 32)
+                let writes = bus.memoryWrites
+                try bus.writeLong(1, at: base + 36)
+                #expect(bus.pvBlock?.status == .ok && bus.pvBlock?.completed == UInt32(count * 512))
+                #expect(Data(bus.ram[4096..<4096 + count * 512]) == wanted[block * 512..<(block + count) * 512])
+                #expect(bus.ram[4095] == 0xA5 && bus.ram[4096 + count * 512] == 0xA5)
+                #expect(bus.memoryWrites == writes + 1)
+            }
+            bus.resetDevices()
+        }
+        #expect(try Data(contentsOf: url) == image)
+    }
 }
 
 // Machine > i860: Start makes the board's processor the model chosen (as

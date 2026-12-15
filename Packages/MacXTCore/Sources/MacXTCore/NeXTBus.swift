@@ -620,7 +620,16 @@ struct NeXTBus: M68KBus {
         if pvOffset < PVBlockDevice.registerBytes, pvOffset % 4 == 0, let pvBlock {
             try enterDeviceSpace()
             pvBlock.writeRegister(value, at: pvOffset, ram: &ram, ramBase: Self.ramBase)
-            if pvOffset == 36, value == 1, pvBlock.completed > 0 { memoryWrites &+= 1 }
+            if pvOffset == 36, value == 1, pvBlock.completed > 0 {
+                if let screen = dimension?.board.screen, screen != .standard {
+                    let start = Int(pvBlock.readRegister(28) - Self.ramBase)
+                    let end = start + Int(pvBlock.completed)
+                    var data = Data(ram[start..<end])
+                    DimensionBoard.describingScreen(screen, inDriver: &data)
+                    ram.replaceSubrange(start..<end, with: data)
+                }
+                memoryWrites &+= 1
+            }
             return
         }
         if try setDeviceLong(value, at: BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)) { return }
