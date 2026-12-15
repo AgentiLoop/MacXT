@@ -280,6 +280,63 @@ Validation: Services Debug/Release suites, the separately enabled benchmark, all
 changed Swift files passed. Logs: `/tmp/macxt-c29-*.log`.
 
 
+### NetInfo request slices — cycle 31
+
+The XDR reader now retains bounded slices of the original request rather than
+copying authentication fields, remaining arguments and nested CALLIT arguments
+into intermediate arrays. TCP record parsing also passes a slice rather than
+copying each complete call. Slice indices remain absolute; opaque padding advances
+relative to the field length, not the backing array's alignment. Replies remain
+independently owned arrays, and the existing array-taking entry point is preserved.
+Implementation: `UserModeNetwork/Sources/UserModeNetwork/NetInfo.swift:43–67,145–173,294`.
+
+`UserModeNetwork/Tests/UserModeNetworkTests/NetInfoReaderTests.swift:30–54` checks
+independently encoded direct/indirect replies, authentication sizes 0 through 4096
+at selected boundaries, over-limit rejection, truncated input, retained input and
+nonzero record offsets. The existing acceptance of missing final opaque padding
+is deliberately preserved, not tightened as an unrelated protocol change.
+Existing NetInfo domain, malformed-record and partial-batch tests also pass.
+
+From this package directory:
+
+```
+MACXT_NETINFO_READER_BENCHMARK=1 swift test -c release --filter netInfoReaderBenchmark
+```
+
+The benchmark (`NetInfoReaderTests.swift:56–92`) handles 4,096 requests per sample,
+with one warmup and seven measured samples. Both credential and verifier have the
+listed size. Direct calls use NULL; indirect calls use CALLIT/binder GETREGISTER.
+Single-call mode retains each reply; batch mode parses one coalesced record stream.
+Fixture construction, capacity reservation, exact output comparisons and output
+destruction are outside the timer; parsing, reply construction/retention and batch
+buffer consumption are inside. Runs were separate from suites, not all host work.
+
+| Auth bytes each | Call | Mode | Original ms | Slices ms | Confirmation ms |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 0 | Direct | Single | 1.084 | 1.067 | 1.110 |
+| 0 | Direct | Batch | 1.404 | 1.280 | 1.337 |
+| 0 | Indirect | Single | 2.508 | 2.236 | 2.305 |
+| 0 | Indirect | Batch | 2.875 | 2.470 | 2.534 |
+| 256 | Direct | Single | 1.330 | 1.095 | 1.127 |
+| 256 | Direct | Batch | 1.752 | 1.372 | 1.383 |
+| 256 | Indirect | Single | 2.789 | 2.246 | 2.308 |
+| 256 | Indirect | Batch | 3.269 | 2.513 | 2.579 |
+| 4096 | Direct | Single | 1.685 | 1.084 | 1.128 |
+| 4096 | Direct | Batch | 3.234 | 2.195 | 2.458 |
+| 4096 | Indirect | Single | 3.016 | 2.216 | 2.318 |
+| 4096 | Indirect | Batch | 4.608 | 3.241 | 3.454 |
+
+No improvement is established for empty-auth single direct calls. Large-auth and
+coalesced batches are synthetic stress cases, not measured guest traffic. There
+is no boot-time, real-network, CPU, power or process-memory improvement claim.
+The reader's slices remain local to synchronous reply generation; output encoding
+and string decoding still allocate. This does not make the server allocation-free.
+
+Validation: Services Debug/Release suites, separate benchmark, all 397 reported
+root Release tests, Release MacXT build and analysis of both Swift files passed.
+Commits: `8fad339` regression/benchmark, `232254a` reader. Logs: `/tmp/macxt-c31-*.log`.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
