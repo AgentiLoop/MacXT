@@ -1,403 +1,289 @@
+// Board address map and device state from CLEANROOM_II.md, sections 4.2–4.9.
 import Bt463RAMDAC
 import Foundation
 import I860
 
-// MARK: - The board's parts
-
-/// The Intel 28F010 flash EEPROM holding the board ROM: 128 KiB, with just enough of the
-/// chip's command set for the ROM's identify, program and erase routines.
-struct FlashROM {
-    static let bytes = 128 << 10
-    private(set) var cells: [UInt8]
-    private var command: UInt8 = 0
-    private var lastProgrammed = 0
-
-    init(_ image: Data) {
-        cells = Array(image.prefix(Self.bytes))
-        cells += repeatElement(0, count: Self.bytes - cells.count)
+private final class BoardMemory {
+    let bytes: UnsafeMutableRawBufferPointer
+    init(count: Int) {
+        let address = UnsafeMutableRawPointer.allocate(byteCount: count, alignment: 16)
+        address.initializeMemory(as: UInt8.self, repeating: 0, count: count)
+        bytes = UnsafeMutableRawBufferPointer(start: address, count: count)
     }
+    deinit { bytes.baseAddress!.deallocate() }
 
-    mutating func forgetCommand() { command = 0 }
-
-    mutating func read(_ cell: Int) -> UInt8 {
-        switch command {
-        case 0x00: return cells[cell]
-        case 0x90: return cell == 0 ? 0x89 : 0xB4                  // Intel, 28F010
-        case 0xA0: command = 0; return cells[cell]                 // erase verify
-        case 0xC0: command = 0; return cells[lastProgrammed]       // program verify
-        default: return 0
+    @inline(__always) func read(_ index: Int, _ width: Int) -> UInt32 {
+        guard index + width <= bytes.count else { return 0 }
+        switch width {
+        case 1: return UInt32(bytes[index])
+        case 2: return UInt32(UInt16(bigEndian: bytes.loadUnaligned(fromByteOffset: index, as: UInt16.self)))
+        default: return UInt32(bigEndian: bytes.loadUnaligned(fromByteOffset: index, as: UInt32.self))
         }
     }
-
-    mutating func write(_ value: UInt8, _ cell: Int) {
-        if command == 0x40 {
-            cells[cell] = value
-            lastProgrammed = cell
-            command = 0
-        } else if command == 0x20 && value == 0x20 {
-            cells = Array(repeating: 0xFF, count: Self.bytes)
-        } else {
-            command = value
+    @inline(__always) func write(_ value: UInt32, _ index: Int, _ width: Int) -> Bool {
+        guard index + width <= bytes.count else { return false }
+        switch width {
+        case 1: bytes[index] = UInt8(truncatingIfNeeded: value)
+        case 2: bytes.storeBytes(of: UInt16(truncatingIfNeeded: value).bigEndian, toByteOffset: index, as: UInt16.self)
+        default: bytes.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt32.self)
         }
+        return true
     }
 }
 
-/// The data path chip: 512 bytes of dither memory, then a handful of registers.
-struct DataPathChip {
-    static let ditherBytes = 512
-    var dither = [UInt8](repeating: 0, count: ditherBytes)
-    var registers = SIMD8<UInt32>(0, 0, 0, 0, 0xC, 0xC, 0xD, 0xD)
-    var displayOffset: UInt32 = 0
-    /// Status reads still to see the IIC bus busy with the last byte sent.
-    var iicBusyReads = 0
-    /// A byte on the IIC bus is a start, eight data bits and an acknowledge; the status
-    /// shows busy for one read per bit of that frame.
-    static let iicFrameBits = 1 + 8 + 1
-
-    /// Which of `registers` an offset names; $34C is not one of them.
-    private static func slot(_ offset: Int) -> Int? {
-        guard (0x340...0x35C).contains(offset), offset & 3 == 0, offset != 0x34C else { return nil }
-        return (offset - 0x340) >> 2
-    }
-
-    mutating func read(_ offset: Int) -> UInt32 {
-        if (0x300...0x33C).contains(offset) && offset & 3 == 0 { return displayOffset }
-        if let slot = Self.slot(offset) { return registers[slot] }
-        guard offset == 0x360, iicBusyReads > 0 else { return 0 }
-        iicBusyReads -= 1
-        return 1 << 31
-    }
-
-    mutating func write(_ value: UInt32, _ offset: Int) {
-        if (0x300...0x33C).contains(offset) && offset & 3 == 0 {
-            displayOffset = value
-        } else if let slot = Self.slot(offset) {
-            registers[slot] = value
-        } else if offset == 0x360 || offset == 0x364 {
-            iicBusyReads = Self.iicFrameBits     // a byte goes out on the IIC bus
-        }
-    }
-}
-
-/// The memory controller's registers, reached only by long accesses.
-struct MemoryControllerRegisters {
-    var csr0: UInt32 = 0x002
-    var csr1: UInt32 = 0
-    var csr2: UInt32 = 0
-    var slotID: UInt32
-    var dma = SIMD16<UInt32>(repeating: 0)
-    var vramControl: UInt32 = 0
-    var dramControl: UInt32 = 0
-
-    enum Register { case csr0, csr1, csr2, slotID, dma(Int), vramControl, dramControl }
-
-    @inline(__always)
-    static func register(at offset: Int) -> Register? {
-        switch offset {
-        case 0x0000: return .csr0
-        case 0x0010: return .csr1
-        case 0x0020: return .csr2
-        case 0x0030: return .slotID
-        case 0x2000: return .vramControl
-        case 0x3000: return .dramControl
-        case 0x1000...0x10F0 where offset & 0xF == 0:
-            // Registers 11 and 13 are one register, kept at the lower number.
-            let n = offset >> 4 & 0xF
-            return .dma(n == 13 ? 11 : n)
-        default: return nil
-        }
-    }
-
-    /// A long read: the register at `offset`, or 0 where there is none. CSR0 (the ROM's
-    /// polling target) is tested first.
-    @inline(__always)
-    func read(_ offset: Int) -> UInt32 {
-        if offset == 0 { return csr0 }
-        guard let register = Self.register(at: offset) else { return 0 }
-        return self[register]
-    }
-
-    subscript(register: Register) -> UInt32 {
-        get {
-            switch register {
-            case .csr0: csr0
-            case .csr1: csr1
-            case .csr2: csr2
-            case .slotID: slotID
-            case .dma(let n): dma[n]
-            case .vramControl: vramControl
-            case .dramControl: dramControl
-            }
-        }
-        set {
-            switch register {
-            case .csr0: csr0 = newValue
-            case .csr1: csr1 = newValue
-            case .csr2: csr2 = newValue
-            case .slotID: slotID = newValue
-            case .dma(let n): dma[n] = newValue
-            case .vramControl: vramControl = newValue
-            case .dramControl: dramControl = newValue
-            }
-        }
-    }
-}
-
-// MARK: - The board
-
-/// The NeXTdimension board as its i860 and its NextBus host see it.
-///
-/// Every address is taken with its top four bits set, so the i860's own addresses and the
-/// host's views of the slot land on the same map. Main and video memory live in a shared
-/// `DimensionStorage`: copies of the board see the same bytes but keep their own registers.
 public struct DimensionBoard: I860Bus {
     public static let defaultBanks = [16, 16, 0, 0]
     public static let nbicID: UInt32 = 0xC000_0001
-
     public let screen: ScreenSize
     public let rowPixels: Int
     public let vramBytes: Int
-
-    private let memory: DimensionStorage
-    /// Inline, not an array: every main-memory access reads one, with no bounds check or retain.
-    private let bankMasks: SIMD4<UInt32>
-    private var flash: FlashROM
-    private var dataPath = DataPathChip()
-    private var ramdac = Bt463()
-    /// Every change re-derives `interruptRequest`, so the i860 reads its INT pin as a plain
-    /// stored value once a cycle.
-    private var controller: MemoryControllerRegisters {
-        didSet { interruptRequest = controller.csr0 & controller.csr0 << 1 & 0x4A8 != 0 }
-    }
-    private var nbicStatus: UInt8 = 0
-    private var nbicMask: UInt8 = 0
-
     public private(set) var vramWrites = 0
     public private(set) var activity = 0
-    /// Set by any read of CSR0, cleared when a retrace change to it is reported as activity.
-    private var csr0Watched = false
     public var resetRequested = false
-
-    public var csr0: UInt32 { controller.csr0 }
-    public var vramControl: UInt32 { controller.vramControl }
+    public var csr0: UInt32 { control[0] }
+    public var vramControl: UInt32 { control[20] }
     public var needsAttention: Bool { resetRequested }
-    /// The i860's INT pin: any of the three interrupt flags in CSR0 with its mask bit set.
     public private(set) var interruptRequest = false
-    public var hostInterruptPending: Bool { nbicStatus & nbicMask & 0x80 != 0 }
-    public var displayEnabled: Bool { vramControl & 1 == 1 }
+    public var hostInterruptPending: Bool { status & mask & 0x80 != 0 }
+    public var displayEnabled: Bool { vramControl & 1 != 0 }
+
+    private let main: BoardMemory
+    private let video: BoardMemory
+    private let fitted: [Int]
+    private var flash: [UInt8]
+    private var flashCommand: UInt8 = 0
+    private var programmedCell = 0
+    private var control = [UInt32](repeating: 0, count: 22)
+    private var watched = false
+    private var status: UInt8 = 0
+    private var mask: UInt8 = 0
+    private var dither = [UInt8](repeating: 0, count: 512)
+    private var displayOffset: UInt32 = 0
+    private var pathRegisters: [UInt32] = [0, 0, 0, 0, 0xC, 0xC, 0xD, 0xD]
+    private var busyReads = 0
+    private var dac = Bt463()
 
     public init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks, screen: ScreenSize = .standard) {
-        precondition(banks.count == 4 && banks.allSatisfy { [0, 4, 16].contains($0) },
+        precondition(banks.count == 4 && banks.allSatisfy { $0 == 0 || $0 == 4 || $0 == 16 },
                      "NeXTdimension banks are four of 0, 4 or 16 MiB")
         self.screen = screen
         rowPixels = Self.rowPixels(screen)
         vramBytes = Self.videoMemoryBytes(screen)
-        memory = DimensionStorage(vramBytes: vramBytes)
-        bankMasks = SIMD4(banks.map { $0 == 0 ? 0 : 0x0300_0000 | (UInt32($0 << 20) - 1) })
-        flash = FlashROM(rom)
-        controller = MemoryControllerRegisters(slotID: UInt32(slot) | 0x10)
+        fitted = banks.map { $0 << 20 }
+        main = BoardMemory(count: 64 << 20)
+        video = BoardMemory(count: vramBytes)
+        flash = Array(rom.prefix(128 << 10))
+        flash += repeatElement(0, count: (128 << 10) - flash.count)
+        control[0] = 2
+        control[3] = UInt32(slot) | 0x10
     }
 
     public mutating func resetRegisters() {
-        let kept = controller.slotID
-        controller = MemoryControllerRegisters(slotID: kept)
-        (nbicStatus, nbicMask) = (0, 0)
-        flash.forgetCommand()
+        let slot = control[3]
+        control = [UInt32](repeating: 0, count: 22)
+        control[0] = 2
+        control[3] = slot
+        status = 0
+        mask = 0
+        flashCommand = 0
         resetRequested = false
+        updateInterrupt()
     }
 
+    private mutating func updateInterrupt() {
+        interruptRequest = csr0 & (csr0 << 1) & 0x4A8 != 0
+    }
+    private mutating func retrace(set: UInt32, clear: UInt32) {
+        let previous = csr0
+        control[0] = (previous | set) & ~clear
+        if watched && previous != csr0 {
+            activity &+= 1
+            watched = false
+        }
+        updateInterrupt()
+    }
     public mutating func displayBlank(_ blank: Bool) {
-        setCSR0(blank ? controller.csr0 | 0x180 : controller.csr0 & ~0x100)
+        retrace(set: blank ? 0x180 : 0, clear: blank ? 0 : 0x100)
     }
-
     public mutating func videoBlank(_ blank: Bool) {
-        setCSR0(blank ? controller.csr0 | 0xC00 : controller.csr0 & ~0x800)
+        retrace(set: blank ? 0xC00 : 0, clear: blank ? 0 : 0x800)
     }
 
-    /// Retrace moves CSR0 behind the i860's back. Reading the controller is not activity, so a
-    /// change here is, but only when the guest has looked at CSR0 since the last change: that
-    /// wakes a guest asleep polling it and leaves any other sleeper alone.
-    private mutating func setCSR0(_ value: UInt32) {
-        guard value != controller.csr0 else { return }
-        controller.csr0 = value
-        if csr0Watched {
-            csr0Watched = false
-            activity &+= 1
-        }
-    }
-
-    // MARK: Memory views
-
-    public var ram: [UInt8] { withMainMemory { Array($0) } }
-    public var vram: [UInt8] { withVideoMemory { Array($0) } }
-
+    public var ram: [UInt8] { Array(main.bytes) }
+    public var vram: [UInt8] { Array(video.bytes) }
     public func withVideoMemory<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
-        try body(UnsafeRawBufferPointer(start: memory.vram, count: vramBytes))
+        try body(UnsafeRawBufferPointer(video.bytes))
     }
-
     public func withMainMemory<R>(_ body: (UnsafeMutableRawBufferPointer) throws -> R) rethrows -> R {
-        try body(UnsafeMutableRawBufferPointer(start: memory.ram, count: DimensionStorage.ramBytes))
+        try body(main.bytes)
     }
-
     public static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
-        DimensionStorage.rgba(vram: vram, enabled: enabled, screen: screen)
+        let pixels = screen.width * screen.height
+        guard pixels > 0 else { return [] }
+        var result = [UInt8](repeating: 0, count: pixels * 4)
+        if enabled {
+            let stride = rowPixels(screen) * 4
+            for row in 0..<screen.height {
+                let source = row * stride
+                let target = row * screen.width * 4
+                result.replaceSubrange(target..<target + screen.width * 4, with: vram[source..<source + screen.width * 4])
+            }
+        }
+        for alpha in Swift.stride(from: 3, to: result.count, by: 4) { result[alpha] = 255 }
+        return result
     }
 
-    // MARK: Address map
-
-    private enum Target {
-        case ram(Int), vram(Int), flash(Int), dataPath(Int), ramdac(UInt32), controller(Int), nothing
+    @inline(__always) private func ramIndex(_ address: UInt32) -> Int? {
+        let bank = Int(address >> 24 & 3)
+        let size = fitted[bank]
+        return size == 0 ? nil : (bank << 24) + (Int(address) & (size - 1))
+    }
+    private func controllerIndex(_ offset: Int) -> Int? {
+        switch offset {
+        case 0, 0x10, 0x20, 0x30: return offset >> 4
+        case 0x1000...0x10F0 where offset & 15 == 0:
+            let number = (offset - 0x1000) >> 4
+            return 4 + (number == 13 ? 11 : number)
+        case 0x2000: return 20
+        case 0x3000: return 21
+        default: return nil
+        }
+    }
+    private mutating func readPath(_ offset: Int) -> UInt32 {
+        switch offset {
+        case 0x300...0x33C where offset & 3 == 0: return displayOffset
+        case 0x340, 0x344, 0x348, 0x350, 0x354, 0x358, 0x35C:
+            return pathRegisters[(offset - 0x340) >> 2]
+        case 0x360:
+            guard busyReads > 0 else { return 0 }
+            busyReads -= 1
+            return 0x80000000
+        default: return 0
+        }
+    }
+    private mutating func writePath(_ value: UInt32, _ offset: Int) {
+        switch offset {
+        case 0x300...0x33C where offset & 3 == 0: displayOffset = value
+        case 0x340, 0x344, 0x348, 0x350, 0x354, 0x358, 0x35C:
+            pathRegisters[(offset - 0x340) >> 2] = value
+        case 0x360, 0x364: busyReads = 10
+        default: break
+        }
+    }
+    private mutating func readFlash(_ cell: Int) -> UInt8 {
+        switch flashCommand {
+        case 0: return flash[cell]
+        case 0x90: return cell == 0 ? 0x89 : 0xB4
+        case 0xA0: flashCommand = 0; return flash[cell]
+        case 0xC0: flashCommand = 0; return flash[programmedCell]
+        default: return 0
+        }
+    }
+    private mutating func writeFlash(_ value: UInt8, _ cell: Int) {
+        if flashCommand == 0x40 {
+            flash[cell] = value
+            programmedCell = cell
+            flashCommand = 0
+        } else if flashCommand == 0x20 && value == 0x20 {
+            flash = [UInt8](repeating: 255, count: 128 << 10)
+        } else {
+            flashCommand = value
+        }
     }
 
-    @inline(__always)
-    private func target(_ address: UInt32) -> Target {
-        let board = address | 0xF000_0000
-        let page = board >> 24
-        switch page {
+    @inline(__always) private mutating func read(_ address: UInt32, width: Int) -> UInt32 {
+        let address = address | 0xF0000000
+        switch address >> 24 {
         case 0xF8...0xFB:
-            let mask = bankMasks[Int(page & 3)]
-            return mask == 0 ? .nothing : .ram(Int(board & mask))
-        case 0xFE:
-            return .vram(Int(board) & (vramBytes - 1))
-        case 0xFF:
-            switch board >> 16 & 0xFF {
-            case 0xF0...: return .flash(Int(board >> 2 & 0x1_FFFF))
-            case 0x00: return .dataPath(Int(board & 0xFFF))
-            case 0x20: return .ramdac(board >> 2 & 3)
-            case 0x80: return .controller(Int(board & 0x3FFF))
-            default: return .nothing
+            guard let index = ramIndex(address) else { return 0 }
+            return main.read(index, width)
+        case 0xFE: return video.read(Int(address) & (vramBytes - 1), width)
+        default: break
+        }
+        if address >= 0xFFF00000 {
+            activity &+= 1
+            return UInt32(readFlash(Int(address >> 2 & 0x1FFFF))) << ((width - 1) * 8)
+        }
+        switch address & 0xFFFF0000 {
+        case 0xFF000000:
+            activity &+= 1
+            let offset = Int(address & 0xFFF)
+            if offset + width <= 512 {
+                var result: UInt32 = 0
+                for index in offset..<offset + width { result = result << 8 | UInt32(dither[index]) }
+                return result
             }
-        default:
-            return .nothing
+            return readPath(offset)
+        case 0xFF200000:
+            activity &+= 1
+            return UInt32(dac.readByte(address >> 2 & 3)) << ((width - 1) * 8)
+        case 0xFF800000:
+            guard width == 4, let index = controllerIndex(Int(address & 0x3FFF)) else { return 0 }
+            if index == 0 { watched = true }
+            return control[index]
+        default: return 0
         }
     }
-
-    // MARK: Access, one path for every width
-
-    /// Moves a value of `T`'s width (1, 2 or 4 bytes). Byte-wide devices sit on the top
-    /// byte lane: a wider read sees the byte in its top bits, a wider write sends its top byte.
-    @inline(__always)
-    private mutating func read<T: FixedWidthInteger & UnsignedInteger>(_ address: UInt32, as _: T.Type) -> T {
-        let width = MemoryLayout<T>.size, lane = T.bitWidth - 8
-        switch target(address) {
-        case .ram(let index):
-            guard index <= DimensionStorage.ramBytes - width else { return 0 }
-            return T(bigEndian: memory.ram.loadUnaligned(fromByteOffset: index, as: T.self))
-        case .vram(let index):
-            guard index + width <= vramBytes else { return 0 }
-            return T(bigEndian: memory.vram.loadUnaligned(fromByteOffset: index, as: T.self))
-        case .flash(let cell):
-            activity &+= 1
-            return T(flash.read(cell)) << lane
-        case .dataPath(let offset):
-            activity &+= 1
-            if offset + width <= DataPathChip.ditherBytes {
-                return dataPath.dither.withUnsafeBytes {
-                    T(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: T.self))
-                }
-            }
-            return T(truncatingIfNeeded: dataPath.read(offset))
-        case .ramdac(let register):
-            activity &+= 1
-            return T(ramdac.readByte(register)) << lane
-        case .controller(let offset):
-            guard width == 4 else { return 0 }
-            if offset == 0 { csr0Watched = true }
-            return T(truncatingIfNeeded: controller.read(offset))   // no side effects: not activity
-        case .nothing:
-            return 0
-        }
-    }
-
-    @inline(__always)
-    private mutating func write<T: FixedWidthInteger & UnsignedInteger>(_ value: T, _ address: UInt32) {
-        let width = MemoryLayout<T>.size, top = UInt8(truncatingIfNeeded: value >> (T.bitWidth - 8))
+    @inline(__always) private mutating func write(_ value: UInt32, at address: UInt32, width: Int) {
         activity &+= 1
-        switch target(address) {
-        case .ram(let index):
-            guard index <= DimensionStorage.ramBytes - width else { return }
-            memory.ram.storeBytes(of: value.bigEndian, toByteOffset: index, as: T.self)
-        case .vram(let index):
-            guard index + width <= vramBytes else { return }
-            memory.vram.storeBytes(of: value.bigEndian, toByteOffset: index, as: T.self)
-            vramWrites &+= 1
-        case .flash(let cell):
-            flash.write(top, cell)
-        case .dataPath(let offset):
-            if offset + width <= DataPathChip.ditherBytes {
-                dataPath.dither.withUnsafeMutableBytes {
-                    $0.storeBytes(of: value.bigEndian, toByteOffset: offset, as: T.self)
-                }
-            } else {
-                dataPath.write(UInt32(value), offset)
+        let address = address | 0xF0000000
+        switch address >> 24 {
+        case 0xF8...0xFB:
+            if let index = ramIndex(address) { _ = main.write(value, index, width) }
+            return
+        case 0xFE:
+            if video.write(value, Int(address) & (vramBytes - 1), width) { vramWrites &+= 1 }
+            return
+        default: break
+        }
+        if address >= 0xFFF00000 {
+            writeFlash(UInt8(truncatingIfNeeded: value >> ((width - 1) * 8)), Int(address >> 2 & 0x1FFFF))
+            return
+        }
+        switch address & 0xFFFF0000 {
+        case 0xFF000000:
+            let offset = Int(address & 0xFFF)
+            if offset + width <= 512 {
+                for byte in 0..<width { dither[offset + byte] = UInt8(truncatingIfNeeded: value >> ((width - 1 - byte) * 8)) }
+            } else { writePath(value, offset) }
+        case 0xFF200000:
+            dac.writeByte(UInt8(truncatingIfNeeded: value >> ((width - 1) * 8)), register: address >> 2 & 3)
+        case 0xFF800000:
+            guard width == 4, let index = controllerIndex(Int(address & 0x3FFF)) else { return }
+            control[index] = value
+            if index == 0 && value & 1 != 0 {
+                resetRequested = true
+                control[0] &= ~1
             }
-        case .ramdac(let register):
-            ramdac.writeByte(top, register: register)
-        case .controller(let offset):
-            guard width == 4, let register = MemoryControllerRegisters.register(at: offset) else { return }
-            controlWrite(UInt32(value), register)
-        case .nothing:
-            break
+            if index == 1 { status = value & 1 != 0 ? status | 0x80 : status & 0x7F }
+            updateInterrupt()
+        default: break
         }
     }
-
-    private mutating func controlWrite(_ value: UInt32, _ register: MemoryControllerRegisters.Register) {
-        switch register {
-        case .csr0 where value & 1 != 0:
-            resetRequested = true
-            controller.csr0 = value & ~1
-        case .csr1:
-            controller.csr1 = value
-            nbicStatus = nbicStatus & 0x7F | UInt8(value & 1) << 7   // board interrupts host
-        default:
-            controller[register] = value
-        }
-    }
-
-    // MARK: I860Bus
-
-    public mutating func readByte(at address: UInt32) -> UInt8 { read(address, as: UInt8.self) }
-    public mutating func readWord(at address: UInt32) -> UInt16 { read(address, as: UInt16.self) }
-    /// CSR0 is what the board ROM polls (about one instruction in three while it waits), so
-    /// that read is small enough to inline into the i860's load; everything else calls out.
-    @inline(__always)
-    public mutating func readLong(at address: UInt32) -> UInt32 {
-        guard address | 0xF000_0000 != 0xFF80_0000 else {
-            csr0Watched = true
-            return controller.csr0
-        }
-        return readLongElsewhere(address)
-    }
-
-    @inline(never)
-    private mutating func readLongElsewhere(_ address: UInt32) -> UInt32 { read(address, as: UInt32.self) }
-    public mutating func writeByte(_ value: UInt8, at address: UInt32) { write(value, address) }
-    public mutating func writeWord(_ value: UInt16, at address: UInt32) { write(value, address) }
-    public mutating func writeLong(_ value: UInt32, at address: UInt32) { write(value, address) }
-
-    /// The i860 fetches boot code a byte an address, straight from the flash cells.
+    public mutating func readByte(at address: UInt32) -> UInt8 { UInt8(truncatingIfNeeded: read(address, width: 1)) }
+    public mutating func readWord(at address: UInt32) -> UInt16 { UInt16(truncatingIfNeeded: read(address, width: 2)) }
+    @inline(__always) public mutating func readLong(at address: UInt32) -> UInt32 { read(address, width: 4) }
+    public mutating func writeByte(_ value: UInt8, at address: UInt32) { write(UInt32(value), at: address, width: 1) }
+    public mutating func writeWord(_ value: UInt16, at address: UInt32) { write(UInt32(value), at: address, width: 2) }
+    public mutating func writeLong(_ value: UInt32, at address: UInt32) { write(value, at: address, width: 4) }
     public mutating func readBootByte(at address: UInt32) -> UInt8 {
-        guard case .flash = target(address) else { return 0 }
-        return flash.cells[Int(address & 0x1_FFFF)]
+        address | 0xF0000000 >= 0xFFF00000 ? flash[Int(address & 0x1FFFF)] : 0
     }
-
-    // MARK: NBIC, the slot's bus interface
-
     public func nbicRead(_ register: UInt32) -> UInt8? {
-        switch register & 0x1F {
-        case 0..<8: nil                                                     // bus error
-        case 0x08: nbicStatus
-        case 0x0C: nbicMask
-        case let r where r >= 0x10 && r & 3 == 0: UInt8(truncatingIfNeeded: Self.nbicID >> (24 - (r - 0x10) * 2))
-        default: 0
+        let offset = register & 0x1F
+        switch offset {
+        case 0...7: return nil
+        case 8: return status
+        case 12: return mask
+        case 16, 20, 24, 28: return UInt8(truncatingIfNeeded: Self.nbicID >> ((28 - offset) * 2))
+        default: return 0
         }
     }
-
     public mutating func nbicWrite(_ value: UInt8, _ register: UInt32) -> Bool {
         activity &+= 1
         switch register & 0x1F {
-        case 0x0C: nbicMask = value; return true
-        case 0x0D...0x0F: return true
+        case 12: mask = value; return true
+        case 13...15: return true
         default: return false
         }
     }
