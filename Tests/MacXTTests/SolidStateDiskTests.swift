@@ -11,8 +11,11 @@ import Testing
     let store = MachineStore(defaults: defaults)
     let session = EmulatorSession(store: store, arguments: ["MacXT"])
     #expect(session.ssdURL == nil && !session.ssdReadOnly)
-    let hd = URL(fileURLWithPath: "/tmp/bootstrap.img")
-    let ssd = URL(fileURLWithPath: "/tmp/root-ssd.img")
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let hd = folder.appendingPathComponent("hd.img")
+    let ssd = folder.appendingPathComponent("ssd.img")
     session.hardDiskURL = hd
     session.ssdURL = ssd
     session.ssdReadOnly = true
@@ -25,10 +28,20 @@ import Testing
     reopened.select(try #require(reopened.machines.first))
     #expect(reopened.hardDiskURL == hd && reopened.ssdURL == ssd)
     let remembered = store.last
-    let bootstrap = URL(fileURLWithPath: "/tmp/ssd-bootstrap.img")
+    let bootstrap = folder.appendingPathComponent("bootstrap.img")
     session.ssdReadOnly = false
+    let beforeInvalidPair = store.last
     session.ssdBootstrapURL = bootstrap
     session.startupSSD = true
+    #expect(session.ssdPairProblem != nil)
+    #expect(store.last == beforeInvalidPair)
+    let rejected = EmulatorSession(store: store, arguments: ["MacXT"])
+    #expect(!rejected.startupSSD && rejected.ssdBootstrapURL == nil)
+    for image in [ssd, bootstrap] {
+        try Data([1, 2, 3, 4]).write(to: image)
+    }
+    #require(session.ssdPairProblem == nil)
+    session.save(named: "SSD")
     let selected = EmulatorSession(store: store, arguments: ["MacXT"])
     #expect(selected.startupSSD && selected.startupDiskURL == bootstrap)
     selected.startupSSD = false
