@@ -136,6 +136,55 @@ benchmark runs, source analysis and the Release MacXT product build passed.
 Local logs: `/tmp/macxt-c26-*.log`. No real guest or guest disk was modified.
 
 
+### Fragmented LPD upload ownership
+
+The LPD body phase now holds a queue-confined upload reference, rather than a
+value copied out of the phase and written back for every received fragment.
+Its mutable `Data` stays on the upload while bytes arrive. This removes the
+phase's competing value during append without exposing shared mutable state
+outside the service queue. File validation, size limits, reply timing, aborts
+and submission behavior are unchanged; JetDirect is not modified.
+
+Implementation: `PostScriptPrinting/Sources/PostScriptPrinting/PostScriptPrinting.swift:61–73,144–148`.
+Regression and benchmark: `PostScriptPrinting/Tests/PostScriptPrintingTests/PostScriptPrintingTests.swift:179–235`.
+Coverage includes binary document bytes, both file orders, one-byte/1460-byte/
+64-KiB fragments (including nonzero Data indices), retained input fragments,
+abort followed by a replacement document, exact submission bytes and ACKs.
+Existing malformed/truncated/disconnected jobs and token-limit tests also pass.
+
+From this package directory:
+
+```
+MACXT_LPD_BENCHMARK=1 swift test -c release --filter fragmentedUploadBenchmark
+```
+
+Each size/chunk pair uses eight fresh mock-backed services: one warmup and seven
+measured transfers. Setup and fragmentation are outside the timer. The timer
+includes synchronous `received` calls, parsing, accumulation, replies and mock
+submission; byte equality and reply assertions, close and cleanup are excluded.
+The mock does not invoke the final submission callback. No `lp` process or actual
+printer is used. Runs were separate from other suites, not all host activity.
+
+| Document bytes | Chunk bytes | Original median ms | Reference upload ms | Confirmation ms |
+| --- | --- | --- | --- | --- |
+| 65,536 | 1,460 | 0.054000 | 0.015417 | 0.013208 |
+| 65,536 | 65,536 | 0.006750 | 0.006500 | 0.005625 |
+| 1,000,000 | 1,460 | 35.343125 | 0.106667 | 0.120792 |
+| 1,000,000 | 65,536 | 0.758083 | 0.022042 | 0.019833 |
+| 4,000,000 | 1,460 | 189.407375 | 0.489917 | 0.544958 |
+| 4,000,000 | 65,536 | 4.721083 | 0.308000 | 0.325708 |
+
+Large fragmented transfers improved substantially in this synthetic receive
+workload. The shortest cases take only microseconds; no meaningful improvement
+is claimed for the 64-KiB document/64-KiB chunk case. These are not measurements
+of real-guest printing, network throughput, CUPS, CPU, power or process memory.
+
+Validation: Services Debug/Release suites (8 network, 13 printing and 16 browser
+reported tests, opt-in benchmarks disabled), separately enabled benchmark,
+397 reported root Release tests, Release MacXT build and both changed Swift
+files' source analysis passed. Logs: `/tmp/macxt-c27-*.log`.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
