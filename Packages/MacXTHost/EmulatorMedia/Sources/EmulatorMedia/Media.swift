@@ -283,13 +283,25 @@ enum RawSector {
     }
 
     static func userData(in raw: Data, skip: Int, count: Int) -> Data? {
-        var cooked = Data(capacity: raw.count / size * payload)
-        for start in stride(from: raw.startIndex, to: raw.endIndex, by: size) {
-            let sector = raw[start ..< start + size]
-            guard sector.prefix(sync.count).elementsEqual(sync), sector[start + 15] == 1 else { return nil }
-            cooked.append(sector[(start + header) ..< (start + header + payload)])
+        var result = Data(count: count)
+        let valid = raw.withUnsafeBytes { source in
+            result.withUnsafeMutableBytes { destination in
+                for start in stride(from: 0, to: source.count, by: size) {
+                    guard sync.enumerated().allSatisfy({ source[start + $0.offset] == $0.element }),
+                          source[start + 15] == 1 else { return false }
+                    let position = start / size * payload
+                    let lower = max(skip, position)
+                    let upper = min(skip + count, position + payload)
+                    if lower < upper {
+                        destination.baseAddress!.advanced(by: lower - skip).copyMemory(
+                            from: source.baseAddress!.advanced(by: start + header + lower - position),
+                            byteCount: upper - lower)
+                    }
+                }
+                return true
+            }
         }
-        return cooked.subdata(in: skip ..< skip + count)
+        return valid ? result : nil
     }
 }
 
