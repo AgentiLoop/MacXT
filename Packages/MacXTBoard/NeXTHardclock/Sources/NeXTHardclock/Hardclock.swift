@@ -1,164 +1,91 @@
-// NeXT board "hardclock": a 16-bit periodic timer that ticks once per microsecond.
+// NeXT board hardclock: a 16-bit timer that counts down once per microsecond and
+// raises interrupt bit 29 each time it runs out, then reloads from its latch.
 //
-// The model is lazy. Nothing counts in the background; the consumer hands in its own
-// microsecond clock (`now`) and, from the published `deadline`, decides when to call
-// `advance(now:interrupts:)`. Between expiries the only thing remembered is when the
-// current run began and how long it was meant to last.
-
-// MARK: - Bus ports
-
-/// The byte ports the timer answers on, keyed by the low three address bits.
-private enum Port: Int, CaseIterable {
-    case reloadHigh = 0
-    case reloadLow = 1
-    case control = 4
-
-    /// Every 8-byte stride of the timer's window carries the same three ports.
-    static let window: ClosedRange<UInt32> = 0x0201_6000 ... 0x0201_7FFF
-    static let stride: UInt32 = 8
-
-    static func decode(_ address: UInt32) -> Port? {
-        guard window ~= address else { return nil }
-        return Port(rawValue: Int(address % stride))
-    }
-
-    /// Anything that is not one of the two reload halves behaves as the control port.
-    static func classify(_ index: Int) -> Port {
-        switch index {
-        case Port.reloadHigh.rawValue: .reloadHigh
-        case Port.reloadLow.rawValue: .reloadLow
-        default: .control
-        }
-    }
-}
-
-// MARK: - Control byte
-
-private struct ControlByte: OptionSet {
-    let rawValue: UInt8
-
-    /// The timer counts while this is set.
-    static let running = ControlByte(rawValue: 1 << 7)
-    /// Strobe: copy the reload value into the count. Never retained.
-    static let strobe = ControlByte(rawValue: 1 << 6)
-
-    var retained: ControlByte { subtracting(.strobe) }
-}
-
-// MARK: - One countdown run
-
-/// A run that began at `start` holding `ticks` microseconds of count.
-private struct Run {
-    var start: UInt64
-    var ticks: UInt16
-
-    /// Microseconds still owed at `now`, assuming the timer is ticking.
-    func owed(at now: UInt64) -> UInt16 {
-        let spent = now > start ? now - start : 0
-        return spent >= UInt64(ticks) ? 0 : ticks - UInt16(spent)
-    }
-
-    /// When the run hits zero, or nil if a zero-length run would never fire.
-    var expiry: UInt64? { ticks == 0 ? nil : start + UInt64(ticks) }
-}
-
-// MARK: - Byte helpers
-
-private extension UInt16 {
-    var hi: UInt8 { UInt8(truncatingIfNeeded: self >> 8) }
-    var lo: UInt8 { UInt8(truncatingIfNeeded: self) }
-
-    func replacing(hi byte: UInt8) -> UInt16 { (self & 0x00FF) | UInt16(byte) << 8 }
-    func replacing(lo byte: UInt8) -> UInt16 { (self & 0xFF00) | UInt16(byte) }
-}
-
-// MARK: - Timer
+// The timer keeps no clock of its own. Callers pass their microsecond time as `now`,
+// read `deadline` to know when the count next runs out, and call `advance` then.
+// The count is not decremented as time passes; it is worked out from when the
+// current period began.
 
 public struct Hardclock {
-    /// Interrupt-status bit 29, owned by this timer.
-    public static let interrupt: UInt32 = 1 << 29
+    public static let interrupt: UInt32 = 0x2000_0000
 
-    /// Absolute microsecond at which the running count reaches zero; nil when idle.
+    /// When the running count reaches zero, or nil when nothing is scheduled.
     public private(set) var deadline: UInt64?
 
-    private var control: ControlByte = []
-    private var reload: UInt16 = 0
-    private var run = Run(start: 0, ticks: .max)
+    private static let enableBit: UInt8 = 0x80
+    private static let loadBit: UInt8 = 0x40
+
+    private var csr: UInt8 = 0
+    private var latch: UInt16 = 0
+    private var counter: UInt16 = 0xFFFF
+    private var periodStart: UInt64 = 0
 
     public init() {}
 
+    /// Registers 0 (latch high), 1 (latch low) and 4 (CSR), repeated every 8 bytes
+    /// from $02016000 up to, not including, $02018000.
     public static func register(_ address: UInt32) -> Int? {
-        Port.decode(address)?.rawValue
+        guard address >= 0x0201_6000, address < 0x0201_8000 else { return nil }
+        let r = Int(address & 7)
+        return r == 0 || r == 1 || r == 4 ? r : nil
     }
 
-    /// Stops the timer and refills the count; the reload value and run start survive.
     public mutating func reset() {
-        control = []
-        run.ticks = .max
+        csr = 0
+        counter = 0xFFFF
         deadline = nil
     }
 
     public mutating func readByte(_ register: Int, now: UInt64, interrupts: inout UInt32) -> UInt8 {
-        switch Port.classify(register) {
-        case .reloadHigh:
-            return count(at: now).hi
-        case .reloadLow:
-            return count(at: now).lo
-        case .control:
-            interrupts &= ~Self.interrupt
-            return control.rawValue
-        }
+        if register == 0 { return UInt8(remaining(now) >> 8) }
+        if register == 1 { return UInt8(remaining(now) & 0xFF) }
+        interrupts &= ~Hardclock.interrupt
+        return csr
     }
 
     public mutating func writeByte(_ value: UInt8, register: Int, now: UInt64, interrupts: inout UInt32) {
-        switch Port.classify(register) {
-        case .reloadHigh:
-            reload = reload.replacing(hi: value)
-        case .reloadLow:
-            reload = reload.replacing(lo: value)
-        case .control:
-            command(ControlByte(rawValue: value), now: now)
-            interrupts &= ~Self.interrupt
+        if register == 0 {
+            latch = latch & 0x00FF | UInt16(value) << 8
+            return
         }
+        if register == 1 {
+            latch = latch & 0xFF00 | UInt16(value)
+            return
+        }
+
+        let enableChanged = (csr ^ value) & Hardclock.enableBit != 0
+        let left = remaining(now)
+        let enable = value & Hardclock.enableBit != 0
+        let load = value & Hardclock.loadBit != 0
+        csr = value
+
+        if load { counter = latch }
+        if enable && (load || enableChanged) {
+            if counter != 0 {
+                periodStart = now
+                deadline = now + UInt64(counter)
+            }
+        } else if !enable && enableChanged {
+            counter = left
+            deadline = nil
+        }
+
+        csr &= ~Hardclock.loadBit
+        interrupts &= ~Hardclock.interrupt
     }
 
     public mutating func advance(now: UInt64, interrupts: inout UInt32) {
-        guard let due = deadline, due <= now else { return }
-        interrupts |= Self.interrupt
-        // The next run starts exactly at the old expiry so periods never drift.
-        run = Run(start: due, ticks: reload)
-        deadline = run.expiry
+        guard let expiry = deadline, now >= expiry else { return }
+        interrupts |= Hardclock.interrupt
+        counter = latch
+        periodStart = expiry
+        deadline = counter == 0 ? nil : expiry + UInt64(counter)
     }
 
-    // MARK: Internals
-
-    /// Count visible on the bus. Reading never consumes time from the run.
-    private func count(at now: UInt64) -> UInt16 {
-        control.contains(.running) ? run.owed(at: now) : run.ticks
-    }
-
-    private mutating func command(_ incoming: ControlByte, now: UInt64) {
-        let wasRunning = control.contains(.running)
-        let frozen = count(at: now)          // sampled under the outgoing settings
-        let toggled = wasRunning != incoming.contains(.running)
-
-        if incoming.contains(.strobe) { run.ticks = reload }
-
-        switch (incoming.contains(.running), incoming.contains(.strobe) || toggled) {
-        case (true, true):
-            // (Re)start. A zero count leaves any existing deadline alone.
-            if let expiry = Run(start: now, ticks: run.ticks).expiry {
-                run.start = now
-                deadline = expiry
-            }
-        case (false, _) where toggled:
-            // Stopping: hold whatever was left, even over a freshly strobed reload.
-            run.ticks = frozen
-            deadline = nil
-        default:
-            break
-        }
-
-        control = incoming.retained
+    /// The count the registers show at `now`. Reading does not change it.
+    private func remaining(_ now: UInt64) -> UInt16 {
+        guard csr & Hardclock.enableBit != 0, counter != 0 else { return counter }
+        let elapsed = now >= periodStart ? now - periodStart : 0
+        return elapsed > UInt64(counter) ? 0 : counter - UInt16(elapsed)
     }
 }
