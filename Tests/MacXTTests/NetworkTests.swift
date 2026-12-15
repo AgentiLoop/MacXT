@@ -471,21 +471,67 @@ private final class BulkService: GuestService {
     #expect(guest.received == Array(payload) + Array(payload) + Array(payload))
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_TCP_BENCHMARK"] == "1"))
-func networkTCPBufferBenchmark() throws {
-    let payload = Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0) })
-    let network = UserNetwork()
+@Test func networkTCPFastRetransmitsAfterPartialAcknowledgement() throws {
+    let payload = Data((0..<150_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) })
+    let network = UserNetwork(nameServer: "127.0.0.1")
     defer { network.stop() }
-    network.addService(port: 7002) { BulkService(payload) }
-    var guest = GuestTCP(network: network, port: 1042, remote: UserNetwork.gateway, remotePort: 7002)
+    network.addService(port: 7003) { BulkService(payload) }
+    var guest = GuestTCP(network: network, port: 1043, remote: UserNetwork.gateway, remotePort: 7003)
+    guest.window = 65_535
     guest.send(0x02, options: [2, 4, 0x05, 0xB4])
     try guest.take(within: 5) { $0.expected != 0 }
-    let start = ProcessInfo.processInfo.systemUptime
+    let first = guest.expected
     guest.send(0x10)
-    try guest.take(within: 20) { $0.received.count == payload.count }
-    let elapsed = ProcessInfo.processInfo.systemUptime - start
+    try guest.take(within: 5, acknowledging: false) { $0.received.count >= 65_535 }
+    try #require(guest.received == Array(payload.prefix(65_535)))
+    guest.send(0x10)
+    try guest.take(within: 5, acknowledging: false) { $0.received.count >= 131_070 }
+    try #require(guest.received == Array(payload.prefix(131_070)))
+    // Leave an unacknowledged suffix after consuming more than half of the buffer.
+    guest.received.removeLast(31_070)
+    guest.expected = first &+ 100_000
+    guest.window = 0
+    guest.send(0x10)
+    network.settle()
+    guest.window = 4096
+    guest.send(0x10)
+    for _ in 0..<3 { guest.send(0x10) }
+    let replay = try #require(try nextPacket(network, 6, port: 7003, within: 0.4))
+    #expect(long(replay.body, 4) == guest.expected)
+    let header = Int(replay.body[12] >> 4) * 4
+    let bytes = Array(replay.body[header...])
+    try #require(bytes == Array(payload[100_000..<100_000 + bytes.count]))
+    guest.received += bytes
+    guest.expected &+= UInt32(bytes.count)
+    guest.send(0x10)
+    try guest.take(within: 10) { $0.received.count == payload.count }
     #expect(guest.received == Array(payload))
-    print(String(format: "TCP BUFFER 1000000 bytes: %.6f s", elapsed))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_TCP_BENCHMARK"] == "1"))
+func networkTCPBufferBenchmark() throws {
+    for size in [65_536, 1_000_000, 4_000_000] {
+        let payload = Data((0..<size).map { UInt8(truncatingIfNeeded: $0) })
+        var samples: [Double] = []
+        for sample in 0..<8 {
+            let network = UserNetwork(nameServer: "127.0.0.1")
+            defer { network.stop() }
+            network.addService(port: 7002) { BulkService(payload) }
+            var guest = GuestTCP(network: network, port: 1042, remote: UserNetwork.gateway, remotePort: 7002)
+            guest.window = 65_535
+            guest.send(0x02, options: [2, 4, 0x05, 0xB4])
+            try guest.take(within: 5) { $0.expected != 0 }
+            try #require(guest.expected != 0 && !guest.reset)
+            let start = ProcessInfo.processInfo.systemUptime
+            guest.send(0x10)
+            try guest.take(within: 20) { $0.received.count == payload.count }
+            network.settle()
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            try #require(guest.received == Array(payload) && !guest.reset)
+            if sample > 0 { samples.append(elapsed) }
+        }
+        print("TCP BUFFER bytes=\(size) median_ms=\(samples.sorted()[3]) samples_ms=\(samples)")
+    }
 }
 
 
