@@ -4,17 +4,19 @@
 private enum Cell: Equatable {
     case none
     case identity(UInt8)      // fixed read value, writes dropped
-    case narrow               // one byte per access
-    case wide                 // three bytes (R, G, B lanes) per access
-    case window               // three bytes through the shared latch
+    case narrow(Int)          // one byte per access, compact storage slot
+    case wide(Int)            // three bytes (R, G, B lanes) per access
+    case window(Int)          // three bytes through the shared latch
 
     init(_ address: Int) {
         switch address {
         case 0x200: self = .identity(0x2A)
         case 0x220: self = .identity(0x0A)
-        case 0x300...0x30F: self = .window
-        case 0x100...0x101, 0x20E...0x20F: self = .wide
-        case 0x201...0x203, 0x205...0x20D: self = .narrow
+        case 0x300...0x30F: self = .window(address - 0x300 + 16)
+        case 0x100...0x101: self = .wide(address - 0x100)
+        case 0x20E...0x20F: self = .wide(address - 0x20E + 14)
+        case 0x201...0x203: self = .narrow(address - 0x201 + 2)
+        case 0x205...0x20D: self = .narrow(address - 0x205 + 5)
         default: self = .none
         }
     }
@@ -55,7 +57,7 @@ public struct Bt463 {
 
     private var cursor = Cursor()
     private var latch: UInt32 = 0
-    private var words = [UInt32](repeating: 0, count: 0x310)
+    private var words = [UInt32](repeating: 0, count: 32)
     private var colours = [UInt8](repeating: 0, count: 0x210 * 3)
 
     public init() {}
@@ -98,17 +100,16 @@ public struct Bt463 {
         let cell = Cell(cursor.address)
         guard cell != .none else { return 0 }
         defer { cursor.step(cycles: cell.cycles) }
-        let index = cursor.address
         switch cell {
         case .none:
             return 0
         case .identity(let fixed):
             return fixed
-        case .narrow, .wide:
-            let shift = cell == .narrow ? 0 : cursor.lane
+        case .narrow(let index), .wide(let index):
+            let shift = cell.cycles == 1 ? 0 : cursor.lane
             if let value { words[index] = words[index].replacing(byte: value, at: shift) }
             return words[index].byte(at: shift)
-        case .window:
+        case .window(let index):
             if let value {
                 if cursor.phase == 0 { latch = 0 }
                 latch = latch.replacing(byte: value, at: cursor.lane)
