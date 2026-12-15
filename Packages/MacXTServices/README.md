@@ -185,6 +185,55 @@ reported tests, opt-in benchmarks disabled), separately enabled benchmark,
 files' source analysis passed. Logs: `/tmp/macxt-c27-*.log`.
 
 
+### Browser command batch framing
+
+Browser ingress now walks complete messages with a cursor and removes the consumed
+prefix once per received fragment, instead of shifting the remaining bytes after
+every command. Length decoding is relative to the cursor. Incomplete suffixes stay
+buffered; invalid input discards the remaining batch as before. Each delivered
+message still owns an independent array for asynchronous main-queue handling.
+
+Implementation: `GuestBrowserHost/Sources/GuestBrowserHost/WebBrowserHost.swift:48–96`.
+Coverage: `GuestBrowserHost/Tests/GuestBrowserHostTests/BrowserFramingTests.swift:5–55`.
+Tests cover all command types, every two-fragment split of a mixed stream, empty
+fragments, file cancellation and empty files, a 100,000-byte binary file, nonzero
+Data indices, retained messages, invalid suffix recovery and drain/refill.
+
+From this package directory:
+
+```
+MACXT_FRAMING_BENCHMARK=1 swift test -c release --filter browserFramingBenchmark
+```
+
+The benchmark at `BrowserFramingTests.swift:57–85` delivers 65,536 commands per
+sample through the same synchronous consumer used by `received`. Every sample
+uses a fresh service. Seven measured samples follow one warmup. Input construction,
+fragmentation, service construction, output capacity reservation and exact message
+checks are excluded; appending input, framing, message allocation and collecting
+messages are included. Main-queue dispatch, WebKit and actual networking are not
+measured. Runs were separate from suites, not from all host activity. Baseline is
+the extracted consumer before the cursor change.
+
+| Command bytes | Fragment bytes | Original median ms | Cursor ms | Confirmation ms |
+| --- | --- | --- | --- | --- |
+| 1 | 1,460 | 2.912 | 2.060 | 2.185 |
+| 1 | 65,536 | 22.410 | 2.097 | 2.237 |
+| 1 | entire stream (65,536), repeated case | 21.622 | 2.090 | 2.318 |
+| 7 | 1,460 | 3.935 | 2.962 | 3.213 |
+| 7 | 65,536 | 21.527 | 3.022 | 3.117 |
+| 7 | entire stream (458,752) | 210.428 | 2.966 | 3.197 |
+
+The largest coalesced case deliberately stresses repeated prefix movement; it is
+not representative of ordinary interactive traffic. No real-guest latency, browser
+rendering, CPU, power or process-memory improvement is claimed. Existing file-size
+acceptance and asynchronous per-message scheduling are unchanged by this work.
+
+Validation: Services Debug/Release suites, separately enabled benchmark, all 397
+reported root Release tests, Release MacXT product build and analysis of both changed
+Swift files passed. Logs: `/tmp/macxt-c28-*.log`. No guest disk or running emulator
+was modified.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
