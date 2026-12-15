@@ -3,7 +3,7 @@
 
 import NeXTOpticalController
 
-/// Device time, counted in board clocks (25 or 33 per microsecond). The CPU core is untimed:
+/// Device time, counted in board clocks (25 or 50 per microsecond). The CPU core is untimed:
 /// every instruction is worth `deviceClocksPerInstruction` clocks, and the devices are
 /// brought up to date one instruction (`tick`) or one quiet stretch (`advance`) at a time.
 struct BusTiming {
