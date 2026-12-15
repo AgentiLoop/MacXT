@@ -225,39 +225,57 @@ public struct SCSITarget {
         }
         guard hasMedia else { throw CheckCondition.notReady() }
         let withDescriptor = cdb[1] & 0x08 == 0
-
-        var out: [UInt8] = [0, 0, writable ? 0 : 0x80, withDescriptor ? 8 : 0]
-        if withDescriptor {
-            out += [0] + bigEndian(min(blockCount, 0xFF_FFFF), 3) + [0] + bigEndian(blockSize, 3)
-        }
         let code = cdb[2] & 0x3F
-        for page in code == 0x3F ? [1, 3, 4, 0] : [Int(code)] {
-            guard let bytes = modePage(page) else { throw CheckCondition.field() }
-            out += bytes
+        let pageBytes: Int
+        switch code {
+        case 0, 1: pageBytes = 4
+        case 3: pageBytes = 24
+        case 4: pageBytes = 20
+        case 0x3F: pageBytes = 52
+        default: throw CheckCondition.field()
         }
-        out[0] = UInt8(truncatingIfNeeded: out.count - 1)
+        let headerBytes = withDescriptor ? 12 : 4
+        var out = [UInt8](repeating: 0, count: headerBytes + pageBytes)
+        out[0] = UInt8(out.count - 1)
+        out[2] = writable ? 0 : 0x80
+        out[3] = withDescriptor ? 8 : 0
+        func put(_ value: Int, at: Int, width: Int) {
+            for byte in 0..<width {
+                out[at + byte] = UInt8(truncatingIfNeeded: value >> ((width - byte - 1) * 8))
+            }
+        }
+        if withDescriptor {
+            put(min(blockCount, 0xFF_FFFF), at: 5, width: 3)
+            put(blockSize, at: 9, width: 3)
+        }
+        var at = headerBytes
+        func page(_ number: UInt8) {
+            out[at] = number
+            switch number {
+            case 0, 1:
+                out[at + 1] = 2
+                if number == 0 { out[at + 2] = 0x80 } else { out[at + 3] = 0x1B }
+                at += 4
+            case 3:
+                out[at + 1] = 0x16
+                put(32, at: at + 10, width: 2)
+                put(blockSize, at: at + 12, width: 2)
+                out[at + 15] = 1
+                out[at + 20] = medium == .disk ? 0x80 : 0xA0
+                at += 24
+            default:
+                out[at + 1] = 0x12
+                put((blockCount + 127) / 128, at: at + 2, width: 3)
+                out[at + 5] = 4
+                at += 20
+            }
+        }
+        if code == 0x3F {
+            page(1); page(3); page(4); page(0)
+        } else {
+            page(code)
+        }
         return Array(out.prefix(Int(cdb[4])))
-    }
-
-    private func modePage(_ page: Int) -> [UInt8]? {
-        let heads = 4, sectors = 32
-        switch page {
-        case 0:
-            return [0x00, 0x02, 0x80, 0x00]
-        case 1:
-            return [0x01, 0x02, 0x00, 0x1B]
-        case 3:
-            return [0x03, 0x16] + [UInt8](repeating: 0, count: 8)
-                + bigEndian(sectors, 2) + bigEndian(blockSize, 2) + [0, 1]
-                + [UInt8](repeating: 0, count: 4) + [medium == .disk ? 0x80 : 0xA0, 0, 0, 0]
-        case 4:
-            let perCylinder = heads * sectors
-            let whole = blockCount / perCylinder
-            let cylinders = whole == 0 || blockCount % perCylinder != 0 ? whole + 1 : whole
-            return [0x04, 0x12] + bigEndian(cylinders, 3) + [UInt8(heads)] + [UInt8](repeating: 0, count: 14)
-        default:
-            return nil
-        }
     }
 
     private mutating func transfer(_ cdb: [UInt8], opcode: UInt8) throws -> Reply {
