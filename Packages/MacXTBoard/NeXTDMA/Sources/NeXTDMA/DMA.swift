@@ -1,17 +1,19 @@
 import Intel82077
 import MB8795Ethernet
 import NeXTKMS
+import NeXTOpticalController
 
 /// The NeXT board's integrated DMA controller (Fujitsu MB610313): twelve channels of CSR and
 /// pointer registers, and the data paths of the channels that move bytes.
-public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA {
+public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     public enum Unsupported: Error, CustomStringConvertible {
-        case memoryToMemory, unalignedEthernetReceive, unalignedSCSI
+        case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
 
         public var description: String {
             let what = switch self {
             case .memoryToMemory: "DMA memory-to-memory transfer"
             case .unalignedEthernetReceive: "unaligned Ethernet receive DMA buffer"
+            case .unalignedOptical: "unaligned optical DMA buffer"
             case .unalignedSCSI: "unaligned SCSI DMA buffer"
             }
             return "Unimplemented " + what
@@ -36,7 +38,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA {
         let hasInitial: Bool
         let interrupt: UInt32
 
-        static let scsi = 0, soundOut = 1, scc = 5, dsp = 6
+        static let scsi = 0, soundOut = 1, optical = 2, scc = 5, dsp = 6
         static let ethernetTransmit = 7, ethernetReceive = 8, video = 9, r2m = 10, m2r = 11
 
         static let table: [Port] = [
@@ -105,6 +107,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA {
     public var scsiBurstsPerService = 1
     private var soundOutSent = false
     private var sccToMemory = false
+    private var optical = OpticalFIFO()
 
     public init() {}
 
@@ -204,6 +207,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA {
 
         var ch = channels[c]
         if has(Command.reset) { ch.state.subtract([.complete, .singleUpdate, .enable]) }
+        if initBuffer, c == Port.optical { optical.clear() }
         if has(Command.setSingleUpdate) { ch.state.insert(.singleUpdate) }
         let memoryToMemory = !turbo && (c == Port.r2m || c == Port.m2r)
         if has(Command.setEnable) {
@@ -303,6 +307,78 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA {
             if endOfChain { channels[c].next |= 0x4000_0000 }
         }
         finishEthernet(c, fault: fault, &interrupts)
+    }
+
+    // MARK: Optical
+
+    /// The optical channel's 16-byte burst buffer.
+    private struct OpticalFIFO {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        var size = 0
+        var limit = 0
+        var full: Bool { limit >= 16 }
+        mutating func clear() { (size, limit) = (0, 0) }
+    }
+
+    /// Checks shared by both optical directions; false when the channel is off.
+    private func opticalReady() throws -> Bool {
+        let ch = channels[Port.optical]
+        guard ch.enabled else { return false }
+        guard ch.limit & 15 == 0, ch.next & 3 == 0 else { throw Unsupported.unalignedOptical }
+        return true
+    }
+
+    public mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {
+        guard try opticalReady() else { return }
+        let c = Port.optical
+        bursts: while channels[c].next < channels[c].limit {
+            while !optical.full, channels[c].next < channels[c].limit {
+                guard let at = Self.index(channels[c].next, span: 4, in: ram.count) else {
+                    channels[c].busFault()
+                    break bursts
+                }
+                optical.bytes.replaceSubrange(optical.limit ..< optical.limit + 4, with: ram[at ..< at + 4])
+                channels[c].next += 4
+                optical.limit += 4
+                optical.size += 4
+            }
+            guard optical.full else { break }
+            while optical.size > 0, buffer.size < buffer.limit {
+                buffer.data[buffer.size] = optical.bytes[optical.limit - optical.size]
+                buffer.size += 1
+                optical.size -= 1
+            }
+            guard optical.size == 0 else { break }
+            optical.limit = 0
+        }
+        reachLimit(c, &interrupts)
+    }
+
+    public mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard try opticalReady() else { return }
+        let c = Port.optical
+        bursts: while channels[c].next <= channels[c].limit {
+            while !optical.full, buffer.size > 0 {
+                optical.bytes[optical.limit] = buffer.data[buffer.limit - buffer.size]
+                buffer.size -= 1
+                optical.limit += 1
+                optical.size += 1
+            }
+            guard optical.full else { break }
+            while channels[c].next < channels[c].limit, optical.size > 0 {
+                guard let at = Self.index(channels[c].next, span: 4, in: ram.count) else {
+                    channels[c].busFault()
+                    break bursts
+                }
+                let from = 16 - optical.size
+                ram.replaceSubrange(at ..< at + 4, with: optical.bytes[from ..< from + 4])
+                channels[c].next += 4
+                optical.size -= 4
+            }
+            guard optical.size == 0 else { break }
+            optical.limit = 0
+        }
+        reachLimit(c, &interrupts)
     }
 
     // MARK: Sound out
