@@ -56,10 +56,29 @@ public struct ESP {
 
     private struct FIFO {
         static let depth = 16
-        var bytes: [UInt8] = []
-        var isEmpty: Bool { bytes.isEmpty }
-        var isFull: Bool { bytes.count >= Self.depth }
-        mutating func pop() -> UInt8? { bytes.isEmpty ? nil : bytes.removeFirst() }
+        private var storage = SIMD16<UInt8>(repeating: 0)
+        private var head = 0
+        private(set) var count = 0
+        var isEmpty: Bool { count == 0 }
+        var isFull: Bool { count == Self.depth }
+        var bytes: [UInt8] { (0..<count).map { storage[(head + $0) & 15] } }
+
+        mutating func append(_ byte: UInt8) {
+            storage[(head + count) & 15] = byte
+            count += 1
+        }
+
+        mutating func replaceLast(_ byte: UInt8) {
+            storage[(head + count - 1) & 15] = byte
+        }
+
+        mutating func pop() -> UInt8? {
+            guard !isEmpty else { return nil }
+            let byte = storage[head]
+            head = (head + 1) & 15
+            count -= 1
+            return byte
+        }
     }
 
     /// The dual-rank command register: one command running, one queued behind it.
@@ -191,7 +210,7 @@ public struct ESP {
             }
             return value
         case 0x06: return step
-        case 0x07: return UInt8(fifo.bytes.count)
+        case 0x07: return UInt8(fifo.count)
         case 0x08: return configuration
         case 0x09, 0x0A: return latched[Int(reg) - 9]
         case 0x0B: return is53C90A ? latched[2] : 0
@@ -220,10 +239,10 @@ public struct ESP {
         case 0x01: countLatch.high = value
         case 0x02:
             if fifo.isFull {
-                fifo.bytes[FIFO.depth - 1] = value
+                fifo.replaceLast(value)
                 status.insert(.grossError)
             } else {
-                fifo.bytes.append(value)
+                fifo.append(value)
             }
         case 0x03: try writeCommand(value, &interrupts)
         case 0x04: busID = value
@@ -349,8 +368,9 @@ public struct ESP {
             transferPad(&interrupts)
         case 0x11:
             if dma { throw Unsupported.command(value) }
-            guard phase == Phase.status.rawValue, fifo.bytes.count <= 14, let reply else { return illegal(&interrupts) }
-            fifo.bytes += [reply.status, reply.message]
+            guard phase == Phase.status.rawValue, fifo.count <= 14, let reply else { return illegal(&interrupts) }
+            fifo.append(reply.status)
+            fifo.append(reply.message)
             phase = Phase.messageIn.rawValue
             report(Cause.functionComplete, &interrupts)
         case 0x12:
@@ -431,7 +451,7 @@ public struct ESP {
             status.insert(.grossError)
             return illegal(&interrupts)
         }
-        fifo.bytes.append(nextDataByte())
+        fifo.append(nextDataByte())
         report(Cause.busService, &interrupts)
     }
 
@@ -531,7 +551,7 @@ public struct ESP {
 
     public mutating func dmaServiceComplete(filledBurst: Bool, interrupts: inout UInt32) {
         if dmaControl & Control.dmaMode == 0 {
-            while !fifo.isFull, let byte = transferByte() { fifo.bytes.append(byte) }
+            while !fifo.isFull, let byte = transferByte() { fifo.append(byte) }
         }
         if filledBurst {
             let top: UInt8 = dmaStatus & 0xC0 == 0x40 ? 0xC0 : 0x40
