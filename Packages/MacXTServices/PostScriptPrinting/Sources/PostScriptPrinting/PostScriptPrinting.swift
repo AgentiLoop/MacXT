@@ -58,12 +58,18 @@ public final class PostScriptPrintService: GuestService, @unchecked Sendable {
         var sizeLimit: Int { self == .control ? 65_536 : PostScriptPrintService.maximumJobBytes }
     }
 
-    /// A file announced by a subcommand and now arriving.
-    private struct Upload {
+    /// Queue-confined reference storage keeps appends unique while the phase holds the upload.
+    private final class Upload {
         let kind: FileKind
         let name: String
         var remaining: Int
         var bytes = Data()
+
+        init(kind: FileKind, name: String, remaining: Int) {
+            self.kind = kind
+            self.name = name
+            self.remaining = remaining
+        }
     }
 
     private enum Phase {
@@ -135,12 +141,11 @@ public final class PostScriptPrintService: GuestService, @unchecked Sendable {
                 } else {
                     line.append(byte)
                 }
-            case .body(var upload) where upload.remaining > 0:
+            case .body(let upload) where upload.remaining > 0:
                 let end = min(data.endIndex, index + upload.remaining)
                 upload.bytes.append(data[index..<end])
                 upload.remaining -= end - index
                 index = end
-                phase = .body(upload)
             case .body(let upload):
                 let terminator = data[index]
                 index += 1
