@@ -67,6 +67,31 @@ func superChargerCopiesThroughNextBusAtSelectedRate(speed: MachineSpeed) throws 
         #expect(machine.bus.clockSeconds == baseline.bus.clockSeconds)
     }
 }
+@Test(arguments: MachineType.allCases, MachineSpeed.allCases)
+func boardClockScalesRAMAndVRAMWorkWithoutSpeedingTimers(board: MachineType, speed: MachineSpeed) throws {
+    let video: UInt32 = board.isTurbo ? 0x0C00_0000 : board.isColor ? 0x2C00_0000 : 0x0B00_0000
+    for destination: UInt32 in [0x0404_0000, video] {
+        let machine = try transferMachine(board: board, speed: speed, destination: destination)
+        let frequency = (board.isTurbo ? 50 : 25) * speed.rawValue
+        #expect(machine.bus.cpuFrequencyMHz == frequency)
+        #expect(machine.bus.instructionsPerSecond == frequency * 250_000)
+        #expect(machine.bus.instructions(forMicroseconds: 1) == (frequency + 3) / 4)
+        try machine.run(instructions: 2 * speed.rawValue)
+        let before = try machine.bus.readLong(at: 0x0201_A000)
+        let budget = machine.bus.instructions(forMicroseconds: 400)
+        #expect(budget == frequency * 100)
+        try machine.run(instructions: budget, skippingIdle: true)
+        let bytes = budget * 2 // one four-byte MOVE per two instructions
+        #expect(machine.cpu.registerSnapshot.address[1] == destination + UInt32(bytes))
+        for offset in stride(from: 0, to: bytes, by: 4) {
+            #expect(try machine.bus.readLong(at: destination + UInt32(offset)) == machine.bus.readLong(at: 0x0401_0000 + UInt32(offset)))
+        }
+        #expect(try machine.bus.readLong(at: destination + UInt32(bytes)) == 0)
+        #expect(try machine.bus.readLong(at: 0x0201_A000) - before == 400)
+    }
+}
+
+
 
 // MACXT_SC_BENCHMARK=1 swift test -c release --filter superChargerReportsHostThroughput
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SC_BENCHMARK"] == "1"))
@@ -79,7 +104,7 @@ func superChargerReportsHostThroughput() throws {
         for speed in MachineSpeed.allCases {
             let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
             machine.bus.clockSeconds = 1_000_000
-            let budget = (board.isTurbo ? 8_250_000 : 6_250_000) * speed.rawValue
+            let budget = (board.isTurbo ? 12_500_000 : 6_250_000) * speed.rawValue
             let started = ProcessInfo.processInfo.systemUptime
             try machine.run(instructions: budget, skippingIdle: true)
             let elapsed = ProcessInfo.processInfo.systemUptime - started
