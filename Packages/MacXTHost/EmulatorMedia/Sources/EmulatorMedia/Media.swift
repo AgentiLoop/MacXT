@@ -270,23 +270,26 @@ enum Transfer {
 }
 
 /// Mode 1 raw CD sectors: 12 sync bytes, 3 address bytes, a mode byte, then 2048 user bytes.
-private enum RawSector {
+enum RawSector {
     static let size = 2352
     static let payload = 2048
     static let header = 16
     static let sync: [UInt8] = [0x00] + Array(repeating: 0xFF, count: 10) + [0x00]
 
-    static func userData(of handle: Descriptor, covering range: Range<Int>) -> Data? {
+    fileprivate static func userData(of handle: Descriptor, covering range: Range<Int>) -> Data? {
         let sectors = range.lowerBound / payload ..< (range.upperBound + payload - 1) / payload
         guard let raw = handle.pread(count: sectors.count * size, at: sectors.lowerBound * size) else { return nil }
-        var cooked = Data(capacity: sectors.count * payload)
+        return userData(in: raw, skip: range.lowerBound - sectors.lowerBound * payload, count: range.count)
+    }
+
+    static func userData(in raw: Data, skip: Int, count: Int) -> Data? {
+        var cooked = Data(capacity: raw.count / size * payload)
         for start in stride(from: raw.startIndex, to: raw.endIndex, by: size) {
             let sector = raw[start ..< start + size]
             guard sector.prefix(sync.count).elementsEqual(sync), sector[start + 15] == 1 else { return nil }
             cooked.append(sector[(start + header) ..< (start + header + payload)])
         }
-        let skip = range.lowerBound - sectors.lowerBound * payload
-        return cooked.subdata(in: skip ..< skip + range.count)
+        return cooked.subdata(in: skip ..< skip + count)
     }
 }
 
