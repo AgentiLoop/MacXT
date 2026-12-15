@@ -217,4 +217,72 @@ Remaining: write-only comparison against the older invalidating cache, broader p
 redesign, and real-guest CPU/power validation. This covers file-size-limit failure,
 not every disk error or a crash-durability guarantee.
 
+### SSD comparison with pre-cycle-21 invalidation — cycle 25
+
+The write-only benchmark now reports snapshot acquisition separately and the sum of
+snapshot acquisition plus writes. Without this, invalidation moves reload work outside
+the write timer and the comparison hides that cost
+(EmulatorMedia/Tests/EmulatorMediaTests/SSDWriteCacheTests.swift:104–133).
+The sum is not total elapsed test time: pattern creation, expected-data updates,
+byte-for-byte verification and initial warming remain excluded. Snapshot acquisition
+includes the existing test assertion and array append overhead.
+
+The old write method from `1eb1501` was temporarily substituted into the current
+source, leaving all other code and the enhanced benchmark unchanged. It invalidates
+before each write, including failures. The current implementation was then restored
+exactly (empty production diff). Each configuration ran separately in Release:
+one warm-up plus seven measured samples, 2,048 writes per sample. All disk, cache and
+retained-snapshot checks passed. No guest image or running emulator was changed.
+
+Write-only medians, milliseconds:
+
+| Starting state | Size | Current | Old invalidation | Restored current |
+| --- | ---: | ---: | ---: | ---: |
+| Absent | 512 B | 2.842 | 2.767 | 2.842 |
+| Absent | 4 KiB | 3.117 | 2.957 | 2.978 |
+| Absent | 64 KiB | 6.123 | 5.940 | 6.011 |
+| Warmed once | 512 B | 3.118 | 2.854 | 3.110 |
+| Warmed once | 4 KiB | 3.359 | 3.058 | 3.288 |
+| Warmed once | 64 KiB | 8.041 | 5.964 | 8.075 |
+| Snapshots each batch | 512 B | 21.646 | 3.140 | 21.589 |
+| Snapshots each batch | 4 KiB | 21.605 | 3.277 | 22.078 |
+| Snapshots each batch | 64 KiB | 8.304 | 6.172 | 8.246 |
+
+With invalidation, the warmed-once case becomes absent after its first batch; it is
+not a continuously resident workload. Snapshot mode reacquires all 64 pages each
+batch. Medians of each sample's snapshot-plus-write sum (not sums of medians):
+
+| Snapshot/write size | Current | Old invalidation | Restored current |
+| --- | ---: | ---: | ---: |
+| 512 B | 23.327 ms | 11.008 ms | 23.279 ms |
+| 4 KiB | 23.208 ms | 10.990 ms | 23.667 ms |
+| 64 KiB | 9.883 ms | 13.534 ms | 9.847 ms |
+
+Separately rerunning the immediate write/read benchmark produced:
+
+| Pair size | Current | Old invalidation | Restored current |
+| --- | ---: | ---: | ---: |
+| 512 B | 6.980 ms | 13.075 ms | 6.853 ms |
+| 4 KiB | 7.136 ms | 12.748 ms | 6.994 ms |
+| 64 KiB | 12.237 ms | 15.406 ms | 12.107 ms |
+
+Every pair sample retained checksum 526336. This closes the older-invalidation
+comparison: current policy benefits immediate readback and full-page snapshot batches,
+but costs more for write-only and partial-page snapshot batches, even including reloads.
+Neither policy wins universally. Production remains unchanged; no general cache,
+whole-guest, durable-storage throughput or CPU/power improvement is claimed.
+A future ownership-aware cache design would need to preserve the immediate-read wins
+while addressing partial-page snapshot costs; these measurements alone do not establish
+that design or its usefulness in a real guest workload.
+
+Reproduce separately with `MACXT_SSD_WRITE_ONLY_BENCH=1 swift test -c release --filter ssdWriteOnlyBenchmark`
+and `MACXT_SSD_WRITE_CACHE_BENCH=1 swift test -c release --filter ssdWriteCacheBenchmark`.
+Benchmark instrumentation commit: `ff9e025`. Host Release suites passed for current,
+old and restored implementations; final Host Debug passed (22 media, 9 display,
+18 audio discovered, opt-ins disabled, plus the isolated partial-write child).
+Root Release passed all 396 tests, Release MacXT built, and benchmark source analysis
+reported no issues. Logs: `/tmp/macxt-c25-{current,old,restored}-{only,pairs}.log`,
+`/tmp/macxt-c25-{host-baseline,old-tests,restored-tests,debug,root,app}.log`.
+Broader package redesign and real-guest CPU/power validation remain outstanding.
+
 See `../README.md` for how the packages fit together and how to move a module.
