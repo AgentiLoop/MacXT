@@ -68,3 +68,51 @@ func ssdWriteCacheBenchmark() throws {
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SSD_WRITE_ONLY_BENCH"] == "1"))
+func ssdWriteOnlyBenchmark() throws {
+    try withWriteCacheImage { url, original in
+        let pageSize = 65536
+        for mode in ["absent", "resident", "snapshots"] {
+            for size in [512, 4096, pageSize] {
+                for sample in -1..<7 {
+                    try original.write(to: url)
+                    let disk = try Media(url: url, writable: true, backend: .solidState)
+                    var expected = original
+                    if mode != "absent" {
+                        _ = try #require(disk.read(0..<(64 * pageSize)))
+                    }
+                    var elapsed = 0.0
+                    var succeeded = true
+                    for batch in 0..<32 {
+                        let patch = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 13 + batch + 7) }
+                        var snapshots: [Data] = []
+                        if mode == "snapshots" {
+                            for page in 0..<64 {
+                                snapshots.append(try #require(disk.read(page * pageSize..<(page + 1) * pageSize)))
+                            }
+                        }
+                        let start = ProcessInfo.processInfo.systemUptime
+                        for page in 0..<64 {
+                            succeeded = disk.write(patch, at: page * pageSize) && succeeded
+                        }
+                        elapsed += ProcessInfo.processInfo.systemUptime - start
+                        for (page, snapshot) in snapshots.enumerated() {
+                            #expect(snapshot == expected.subdata(in: page * pageSize..<(page + 1) * pageSize))
+                        }
+                        for page in 0..<64 {
+                            expected.replaceSubrange(page * pageSize..<page * pageSize + size, with: patch)
+                        }
+                    }
+                    #expect(succeeded)
+                    #expect(try Data(contentsOf: url) == expected)
+                    #expect(disk.read(0..<original.count) == expected)
+                    if sample >= 0 {
+                        print("SSD WRITE ONLY mode \(mode) size \(size) sample \(sample) seconds \(elapsed)")
+                    }
+                    withExtendedLifetime(disk) {}
+                }
+            }
+        }
+    }
+}
