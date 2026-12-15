@@ -162,16 +162,14 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
         }) {
             return fast
         }
-        var sum = initial, high: UInt8?
-        for byte in data {
-            if let first = high {
-                sum += UInt32(first) << 8 | UInt32(byte)
-                high = nil
-            } else {
-                high = byte
-            }
+        var sum = (initial & 0xFFFF) + (initial >> 16)
+        var iterator = data.makeIterator()
+        while let high = iterator.next() {
+            let word = UInt32(high) << 8 | UInt32(iterator.next() ?? 0)
+            sum += word
+            // Bound the accumulator after every word, regardless of sequence length.
+            sum = (sum & 0xFFFF) + (sum >> 16)
         }
-        if let first = high { sum += UInt32(first) << 8 }
         while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
         return ~UInt16(sum)
     }
