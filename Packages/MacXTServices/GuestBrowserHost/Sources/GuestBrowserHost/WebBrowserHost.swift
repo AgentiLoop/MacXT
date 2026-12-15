@@ -70,14 +70,20 @@ public final class WebBrowserService: GuestService, @unchecked Sendable {
     }
 
     public func received(_ data: Data) {
+        consume(data) { message in
+            let session = session
+            DispatchQueue.main.async { MainActor.assumeIsolated { session.handle(message) } }
+        }
+    }
+
+    func consume(_ data: Data, deliver: ([UInt8]) -> Void) {
         input += data
         while let length = Self.messageLength(input) {
             if length == 0 { input.removeAll(); return }        // not a browser
             guard input.count >= length else { return }
             let message = Array(input.prefix(length))
             input.removeFirst(length)
-            let session = session
-            DispatchQueue.main.async { MainActor.assumeIsolated { session.handle(message) } }
+            deliver(message)
         }
     }
 }
