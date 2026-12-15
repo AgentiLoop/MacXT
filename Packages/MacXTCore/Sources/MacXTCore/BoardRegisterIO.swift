@@ -156,8 +156,7 @@ private extension Port {
         case .hardclock(let r):
             return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.interruptStatus)
         case .opticalWindow:
-            // No optical drive or controller: its addresses answer, with nothing behind them.
-            return 0
+            return b.optical.readByte(Int(a & 0x1F))
         case .adb:
             guard let long = b.adb.readLong(a & 0xFC) else { throw NeXTBusError(address: a, write: false) }
             return Self.lane(of: long, a)
@@ -220,7 +219,8 @@ private extension Port {
         case .hardclock(let r):
             b.hardclock.writeByte(v, register: r, now: b.microseconds, interrupts: &b.interruptStatus)
         case .opticalWindow:
-            break
+            let r = Int(a & 0x1F)
+            try b.optical.writeByte(v, register: r, interrupts: &b.interruptStatus)
         case .adb:
             throw NeXTBusError(address: a, write: true)
         case .tmc(let r):
