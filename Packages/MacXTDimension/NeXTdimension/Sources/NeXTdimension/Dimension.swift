@@ -46,7 +46,7 @@ struct FlashROM {
 struct DataPathChip {
     static let ditherBytes = 512
     var dither = [UInt8](repeating: 0, count: ditherBytes)
-    var registers: [UInt32] = [0, 0, 0, 0, 0xC, 0xC, 0xD, 0xD]
+    var registers = SIMD8<UInt32>(0, 0, 0, 0, 0xC, 0xC, 0xD, 0xD)
     var displayOffset: UInt32 = 0
     /// Status reads still to see the IIC bus busy with the last byte sent.
     var iicBusyReads = 0
@@ -85,7 +85,7 @@ struct MemoryControllerRegisters {
     var csr1: UInt32 = 0
     var csr2: UInt32 = 0
     var slotID: UInt32
-    var dma = [UInt32](repeating: 0, count: 16)
+    var dma = SIMD16<UInt32>(repeating: 0)
     var vramControl: UInt32 = 0
     var dramControl: UInt32 = 0
 
