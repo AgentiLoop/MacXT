@@ -8,7 +8,7 @@ private final class XDRWriter {
 
     @discardableResult
     func long(_ value: UInt32) -> Self {
-        bytes += withUnsafeBytes(of: value.bigEndian, Array.init)
+        withUnsafeBytes(of: value.bigEndian) { bytes.append(contentsOf: $0) }
         return self
     }
 
@@ -16,14 +16,16 @@ private final class XDRWriter {
     func long(_ value: Int) -> Self { long(UInt32(truncatingIfNeeded: value)) }
 
     @discardableResult
-    func opaque(_ data: [UInt8]) -> Self {
-        long(data.count)
-        bytes += data + Array(repeating: 0, count: (4 - data.count % 4) % 4)
+    func opaque<C: Collection>(_ data: C) -> Self where C.Element == UInt8 {
+        let count = data.count
+        long(count)
+        bytes.append(contentsOf: data)
+        bytes.append(contentsOf: repeatElement(0, count: (4 - count % 4) % 4))
         return self
     }
 
     @discardableResult
-    func string(_ text: String) -> Self { opaque(Array(text.utf8)) }
+    func string(_ text: String) -> Self { opaque(text.utf8) }
 
     @discardableResult
     func strings(_ list: [String]) -> Self {
