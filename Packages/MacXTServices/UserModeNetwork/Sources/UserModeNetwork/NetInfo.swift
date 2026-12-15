@@ -41,23 +41,26 @@ private final class XDRWriter {
 
 /// Takes an XDR byte stream apart; every read fails (nil) rather than run off the end.
 private struct XDRReader {
-    let bytes: [UInt8]
-    var position = 0
+    let bytes: ArraySlice<UInt8>
+    var position: Int
 
-    init(_ bytes: [UInt8]) { self.bytes = bytes }
+    init(_ bytes: ArraySlice<UInt8>) {
+        self.bytes = bytes
+        position = bytes.startIndex
+    }
 
-    var rest: [UInt8] { Array(bytes[position...]) }
+    var rest: ArraySlice<UInt8> { bytes[position...] }
 
     mutating func long() -> UInt32? {
-        guard bytes.count - position >= 4 else { return nil }
+        guard bytes.endIndex - position >= 4 else { return nil }
         defer { position += 4 }
         return bytes[position..<position + 4].reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    mutating func opaque() -> [UInt8]? {
-        guard let length = long().map(Int.init), length <= 4096, bytes.count - position >= length else { return nil }
-        let data = Array(bytes[position..<position + length])
-        position = min(bytes.count, position + (length + 3) & ~3)
+    mutating func opaque() -> ArraySlice<UInt8>? {
+        guard let length = long().map(Int.init), length <= 4096, bytes.endIndex - position >= length else { return nil }
+        let data = bytes[position..<position + length]
+        position = min(bytes.endIndex, position + ((length + 3) & ~3))
         return data
     }
 
@@ -139,7 +142,9 @@ struct NetInfoServer {
     // MARK: RPC
 
     /// The reply to one RPC call message, or nil when the call deserves silence.
-    func reply(to call: [UInt8]) -> [UInt8]? {
+    func reply(to call: [UInt8]) -> [UInt8]? { reply(to: call[...]) }
+
+    private func reply(to call: ArraySlice<UInt8>) -> [UInt8]? {
         var message = XDRReader(call)
         guard let xid = message.long(), message.long() == 0, message.long() == 2,
               let programNumber = message.long(), message.long() != nil, let procedure = message.long(),
@@ -165,7 +170,7 @@ struct NetInfoServer {
         }
     }
 
-    private func perform(_ programNumber: UInt32, _ procedure: UInt32, _ arguments: [UInt8]) -> Outcome {
+    private func perform(_ programNumber: UInt32, _ procedure: UInt32, _ arguments: ArraySlice<UInt8>) -> Outcome {
         guard let program = Program(rawValue: programNumber) else { return .unavailable }
         var input = XDRReader(arguments)
         let out = XDRWriter()
@@ -286,7 +291,7 @@ struct NetInfoServer {
                 break
             }
             guard buffer.count - used - 4 >= length else { break }
-            if let answer = reply(to: Array(buffer[used + 4..<used + 4 + length])) {
+            if let answer = reply(to: buffer[used + 4..<used + 4 + length]) {
                 output.long(UInt32(answer.count) | 0x8000_0000).raw(answer)
             }
             used += 4 + length
