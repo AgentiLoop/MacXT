@@ -137,4 +137,52 @@ Commits: `1eb1501` tests/benchmark, `96d808e` implementation. Local logs:
 
 
 
+### SSD full-page replacement and write-only costs — cycle 22
+
+A successful write covering an entire resident page now constructs its replacement
+from the incoming bytes instead of mutating the old page. This also handles the
+short final page. Partial pages still use subrange replacement; write admission,
+FIFO order and failure invalidation are unchanged
+(EmulatorMedia/Sources/EmulatorMedia/Media.swift:150–175).
+
+The new opt-in `ssdWriteOnlyBenchmark` times only 32 batches of 64 writes per sample.
+Each batch changes the pattern. Setup, optional retained page snapshots, reference
+updates and byte-for-byte disk/cache/snapshot checks are outside the timed intervals.
+It uses one warm-up and seven measured samples. Run
+`MACXT_SSD_WRITE_ONLY_BENCH=1 swift test -c release --filter ssdWriteOnlyBenchmark`.
+Baseline is cycle 21's resident-update implementation, not the older invalidating
+cache. These are synthetic, buffered file writes, not durable-storage or guest timings.
+
+| Cache state | Write size | Baseline | Replacement | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| Absent | 512 B | 2.747 ms | 2.884 ms | 2.878 ms |
+| Absent | 4 KiB | 2.876 ms | 2.999 ms | 3.001 ms |
+| Absent | 64 KiB | 5.863 ms | 5.939 ms | 6.532 ms |
+| Resident | 512 B | 2.994 ms | 3.112 ms | 3.192 ms |
+| Resident | 4 KiB | 3.235 ms | 3.402 ms | 3.411 ms |
+| Resident | 64 KiB | 7.491 ms | 7.820 ms | 7.839 ms |
+| Snapshot held each batch | 512 B | 21.111 ms | 21.486 ms | 21.075 ms |
+| Snapshot held each batch | 4 KiB | 21.182 ms | 22.753 ms | 21.625 ms |
+| Snapshot held each batch | 64 KiB | 26.133 ms | 8.818 ms | 8.313 ms |
+
+Full-page snapshot-held writes improved substantially in both runs. Other workloads
+show no gain; resident full-page writes were approximately 4–5% slower. Absent-page
+controls also varied, so these runs do not isolate the cause of the smaller changes.
+The targeted snapshot benefit justifies retaining this small change, not claiming a
+general write-only speedup. Partial writes with snapshots remain expensive. Comparison
+against the pre-cycle-21 invalidating cache, partial-write fault injection and real-guest
+CPU/power validation remain outstanding.
+
+The always-enabled regression verifies full-page, multi-page and short-tail overwrites
+with retained snapshots and complete file contents
+(EmulatorMedia/Tests/EmulatorMediaTests/SSDWriteCacheTests.swift:72–89).
+Final Debug/Release Host suites passed (21 media, 9 display, 18 audio discovered,
+opt-in benchmarks disabled). Both enabled benchmarks passed separately, including
+write/read checksums of 526336. Root Release suite passed all 396 discovered tests.
+Both changed Swift files passed source analysis. An intermediate misplaced test
+attribute was caught by compilation and corrected before final validation.
+
+Commits: `a993a49` benchmark, `b9e104b` replacement, `f692074` regression.
+Logs: `/tmp/macxt-c22-{before,after,confirm,candidate-tests,root,fixed-release,fixed-debug,write-read}.log`.
+
 See `../README.md` for how the packages fit together and how to move a module.
