@@ -1,106 +1,116 @@
-// Turbo memory controller (TMC) register page at $0220xxxx, written from CLEANROOM_SPEC.md.
-// It holds the board identity word, a memory control word, the NMI latch, the video
-// control byte with the retrace interrupt, and the two video timing words whose display
-// counts tell NeXTSTEP the screen size.
+// Clean-room turbo memory controller (TMC), written from CLEANROOM_SPEC.md only.
+
+/// The four-byte registers, each named by the offset of its first (most significant) byte.
+private enum Word: UInt32, CaseIterable {
+    case identity = 0, control = 16, horizontal = 136, vertical = 140
+
+    init?(covering offset: UInt32) {
+        self.init(rawValue: offset & ~3)
+    }
+
+    /// Slot of the word in `TMC.words`.
+    var index: Int {
+        switch self {
+        case .identity: 0
+        case .control: 1
+        case .horizontal: 2
+        case .vertical: 3
+        }
+    }
+
+    /// Bit position of `offset`'s byte within the word, big-endian.
+    func shift(for offset: UInt32) -> UInt32 { (3 - (offset - rawValue)) * 8 }
+
+    var resetValue: UInt32 {
+        switch self {
+        case .identity: 0
+        case .control: 0x0D17_038F
+        case .horizontal: Timing(frontPorch: 0x18, sync: 0x20, backPorch: 0x48, display: 1120 / 4).packed
+        case .vertical: Timing(frontPorch: 0x08, sync: 0x08, backPorch: 0x30, display: 832).packed
+        }
+    }
+}
+
+/// One direction of the video timing generator, as the registers pack it.
+private struct Timing {
+    var frontPorch, sync, backPorch, display: UInt32
+    var packed: UInt32 { frontPorch << 25 | sync << 19 | backPorch << 12 | display }
+}
+
+/// Bits of the video control byte.
+private enum Video {
+    static let pending: UInt8 = 0x01
+    static let retraceEnabled: UInt8 = 0x02
+}
 
 public struct TMC {
     public static let videoInterrupt: UInt32 = 0x0000_2000
     public static let nmiInterrupt: UInt32 = 0x8000_0000
 
     public let systemControl1: UInt32
-    /// Screen size reported through the timing registers instead of 1120 × 832.
     public var displaySize: (width: Int, height: Int)?
 
-    // Timing words: front porch << 25 | sync << 19 | back porch << 12 | display count.
-    private static let initialControl: UInt32 = 0x0D17_038F
-    private static let initialHorizontal: UInt32 = 0x18 << 25 | 0x20 << 19 | 0x48 << 12 | 0x118
-    private static let initialVertical: UInt32 = 0x08 << 25 | 0x08 << 19 | 0x30 << 12 | 0x340
-
-    private var control = TMC.initialControl
+    /// Inline register bank: copies need no shared allocation or write-time detachment.
+    private var words = SIMD4<UInt32>(repeating: 0)
     private var nmi: UInt8 = 0
-    private var videoControl: UInt8 = 0
-    private var horizontal = TMC.initialHorizontal
-    private var vertical = TMC.initialVertical
+    private var video: UInt8 = 0
 
     public init(station: Bool, color: Bool) {
-        if !station {
-            systemControl1 = 0x0FFF_8FDF
-        } else if color {
-            systemControl1 = 0xFFFF_5FDF
-        } else {
-            systemControl1 = 0xFFFF_4FDF
+        let kind: UInt32 = !station ? 0x0000_8000 : color ? 0xF000_5000 : 0xF000_4000
+        systemControl1 = 0x0FFF_0FDF | kind
+        reset()
+    }
+
+    public static func register(_ address: UInt32) -> UInt32? {
+        address >> 16 == 0x0220 && address & 0xFF00 != 0x8000 ? address & 0xFFFF : nil
+    }
+
+    public mutating func reset() {
+        for word in Word.allCases { words[word.index] = word.resetValue }
+        nmi = 0
+        video = 0
+    }
+
+    private func visible(_ word: Word) -> UInt32 {
+        switch (word, displaySize) {
+        case (.identity, _): return systemControl1
+        case (.horizontal, let size?): return words[word.index] & ~0xFFF | UInt32(size.width / 4)
+        case (.vertical, let size?): return words[word.index] & ~0xFFF | UInt32(size.height)
+        default: return words[word.index]
         }
     }
 
-    /// Offset within the page, or nil outside it. Page $022080xx is the ADB controller's.
-    public static func register(_ address: UInt32) -> UInt32? {
-        guard address >> 16 == 0x0220, address & 0xFF00 != 0x8000 else { return nil }
-        return address & 0xFFFF
-    }
-
     public func readByte(_ offset: UInt32) -> UInt8 {
+        if let word = Word(covering: offset) {
+            return UInt8(truncatingIfNeeded: visible(word) >> word.shift(for: offset))
+        }
         switch offset {
-        case 0...3: return byte(of: systemControl1, at: offset)
-        case 16...19: return byte(of: control, at: offset)
         case 35: return nmi
-        case 128: return videoControl
-        case 136...139:
-            guard let size = displaySize else { return byte(of: horizontal, at: offset) }
-            return byte(of: horizontal & ~0xFFF | UInt32(size.width / 4), at: offset)
-        case 140...143:
-            guard let size = displaySize else { return byte(of: vertical, at: offset) }
-            return byte(of: vertical & ~0xFFF | UInt32(size.height), at: offset)
+        case 128: return video
         default: return 0
         }
     }
 
     public mutating func writeByte(_ value: UInt8, offset: UInt32, interrupts: inout UInt32) {
         switch offset {
-        case 18:
-            setByte(&control, value & ~0x04, at: offset) // no parity memory
-        case 16, 17, 19:
-            setByte(&control, value, at: offset)
         case 35:
             nmi = value & 1
-            if nmi == 1 {
-                interrupts |= TMC.nmiInterrupt
-            } else {
-                interrupts &= ~TMC.nmiInterrupt
-            }
+            interrupts = nmi != 0 ? interrupts | Self.nmiInterrupt : interrupts & ~Self.nmiInterrupt
         case 128:
-            videoControl = value & ~1
-            if value & 1 != 0 { interrupts &= ~TMC.videoInterrupt }
-        case 136...139:
-            setByte(&horizontal, value, at: offset)
-        case 140...143:
-            setByte(&vertical, value, at: offset)
+            video = value & ~Video.pending
+            if value & Video.pending != 0 { interrupts &= ~Self.videoInterrupt }
         default:
-            break
+            guard let word = Word(covering: offset), word != .identity else { return }
+            // No parity memory: that control bit never sticks.
+            let byte = offset == 18 ? value & ~0x04 : value
+            let shift = word.shift(for: offset)
+            words[word.index] = words[word.index] & ~(0xFF << shift) | UInt32(byte) << shift
         }
     }
 
-    /// Start of vertical retrace: latch the pending bit and raise the line if enabled.
     public mutating func videoRetrace(interrupts: inout UInt32) {
-        guard videoControl & 2 != 0 else { return }
-        videoControl |= 1
-        interrupts |= TMC.videoInterrupt
-    }
-
-    public mutating func reset() {
-        control = TMC.initialControl
-        nmi = 0
-        videoControl = 0
-        horizontal = TMC.initialHorizontal
-        vertical = TMC.initialVertical
-    }
-
-    /// Big-endian byte `offset & 3` of a four-byte register.
-    private func byte(of word: UInt32, at offset: UInt32) -> UInt8 {
-        UInt8(truncatingIfNeeded: word >> ((3 - (offset & 3)) * 8))
-    }
-
-    private func setByte(_ word: inout UInt32, _ value: UInt8, at offset: UInt32) {
-        let shift = (3 - (offset & 3)) * 8
-        word = word & ~(0xFF << shift) | UInt32(value) << shift
+        guard video & Video.retraceEnabled != 0 else { return }
+        video |= Video.pending
+        interrupts |= Self.videoInterrupt
     }
 }
