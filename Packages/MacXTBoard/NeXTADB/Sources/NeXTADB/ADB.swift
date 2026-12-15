@@ -40,11 +40,15 @@ private struct Flags: OptionSet {
 public struct ADB {
     public static let interrupt: UInt32 = 0x0000_2000
 
-    /// One long per slot, indexed by the slot's number: no hashing per access.
-    private var cells = [UInt32](repeating: 0, count: 18)
+    /// Separate inline banks omit the unused gap in the hardware register page.
+    private var registers = SIMD8<UInt32>(repeating: 0)
+    private var data = SIMD2<UInt32>(repeating: 0)
     private subscript(slot: Slot) -> UInt32 {
-        get { cells[slot.rawValue] }
-        set { cells[slot.rawValue] = newValue }
+        get { slot.rawValue < 8 ? registers[slot.rawValue] : data[slot.rawValue - 16] }
+        set {
+            if slot.rawValue < 8 { registers[slot.rawValue] = newValue }
+            else { data[slot.rawValue - 16] = newValue }
+        }
     }
     private var flags: Flags {
         get { Flags(rawValue: self[.state]) }
