@@ -386,7 +386,7 @@ func superChargerSoundBatchesMatchNormalTicks(speed: MachineSpeed, board: Machin
     var samples = 0
     // Multiples of four microseconds avoid instruction-budget rounding on either board.
     for microseconds in [4, 20, 23_180, 16, 4, 28, 23_180, 16, 4, 400] {
-        let baselineBudget = microseconds * (board.isTurbo ? 33 : 25) / 4
+        let baselineBudget = microseconds * (board.isTurbo ? 50 : 25) / 4
         for _ in 0..<baselineBudget { try reference.tick() }
         try accelerated.advance(instructions: baselineBudget * speed.rawValue)
         let expected = referenceSink.take(frames: 4096)
