@@ -90,6 +90,52 @@ Existing scrolling tests, Debug/Release package suites, the enabled benchmark,
 source analysis and the Release MacXT product build passed. Real-guest validation
 and root integration tests were not rerun.
 
+### TCP send-buffer consumption
+
+TCP flows now retain unacknowledged bytes as an advancing slice rather than moving
+all remaining bytes on every ACK. Sending offsets are relative to the slice's
+start. A drained buffer releases its storage; a nonempty buffer is compacted after
+at least 64 KiB and at least half of its indexed extent have been consumed.
+This amortizes explicit prefix copies while avoiding indefinite retention of a
+large consumed prefix. It does not impose a new limit on service response sizes,
+and no process-memory reduction has been measured.
+
+Implementation: `UserModeNetwork/Sources/UserModeNetwork/UserTCP.swift:274,411–418,441–442`.
+Root coverage: `Tests/MacXTTests/NetworkTests.swift:446–509`, including refill with
+unacknowledged bytes, drain/refill, and fast retransmit following a partial ACK
+that crosses the compaction threshold. Existing socket timeout, FIN and service
+callback tests also passed.
+
+From the repository root, reproduce with:
+
+```
+MACXT_TCP_BENCHMARK=1 swift test -c release --filter networkTCPBufferBenchmark
+```
+
+Each size uses a fresh in-process service connection for each of eight transfers:
+one warmup and seven measured samples. MSS is 1460 and the advertised window is
+65,535 bytes. Handshake and payload setup are excluded; packet handling, per-packet
+checksum validation, receiver accumulation and the final queue barrier are timed.
+Every transfer is checked byte-for-byte after timing. Runs were isolated from other
+test suites, not from all host activity.
+
+| Response bytes | Original median ms | Advancing slice ms | Confirmation ms |
+| --- | --- | --- | --- |
+| 65,536 | 0.485 | 0.506 | 0.456 |
+| 1,000,000 | 12.915 | 6.065 | 5.861 |
+| 4,000,000 | 124.265 | 24.747 | 24.379 |
+
+The large-response synthetic transfers improved substantially; the 64-KiB result
+varies and establishes no improvement. These are in-process service transfers,
+not external socket throughput, real-guest speed, CPU utilization or power data.
+The benchmark is at `Tests/MacXTTests/NetworkTests.swift:511–535`.
+
+Validation: Services Debug/Release suites, targeted root TCP Debug tests, all
+397 reported root Release tests (opt-ins disabled), separately enabled Release
+benchmark runs, source analysis and the Release MacXT product build passed.
+Local logs: `/tmp/macxt-c26-*.log`. No real guest or guest disk was modified.
+
+
 
 
 See `../README.md` for how the packages fit together and how to move a module.
