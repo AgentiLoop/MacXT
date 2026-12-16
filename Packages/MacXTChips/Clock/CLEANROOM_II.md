@@ -49,6 +49,7 @@ public struct RTCSerial {
     }
     public init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false)
     public static let followTicks = 8
+    public var verboseBoot: Bool { get set }
     public var seconds: Int { get set }
     public mutating func advanceSecond()
     public mutating func reset()
@@ -279,3 +280,76 @@ The interrupt pin and its sources (alarm, periodic interrupt, power sense, watch
 registers (writes ignored, reads 0); the clock-out pin; real power-down (only reported by the
 throw); status bits; sub-second timing; the extended-RAM chip variants; the separate clock chip
 of later turbo boards (only its RAM flag at byte 17 is set).
+
+## 8. Verbose / graphical boot extension [compat]
+
+This additive contract supplements the checkpoint baseline and sections 3–6; it must
+survive Clean Room II rewrites. It does not assert the API existed at the baseline tag.
+Evidence paths record extraction sources, not required reading for the implementer.
+The complete boot-mode contract is supplied here without relying on Clean Room I.
+
+### 8.1 RTC behavior
+
+The public read/write Boolean `verboseBoot` reads bit $08 of RAM byte 14 (address $0E).
+True selects verbose; false selects graphical. Setting it changes only that bit, preserves
+all other payload bits and bytes, and recomputes the checksum even when the value is
+unchanged. Sum bytes 0–29 as fifteen big-endian 16-bit words, repeatedly fold carries into
+the low 16 bits, complement the result, and store high/low bytes at 30/31. The folded sum
+including the checksum is $FFFF. Do not recreate factory RAM when changing the mode.
+Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:42–56`.
+
+ROM-backed initialization remains verbose ($0B at byte 14); graphical yields $03 and
+verbose again yields $0B if other bits are unchanged. Without a ROM, RAM starts zero and
+the getter is false; the application's verbose default must not change this distinction.
+Both RTC reset operations preserve RAM and the mode. Guest serial writes remain raw RAM
+writes, without automatic checksum repair.
+Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`.
+
+### 8.2 Application integration
+
+Source paths below are relative to `Packages/MacXTCore/Sources/MacXTCore/` at repository root.
+
+1. `NeXTBus.verboseBoot: Bool` forwards to `board.rtc.verboseBoot`; it is not a separate
+   cached value (`NeXTBus.swift:221–224`).
+2. The published session preference defaults to true and calls `remember()` on change.
+   Remembering is conditional on persistence being enabled, restoration being finished,
+   and any required SSD pair being valid (`EmulatorSession.swift:120,338–342`).
+3. `MachineSetup.verboseBoot: Bool?` defaults to nil, with Codable key `verboseBoot`.
+   Exporting session setup uses nil for verbose and false for graphical; restoring uses
+   the stored value or true if nil. Legacy records without the key therefore remain
+   verbose (`MachineSetup.swift:42–67`; `EmulatorSession.swift:285–327`).
+4. Last-session restoration and named-machine save/select carry this field with the setup
+   (`EmulatorSession.swift:200–224`; `MachineSetup.swift:148–155,203–217`).
+5. The top-level `Boot` menu contains an inline `Boot Mode` picker: `Verbose` = true,
+   `Graphical` = false, with notice `Applies on Next Start (Not Reset)`. It binds to the
+   focused session; with none, it is disabled and falls back to verbose
+   (`MacXTApp.swift:209–218,281–289`).
+6. New-machine construction applies the preference through `machine.bus.verboseBoot`
+   before starting the emulator. Changing the preference does not change the running
+   machine. Session Reset requests an emulator reset, not a rebuild or reapplication
+   of the new preference (`EmulatorSession.swift:120,530–545,574–581,627`).
+
+### 8.3 Acceptance coverage
+
+Keep the existing root `Tests/MacXTTests/BootModeTests.swift` unchanged:
+
+1. `bootModePreservesNVRAMAndChecksum` (lines 8–34): every machine type; fourteen-zero-byte
+   ROM; starts verbose. Select false, true, false with RTC reset each time. Serial reads
+   return byte 14 = $03, $0B, $03; other payload bytes unchanged; folded checksum sum $FFFF.
+2. `bootModePersistsAndRestoresLegacyDefault` (lines 36–55): fresh session verbose;
+   graphical survives last-session restoration and named-machine selection; empty setup
+   Codable round trip retains nil and restores verbose.
+3. `bootModeSurvivesMachineReset` (lines 57–67): every machine type preserves false and
+   true through `NeXTMachine.reset()` with a synthetic ROM.
+4. `bootModeRealBoot` (lines 69–109): opt-in false/true cases copy the disk to temporary
+   storage and require OCR `File Viewer` within 240 seconds and two billion instructions.
+
+The real-boot test is enabled by `MACXT_BOOT_MODE_HD` and also requires
+`MACXT_BOOT_MODE_ROM`. It uses a 68040, writable SCSI target 0, floppy enabled,
+`bootROMAtNormalSpeed = true`, and ten-million-instruction slices with idle skipping.
+Presence of `MACXT_BOOT_MODE_TURBO` selects monochrome Turbo; `MACXT_BOOT_MODE_WIDE`
+selects 1920×1080. `MACXT_BOOT_MODE_SSD` supplies an optional PV disk copied to temporary
+storage. The SCSI clock uses host time; a user network is attached at speed 1000 and stopped
+on exit (lines 77–95). Skipped cases are not successful real boots. Run the root test target
+filtered to `bootMode`; RTC package-only tests do not cover application persistence.
+Preserve existing tests, public/package interfaces and unrelated timing behavior.

@@ -29,6 +29,87 @@ after the BMAP mirror fold (3.2.2). "Throws bus error" = the access raises a gue
 host-side `MachineError` that stops the emulation.
 
 ---
+## Boot-mode addendum — preserve in Clean Room I and II
+
+This additive contract supplements the historical baseline below. It covers the current
+boot-mode integration in `Packages/MacXTCore/Sources/MacXTCore/`; the source references
+record extraction evidence, not instructions for a clean-room implementer to read code.
+The Clock module's `CLEANROOM_SPEC.md` contains the Clean Room I RTC contract, and its
+`CLEANROOM_II.md` section 8 independently includes the complete RTC and application contract
+so a Clean Room II rewrite does not depend on this Clean Room I document.
+
+### User-visible behavior and lifecycle
+
+The focused window's top-level `Boot` menu offers an inline `Boot Mode` picker with
+`Verbose` (true) and `Graphical` (false), and the notice
+`Applies on Next Start (Not Reset)`. With no focused session the picker is disabled and
+its fallback value is true. Evidence: `Packages/MacXTCore/Sources/MacXTCore/MacXTApp.swift:209–218,281–289`.
+
+`EmulatorSession.verboseBoot` is a published Boolean initially true. Changing it invokes
+normal setup persistence, not a mutation of the existing machine. New-machine construction
+sets `machine.bus.verboseBoot` before the emulator starts; session Reset only forwards a
+reset request, without rebuilding or applying a newly selected preference. Thus changing
+Boot Mode requires Start, not Reset; a machine reset retains its existing RTC selection.
+Evidence: `Packages/MacXTCore/Sources/MacXTCore/EmulatorSession.swift:120,530–545,574–581,627`;
+`Tests/MacXTTests/BootModeTests.swift:56–66`.
+
+### Persistence compatibility
+
+`MachineSetup.verboseBoot: Bool?` defaults to nil and uses Codable key `verboseBoot`.
+Session setup export records nil for verbose and false for graphical. Restoration uses
+`newValue.verboseBoot ?? true`: missing/nil legacy values remain verbose, explicit false
+is graphical, and explicit true is verbose. Preserve the property name, type and key.
+Evidence: `Packages/MacXTCore/Sources/MacXTCore/MachineSetup.swift:42–67`;
+`Packages/MacXTCore/Sources/MacXTCore/EmulatorSession.swift:285–327`.
+
+The setting participates in `LastMachine` and named `Machines` through the existing setup
+record. A remembering session restores its last setup; saving a named machine captures
+its setup, and selecting it restores that setup. The existing remember guards still apply:
+persistence enabled, not restoring, and any required SSD pair valid. Scripted sessions do
+not restore/save the last setup through this mechanism.
+Evidence: `Packages/MacXTCore/Sources/MacXTCore/MachineSetup.swift:148–155,203–217`;
+`Packages/MacXTCore/Sources/MacXTCore/EmulatorSession.swift:33–38,200–224,338–342`.
+
+### Bus and RTC contract
+
+`NeXTBus.verboseBoot: Bool` directly forwards reads and writes to `board.rtc.verboseBoot`.
+The public RTC property reads bit $08 of NVRAM byte 14 (address $0E); setting it modifies
+only that bit and repairs checksum bytes 30/31, preserving every other payload bit/byte.
+Checksum: sum fifteen big-endian words from bytes 0–29, repeatedly fold end-around carries,
+complement the 16-bit result, store high byte then low byte. Repair happens even on a
+same-value assignment. The folded sum including checksum must be $FFFF.
+Evidence: `Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift:221–224`;
+`Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift:42–56`.
+
+ROM-backed construction starts byte 14 at $0B (verbose); graphical changes it to $03 if
+other bits are unchanged. No-ROM construction retains zero RAM (getter false). RTC reset
+and interface reset preserve RAM; guest serial RAM writes remain raw stores without host
+checksum repair. Never implement the setting by recreating all NVRAM or by changing
+unrelated clock/timing behavior.
+Evidence: `Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`.
+
+### Regression acceptance
+
+Preserve the existing `Tests/MacXTTests/BootModeTests.swift` unchanged. Run the root test
+target filtered to `bootMode`; Clock package-only tests do not cover application integration.
+
+1. Lines 8–34: all machine types, ROM-backed initial verbose, false/true/false transitions
+   with reset, serially observed byte 14 = $03/$0B/$03, other payload bytes unchanged,
+   and folded checksum $FFFF.
+2. Lines 36–55: fresh-session verbose default, graphical last-session and named-machine
+   restoration, and legacy nil setup restoring verbose.
+3. Lines 57–67: both selections survive `NeXTMachine.reset()` on every machine type.
+4. Lines 69–109: opt-in real boots for both selections. Enable with `MACXT_BOOT_MODE_HD`
+   and also supply `MACXT_BOOT_MODE_ROM`. The test copies the disk to temporary storage,
+   uses a 68040 with writable SCSI target 0 and floppy enabled, sets normal-speed ROM boot,
+   and runs ten-million-instruction slices with idle skipping. OCR must find `File Viewer`
+   within 240 seconds and two billion instructions. Presence of `MACXT_BOOT_MODE_TURBO`
+   selects monochrome Turbo; `MACXT_BOOT_MODE_WIDE` selects 1920×1080.
+   `MACXT_BOOT_MODE_SSD` supplies an optional PV disk copied to temporary storage. The SCSI
+   clock uses host time; a user network is attached at speed 1000 and stopped on exit.
+   Skipping this test is not boot evidence.
+
+---
 
 ## Part 1 — File inventory
 

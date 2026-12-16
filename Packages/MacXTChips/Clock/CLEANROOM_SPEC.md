@@ -34,7 +34,42 @@ Notation: bit 0 is least significant. BCD(n) = ((n / 10) mod 10) << 4 | (n mod 1
 |---|---|
 | `public struct RTCSerial` | One chip. |
 | `public init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false)` | 3.2. |
+| `public var verboseBoot: Bool` | Read/write boot selection; mandatory additive contract below. |
 | `public var seconds: Int` | Get: the override if one was assigned, else host UTC seconds since 1970 (truncated). Set: installs a deterministic override. |
+
+### Boot-mode extension (post-baseline, mandatory for Clean Room I)
+
+This additive contract preserves verbose and graphical boot beyond the historical evidence
+revision above. It does not require changing the package manifest or existing tests.
+
+The `verboseBoot` getter returns whether RAM byte 14 (address $0E) has bit $08 set.
+The setter changes only that bit: true sets it (verbose), false clears it (graphical).
+Preserve all other bits and payload bytes; recompute the checksum on every assignment,
+including assignment of the current value. Sum bytes 0–29 as fifteen big-endian 16-bit
+words, fold end-around carries until the result fits 16 bits, complement it, and store
+high/low bytes at 30/31. The folded sum of all 32 bytes as words is then $FFFF.
+Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:42–56`.
+
+ROM-backed initialization keeps byte 14 = $0B and starts verbose. With the other bits
+unchanged, graphical gives $03 and verbose gives $0B. No-ROM initialization remains
+all-zero RAM (getter false). Both `reset()` and `resetInterface()` preserve the mode and
+RAM. Guest serial RAM writes do not automatically repair the checksum; they must not be
+routed through the host boot-mode setter.
+Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`.
+
+Application integration is also mandatory: the root `CLEANROOM_SPEC.md` boot-mode addendum
+specifies the Boot menu, next-Start/not-Reset behavior, bus forwarding, and backward-compatible
+last-session/named-machine persistence. Root `Tests/MacXTTests/BootModeTests.swift:8–67`
+pins NVRAM preservation/checksum, persistence/legacy defaults, and reset survival for every
+machine type. Its opt-in real-boot cases (lines 69–109) require `MACXT_BOOT_MODE_HD` and
+`MACXT_BOOT_MODE_ROM`, use a temporary disk copy, and require OCR `File Viewer` in both
+modes within 240 seconds and two billion instructions; skipped cases are not boot evidence.
+Optional Turbo, wide-screen and PV SSD inputs are specified in the root addendum.
+
+### Remaining public members
+
+| Member | Behaviour |
+|---|---|
 | `public mutating func advanceSecond()` | If an override exists, add 1 to it; otherwise nothing. |
 | `public enum Unsupported: Error, Equatable, CustomStringConvertible` | `command(UInt8)` — description "Unimplemented RTC command: 0x" + lowercase hex without padding; `powerDown` — "RTC power down requested". |
 | `public mutating func reset()` | 3.4. |
