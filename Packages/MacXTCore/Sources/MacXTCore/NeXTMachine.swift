@@ -147,6 +147,7 @@ final class NeXTMachine {
     private var kernelLookAt = 0
     private var kernelWatchUntil = 0
     private var clockLookAt = 0
+    private var romSamples = 0
 
     private var trapFourTarget: UInt32?
     private var trapFourRefreshAt = 0
@@ -165,6 +166,7 @@ final class NeXTMachine {
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
                           floppyDrive: floppyDrive)
         withBoard = bus.dimension != nil
+        bus.useCPUClock(inROM: true)
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
     }
@@ -173,6 +175,8 @@ final class NeXTMachine {
         cpu = Processor(model)
         (instructions, kernelLookAt, kernelWatchUntil, priorLevel) = (0, 0, 0, 0)
         clockLookAt = 0
+        romSamples = 0
+        bus.useCPUClock(inROM: true)
         desk.clear()
         (boardSyncedAt, boardNanoCarry, boardSkipped) = (0, 0, 0)
         bus.dimension?.reset()
@@ -350,6 +354,11 @@ extension NeXTMachine {
             // Checked throughout, not once: a reboot keeps the old kernel's values in RAM
             // until the new kernel stores the real board's speed again.
             bus.reportBoardClock()
+            // The ROM runs at its board's clock (its self test needs it), everything after
+            // at the full clock. Two samples in a row in ROM mean the guest rebooted.
+            romSamples = liesInROM(cpu.programCounter) ? romSamples + 1 : 0
+            if romSamples == 0 { bus.useCPUClock(inROM: false) }
+            else if romSamples >= 2 { bus.useCPUClock(inROM: true) }
         }
         guard bus.screen != .standard, instructions >= kernelLookAt else { return }
         kernelLookAt = instructions + 1_000_000

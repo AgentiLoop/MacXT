@@ -227,11 +227,20 @@ var verboseBoot: Bool {
 
     var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }
     var cpuFrequencyMHz: Int { baseCPUFrequencyMHz }
-    var instructionsPerSecond: Int { cpuFrequencyMHz * 1_000_000 / Self.clocksPerInstruction }
+    var instructionsPerSecond: Int { Self.cpuFrequencyMHz(turbo: turbo) * 1_000_000 / Self.clocksPerInstruction }
 
     /// The board clock MacXT runs: 50 MHz equivalent, or 66 MHz on Turbo boards (real boards
     /// ran at 25 and 33). Device time stays real time; the guest gets more instructions per microsecond.
     static func cpuFrequencyMHz(turbo: Bool) -> Int { turbo ? 66 : 50 }
+
+    /// The clock while the boot ROM runs. The Rev 2.5 ROM's self test times its timer against
+    /// the processor and fails with error c3 above 25 MHz; the turbo ROM passes at full speed.
+    static func romCPUFrequencyMHz(turbo: Bool) -> Int { turbo ? cpuFrequencyMHz(turbo: true) : 25 }
+
+    /// Device time follows the ROM's clock or the full clock from here on.
+    mutating func useCPUClock(inROM: Bool) {
+        timing.baseCPUFrequencyMHz = inROM ? Self.romCPUFrequencyMHz(turbo: turbo) : Self.cpuFrequencyMHz(turbo: turbo)
+    }
 
     /// Instructions that take at least `microseconds` of device time, rounded up.
     static func instructions(forMicroseconds microseconds: Int, turbo: Bool = false) -> Int {
@@ -239,8 +248,10 @@ var verboseBoot: Bool {
         return (microseconds * cpuFrequencyMHz(turbo: turbo) + cost - 1) / cost
     }
 
+    /// At the clock in use now (the ROM's while the boot ROM runs).
     func instructions(forMicroseconds microseconds: Int) -> Int {
-        Self.instructions(forMicroseconds: microseconds, turbo: turbo)
+        let cost = Self.clocksPerInstruction
+        return (microseconds * baseCPUFrequencyMHz + cost - 1) / cost
     }
 
     /// Device time for one instruction.

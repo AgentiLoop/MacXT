@@ -7,7 +7,7 @@ import NeXTOpticalController
 /// every instruction is worth `NeXTBus.clocksPerInstruction` clocks, and the devices are
 /// brought up to date one instruction (`tick`) or one quiet stretch (`advance`) at a time.
 struct BusTiming {
-    let baseCPUFrequencyMHz: Int
+    var baseCPUFrequencyMHz: Int
 
     /// Clocks since the machine was built.
     private var now = 0

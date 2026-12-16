@@ -156,7 +156,7 @@ final class Emulator: @unchecked Sendable {
     init(machine: NeXTMachine, hideStartupVideo: Bool = false) {
         self.machine = machine
         rate = Double(machine.bus.instructionsPerSecond)
-        slice = machine.bus.instructions(forMicroseconds: 1_000)
+        slice = machine.bus.instructionsPerSecond / 1_000
         machine.bus.soundSink = sound
 
         let board = machine.bus.dimension?.board

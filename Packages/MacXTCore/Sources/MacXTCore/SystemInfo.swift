@@ -20,7 +20,7 @@ struct SystemInfoReport: Sendable {
         sheet.add("by Todd Bruss")
         sheet.add("CPU", "Motorola 68040")
         sheet.add("Board", MachineType(color: bus.color, turbo: bus.turbo).rawValue)
-        sheet.add("CPU timing", "\(bus.cpuFrequencyMHz) MHz equivalent")
+        sheet.add("CPU timing", "\(NeXTBus.cpuFrequencyMHz(turbo: bus.turbo)) MHz equivalent")
         sheet.add("Timing model", "4 clocks/instruction; not measured CPU MHz")
         sheet.add("Instruction budget", "\(Double(bus.instructionsPerSecond) / 1_000_000) million/device second")
         sheet.add("RAM", "\(bus.ram.count >> 20) MiB installed")

@@ -7,7 +7,7 @@ extension NeXTBus {
     /// in RAM, so hostinfo and the Workspace report the speed MacXT runs. Nothing on disk is
     /// written.
     mutating func reportBoardClock() {
-        let (board, running) = (turbo ? 33 : 25, cpuFrequencyMHz)
+        let (board, running) = (turbo ? 33 : 25, Self.cpuFrequencyMHz(turbo: turbo))
         let window = min(ram.count, 0x20_0000)
         // m68k_init's turbo branch, present in every kernel, names cpu_clk:
         // eori.w #4,d0; lea table,a0; move.b 3(a0,d0.l*4),cpu_clk.l

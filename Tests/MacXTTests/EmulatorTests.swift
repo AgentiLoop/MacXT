@@ -223,7 +223,8 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
 }
 
 @Test(arguments: CPUModel.allCases) func batchedRunMatchesOneInstructionAtATime(model: CPUModel) throws {
-    let total = NeXTBus.instructions(forMicroseconds: 32_000)
+    // These programs run from ROM, so at the ROM clock.
+    let total = (32_000 * NeXTBus.romCPUFrequencyMHz(turbo: false) + 3) / 4
     let reference = try NeXTMachine(rom: timerROM(), model: model)
     try reference.runStepwise(instructions: total)
     // One interrupt per millisecond, less the start.
@@ -240,7 +241,8 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
 }
 
 @Test func idleLoopIsPassedOverWithoutLosingTime() throws {
-    let total = NeXTBus.instructions(forMicroseconds: 32_000)
+    // These programs run from ROM, so at the ROM clock.
+    let total = (32_000 * NeXTBus.romCPUFrequencyMHz(turbo: false) + 3) / 4
     let machine = try NeXTMachine(rom: timerROM(), model: .m68040)
     try runInPieces(machine, instructions: total, skippingIdle: true)
     #expect(machine.instructions == total)
