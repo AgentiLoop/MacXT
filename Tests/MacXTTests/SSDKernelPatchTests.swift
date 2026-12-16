@@ -54,58 +54,68 @@ func ssdKernelPatchRealBoot() throws {
         at += word(at + 4)
     }
     let panicOffset = try #require(panicAddress) - Int(NeXTBus.ramBase)
-    // The SCSI view is an immutable loading snapshot, not another bootstrap file.
-    var target = try SCSITarget(url: disk, medium: .disk)
-    target.clockTime = Int(Date().timeIntervalSince1970)
-    let machine = try NeXTMachine(rom: rom, model: .m68040, machine: .init(color: false, turbo: true),
-                                  scsiTargets: [0: target], floppyDrive: true)
-    let pv = try PVBlockDevice(url: disk)
-    machine.bus.pvBlock = pv
-    machine.ssdKernelPatch = try SSDKernelPatch(kernel: original)
-    machine.bus.verboseBoot = verbose
-    machine.bootROMAtNormalSpeed = true
-    let network = UserNetwork()
-    machine.bus.network = network
-    machine.bus.networkSpeed = 1000
-    defer { network.stop() }
+    var reportedPatch = false
     var desktopSamples = 0
     var panicked = false
-    var previous = ""
-    var reportedPatch = false
-    let deadline = Date().addingTimeInterval(240)
-    defer { #expect((try? kernel()) == original, "The on-disk kernel changed") }
-    while Date() < deadline && machine.instructions < 2_000_000_000 {
-        try machine.run(instructions: 5_000_000, skippingIdle: true)
-        if machine.ssdKernelPatch?.installed == true {
-            if !reportedPatch {
-                print("RUNTIME SSD installed at \(machine.instructions) instructions")
-                reportedPatch = true
+    var readBytes: UInt64 = 0, writeBytes: UInt64 = 0
+    var resetCleared = false
+    // The machine and PV device live only in this scope, so the image lock is released
+    // before the on-disk kernel is checked below.
+    try {
+        // The SCSI view is an immutable loading snapshot, not another bootstrap file.
+        var target = try SCSITarget(url: disk, medium: .disk)
+        target.clockTime = Int(Date().timeIntervalSince1970)
+        let machine = try NeXTMachine(rom: rom, model: .m68040, machine: .init(color: false, turbo: true),
+                                      scsiTargets: [0: target], floppyDrive: true)
+        let pv = try PVBlockDevice(url: disk)
+        machine.bus.pvBlock = pv
+        machine.ssdKernelPatch = try SSDKernelPatch(kernel: original)
+        machine.bus.verboseBoot = verbose
+        machine.bootROMAtNormalSpeed = true
+        let network = UserNetwork()
+        machine.bus.network = network
+        machine.bus.networkSpeed = 1000
+        defer { network.stop() }
+        var previous = ""
+        let deadline = Date().addingTimeInterval(240)
+        while Date() < deadline && machine.instructions < 2_000_000_000 {
+            try machine.run(instructions: 5_000_000, skippingIdle: true)
+            if machine.ssdKernelPatch?.installed == true {
+                if !reportedPatch {
+                    print("RUNTIME SSD installed at \(machine.instructions) instructions")
+                    reportedPatch = true
+                }
+                let panic = machine.bus.ram[panicOffset..<panicOffset + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+                if panic != 0 {
+                    print("RUNTIME SSD panicstr=\(String(panic, radix: 16))")
+                    panicked = true
+                }
             }
-            let panic = machine.bus.ram[panicOffset..<panicOffset + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-            if panic != 0 {
-                print("RUNTIME SSD panicstr=\(String(panic, radix: 16))")
-                panicked = true
+            let text = try guestScreenText(machine).joined(separator: " | ")
+            if text != previous {
+                print("RUNTIME SSD \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
+                previous = text
             }
+            if text.lowercased().contains("panic") { panicked = true }
+            if machine.instructions % 100_000_000 == 0 {
+                print("RUNTIME SSD PC \(String(machine.cpu.programCounter, radix: 16)) read \(pv.readBytes) write \(pv.writeBytes)")
+            }
+            if panicked { break }
+            desktopSamples = text.contains("File Viewer") ? desktopSamples + 1 : 0
+            if desktopSamples >= 3 { break }
         }
-        let text = try guestScreenText(machine).joined(separator: " | ")
-        if text != previous {
-            print("RUNTIME SSD \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
-            previous = text
-        }
-        if text.lowercased().contains("panic") { panicked = true }
-        if machine.instructions % 100_000_000 == 0 {
-            print("RUNTIME SSD PC \(String(machine.cpu.programCounter, radix: 16)) read \(pv.readBytes) write \(pv.writeBytes)")
-        }
-        if panicked { break }
-        desktopSamples = text.contains("File Viewer") ? desktopSamples + 1 : 0
-        if desktopSamples >= 3 { break }
-    }
-    if let output = env["MACXT_RUNTIME_SSD_OUT"] { _ = try guestScreenText(machine, savingTo: output) }
-    print("RUNTIME SSD result installed=\(reportedPatch) desktop=\(desktopSamples) panic=\(panicked) read=\(pv.readBytes) write=\(pv.writeBytes)")
+        if let output = env["MACXT_RUNTIME_SSD_OUT"] { _ = try guestScreenText(machine, savingTo: output) }
+        (readBytes, writeBytes) = (pv.readBytes, pv.writeBytes)
+        try machine.reset()
+        resetCleared = machine.ssdKernelPatch?.installed == false
+        machine.bus.pvBlock = nil
+    }()
+    let unchanged = try kernel() == original
+    print("RUNTIME SSD result installed=\(reportedPatch) desktop=\(desktopSamples) panic=\(panicked) read=\(readBytes) write=\(writeBytes) kernelUnchanged=\(unchanged)")
     #expect(reportedPatch)
     #expect(!panicked)
     #expect(desktopSamples >= 3)
-    #expect(pv.readBytes > 0 && pv.writeBytes > 0)
-    try machine.reset()
-    #expect(machine.ssdKernelPatch?.installed == false)
+    #expect(readBytes > 0 && writeBytes > 0)
+    #expect(resetCleared)
+    #expect(unchanged, "The on-disk kernel changed")
 }
