@@ -146,6 +146,8 @@ final class NeXTMachine {
 
     private var kernelLookAt = 0
     private var kernelWatchUntil = 0
+    private var clockLookAt = 0
+    private var clockReported = false
 
     private var trapFourTarget: UInt32?
     private var trapFourRefreshAt = 0
@@ -171,6 +173,7 @@ final class NeXTMachine {
     func reset() throws {
         cpu = Processor(model)
         (instructions, kernelLookAt, kernelWatchUntil, priorLevel) = (0, 0, 0, 0)
+        (clockLookAt, clockReported) = (0, false)
         desk.clear()
         (boardSyncedAt, boardNanoCarry, boardSkipped) = (0, 0, 0)
         bus.dimension?.reset()
@@ -342,6 +345,12 @@ extension NeXTMachine {
         if ssdKernelPatch?.installed == false {
             try ssdKernelPatch?.installIfReady(pc: cpu.programCounter,
                 supervisor: cpu.m68040.statusRegister & supervisorBit != 0, bus: &bus)
+        }
+        if bus.turbo, instructions >= clockLookAt {
+            clockLookAt = instructions + 1_000_000
+            // Back in ROM means a new boot: its kernel will report 33 MHz again.
+            if liesInROM(cpu.programCounter) { clockReported = false }
+            else if !clockReported { clockReported = bus.reportTurboClock() }
         }
         guard bus.screen != .standard, instructions >= kernelLookAt else { return }
         kernelLookAt = instructions + 1_000_000
