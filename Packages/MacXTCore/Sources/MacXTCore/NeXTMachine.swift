@@ -356,7 +356,9 @@ extension NeXTMachine {
             bus.reportBoardClock()
             // The ROM runs at its board's clock (its self test needs it), everything after
             // at the full clock. Two samples in a row in ROM mean the guest rebooted.
-            romSamples = liesInROM(cpu.programCounter) ? romSamples + 1 : 0
+            // User programs also run at low addresses: only supervisor code there is the ROM.
+            let inROM = liesInROM(cpu.programCounter) && cpu.m68040.statusRegister & supervisorBit != 0
+            romSamples = inROM ? romSamples + 1 : 0
             if romSamples == 0 { bus.useCPUClock(inROM: false) }
             else if romSamples >= 2 { bus.useCPUClock(inROM: true) }
         }
