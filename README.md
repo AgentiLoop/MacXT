@@ -114,6 +114,11 @@ guest before quitting or switching disks. SSD startup remains experimental.
   shows the running machine's processor, board, memory, FPU,
   video memory, screens with their colors and network link speed, and its Copy command
   puts the report on the NeXT pasteboard and on the Mac's clipboard.
+- **Verbose or graphical boot.** The Boot menu shows the system's startup as text
+  (Verbose, the default) or as NeXT's startup panel (Graphical), on NeXTSTEP 3.3 and
+  OPENSTEP 4.2. It is kept in the machine's NVRAM and applies at the next Start. The
+  Super Charger setting is gone: it got in the way of the graphical boot. See
+  [the user guide](USERGUIDE.md#verbose-or-graphical-boot).
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file

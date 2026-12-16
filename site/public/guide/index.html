@@ -25,7 +25,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.4</div>
+<div class="eyebrow">For MacXT 0.1.5</div>
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
@@ -47,6 +47,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li><a href="#browser">The web browser</a></li>
 <li><a href="#sysinfo">System Info</a></li>
 <li><a href="#speed">Speed</a></li>
+<li><a href="#boot">Verbose or graphical boot</a></li>
 <li><a href="#menus">The menus</a></li>
 <li><a href="#cli">The command line</a>: <a href="#cli-open">opening the app</a>, <a href="#cli-windowless">no window</a>, <a href="#cli-script">a script of input</a>, <a href="#cli-probe">a ROM without a window</a></li>
 <li><a href="#open">Not there yet</a></li>
@@ -199,18 +200,28 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p>The numbers are the settings of the emulation, not measurements: the processor's MHz is what MacXT's timing amounts to, and the network speed is the link you chose.</p>
 
 <h2 id="speed">Speed</h2>
-<p>With <strong>Machine &gt; Real Speed</strong> off, the machine runs as fast as the Mac lets it while it has work to do. With it on, MacXT paces execution to a 25 MHz-equivalent instruction budget on non-Turbo boards or 33 MHz on Turbo boards.</p>
+<p>With <strong>Machine &gt; Real Speed</strong> off, the machine runs as fast as the Mac lets it while it has work to do. With it on, MacXT paces execution to a 25 MHz-equivalent instruction budget on non-Turbo boards or 50 MHz on Turbo boards.</p>
+<p>The Super Charger setting, which made the processor two or four times faster, is gone. It got in the way of the graphical boot.</p>
+<h2 id="boot">Verbose or graphical boot</h2>
+<p>The <strong>Boot</strong> menu says how NeXTSTEP and OPENSTEP show their startup:</p>
+<ul>
+<li><strong>Verbose</strong> (the default) shows the text the system writes as it starts: the kernel's messages, the disks it finds and the services it starts. It is the one to look at when a system does not get as far as the login window or the Workspace.</li>
+<li><strong>Graphical</strong> shows NeXT's startup panel instead of the text. It was checked with NeXTSTEP 3.3 and OPENSTEP 4.2 from a hard disk, and with OPENSTEP 4.2 from an SSD.</li>
+</ul>
+<p>The choice is kept in the machine's settings (its NVRAM), as on a real NeXT, and is remembered with the machine. It takes effect at the next Start, not at Reset.</p>
+<p>OPENSTEP 4.2's own startup panel fails on 68k disks as they come off the CD, so the graphical boot used to leave the screen blank. MacXT now corrects the faulty code as the system reads it from the disk, in memory only: the disk image itself is never changed.</p>
 
 <h2 id="menus">The menus</h2>
 <div class="tablewrap"><table>
 <tr><th>Menu</th><th>What is in it</th></tr>
 <tr><td><strong>Toolbar</strong></td><td>The machine, the hard disk image, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
 <tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Real Speed</strong>, <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
+<tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above).</td></tr>
 <tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
 <tr><td><strong>Window</strong></td><td>The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off.</td></tr>
 <tr><td><strong>Debug</strong></td><td><strong>Log Status</strong> writes the machine's state, and the reason if it halts, to <code>~/Library/Logs/MacXT/</code>.</td></tr>
 </table></div>
-<p><strong>Real Speed</strong>, <strong>Sound</strong> and <strong>Show Display</strong> act on the machine that runs. <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong> and <strong>ATC Sound Fix</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
+<p><strong>Real Speed</strong>, <strong>Sound</strong> and <strong>Show Display</strong> act on the machine that runs. <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>ATC Sound Fix</strong> and <strong>Boot &gt; Verbose</strong> or <strong>Graphical</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
 
 <h2 id="cli">The command line</h2>
 <p>The program inside the app takes options, and with a ROM named it starts the machine at once:</p>

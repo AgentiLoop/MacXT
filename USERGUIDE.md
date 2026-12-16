@@ -259,8 +259,28 @@ what MacXT's timing amounts to, and the network speed is the link you chose.
 
 With **Machine > Real Speed** off, the machine runs as fast as the Mac lets it while
 it has work to do. With it on, MacXT paces execution to a 25 MHz-equivalent instruction
-budget on non-Turbo boards or 33 MHz on Turbo boards.
+budget on non-Turbo boards or 50 MHz on Turbo boards.
 This is an instruction-timing model, not cycle-accurate hardware timing.
+
+The Super Charger setting, which made the processor two or four times faster, is gone.
+It got in the way of the graphical boot.
+
+## Verbose or graphical boot
+
+The **Boot** menu says how NeXTSTEP and OPENSTEP show their startup:
+
+- **Verbose** (the default) shows the text the system writes as it starts: the kernel's
+  messages, the disks it finds and the services it starts. It is the one to look at
+  when a system does not get as far as the login window or the Workspace.
+- **Graphical** shows NeXT's startup panel instead of the text. It was checked with
+  NeXTSTEP 3.3 and OPENSTEP 4.2 from a hard disk, and with OPENSTEP 4.2 from an SSD.
+
+The choice is kept in the machine's settings (its NVRAM), as on a real NeXT, and is
+remembered with the machine. It takes effect at the next Start, not at Reset.
+
+OPENSTEP 4.2's own startup panel fails on 68k disks as they come off the CD, so the
+graphical boot used to leave the screen blank. MacXT now corrects the faulty code as the
+system reads it from the disk, in memory only: the disk image itself is never changed.
 
 ## The menus
 
@@ -268,14 +288,15 @@ This is an instruction-timing model, not cycle-accurate hardware timing.
 | --- | --- |
 | **Toolbar** | The machine, the hard disk image, the CD-ROM and Floppy menus, **Start**, **Pause** or **Resume**, and **Reset**. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start. |
 | **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Real Speed**, **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Sound** and **ATC Sound Fix**. |
+| **Boot** | **Verbose** or **Graphical**: how the system shows its startup (above). |
 | **Disk** | **New Blank Hard Disk Image…**, **Create Bootable OPENSTEP CD Copy…**, what the CD-ROM drive and the floppy disk drive can do, and **Insert MacXT Tools Disk**. |
 | **Window** | The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off. |
 | **Debug** | **Log Status** writes the machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`. |
 
-**Real Speed**, **Sound** and **Show Display** act on the machine that runs. **Super
-Charger**, **Screen Size**, **CD-ROM Drive**, **Network**, **Network Speed** and **ATC
-Sound Fix** are for the next machine started: press Start again for them, Reset is not
-enough.
+**Real Speed**, **Sound** and **Show Display** act on the machine that runs.
+**Screen Size**, **CD-ROM Drive**, **Network**, **Network Speed**, **ATC Sound Fix** and
+**Boot > Verbose** or **Graphical** are for the next machine started: press Start again
+for them, Reset is not enough.
 
 ## The command line
 

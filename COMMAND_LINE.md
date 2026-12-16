@@ -145,7 +145,7 @@ The rest of the menus, each item with its option and with what it acts on:
 
 | Menu item | Option | Acts on |
 | --- | --- | --- |
-| **Machine > Real Speed** | none | The running machine. Paces the instruction budget to 25 MHz equivalent on non-Turbo boards or 33 MHz on Turbo boards; otherwise execution is unthrottled. This is not cycle-accurate timing. |
+| **Machine > Real Speed** | none | The running machine. Paces the instruction budget to 25 MHz equivalent on non-Turbo boards or 50 MHz on Turbo boards; otherwise execution is unthrottled. This is not cycle-accurate timing. |
 | **Machine > Screen Size**: 1120 × 832, 1920 × 1080 | `--screen 1920x1080` | The next Start. Another size than 1120 by 832 needs a 68040, and is off without one. |
 | **Machine > Show Display**: Automatic, MegaPixel Display, NeXTdimension | none | The running machine: which screen the window shows. Off without a NeXTdimension board. |
 | **Machine > CD-ROM Drive** | `--no-cd-drive` | The next Start. |
@@ -275,7 +275,7 @@ parentheses, by the Mac's.
 
 In that historical measurement, the guest CPU workload limited further gains above
 100 Mb; 1 Gb and 2.5 Gb brought little improvement. It used the former 25 MHz-equivalent
-Turbo timing model, not today's 33 MHz budget. By its own clock a NeXTcube measured the
+Turbo timing model, not today's 50 MHz budget. By its own clock a NeXTcube measured the
 same within a few percent at 10, 100 and 2500. These are recorded results, not current
 throughput guarantees.
 
