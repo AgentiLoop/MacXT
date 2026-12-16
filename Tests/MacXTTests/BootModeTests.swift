@@ -212,6 +212,9 @@ private final class BootTransitionTrace {
             let count = faults[key]!
             if count <= 3 || count % 10_000 == 0 {
                 log("buserr \(key) count=\(count) frame=\(hex(read(sp &+ 6, bytes: 2))) urp=\(hex(cpu.userRootPointer))")
+                if savedPC == 0x0500_66C0, count == 1 {
+                    log("strcpy a0=\(hex(cpu[address: 0])) a1=\(hex(cpu[address: 1])) usp=\(hex(cpu.userStackPointer)) stack=\((0..<8).map { hex(read(cpu.userStackPointer &+ UInt32($0 * 4), user: true)) }.joined(separator: ","))")
+                }
             }
         default:
             log("display entry pc=\(hex(pc)) caller=\(hex(read(sp)))")
