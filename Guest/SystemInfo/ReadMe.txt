@@ -33,8 +33,8 @@ from guest CPU throughput and are not a promised real-time speedup.
 
 Disk speed in the report is the running 1x/2x/4x SCSI DMA work budget,
 not measured throughput. The two bottom rows show disk read and write
-measurements after Run Benchmark. The disk benchmark writes a private
-8 MiB temporary file in your home directory, flushes it with fsync, then
+measurements after Run Benchmark; no panel opens. The disk benchmark writes a
+private 10 MiB temporary file in your home directory, flushes it with fsync, then
 reads it back and verifies every byte. It never writes a raw disk and
 unlinks the temporary file immediately so interruption leaves no file.
 

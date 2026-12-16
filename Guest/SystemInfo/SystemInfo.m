@@ -12,6 +12,10 @@
 #import <errno.h>
 
 #import <sys/stat.h>
+
+/* The disk benchmark file: DISK_BLOCKS blocks of 64 KiB, DISK_MIB MiB. */
+#define DISK_BLOCKS 160
+#define DISK_MIB 10.0
 #define ROWS 28
 #define CAPACITY 4096
 static char diskRead[160] = "Boot (HOME) read: run Benchmark (cached file I/O).";
@@ -112,7 +116,7 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
     if (unlink(path) != 0) { close(fd); return; }
     for (i = 0; i < sizeof buffer; i++) buffer[i] = (unsigned char)(i * 13 + 5);
     start = hostTime(); if (start < 0) goto failed;
-    for (block = 0; block < 128; block++) {
+    for (block = 0; block < DISK_BLOCKS; block++) {
         done = 0;
         while (done < sizeof buffer) {
             n = write(fd, buffer + done, sizeof buffer - done);
@@ -126,7 +130,7 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
     written = end - start;
     if (lseek(fd, 0, L_SET) < 0) goto failed;
     start = hostTime(); if (start < 0) goto failed;
-    for (block = 0; block < 128; block++) {
+    for (block = 0; block < DISK_BLOCKS; block++) {
         done = 0;
         while (done < sizeof buffer) {
             n = read(fd, buffer + done, sizeof buffer - done);
@@ -139,7 +143,7 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
     readTime = end - start;
     /* Verified in a second, untimed pass: a byte loop in the guest is slower than the read. */
     if (lseek(fd, 0, L_SET) < 0) goto failed;
-    for (block = 0; block < 128; block++) {
+    for (block = 0; block < DISK_BLOCKS; block++) {
         done = 0;
         while (done < sizeof buffer) {
             n = read(fd, buffer + done, sizeof buffer - done);
@@ -151,8 +155,8 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
             if (buffer[i] != (unsigned char)(i * 13 + 5)) goto failed;
     }
     close(fd);
-    sprintf(diskRead, "%s read: %.2f MiB/s (%dx, cached + verified, host time)", label, 8 / readTime, speed);
-    sprintf(diskWrite, "%s write: %.2f MiB/s (%dx, fsync, host time)", label, 8 / written, speed);
+    sprintf(diskRead, "%s read: %.2f MiB/s (%dx, cached + verified, host time)", label, DISK_MIB / readTime, speed);
+    sprintf(diskWrite, "%s write: %.2f MiB/s (%dx, fsync, host time)", label, DISK_MIB / written, speed);
     return;
 failed:
     close(fd);
@@ -272,7 +276,7 @@ static void benchmark(char *result)
     cpuBenchmark(result);
     diskBenchmark(getenv("HOME"), "Boot (HOME)", diskRead, diskWrite);
     diskBenchmark("/pvdata", "SSD (/pvdata)", ssdRead, ssdWrite);
-    sprintf(result + strlen(result), "\n\n%s\n%s\n%s\n%s\n8 MiB per disk; includes timing requests and cache; read verified untimed.", diskRead, diskWrite, ssdRead, ssdWrite);
+    sprintf(result + strlen(result), "\n\n%s\n%s\n%s\n%s\n10 MiB per disk; includes timing requests and cache; read verified untimed.", diskRead, diskWrite, ssdRead, ssdWrite);
 }
 
 @interface SystemInfo : Object
@@ -404,7 +408,6 @@ failed:
     [fields[ROWS - 2] setStringValue:ssdRead];
     [fields[ROWS - 1] setStringValue:ssdWrite];
     [window display];
-    NXRunAlertPanel("CPU and Disk Benchmark", "%s", "OK", 0, 0, benchmarkResult);
     return self;
 }
 - appDidInit:sender

@@ -371,7 +371,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
         #expect(infoExecutable.contains("\(target) write:"))
     }
     #expect(infoExecutable.contains("/dev/pv0"))
-    #expect(infoExecutable.contains("8 MiB per disk"))
+    #expect(infoExecutable.contains("10 MiB per disk"))
     #expect(infoExecutable.contains("cached + verified, host time"))
     #expect(infoExecutable.contains("fsync, host time"))
     #expect(infoExecutable.contains("--benchmark"))
