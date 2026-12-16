@@ -103,6 +103,9 @@ func bootModeRealBoot(verbose: Bool) throws {
             print("BOOT MODE \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
             previous = text
         }
+        if machine.instructions % 100_000_000 == 0 {
+            print("BOOT STATE \(verbose) \(machine.instructions) PC \(String(machine.cpu.programCounter, radix: 16)) PV read \(machine.bus.pvBlock?.readBytes ?? 0) write \(machine.bus.pvBlock?.writeBytes ?? 0)")
+        }
         if text.contains("File Viewer") { desktop = true; break }
     }
     #expect(desktop, "The selected boot mode did not reach File Viewer")
