@@ -6,7 +6,7 @@
 // the second two put the board's i860 through its boot ROM, its kernel and the drawing
 // of the Workspace, and read the text back from the board's own screen.
 //
-// A pass is `checkSuperChargerBoot`'s: the machine never stops, the clock chip counts
+// A pass is `checkDiskBoot`'s: the machine never stops, the clock chip counts
 // the same seconds as the devices, and the words "File Viewer" appear on the screen the
 // case is watching within the time allowed.
 //
@@ -19,8 +19,7 @@
 // and boot/openstep42-hd.img), I860_MATRIX_ROM the cube's ROM, I860_MATRIX_EEPROM the
 // NeXTdimension EEPROM, I860_MATRIX_SECONDS the device seconds allowed (default 200 on
 // the MegaPixel Display, 300 with the board, which has its own ROM to get through),
-// I860_MATRIX_SPEED the Super Charger setting (default 2) and I860_MATRIX_OUT a folder
-// to keep the pictures in.
+// and I860_MATRIX_OUT a folder to keep the pictures in.
 import Foundation
 import Testing
 @testable import MacXTCore
@@ -58,22 +57,21 @@ func i860BootMatrix(_ machine: I860BootCase) throws {
     defer { try? FileManager.default.removeItem(at: copy) }
 
     var environment = [
-        "MACXT_SC_HD": copy.path,
-        "MACXT_SC_MODEL": "68040",
-        "MACXT_SC_SPEED": input["I860_MATRIX_SPEED"] ?? "2",
-        "MACXT_SC_SECONDS": input["I860_MATRIX_SECONDS"] ?? (machine.board ? "300" : "200"),
-        "MACXT_SC_ROM": input["I860_MATRIX_ROM"] ?? home + "/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN"
+        "MACXT_BOOT_HD": copy.path,
+        "MACXT_BOOT_MODEL": "68040",
+        "MACXT_BOOT_SECONDS": input["I860_MATRIX_SECONDS"] ?? (machine.board ? "300" : "200"),
+        "MACXT_BOOT_ROM": input["I860_MATRIX_ROM"] ?? home + "/Downloads/NeXTROMS/68040/Rev_2.5_v66.BIN"
     ]
     if machine.board {
-        environment["MACXT_SC_DIMENSION"] = input["I860_MATRIX_EEPROM"]
+        environment["MACXT_BOOT_DIMENSION"] = input["I860_MATRIX_EEPROM"]
             ?? home + "/Downloads/NeXTROMS/NeXTDimension/dimension_eeprom.bin"
     }
     if let out = input["I860_MATRIX_OUT"] {
-        environment["MACXT_SC_OUT"] = URL(fileURLWithPath: out)
+        environment["MACXT_BOOT_OUT"] = URL(fileURLWithPath: out)
             .appendingPathComponent("\(machine.system)-\(machine.board ? "nd" : "mega")").path
     }
 
     print("I860 MATRIX \(machine)")
-    try checkSuperChargerBoot(environment)
+    try checkDiskBoot(environment)
     print("I860 MATRIX \(machine) PASSED")
 }

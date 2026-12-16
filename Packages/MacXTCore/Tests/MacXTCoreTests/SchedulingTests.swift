@@ -3,11 +3,10 @@ import Testing
 import SCSITargetKit
 @testable import MacXTCore
 
-private func scheduledBoard(turbo: Bool, speed: MachineSpeed, transfer: Bool) throws -> BoardRegisters {
+private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegisters {
     let image = Data((0..<8192).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) })
     var board = BoardRegisters(model: .m68040, turbo: turbo,
         scsiTargets: [0: try SCSITarget(image: image, medium: .disk)])
-    board.dma.scsiBurstsPerService = speed.scsiBurstBytes / 16
     board.floppyPollDeadline = 17
     guard transfer else { return board }
     let base: UInt32 = 0x0201_4000
@@ -32,37 +31,35 @@ private func scheduledBoard(turbo: Bool, speed: MachineSpeed, transfer: Bool) th
 
 @Test func scheduledSCSIAdvanceMatchesIndividualTicks() throws {
     for turbo in [false, true] {
-        for speed in MachineSpeed.allCases {
-            for transfer in [false, true] {
-                var batched = try scheduledBoard(turbo: turbo, speed: speed, transfer: transfer)
-                var reference = try scheduledBoard(turbo: turbo, speed: speed, transfer: transfer)
-                var fast = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 50 : 25)
-                var slow = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 50 : 25)
-                var actual = [UInt8](repeating: 0xA5, count: 16384)
-                var expected = actual
-                for count in [1, 3, 29, 100, 500, 10_000] {
-                    if !batched.scsiQuiet { #expect(fast.quietInstructions(batched.outlook) == 0) }
-                    try fast.advance(instructions: count, board: &batched, ram: &actual)
-                    for _ in 0..<count { try slow.tick(board: &reference, ram: &expected) }
-                    #expect(actual == expected)
-                    #expect(batched.microseconds == reference.microseconds)
-                    #expect(batched.clockSeconds == reference.clockSeconds)
-                    #expect(batched.interruptStatus == reference.interruptStatus)
-                    #expect(batched.scsiServices == reference.scsiServices)
-                    #expect(batched.scsiQuiet == reference.scsiQuiet)
-                    #expect(batched.floppyPollDeadline == reference.floppyPollDeadline)
-                    #expect(batched.floppyInterruptPending == reference.floppyInterruptPending)
-                    #expect(fast.quietInstructions(batched.outlook) == slow.quietInstructions(reference.outlook))
-                    for address: UInt32 in [0x0200_0010, 0x0200_4010, 0x0200_4014] {
-                        #expect(batched.readDMALong(at: address) == reference.readDMALong(at: address))
-                    }
+        for transfer in [false, true] {
+            var batched = try scheduledBoard(turbo: turbo, transfer: transfer)
+            var reference = try scheduledBoard(turbo: turbo, transfer: transfer)
+            var fast = BusTiming(baseCPUFrequencyMHz: turbo ? 50 : 25)
+            var slow = BusTiming(baseCPUFrequencyMHz: turbo ? 50 : 25)
+            var actual = [UInt8](repeating: 0xA5, count: 16384)
+            var expected = actual
+            for count in [1, 3, 29, 100, 500, 10_000] {
+                if !batched.scsiQuiet { #expect(fast.quietInstructions(batched.outlook) == 0) }
+                try fast.advance(instructions: count, board: &batched, ram: &actual)
+                for _ in 0..<count { try slow.tick(board: &reference, ram: &expected) }
+                #expect(actual == expected)
+                #expect(batched.microseconds == reference.microseconds)
+                #expect(batched.clockSeconds == reference.clockSeconds)
+                #expect(batched.interruptStatus == reference.interruptStatus)
+                #expect(batched.scsiServices == reference.scsiServices)
+                #expect(batched.scsiQuiet == reference.scsiQuiet)
+                #expect(batched.floppyPollDeadline == reference.floppyPollDeadline)
+                #expect(batched.floppyInterruptPending == reference.floppyInterruptPending)
+                #expect(fast.quietInstructions(batched.outlook) == slow.quietInstructions(reference.outlook))
+                for address: UInt32 in [0x0200_0010, 0x0200_4010, 0x0200_4014] {
+                    #expect(batched.readDMALong(at: address) == reference.readDMALong(at: address))
                 }
-                if transfer {
-                    #expect(Array(actual.prefix(8192)) == (0..<8192).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) })
-                }
-                for register: UInt32 in [0, 1, 4, 5, 7] {
-                    #expect(try batched.readByte(at: 0x0201_4000 + register) == reference.readByte(at: 0x0201_4000 + register))
-                }
+            }
+            if transfer {
+                #expect(Array(actual.prefix(8192)) == (0..<8192).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) })
+            }
+            for register: UInt32 in [0, 1, 4, 5, 7] {
+                #expect(try batched.readByte(at: 0x0201_4000 + register) == reference.readByte(at: 0x0201_4000 + register))
             }
         }
     }
@@ -81,8 +78,8 @@ private func schedulingQueries(_ board: inout BoardRegisters, timing: BusTiming,
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SCHEDULING_BENCHMARK"] == "1"))
 func scsiSchedulingBenchmark() throws {
     for transfer in [false, true] {
-        var board = try scheduledBoard(turbo: false, speed: .normal, transfer: transfer)
-        var timing = BusTiming(speed: .normal, baseCPUFrequencyMHz: 25)
+        var board = try scheduledBoard(turbo: false, transfer: transfer)
+        var timing = BusTiming(baseCPUFrequencyMHz: 25)
         var ram = [UInt8](repeating: 0, count: 16384)
         try timing.tick(board: &board, ram: &ram)
         let expected = schedulingQueries(&board, timing: timing, rounds: 1_000_000)

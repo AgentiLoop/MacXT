@@ -57,7 +57,7 @@ private func startECCTransfer(_ board: inout BoardRegisters) throws {
     var batch = single
     var oneRAM = [UInt8](repeating: 0xA5, count: 4096)
     var batchRAM = oneRAM
-    var oneTiming = BusTiming(speed: .normal, baseCPUFrequencyMHz: 25)
+    var oneTiming = BusTiming(baseCPUFrequencyMHz: 25)
     var batchTiming = oneTiming
     #expect(batchTiming.quietInstructions(batch.outlook) == 0)
     for _ in 0..<256 { try oneTiming.tick(board: &single, ram: &oneRAM) }

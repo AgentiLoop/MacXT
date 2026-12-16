@@ -121,7 +121,6 @@ struct Windowless {
                                       machine: MachineType(color: has("--color"), turbo: has("--turbo")),
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
                                       dimensionROM: board, dimensionScreen: screen, floppyDrive: true)
-            machine.bootROMAtNormalSpeed = true
             if let disk = try file("--pv-disk") {
                 machine.bus.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }

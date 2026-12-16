@@ -396,8 +396,8 @@ A leftover burst is still offered after the channel was disabled by its limit.
 
 `BoardRegisters` owns one `DMAController` and sets `turbo` from the machine model. 32-bit bus
 writes in device space go first to `register(at:)`/`writeLong`; reads to `readLong` (on turbo,
-offset $4050 with bit 12 ignored reads `ethernetSavedLimit` instead). `NeXTBus` sets
-`scsiBurstsPerService` to the Super Charger's burst size ÷ 16 (1, 64 or 128).
+offset $4050 with bit 12 ignored reads `ethernetSavedLimit` instead). `NeXTBus` leaves
+`scsiBurstsPerService` at 1 (one 16-byte burst per service).
 
 Per device: the SCSI service calls `scsiFlush` when the ESP asks, then `scsiSend` or
 `scsiReceive`, and uses `scsiIdle` for its quiet-time decision; the floppy controller, MB8795

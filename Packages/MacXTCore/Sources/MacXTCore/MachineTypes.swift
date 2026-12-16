@@ -1,19 +1,7 @@
-// Clean-room machine speed, board type, bus error and machine error types for MacXT,
+// Clean-room board type, bus error and machine error types for MacXT,
 // written from CLEANROOM_SPEC.md (2.2) only.
 
 import M68K
-
-/// The Super Charger setting: how many times faster than the board's own clock the CPU runs.
-/// Device clocks never change; a faster CPU simply spends fewer of them per instruction.
-enum MachineSpeed: Int, CaseIterable {
-    case normal = 1, double = 2, quadruple = 4
-
-    var deviceClocksPerInstruction: Int { 4 / rawValue }
-
-    /// Bytes the SCSI DMA moves per service: the real 16-byte burst at 1×; a pretend
-    /// 1024- or 2048-byte buffer under the Super Charger.
-    var scsiBurstBytes: Int { self == .normal ? 16 : 512 * rawValue }
-}
 
 /// The four NeXT boards MacXT builds, named as the menus show them.
 enum MachineType: String, CaseIterable, Identifiable {

@@ -3,27 +3,23 @@ import Foundation
 import Testing
 @testable import MacXTCore
 
-@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
-func systemInfoDescribesRunningMachine(speed: MachineSpeed, board: MachineType) throws {
+@Test(arguments: MachineType.allCases)
+func systemInfoDescribesRunningMachine(board: MachineType) throws {
     var rom = Data(repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0, 0x10, 0, 0x01, 0, 0, 8])
-    let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
+    let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board)
     let text = SystemInfoReport(machine: machine).text
     #expect(text.hasPrefix("MacXT System Info\n"))
     #expect(text.contains("by Todd Bruss\n"))
     #expect(text.contains("CPU: Motorola 68040\n"))
     #expect(text.contains("Board: \(board.rawValue)\n"))
-    #expect(!text.contains("Super Charger"))
-    #expect(text.contains("CPU timing: \((board.isTurbo ? 50 : 25) * speed.rawValue) MHz equivalent"))
+    #expect(text.contains("CPU timing: \(board.isTurbo ? 50 : 25) MHz equivalent"))
     #expect(text.contains("RAM: \(machine.bus.ram.count / (1024 * 1024)) MiB installed"))
     #expect(text.contains("Video RAM (CPU board): \(machine.bus.video.count / 1024) KiB"))
-    #expect(text.contains("RAM speed: \(speed.rawValue)x CPU transfer budget (not physical MHz)"))
-    #expect(text.contains("Video RAM speed: \(speed.rawValue)x CPU transfer budget"))
     let colors = machine.bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)"
     #expect(text.contains("Screen (CPU board): \(machine.bus.screen.width) x \(machine.bus.screen.height)\n"))
     #expect(text.contains("Screen colors (CPU board): \(colors)\n"))
     #expect(text.contains("68040 integrated FPU"))
-    #expect(text.contains("Bus speed: \(speed.rawValue)x CPU/NextBus transfer budget; device clocks fixed"))
     #expect(text.contains("Device timing: 1 microsecond ticks"))
     try machine.reset()
     #expect(SystemInfoReport(machine: machine).text == text)
@@ -43,12 +39,11 @@ func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
     #expect(text.contains("FPU: 68040 integrated FPU (emulated)\n"))
 }
 
-@Test(arguments: MachineSpeed.allCases)
-func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
+@Test func systemInfoServiceSendsOneBoundedReport() throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040,
-                                  dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd, speed: speed)
+                                  dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd)
     let report = SystemInfoReport(machine: machine)
-    #expect(report.text.contains("NeXTdimension: Intel i860; \(speed.rawValue)x CPU/RAM/VRAM work budget"))
+    #expect(report.text.contains("NeXTdimension: Intel i860\n"))
     #expect(report.text.contains("NeXTdimension video RAM: \((try #require(machine.bus.dimension)).board.vramBytes / 1024) KiB"))
     #expect(report.text.contains("NeXTdimension screen: 1920 x 1080\n"))
     #expect(report.text.contains("NeXTdimension colors: 16,777,216 colors (24-bit)\n"))
@@ -178,34 +173,4 @@ func systemInfoServiceSendsOneBoundedReport(speed: MachineSpeed) throws {
     let sent = box.sent
     service.received(Data("COPY\n".utf8))
     #expect(box.sent == sent)
-}
-
-@Test func systemInfoBenchmarkRunsFixedInstructionsWithoutRestart() throws {
-    let samples = try SystemInfoBenchmark.run()
-    #expect(samples.map(\.speed) == [1, 2, 4])
-    for sample in samples {
-        #expect(sample.hostSeconds > 0)
-        #expect(abs(samples[0].guestSeconds / sample.guestSeconds - Double(sample.speed)) < 0.01)
-        print("FIXED CPU \(SystemInfoBenchmark.instructions) instructions: \(sample.speed)x, guest \(sample.guestSeconds)s, host \(sample.hostSeconds)s")
-    }
-}
-
-@Test func systemInfoBenchmarkCommandIsBoundedAndDoesNotCopy() throws {
-    let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)
-    final class Box: @unchecked Sendable { var data = Data(); var closed = false }
-    let box = Box()
-    let service = SystemInfoClipboardService(report: SystemInfoReport(machine: machine)) { _ in
-        Issue.record("Benchmark must not copy"); return false
-    }
-    service.opened(send: { box.data.append($0) }, close: { box.closed = true })
-    service.received(Data("BEN".utf8))
-    #expect(box.data.isEmpty && !box.closed)
-    service.received(Data("CH\n".utf8))
-    let text = String(decoding: box.data, as: UTF8.self)
-    #expect(text.hasPrefix("CPU speed verified\n"))
-    #expect(text.contains("2,000,000 instructions") && text.contains("no guest restart"))
-    #expect(box.closed && box.data.count < 2048)
-    service.received(Data("BENCH\n".utf8))
-    #expect(String(decoding: box.data, as: UTF8.self) == text)
-    #expect(machine.instructions == 0)
 }

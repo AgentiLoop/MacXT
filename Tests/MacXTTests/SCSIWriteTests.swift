@@ -122,11 +122,11 @@ private struct WriteHost {
     let base: UInt32
     let buffer: UInt32 = 0x0400_2000
 
-    init(disk: URL, model: CPUModel = .m68040, speed: MachineSpeed = .normal) throws {
+    init(disk: URL, model: CPUModel = .m68040) throws {
         var rom = Data(repeating: 0, count: 128 * 1024)
         rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
         let source = try SCSITarget(image: Data(pattern(4096, seed: 99)), medium: .disk)
-        bus = try NeXTBus(rom: rom, model: model, scsiTargets: [0: source, 1: SCSITarget(writableDisk: disk)], speed: speed)
+        bus = try NeXTBus(rom: rom, model: model, scsiTargets: [0: source, 1: SCSITarget(writableDisk: disk)])
         base = model == .m68040 ? 0x0211_4000 : 0x0201_4000
         try write(8, 7)
     }
@@ -164,19 +164,18 @@ private struct WriteHost {
 }
 
 // The controller's DMA read path and the channel that feeds it.
-@Test(arguments: [CPUModel.m68040], MachineSpeed.allCases)
-func scsiDMAWriteReachesTheDiskFile(model: CPUModel, speed: MachineSpeed) throws {
+@Test(arguments: [CPUModel.m68040])
+func scsiDMAWriteReachesTheDiskFile(model: CPUModel) throws {
     try withTemporaryDisk(blocks: 16) { url in
-        var host = try WriteHost(disk: url, model: model, speed: speed)
+        var host = try WriteHost(disk: url, model: model)
         let data = pattern(1024, seed: 7)
         for (index, byte) in data.enumerated() { try host.bus.writeByte(byte, at: host.buffer + UInt32(index)) }
         try host.select(1, [0x2A, 0, 0, 0, 0, 2, 0, 0, 2, 0])
         #expect(try host.read(4) == 0x80) // interrupt, DATA OUT phase
         #expect(try host.read(5) == 0x18)
         try host.transfer(count: 1024, limit: 1024, csr: 0x0001_0000, control: 0x30)
-        // A burst every instruction, of 16 bytes at 1× and 1024 or 2048 under the Super
-        // Charger: 64 of them carry the kilobyte, or a single one.
-        try host.ticks(1024 / min(1024, speed.scsiBurstBytes) - 1)
+        // A 16-byte burst every instruction: 64 of them carry the kilobyte.
+        try host.ticks(1024 / 16 - 1)
         #expect(try host.read(4) & 0x80 == 0)
         try host.ticks(1)
         #expect(try host.read(4) == 0x93) // interrupt, count zero, STATUS phase

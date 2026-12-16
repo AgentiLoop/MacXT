@@ -16,8 +16,8 @@ private func loopROM(drawing: Bool, at offset: Int = 0) -> Data {
 
 /// Waits until the emulator has run `frames` more guest video frames (68 a second of
 /// guest time) and returns the snapshots before and after.
-private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
-    let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68, speed: speed)
+private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
+    let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68)
     let deadline = Date().addingTimeInterval(30)
     while emulator.latest().instructions < perFrame, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let first = emulator.latest()
@@ -29,15 +29,15 @@ private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws 
     return (first, last)
 }
 
-@Test(arguments: [false, true], MachineSpeed.allCases) func emulatorPublishesAPictureOnlyWhenItChanged(realSpeed: Bool, speed: MachineSpeed) throws {
-    let still = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, speed: speed))
+@Test(arguments: [false, true]) func emulatorPublishesAPictureOnlyWhenItChanged(realSpeed: Bool) throws {
+    let still = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040))
     still.limitsSpeed = realSpeed
     still.start()
     defer { still.stop() }
-    let idle = try run(still, frames: 3, speed: speed)
+    let idle = try run(still, frames: 3)
     #expect(idle.last.frame == idle.first.frame && idle.last.video == idle.first.video)
 
-    let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040, speed: speed))
+    let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
     drawing.limitsSpeed = realSpeed
     drawing.longestDrawing = 0.05
     drawing.start()
@@ -78,7 +78,7 @@ private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws 
     #expect(unseen.latest().video.count == bytes)
     unseen.start()
     defer { unseen.stop() }
-    let quiet = try run(unseen, frames: 20, speed: .normal)
+    let quiet = try run(unseen, frames: 20)
     #expect(quiet.last.frame == quiet.first.frame && quiet.last.video == quiet.first.video)
 
     // One that writes the last byte of the picture is.
@@ -104,7 +104,7 @@ private func run(_ emulator: Emulator, frames: Int, speed: MachineSpeed) throws 
     let deadline = Date().addingTimeInterval(30)
     while emulator.latest().frame < 10, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let before = emulator.latest()
-    let long = Int(0.4 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000, speed: .normal)))
+    let long = Int(0.4 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000)))
     try #require(before.frame >= 10 && before.instructions > long)
 
     // Reset: the count of instructions starts again. What the machine draws now is new, and
@@ -147,8 +147,8 @@ private func fillROM() -> Data {
     return rom
 }
 
-@Test(arguments: [false, true], MachineSpeed.allCases) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool, speed: MachineSpeed) throws {
-    let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040, speed: speed))
+@Test(arguments: [false, true]) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool) throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040))
     emulator.limitsSpeed = realSpeed
     // With the limits as the window app has them: a slow host must not cut a fill short,
     // and neither must the time a fill takes.
@@ -171,8 +171,8 @@ private func fillROM() -> Data {
     #expect(seen[4].frame - seen[0].frame == Int(seen[4].video[0] &- seen[0].video[0]))
 }
 
-@Test(arguments: [false, true], MachineSpeed.allCases) func emulatorShowsAGuestThatDrawsAllTheTime(realSpeed: Bool, speed: MachineSpeed) throws {
-    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040, speed: speed))
+@Test(arguments: [false, true]) func emulatorShowsAGuestThatDrawsAllTheTime(realSpeed: Bool) throws {
+    let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
     emulator.limitsSpeed = realSpeed
     emulator.longestDrawing = 0.05
     emulator.drawingInterval = 0.01
@@ -184,7 +184,7 @@ private func fillROM() -> Data {
     while emulator.latest().frame < 1, Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
     let first = emulator.latest()
     try #require(first.frame >= 1)
-    let second = NeXTBus.instructions(forMicroseconds: 1_000_000, speed: speed)
+    let second = NeXTBus.instructions(forMicroseconds: 1_000_000)
     while emulator.latest().instructions < first.instructions + second / 5, Date() < deadline {
         Thread.sleep(forTimeInterval: 0.002)
     }
@@ -227,14 +227,14 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     }
 }
 
-@Test(arguments: CPUModel.allCases, MachineSpeed.allCases) func batchedRunMatchesOneInstructionAtATime(model: CPUModel, speed: MachineSpeed) throws {
-    let total = 200_000 * speed.rawValue
-    let reference = try NeXTMachine(rom: timerROM(), model: model, speed: speed)
+@Test(arguments: CPUModel.allCases) func batchedRunMatchesOneInstructionAtATime(model: CPUModel) throws {
+    let total = 200_000
+    let reference = try NeXTMachine(rom: timerROM(), model: model)
     try reference.runStepwise(instructions: total)
     // One interrupt per 6250 instructions, less the start.
     #expect(try reference.bus.readLong(at: 0x0400_0200) == 31)
 
-    let batched = try NeXTMachine(rom: timerROM(), model: model, speed: speed)
+    let batched = try NeXTMachine(rom: timerROM(), model: model)
     try runInPieces(batched, instructions: total, skippingIdle: false)
     #expect(batched.instructions == total && batched.idleInstructions == 0)
     #expect(batched.cpu.programCounter == reference.cpu.programCounter)
@@ -244,9 +244,9 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     #expect(try batched.bus.readLong(at: 0x0200_7000) == reference.bus.readLong(at: 0x0200_7000))
 }
 
-@Test(arguments: MachineSpeed.allCases) func idleLoopIsPassedOverWithoutLosingTime(speed: MachineSpeed) throws {
-    let total = 200_000 * speed.rawValue
-    let machine = try NeXTMachine(rom: timerROM(), model: .m68040, speed: speed)
+@Test func idleLoopIsPassedOverWithoutLosingTime() throws {
+    let total = 200_000
+    let machine = try NeXTMachine(rom: timerROM(), model: .m68040)
     try runInPieces(machine, instructions: total, skippingIdle: true)
     #expect(machine.instructions == total)
     // The interrupts still arrive on time, and most of the waiting is not executed.
@@ -254,67 +254,17 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     #expect(machine.idleInstructions > total * 3 / 4)
 
     // A loop that changes memory is not idle.
-    let busy = try NeXTMachine(rom: loopROM(drawing: true), model: .m68040, speed: speed)
+    let busy = try NeXTMachine(rom: loopROM(drawing: true), model: .m68040)
     try runInPieces(busy, instructions: total, skippingIdle: true)
     #expect(busy.instructions == total && busy.idleInstructions == 0)
     #expect(busy.bus.video[0] == UInt8(truncatingIfNeeded: total / 2))
 }
 
-@Test(arguments: MachineType.allCases, MachineSpeed.allCases)
-func superChargerScalesRAMWorkWithoutAcceleratingDeviceTime(board: MachineType, speed: MachineSpeed) throws {
-    var rom = loopROM(drawing: false)
-    // ADDQ.L #1,$04000200; BRA.S back: two instructions per RAM update.
-    rom.replaceSubrange(0x100..<0x108, with: [0x52, 0xB9, 4, 0, 2, 0, 0x60, 0xF8])
-    let machine = try NeXTMachine(rom: rom, model: .m68040, machine: board, speed: speed)
-    machine.bus.clockSeconds = 1_000_000
-    let count = machine.bus.instructions(forMicroseconds: 32_000)
-    let baselineCount = board.isTurbo ? 400_000 : 200_000
-    #expect(count == baselineCount * speed.rawValue)
-    try machine.run(instructions: count, skippingIdle: true)
-    #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(count / 2))
-    #expect(machine.idleInstructions == 0)
-    let baseline = try NeXTMachine(rom: rom, model: .m68040, machine: board)
-    baseline.bus.clockSeconds = 1_000_000
-    try baseline.run(instructions: baselineCount)
-    #expect(try machine.bus.readLong(at: 0x0201_A000) == baseline.bus.readLong(at: 0x0201_A000))
-    #expect(try machine.bus.readLong(at: 0x0200_7000) == baseline.bus.readLong(at: 0x0200_7000))
-    #expect(machine.bus.clockSeconds == baseline.bus.clockSeconds)
-
-    try machine.reset()
-    #expect(machine.bus.speed == speed)
-    #expect(machine.instructions == 0)
-    try machine.bus.writeLong(0, at: 0x0400_0200)
-    try machine.run(instructions: count)
-    #expect(try machine.bus.readLong(at: 0x0400_0200) == UInt32(count / 2))
-}
-
-@Test(arguments: MachineType.allCases, MachineSpeed.allCases)
-func superChargerKeepsPeripheralSecondsAndFractionalInstructionTime(board: MachineType, speed: MachineSpeed) throws {
-    var reference = try NeXTBus(rom: loopROM(drawing: false), machine: board)
-    var accelerated = try NeXTBus(rom: loopROM(drawing: false), machine: board, speed: speed)
-    reference.clockSeconds = 1_000_000
-    accelerated.clockSeconds = 1_000_000
-    let second = reference.instructions(forMicroseconds: 1_000_000)
-    #expect(second == (board.isTurbo ? 12_500_000 : 6_250_000))
-    #expect(accelerated.instructionsPerSecond == second * speed.rawValue)
-    try reference.advance(instructions: second)
-    try accelerated.advance(instructions: second * speed.rawValue)
-    #expect(accelerated.clockSeconds == 1_000_001)
-    #expect(accelerated.clockSeconds == reference.clockSeconds)
-    // Uneven ticks preserve sub-microsecond time across batch boundaries.
-    for count in [1, 7, 19, 1, 333, 8, 1] {
-        for _ in 0..<count { try reference.tick() }
-        for _ in 0..<count * speed.rawValue { try accelerated.tick() }
-        #expect(try accelerated.readLong(at: 0x0201_A000) == reference.readLong(at: 0x0201_A000))
-        #expect(accelerated.quietInstructionCount() / speed.rawValue == reference.quietInstructionCount())
-    }
-}
-
-@Test(arguments: MachineType.allCases, MachineSpeed.allCases)
-func superChargerEmulatorPacesTheSelectedInstructionBudget(board: MachineType, speed: MachineSpeed) throws {
-    let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board, speed: speed)
+@Test(arguments: MachineType.allCases)
+func emulatorPacesTheInstructionBudget(board: MachineType) throws {
+    let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board)
     let budget = machine.bus.instructions(forMicroseconds: 200_000)
-    #expect(budget == (board.isTurbo ? 2_500_000 : 1_250_000) * speed.rawValue)
+    #expect(budget == (board.isTurbo ? 2_500_000 : 1_250_000))
     let emulator = Emulator(machine: machine)
     emulator.limitsSpeed = true
     let start = ProcessInfo.processInfo.systemUptime
@@ -327,7 +277,7 @@ func superChargerEmulatorPacesTheSelectedInstructionBudget(board: MachineType, s
     #expect(emulator.latest().failure == nil)
     #expect(emulator.latest().instructions >= budget)
     #expect(elapsed >= 0.19)
-    // Broad enough for a loaded host, but catches a budget still paced at 1x.
+    // Broad enough for a loaded host.
     #expect(elapsed < 0.38)
 }
 
@@ -416,7 +366,7 @@ func startupPictureIsBlackWithoutChangingGuestMemory(board: MachineType) throws 
     emulator.drawingInterval = 0.001
     emulator.start()
     defer { emulator.stop() }
-    let snapshots = try run(emulator, frames: 5, speed: .normal)
+    let snapshots = try run(emulator, frames: 5)
     #expect(snapshots.last.frame == 0)
     #expect(snapshots.last.video.allSatisfy { $0 == 0xFF })
 }

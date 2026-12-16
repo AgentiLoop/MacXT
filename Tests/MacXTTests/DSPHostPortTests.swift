@@ -49,11 +49,11 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
 }
 
 // Programmed I/O through the bus, with HREQ as the level 3 interrupt (level 4 with SCR2 bit $40).
-@Test(arguments: [CPUModel.m68040], MachineSpeed.allCases)
-func dspRunsOnTheBus(model: CPUModel, speed: MachineSpeed) throws {
-    var bus = try NeXTBus(rom: dspROM(), model: model, speed: speed)
+@Test(arguments: [CPUModel.m68040])
+func dspRunsOnTheBus(model: CPUModel) throws {
+    var bus = try NeXTBus(rom: dspROM(), model: model)
     // The DSP gets the same 32 microseconds for each reply, independent of CPU speed.
-    let replyBudget = NeXTBus.instructions(forMicroseconds: 32, speed: speed)
+    let replyBudget = NeXTBus.instructions(forMicroseconds: 32)
     try bus.writeLong(.max, at: 0x0200_7800)
     try bootDSP(echoProgram, on: &bus)
     try bus.writeByte(0x01, at: 0x0200_8000) // RREQ: interrupt when a word is ready
@@ -80,8 +80,8 @@ func dspRunsOnTheBus(model: CPUModel, speed: MachineSpeed) throws {
 
 // DSP-to-memory DMA in 2-byte mode: the program sends three words, DMA packs their low
 // 16 bits into memory, and the channel completes with its interrupt.
-@Test(arguments: MachineSpeed.allCases, MachineType.allCases)
-func dspDMAToMemory(speed: MachineSpeed, board: MachineType) throws {
+@Test(arguments: MachineType.allCases)
+func dspDMAToMemory(board: MachineType) throws {
     let program: [UInt32] = [
         0x56F400, 0x001234, // move #$001234,a
         0x0AA981, 0x000002, // jclr #1,x:$ffe9,$2
@@ -90,8 +90,8 @@ func dspDMAToMemory(speed: MachineSpeed, board: MachineType) throws {
         0x0C0002,           // jmp $2
     ]
     let buffer = NeXTBus.ramBase + 0x1000
-    func preparedBus(speed: MachineSpeed) throws -> NeXTBus {
-        var bus = try NeXTBus(rom: dspROM(), model: .m68040, machine: board, speed: speed)
+    func preparedBus() throws -> NeXTBus {
+        var bus = try NeXTBus(rom: dspROM(), model: .m68040, machine: board)
         try bus.writeLong(.max, at: 0x0200_7800)
         try bootDSP(program, on: &bus)
         try bus.writeLong(buffer, at: 0x0200_40D0)      // next
@@ -100,18 +100,16 @@ func dspDMAToMemory(speed: MachineSpeed, board: MachineType) throws {
         try bus.writeByte(0x41, at: 0x0200_8000)        // 2-byte DMA, RREQ
         return bus
     }
-    var bus = try preparedBus(speed: speed)
-    var reference = try preparedBus(speed: .normal)
-    // Four microseconds is exactly 25 non-Turbo or 50 Turbo baseline instructions.
-    let referenceBudget = reference.instructions(forMicroseconds: 4)
-    let acceleratedBudget = bus.instructions(forMicroseconds: 4)
-    #expect(referenceBudget == (board.isTurbo ? 50 : 25))
-    #expect(acceleratedBudget == referenceBudget * speed.rawValue)
-    // Compare batched accelerated execution against individual normal-speed ticks
-    // throughout the transfer, not just the completed buffer after a long wait.
+    var bus = try preparedBus()
+    var reference = try preparedBus()
+    // Four microseconds is exactly 25 non-Turbo or 50 Turbo instructions.
+    let budget = reference.instructions(forMicroseconds: 4)
+    #expect(budget == (board.isTurbo ? 50 : 25))
+    // Compare batched execution against individual ticks throughout the transfer,
+    // not just the completed buffer after a long wait.
     for _ in 0..<80 {
-        for _ in 0..<referenceBudget { try reference.tick() }
-        try bus.advance(instructions: acceleratedBudget)
+        for _ in 0..<budget { try reference.tick() }
+        try bus.advance(instructions: budget)
         for address: UInt32 in [0x0200_40D0, 0x0200_00D0, 0x0200_7000, 0x0200_8000, buffer] {
             #expect(try bus.readLong(at: address) == reference.readLong(at: address))
         }

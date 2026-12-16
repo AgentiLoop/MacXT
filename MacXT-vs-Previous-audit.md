@@ -21,7 +21,6 @@ tablet, debugger and recording.
 | Color stations, Turbo boards | Yes | Yes | MachineTypes.swift:20-22 |
 | CPU frequency / prefetch / compatible FPU / FPU type / MMU toggles | Yes (CNF_SYSTEM) | No; fixed 25/33 MHz budget | NeXTBus.swift (BusTiming baseCPUFrequencyMHz turbo ? 33 : 25) |
 | Real-time pacing | bRealtime | Machine > Real Speed | Emulator.swift:44, 186 |
-| CPU faster than the real board | — | **Super Charger 2×/4×** (MacXT-only) | MachineTypes.swift:8-12 |
 | RAM size (4 banks) and RAM speed | Yes (CNF_MEMORY) | **No** — fixed 64 MB cube, 32 MB color, 128 MB Turbo | NeXTBus.swift:189 |
 | NBIC / ADB toggles | Yes | No toggles; ADB on Turbo only | BoardRegisterIO.swift:80 |
 | SCSI chip 53C90 / 53C90A | Selectable | Both in the package, picked by board | NCR53C90SCSI init(is53C90A:) |

@@ -92,7 +92,6 @@ func bootModeRealBoot(verbose: Bool) throws {
     machine.bus.networkSpeed = 1000
     defer { network.stop() }
     machine.bus.verboseBoot = verbose
-    machine.bootROMAtNormalSpeed = true
     let tracing = env["MACXT_BOOT_MODE_TRACE"] != nil
     let trace = BootTransitionTrace(machine: machine, verbose: verbose)
     var desktop = false

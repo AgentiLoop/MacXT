@@ -23,7 +23,7 @@ struct NeXTBus: M68KBus {
     /// Pixels in a row of video memory, of which `videoWidth` are shown.
     static let colorVideoStride = 1152
 
-    /// The CPU core is untimed: an instruction is worth this many board clocks at 1×.
+    /// The CPU core is untimed: an instruction is worth this many board clocks.
     static let clocksPerInstruction = 4
     static let clocksPerMicrosecond = 25
 
@@ -120,7 +120,6 @@ struct NeXTBus: M68KBus {
     let rom: [UInt8]
     let color: Bool
     let turbo: Bool
-    let speed: MachineSpeed
     let screen: ScreenSize
     var ram: [UInt8]
     var pvBlock: PVBlockDevice?
@@ -167,7 +166,7 @@ struct NeXTBus: M68KBus {
 
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
         let turbo = requested || machine.isTurbo
         let color = machine.isColor
         guard rom.count == 0x1_0000 || rom.count == 0x2_0000 else { throw MachineError.invalidROM(rom.count) }
@@ -176,9 +175,7 @@ struct NeXTBus: M68KBus {
         var targets = scsiTargets
         if let dimensionROM {
             guard !color, model == .m68040 else { throw MachineError.needsCube }
-            let slotBoard = NeXTdimension.Dimension(rom: dimensionROM, screen: dimensionScreen)
-            slotBoard.instructionsPerMicrosecond *= speed.rawValue
-            dimension = slotBoard
+            dimension = NeXTdimension.Dimension(rom: dimensionROM, screen: dimensionScreen)
         }
         // The Window Server's driver learns the board's screen as it comes off the disk.
         let boardScreen = dimensionROM != nil && dimensionScreen != .standard ? dimensionScreen : nil
@@ -202,7 +199,6 @@ struct NeXTBus: M68KBus {
 
         self.color = color
         self.turbo = turbo
-        self.speed = speed
         self.screen = screen
         mainMemory = Span(first: Self.ramBase, bytes: UInt32(ram.count))
         videoMask = UInt32(video.count - 1)
@@ -215,10 +211,9 @@ struct NeXTBus: M68KBus {
         }
         blendsWrites = !turbo && !color
         foldsMirror = model == .m68040
-        timing = BusTiming(speed: speed, baseCPUFrequencyMHz: turbo ? 50 : 25)
+        timing = BusTiming(baseCPUFrequencyMHz: turbo ? 50 : 25)
         board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
                                scsiTargets: targets, floppyDrive: floppyDrive)
-        board.dma.scsiBurstsPerService = speed.scsiBurstBytes / 16
     }
 
 var verboseBoot: Bool {
@@ -231,30 +226,21 @@ var verboseBoot: Bool {
     // MARK: - Time
 
     var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }
-    var cpuFrequencyMHz: Int { baseCPUFrequencyMHz * speed.rawValue }
+    var cpuFrequencyMHz: Int { baseCPUFrequencyMHz }
     var instructionsPerSecond: Int { cpuFrequencyMHz * 1_000_000 / Self.clocksPerInstruction }
 
     /// Instructions that take at least `microseconds` of device time, rounded up.
-    static func instructions(forMicroseconds microseconds: Int, speed: MachineSpeed = .normal, turbo: Bool = false) -> Int {
-        let cost = speed.deviceClocksPerInstruction
+    static func instructions(forMicroseconds microseconds: Int, turbo: Bool = false) -> Int {
+        let cost = clocksPerInstruction
         return (microseconds * (turbo ? 50 : 25) + cost - 1) / cost
     }
 
     func instructions(forMicroseconds microseconds: Int) -> Int {
-        Self.instructions(forMicroseconds: microseconds, speed: speed, turbo: turbo)
+        Self.instructions(forMicroseconds: microseconds, turbo: turbo)
     }
 
     /// Device time for one instruction.
     mutating func tick() throws { try timing.tick(board: &board, ram: &ram) }
-
-    /// The boot ROM's self-test times the clock chip against both the processor and the
-    /// board's microsecond timers, which only agree at 1×: a machine that boots from it
-    /// (`NeXTMachine.bootROMAtNormalSpeed`) keeps device time at 1× until the processor
-    /// leaves the ROM, and at the Super Charger speed from then on.
-    var superChargerEngaged: Bool {
-        get { timing.speed == speed }
-        set { timing.speed = newValue ? speed : .normal }
-    }
 
     /// Instructions that may pass before a device needs more than its clock moved on.
     mutating func quietInstructionCount() -> Int { timing.quietInstructions(board.outlook) }

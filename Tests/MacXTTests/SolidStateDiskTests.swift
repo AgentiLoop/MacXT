@@ -112,7 +112,6 @@ func solidStateRealBootComparison() throws {
         var target = try SCSITarget(writableDisk: disk, backend: backend)
         target.clockTime = Int(Date().timeIntervalSince1970)
         let machine = try NeXTMachine(rom: rom, model: .m68040, scsiTargets: [0: target], floppyDrive: true)
-        machine.bootROMAtNormalSpeed = true
         let start = ProcessInfo.processInfo.systemUptime
         var desktop = false
         for _ in 0..<120 {

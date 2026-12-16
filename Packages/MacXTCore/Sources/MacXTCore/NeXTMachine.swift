@@ -130,11 +130,6 @@ final class NeXTMachine {
     private(set) var instructions = 0
     private(set) var idleInstructions = 0
     private(set) var restInstructions = 0
-    /// The boot ROM runs at 1× and the Super Charger engages when it hands over (see
-    /// `NeXTBus.superChargerEngaged`). Set by the app and windowless runs before starting.
-    var bootROMAtNormalSpeed = false {
-        didSet { bus.superChargerEngaged = !bootROMAtNormalSpeed || !liesInROM(cpu.programCounter) }
-    }
     private(set) var isShuttingDown = false
     /// Whether batches run the guest loops `HostRoutines` knows as host code. The result
     /// is the same either way; off is the reference.
@@ -161,13 +156,13 @@ final class NeXTMachine {
 
     init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, speed: MachineSpeed = .normal) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
         if model != .m68040 { throw MachineError.needs68040 }
         self.model = model
         cdROMID = scsiTargets.filter { $0.value.isRemovable }.keys.min()
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
-                          floppyDrive: floppyDrive, speed: speed)
+                          floppyDrive: floppyDrive)
         withBoard = bus.dimension != nil
         cpu = Processor(model)
         try cpu.reset(memory: &bus)
@@ -183,7 +178,6 @@ final class NeXTMachine {
         bus.resetDevices()
         ssdKernelPatch?.reset()
         isShuttingDown = false
-        bus.superChargerEngaged = !bootROMAtNormalSpeed
         trapFourTarget = nil
         trapFourRefreshAt = 0
         try cpu.reset(memory: &bus)
@@ -314,7 +308,7 @@ extension NeXTMachine {
         let behind = instructions - boardSyncedAt
         if behind > 0 {
             let mhz = bus.baseCPUFrequencyMHz
-            let scaled = behind * bus.speed.deviceClocksPerInstruction * 1000 + boardNanoCarry
+            let scaled = behind * NeXTBus.clocksPerInstruction * 1000 + boardNanoCarry
             boardNanoCarry = scaled % mhz
             guard let board = bus.dimension else { return }
             let work = board.advance(nanoseconds: scaled / mhz)
@@ -328,9 +322,9 @@ extension NeXTMachine {
     }
 
     private var boardBatchCap: Int {
-        let busy = 512 * bus.speed.rawValue
+        let busy = 512
         guard bus.dimensionIdle, let ns = bus.dimension?.nanosecondsToRetrace else { return busy }
-        return Swift.max(busy, ns * bus.baseCPUFrequencyMHz / (bus.speed.deviceClocksPerInstruction * 1000))
+        return Swift.max(busy, ns * bus.baseCPUFrequencyMHz / (NeXTBus.clocksPerInstruction * 1000))
     }
 }
 
@@ -370,7 +364,6 @@ extension NeXTMachine {
     func run(instructions limit: Int, skippingIdle: Bool = false) throws {
         var left = Swift.max(0, limit)
         while left > 0 {
-            if bootROMAtNormalSpeed, !bus.superChargerEngaged, !liesInROM(cpu.programCounter) { bus.superChargerEngaged = true }
             try watchForKernel()
             let writesBefore = bus.memoryWrites
             if desk.hasWork { try handOverInput() }

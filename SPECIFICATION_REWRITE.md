@@ -54,7 +54,7 @@ protocol specification was obtained. No Apple source bodies were copied into thi
   passed in 31.585 seconds; File Viewer appeared and clock checks passed.
   Session log: `/tmp/macxt-spec-netinfo-guest.log`.
 - The normal matrix does not enable networking. The standalone boot hook accepts
-  `MACXT_SC_NETWORK=1` (`Tests/MacXTTests/ZZSuperChargerBootTests.swift:37–48,88–91`).
+  `MACXT_BOOT_NETWORK=1` (`Tests/MacXTTests/ZZDiskBootTests.swift`, `checkDiskBoot`).
   Guest boot success does not demonstrate execution of every NetInfo RPC.
 
 The matrix ran before the final comment-only NetInfo header update; the release

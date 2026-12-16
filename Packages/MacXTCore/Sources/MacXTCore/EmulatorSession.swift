@@ -568,7 +568,6 @@ final class EmulatorSession: ObservableObject {
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true)
         machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
         machine.bus.verboseBoot = verboseBoot
-        machine.bootROMAtNormalSpeed = true
         machine.bus.dimension?.cpu.reset(model: i860Model)
         if let floppyURL {
             try machine.insert(SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy)

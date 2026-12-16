@@ -21,7 +21,6 @@ func startupPictureRealBoot() throws {
     let machine = try NeXTMachine(rom: Data(contentsOf: rom), model: .m68040,
                                   machine: MachineType(color: color, turbo: false),
                                   scsiTargets: [0: SCSITarget(writableDisk: disk)], floppyDrive: true)
-    machine.bootROMAtNormalSpeed = true
     let screen = machine.bus.screen
     let emulator = Emulator(machine: machine, hideStartupVideo: true)
     let blank = emulator.latest().video

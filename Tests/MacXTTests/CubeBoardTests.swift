@@ -30,9 +30,9 @@ private let sccDMAInterrupt: UInt32 = 0x0020_0000
 }
 
 /// The ROM's SCC test: channel A in local loopback asks the DMA controller for what it
-/// transmits. The same device time moves the bytes at every Super Charger speed.
-@Test(arguments: MachineSpeed.allCases) func cubeSCCTransmitsFromDMA(speed: MachineSpeed) throws {
-    var bus = try NeXTBus(rom: cubeROM(), model: .m68040, speed: speed)
+/// transmits.
+@Test func cubeSCCTransmitsFromDMA() throws {
+    var bus = try NeXTBus(rom: cubeROM(), model: .m68040)
     let buffer = NeXTBus.ramBase + 0x100
     try bus.writeByte(0x40, at: buffer)
     try bus.writeByte(0x41, at: buffer + 1)
@@ -46,7 +46,7 @@ private let sccDMAInterrupt: UInt32 = 0x0020_0000
     #expect(try bus.readByte(at: sccControlA) & 1 == 0)
     try bus.writeByte(1, at: sccControlA)
     try bus.writeByte(0xC0, at: sccControlA) // WR1: DMA request on transmit
-    try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 4, speed: speed))
+    try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 4))
     #expect(try bus.readLong(at: sccPointers) == buffer + 2)
     #expect(try bus.readLong(at: sccCSR) == 0x0800_0000) // complete, no longer enabled
     #expect(try bus.readLong(at: 0x0200_7000) & sccDMAInterrupt != 0)

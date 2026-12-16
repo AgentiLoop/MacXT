@@ -18,8 +18,7 @@ func exploreFloppyAppBoot() throws {
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: env["MACXT_FA_ROM"]!)), model: .m68040,
                                   machine: MachineType(color: env["MACXT_FA_COLOR"] != nil, turbo: env["MACXT_FA_TURBO"] != nil),
                                   screen: env["MACXT_FA_HDSCREEN"] != nil ? (ScreenSize.all.first { $0.option == "1920x1080" } ?? .standard) : .standard,
-                                  scsiTargets: targets, floppyDrive: true,
-                                  speed: MachineSpeed(rawValue: Int(env["MACXT_FA_SPEED"] ?? "1")!)!)
+                                  scsiTargets: targets, floppyDrive: true)
     try machine.insert(Media(url: URL(fileURLWithPath: env["MACXT_FA_FLOPPY"]!), writable: false), in: .floppy)
     if env["MACXT_FA_NET"] != nil {
         let network = UserNetwork()

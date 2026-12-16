@@ -345,8 +345,8 @@ Keep the existing root `Tests/MacXTTests/BootModeTests.swift` unchanged:
    storage and require OCR `File Viewer` within 240 seconds and two billion instructions.
 
 The real-boot test is enabled by `MACXT_BOOT_MODE_HD` and also requires
-`MACXT_BOOT_MODE_ROM`. It uses a 68040, writable SCSI target 0, floppy enabled,
-`bootROMAtNormalSpeed = true`, and ten-million-instruction slices with idle skipping.
+`MACXT_BOOT_MODE_ROM`. It uses a 68040, writable SCSI target 0, floppy enabled
+and ten-million-instruction slices with idle skipping.
 Presence of `MACXT_BOOT_MODE_TURBO` selects monochrome Turbo; `MACXT_BOOT_MODE_WIDE`
 selects 1920×1080. `MACXT_BOOT_MODE_SSD` supplies an optional PV disk copied to temporary
 storage. The SCSI clock uses host time; a user network is attached at speed 1000 and stopped

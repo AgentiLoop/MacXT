@@ -21,7 +21,6 @@ func pvRootBootWithNetwork() throws {
                                   model: .m68040, scsiTargets: [0: target], floppyDrive: true)
     let pv = try PVBlockDevice(url: ssd)
     machine.bus.pvBlock = pv
-    machine.bootROMAtNormalSpeed = true
     let network = UserNetwork()
     machine.bus.network = network
     defer { network.stop() }

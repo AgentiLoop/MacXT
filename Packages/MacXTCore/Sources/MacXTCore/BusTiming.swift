@@ -4,11 +4,9 @@
 import NeXTOpticalController
 
 /// Device time, counted in board clocks (25 or 50 per microsecond). The CPU core is untimed:
-/// every instruction is worth `deviceClocksPerInstruction` clocks, and the devices are
+/// every instruction is worth `NeXTBus.clocksPerInstruction` clocks, and the devices are
 /// brought up to date one instruction (`tick`) or one quiet stretch (`advance`) at a time.
 struct BusTiming {
-    /// Changes once, when the Super Charger engages after the boot ROM.
-    var speed: MachineSpeed
     let baseCPUFrequencyMHz: Int
 
     /// Clocks since the machine was built.
@@ -25,17 +23,16 @@ struct BusTiming {
     }
 
     /// A SCSI burst costs one instruction's worth of device clocks, so SCSI bursts every
-    /// instruction and its throughput scales with Super Charger.
+    /// instruction.
     private var clocksPerBurst: Int { step }
     /// Ethernet's pace when the chip names none, in microseconds.
     private static let ethernetIdlePace = 500
 
-    init(speed: MachineSpeed, baseCPUFrequencyMHz: Int) {
-        self.speed = speed
+    init(baseCPUFrequencyMHz: Int) {
         self.baseCPUFrequencyMHz = baseCPUFrequencyMHz
     }
 
-    private var step: Int { speed.deviceClocksPerInstruction }
+    private var step: Int { NeXTBus.clocksPerInstruction }
 
     private func clocks(microseconds: Int) -> Int { microseconds * baseCPUFrequencyMHz }
 
@@ -90,7 +87,7 @@ struct BusTiming {
     // MARK: Quiet stretches
 
     /// Instructions that can pass before any device needs more than its microsecond count
-    /// moved on. A busy SCSI path allows none: it bursts every instruction at every speed.
+    /// moved on. A busy SCSI path allows none: it bursts every instruction.
     /// It is told the three things of the board it goes by, not handed the board: a board
     /// passed by value is copied whole, and this is asked before every batch.
     func quietInstructions(_ outlook: BoardRegisters.Outlook) -> Int {

@@ -31,7 +31,7 @@ Evidence: `/tmp/macxt-core-memory-before.log`, `/tmp/macxt-core-memory-after.log
 These suite/matrix durations are verification timings, not performance comparisons.
 The final matrix covers NeXTcube, NeXTstation Color, NeXTcube Turbo and NeXTstation Turbo Color at 1×, 2× and 4× (final matrix log lines 6,46,86,126,166,206,246,287,328,369,410,451).
 
-Each matrix case copies the supplied disk and deletes its disposable copy; it requires File Viewer and checks clock-chip time against device time (`Tests/MacXTTests/ZZSuperChargerBootTests.swift:29–52,137–182`).
+Each matrix case copies the supplied disk and deletes its disposable copy; it requires File Viewer and checks clock-chip time against device time (`Tests/MacXTTests/ZZDiskBootTests.swift`, `boardBootMatrix` and `checkDiskBoot`).
 The independent memory-write oracle uses normalized intensities and checks all four functions and all 256×256 byte pairs through the bus. Additional tests cover lanes, banks, boundaries, reset, guest execution and rendering (`Tests/MacXTTests/MemoryWriteFunctionTests.swift:19–135`).
 
 ## Review coverage
@@ -294,10 +294,10 @@ quiet-device path is unchanged. `BusTiming` still executes the normal tick and
 all due device work; no DMA bursts or guest instructions are skipped.
 
 Regression coverage compares batched advancement with individual ticks, with and
-without an 8 KiB SCSI read, on classic/turbo boards and all three speeds. Checks
+without an 8 KiB SCSI read, on classic/turbo boards. Checks
 include RAM, time, interrupts, SCSI service counts, DMA pointers, ESP registers,
 floppy polling and the transition back to quiet scheduling
-(`Packages/MacXTCore/Tests/MacXTCoreTests/SchedulingTests.swift:6–69`).
+(`Packages/MacXTCore/Tests/MacXTCoreTests/SchedulingTests.swift`).
 
 Seven-sample Release medians for one million scheduling queries:
 

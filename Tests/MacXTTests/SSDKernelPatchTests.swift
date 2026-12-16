@@ -73,7 +73,6 @@ func ssdKernelPatchRealBoot() throws {
         machine.bus.pvBlock = pv
         if env["MACXT_RUNTIME_SSD_CONTROL"] == nil { machine.ssdKernelPatch = try SSDKernelPatch(kernel: original) }
         machine.bus.verboseBoot = verbose
-        machine.bootROMAtNormalSpeed = true
         let network = UserNetwork()
         machine.bus.network = network
         machine.bus.networkSpeed = 1000

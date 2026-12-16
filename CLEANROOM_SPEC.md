@@ -101,7 +101,7 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
 3. Lines 57–67: both selections survive `NeXTMachine.reset()` on every machine type.
 4. Lines 69–109: opt-in real boots for both selections. Enable with `MACXT_BOOT_MODE_HD`
    and also supply `MACXT_BOOT_MODE_ROM`. The test copies the disk to temporary storage,
-   uses a 68040 with writable SCSI target 0 and floppy enabled, sets normal-speed ROM boot,
+   uses a 68040 with writable SCSI target 0 and floppy enabled,
    and runs ten-million-instruction slices with idle skipping. OCR must find `File Viewer`
    within 240 seconds and two billion instructions. Presence of `MACXT_BOOT_MODE_TURBO`
    selects monochrome Turbo; `MACXT_BOOT_MODE_WIDE` selects 1920×1080.
@@ -117,7 +117,7 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
 |---|---|---|---|
 | `Package.swift` (root) | — | — | Tools 6.0, macOS 14+, executable `MacXT`, test target `MacXTTests`. Depends on the five parent packages `Packages/MacXTHost`, `MacXTChips`, `MacXTBoard`, `MacXTDimension`, `MacXTServices` (23 library products, including `EmulatorMediaHost`) plus `../M68K`, `../I860`, `../DSP`. Built with `-enforce-exclusivity=unchecked`. |
 | `Processor.swift` | 42 | A | `CPUModel` (only 68040 selectable) and `Processor`, a thin wrapper over the M68K library's `MC68040`. |
-| `MachineTypes.swift` | 58 | A | `MachineSpeed` (1×/2×/4×), `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. |
+| `MachineTypes.swift` | 58 | A | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. |
 | `SCC.swift` | 56 | A | NeXT address decode, clock byte and interrupt routing around the Z8530 package. |
 | `BusMemory.swift` | 143 | A | Static helpers: undecoded window, BMAP mirror fold, NextBus slot register decode, memory-write-function aliases and truth tables, absent-space rule, video → RGBA. |
 | `NeXTBus.swift` | 512 | A | `NeXTBus` (conforms to `M68KBus`): ROM/RAM/video maps, NBIC, NeXTdimension slot, device dispatch, device-time exactness, timing constants, host-facing accessors. |
@@ -127,7 +127,7 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
 | `DSPBoard.swift` | 206 | A | Board side of the DSP56001: host port, SCR2 DSP bits, memory switch, DMA byte movement, CPU interrupt routing. |
 | `NeXTMachine.swift` | 449 | A | `NeXTMachine`: CPU + bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. |
 | `ScreenSize.swift` | 314 | A | `NeXTBus` extension: larger-screen video memory size, ROM display-description patch with CRC fix, early-globals move, kernel patches. |
-| `SystemInfo.swift` | 187 | A | Guest services on gateway ports 3334/3335: system report, clipboard copy, uptime, isolated speed benchmark. |
+| `SystemInfo.swift` | 187 | A | Guest services on gateway ports 3334/3335: system report, clipboard copy, uptime. |
 | `Emulator.swift` | 316 | B | `Emulator`: the emulation thread; pacing (real speed / unpaced), input and media queues, "finished drawing" picture publication, guest-ejection counting. |
 | `EmulatorSession.swift` | 512 | B | `EmulatorSession`: the window's observable model: setup, command-line options, start/pause/reset, media insertion rules, network services, refresh (picture, notices, status log). |
 | `SessionDiskActions.swift` | 120 | B | Open/save panels and alerts: new blank hard disk, bootable OPENSTEP CD copy, blank floppy, media validation, Tools disk lookup. |
@@ -153,8 +153,6 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
   forwards to the 68040 core with the `NeXTBus` as its bus.
 
 ### 2.2 `MachineTypes.swift`
-- `enum MachineSpeed: Int` — normal 1, double 2, quadruple 4;
-  `deviceClocksPerInstruction` = 4 / raw value (4, 2, 1).
 - `enum MachineType: String` — cube "NeXTcube", colorStation "NeXTstation Color",
   cubeTurbo "NeXTcube Turbo", colorStationTurbo "NeXTstation Turbo Color"; `isColor`,
   `isTurbo`; `init(color:turbo:)`.
@@ -175,7 +173,7 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
 ### 2.3 Other Part A types
 `NeXTBus` (3.2), `BusTiming` (3.3), `BoardRegisters` (3.4), `BoardRegisterIO` (3.5),
 `SCC` (3.6), `DSPBoard` (3.7), `NeXTMachine` (3.8), `NeXTBus` screen extension (3.9),
-`SystemInfoReport`, `SystemInfoService`, `SystemInfoBenchmark`,
+`SystemInfoReport`, `SystemInfoService`,
 `SystemInfoClipboardService` (3.10).
 
 ---
@@ -184,27 +182,23 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
 
 ### 3.1 Timing constants
 - Board CPU clock 25 MHz (33 MHz turbo) = `baseCPUFrequencyMHz`; the core is untimed and
-  every instruction counts as 4 device clocks at 1× (`clocksPerInstruction` = 4,
+  every instruction counts as 4 device clocks (`clocksPerInstruction` = 4,
   `clocksPerMicrosecond` = 25). **[compat]** (fitted to the Rev 2.5 v66 ROM's delay loop
   test, which needs delay(1000) to take 899–1100 µs).
-- `cpuFrequencyMHz` = base × speed; `instructionsPerSecond` = cpuFrequencyMHz × 10^6 / 4.
-- `instructions(forMicroseconds: µs, speed, turbo)` = ⌈µs × (33 or 25) /
-  deviceClocksPerInstruction⌉.
-- The Super Charger speeds (2×, 4×) make each instruction cost fewer device clocks; device
-  clocks themselves never change.
+- `cpuFrequencyMHz` = base; `instructionsPerSecond` = cpuFrequencyMHz × 10^6 / 4.
+- `instructions(forMicroseconds: µs, turbo)` = ⌈µs × (33 or 25) / clocksPerInstruction⌉.
 
 ### 3.2 NeXTBus
 
 #### 3.2.1 Construction
 `init(rom: Data, model = .m68040, machine = .cube, turbo = false, screen = .standard,
 scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil, dimensionScreen = .standard,
-floppyDrive = false, speed = .normal) throws`:
+floppyDrive = false) throws`:
 1. turbo := requested OR machine.isTurbo. Timing with base 33 (turbo) or 25 MHz.
 2. ROM must be exactly 65,536 or 131,072 bytes, else `invalidROM(n)`. A non-68040 model is
    allowed only for a non-turbo cube, else `needs68040`.
 3. With a NeXTdimension ROM: the machine must be a cube (not colour) with a 68040, else
-   `needsCube`. Create `Dimension(rom:, screen: dimensionScreen)`; multiply its
-   `instructionsPerMicrosecond` by the speed (the retrace clock is not scaled). If the
+   `needsCube`. Create `Dimension(rom:, screen: dimensionScreen)`. If the
    dimension screen is not standard, set every SCSI target's read transform to
    `DimensionBoard.describingScreen(dimensionScreen, inDriver:)` (patches the Window Server
    driver as it is read from disk).
@@ -321,7 +315,7 @@ monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byt
 
 ### 3.3 BusTiming (one `tick` per instruction)
 State: device clocks, SCSI clocks, next microsecond due, Ethernet due (all 0).
-Per tick (k = deviceClocksPerInstruction):
+Per tick (k = clocksPerInstruction):
 1. If the SCSI path is busy (not `scsiQuiet`): SCSI clocks += k; when ≥ 4, subtract 4 and run
    one SCSI DMA burst (3.4.7); if SCSI went quiet, SCSI clocks := 0. At most one burst per
    tick, at one burst per 4 device clocks. **[compat]** (two bursts without a guest
@@ -541,7 +535,7 @@ $20) OR (TXD AND BMAP[$0C] bit $10)); 68030 → (false, HREQ OR TXD). Else (HREQ
 
 #### 3.8.1 Construction and reset
 `init(rom:, model:, machine = .cube, turbo = false, screen = .standard, scsiTargets = [:],
-dimensionROM = nil, dimensionScreen = .standard, floppyDrive = false, speed = .normal)
+dimensionROM = nil, dimensionScreen = .standard, floppyDrive = false)
 throws`: requires 68040 (`needs68040`); the CD-ROM drive is the lowest SCSI ID whose
 target is removable; build the bus; fresh processor; CPU reset (reads the vectors through
 the bus).
@@ -607,12 +601,12 @@ instructions += done; shutdown watch at the PC; `catchUp(done)`; rethrow other e
 NeXTdimension sync, interrupt as in step 3, step, tick. Both must give identical results.
 
 #### 3.8.5 NeXTdimension synchronisation
-Elapsed instructions × deviceClocksPerInstruction × 1000 (+ remainder) / base MHz →
+Elapsed instructions × clocksPerInstruction × 1000 (+ remainder) / base MHz →
 nanoseconds (remainder kept); advance the board; if its kernel refused the screen patch,
 halt `dimensionScreenUnsupported`; if the board did no work, add the instructions skipped
 since the last sync to rest time; bus idle := i860 idle. Always bring the slot interrupt
-up to date. Batch limit: 512 × speed; while the i860 idles, up to the board's next retrace
-converted to instructions (not below 512 × speed). The first host write to the board while
+up to date. Batch limit: 512; while the i860 idles, up to the board's next retrace
+converted to instructions (not below 512). The first host write to the board while
 it idles ends the batch (3.2.4).
 
 #### 3.8.6 Shutdown detection
@@ -683,38 +677,24 @@ offset `at`; searching continues after the pattern. rowLongs = width / 16.
 - Ports: report 3334, clipboard 3335 (gateway TCP, registered by the application).
 - `SystemInfoReport(machine:)` text, one line each, ending with LF:
   "MacXT System Info"; "by Todd Bruss"; "CPU: Motorola 68040"; "Board: <machine type name>";
-  "Super Charger: Nx (running machine)"; "CPU timing: M MHz equivalent"; "Timing model: 4
+  "CPU timing: M MHz equivalent"; "Timing model: 4
   clocks/instruction; not measured CPU MHz"; "Instruction budget: X million/device second"
   (Swift default Double formatting of instructionsPerSecond / 10^6); "RAM: R MiB installed";
-  "RAM speed: Nx CPU transfer budget (not physical MHz)"; "FPU: <fpu>" (68040: "68040
+  "FPU: <fpu>" (68040: "68040
   integrated FPU (emulated)"; 68030 "Motorola 68882 (emulated)"; others "None configured");
   "FPU speed: no independent clock model"; "Video RAM (CPU board): K KiB"; "Screen (CPU
   board): W x H"; "Screen colors (CPU board): 4,096 colors (12-bit)" or "4 grayscale shades
-  (2-bit)"; "Video RAM speed: Nx CPU transfer budget"; "Network speed: S Mb/s (configured
-  link)"; "Bus speed: Nx CPU/NextBus transfer budget; device clocks fixed"; "Device timing: 1
-  microsecond ticks (unchanged by Super Charger)"; with a NeXTdimension: "NeXTdimension:
-  Intel i860; Nx CPU/RAM/VRAM work budget", "NeXTdimension video RAM: K KiB",
+  (2-bit)"; "Network speed: S Mb/s (configured link)"; "Device timing: 1 microsecond
+  ticks"; with a NeXTdimension: "NeXTdimension: Intel i860", "NeXTdimension video RAM: K KiB",
   "NeXTdimension screen: W x H", "NeXTdimension colors: 16,777,216 colors (24-bit)"; finally
-  "Disk speed: SCSI DMA at its own rate, unchanged by Super Charger".
+  "Disk speed: SCSI DMA 16-byte burst every instruction".
 - `SystemInfoService`: on open sends the report as UTF-8 and closes; ignores input.
 - `SystemInfoClipboardService(report:, copy:)` (default copy = clear the general pasteboard,
   set the string): accumulates input; a chunk that would make the command longer than 6
-  bytes, or a command that is not a prefix of "COPY\n", "TIME\n" or "BENCH\n", closes the
-  connection. "TIME\n" → "TIME <host uptime, 9 decimals>\n", close. "BENCH\n" → benchmark text
-  (or "CPU speed not verified: isolated workload failed.\n"), close. "COPY\n" → on the main
+  bytes, or a command that is not a prefix of "COPY\n" or "TIME\n", closes the
+  connection. "TIME\n" → "TIME <host uptime, 9 decimals>\n", close. "COPY\n" → on the main
   actor copy the report; send "OK\n" or "ERROR\n"; close. After finishing, input is ignored;
   closed() drops the callbacks.
-- `SystemInfoBenchmark`: ROM of 128 KiB zeros with reset vectors SSP $04010000, PC
-  $00000100 and at $100 the loop ADDQ.L #1,$04000200; BRA.S −8. For each speed: three
-  fresh machines; run 20,000 instructions (skipping idle); note the RAM counter and the
-  event counter long at $0201A000; run 2,000,000 and time the host; require the instruction
-  count, no idle instructions, counter + 1,000,000 and an advancing event counter (else
-  error). Samples use the medians (guest seconds = event counter delta / 10^6). Text:
-  "CPU speed verified" if every faster speed's guest-time ratio is within 15 % of its speed
-  factor, else "CPU speed not verified"; then "2,000,000 instructions; isolated 68040/25
-  MHz board."; "Median of 3 runs; RAM result checked; no guest restart."; per speed
-  "%dx: %.4f guest s, %.4f host s; guest %.2fx, host %.2fx"; "Guest ratios verify timing,
-  not host acceleration or all apps."
 
 ---
 
@@ -795,7 +775,7 @@ model (68040), machine (cube; changing to another ROM kind while not restoring s
 romURL := roms[kind]), running, limitsSpeed (forwarded to the emulator), screenSizeChoice
 (standard), romURL (a hand-chosen URL also becomes roms[kind]), hardDiskURL, cdURL
 (private set), cdDrive (true), hasCDDrive, floppyURL / floppyLocked (private set),
-networkOn (true), networkSpeed (10), superCharger (normal), machineSuperCharger, soundOn
+networkOn (true), networkSpeed (10), soundOn
 (forwarded as `sound.isMuted`), atcSoundFix (true), dimensionURL (also becomes
 roms[.dimension]), screen (`SessionScreen`, automatic), roms (written to the store when
 remembering), machines (written to the store), savedName, managingMachines, logsStatus
@@ -817,16 +797,15 @@ timer. If scripted:
 - machine := MachineType(color: `--color`, turbo: `--turbo`) (first, so its ROM follows);
   `--rom`, `--hd`, `--cd`, `--floppy` paths; cdDrive = no `--no-cd-drive`; floppyLocked =
   `--floppy-locked`; soundOn = no `--no-sound`; atcSoundFix = no `--no-atc-fix`; networkOn =
-  no `--no-network`; `--network-speed N` if N ∈ Ethernet.speeds; `--super-charger N` (or
-  alias `--super-turbo`) if N is a MachineSpeed; `--dimension PATH`; `--screen OPT` matched
+  no `--no-network`; `--network-speed N` if N ∈ Ethernet.speeds; `--dimension PATH`; `--screen OPT` matched
   against `ScreenSize.all[].option` (else standard). Start if a ROM was given.
 
 ### 6.3 Setup mapping
 `setup` getter builds `MachineSetup` (paths from URLs; atcSoundFix nil when on, false when
-off; networkSpeed nil when 10; superCharger nil when normal else 2/4). Setter (with
+off; networkSpeed nil when 10). Setter (with
 `restoring` set, so nothing is remembered midway): copies every field; a screen not in
 `ScreenSize.all` → standard; floppyLocked only with a floppy; invalid network speed → 10;
-invalid Super Charger → normal; then remember once. `remember()` writes
+then remember once. `remember()` writes
 `SavedMachine(name: savedName ?? "", setup:)` to `store.last` when remembering and not
 restoring.
 `screenSizeAtStart` = the choice if `takes(choice)` (standard, or model 68040) else standard.
@@ -861,7 +840,7 @@ calling the display watch (6.9). `setWindowScale(p)` / `windowFits(p)` forward t
    = number of targets so far, with the media. Every target's clockTime := now (Unix s).
 5. `NeXTMachine(rom: contents, model, machine, screen: dimension ? standard :
    screenSizeAtStart, scsiTargets, dimensionROM, dimensionScreen: screenSizeAtStart,
-   floppyDrive: true, speed: superCharger)`; machineSuperCharger := bus speed; insert the
+   floppyDrive: true)`; insert the
    floppy (locked as chosen); atcFrameCountsEnabled := atcSoundFix.
 6. Network on: `UserNetwork` with services on WebBrowserProtocol.port (WebBrowserService),
    3334 (SystemInfoService), 3335 (SystemInfoClipboardService), PostScriptPrintService.port,
@@ -953,7 +932,7 @@ writes to `DiagnosticLog` when logsStatus.
 - `MachineSetup` (Codable, Equatable) fields and defaults: model 68040, machine cube, rom,
   dimension, screen standard, hardDisk, cd, floppy, floppyLocked false, realSpeed false,
   cdDrive true, network true, sound true, display automatic, atcSoundFix (nil = on),
-  networkSpeed (nil = 10), superCharger (nil = off) stored under the key **"superTurbo"**.
+  networkSpeed (nil = 10).
   CPUModel, MachineType, SessionScreen encode as their raw strings.
 - `SavedMachine` {name, setup}, id = name.
 - `MachinePreset.all` (name, model, board, NeXTdimension): "NeXTcube" (cube); "NeXTcube with
@@ -1009,8 +988,7 @@ writes to `DiagnosticLog` when logsStatus.
 ### 8.2 Scene and menus
 `WindowGroup("MacXT")` with `EmulatorView`, default size 1120 × 832, unified compact
 toolbar without title, commands `MenuCommands` (session = focused scene object):
-- **Machine**: MachineItems; "Real Speed" toggle; "Super Charger" submenu with the note
-  "Applies on Next Start (Not Reset)" and an inline picker Off / 2× / 4×; "Screen Size"
+- **Machine**: MachineItems; "Real Speed" toggle; "Screen Size"
   toggles for `ScreenSize.all` (by name, checked = screenSizeAtStart, disabled unless
   `takes`); "Show Display" picker (disabled without a NeXTdimension); "CD-ROM Drive",
   "Network" toggles; "Network Speed" picker over Ethernet.speeds labelled "N Mb", "1 Gb",
@@ -1092,9 +1070,9 @@ Activates the app on appear.
 ---
 
 ## Part 9 — Test-suite survey (`Tests/MacXTTests`, Swift Testing)
-57 tracked files (ZZSuperChargerBoot and ZZTmp030 are the tracked ZZ files; ZZColorExplore,
+57 tracked files (ZZDiskBoot and ZZTmp030 are the tracked ZZ files; ZZColorExplore,
 ZZDarkForest, ZZDimensionBench and ZZIdleSoak exist only as untracked local files). Many tests are parameterised over `CPUModel.allCases` (only 68040 after the
-narrowing in 2.1), `MachineType.allCases` and `MachineSpeed.allCases`. Tests gated by an
+narrowing in 2.1), and `MachineType.allCases`. Tests gated by an
 environment variable need private images and are skipped otherwise.
 
 | File | Area pinned |
@@ -1111,8 +1089,8 @@ environment variable need private images and are skipped otherwise.
 | ColorStationTests, TurboBoardTests | identity and memory maps, RGBA conversion, retrace interrupt, Bt463, TMC, ADB, turbo Ethernet, KMS revision and floppy identity |
 | DimensionTests, DimensionScreenTests, I860BootMatrixTests | NeXTdimension map, EEPROM, NBIC, slot access, cube requirement, time keeping, picture publication, bigger board screens and the refused-kernel halt |
 | ScreenSizeTests, MemoryWriteFunctionTests | ROM description patch, early globals, kernel patches (NeXTSTEP and OPENSTEP), reset re-patching, search window, menu/option names, window scales; write-function truth tables and display |
-| EmulatorTests, EfficiencyTests, SoundBufferTests, SuperChargerTransferTests | picture published only on change and only when finished, continuous drawers shown, batched run = stepwise run, idle skipping keeps time, host floppy ejection; Ethernet bulk vs bytewise, mouse search; sound render; Super Charger transfer ratios |
-| SystemInfoTests | report text per speed/board/network speed, host timing without copying, benchmark bounds |
-| MachineSetupTests, SessionNoticeTests, CDEjectSessionTests | remembered setup, per-kind ROMs, presets, saved machines, command line not remembered, missing files, undecodable defaults, "superTurbo" key; notices (safe to quit, why start failed, shutdown wait), disc/floppy insert-eject, CD drive left out, network on/off, mouse capture; live CD cannot be replaced by the host |
+| EmulatorTests, EfficiencyTests, SoundBufferTests | picture published only on change and only when finished, continuous drawers shown, batched run = stepwise run, idle skipping keeps time, host floppy ejection; Ethernet bulk vs bytewise, mouse search; sound render |
+| SystemInfoTests | report text per board/network speed, host timing without copying |
+| MachineSetupTests, SessionNoticeTests, CDEjectSessionTests | remembered setup, per-kind ROMs, presets, saved machines, command line not remembered, missing files, undecodable defaults; notices (safe to quit, why start failed, shutdown wait), disc/floppy insert-eject, CD drive left out, network on/off, mouse capture; live CD cannot be replaced by the host |
 | WebBrowserTests | guest web frame conversion, run-length coding, change/scroll encoding, message framing, Tools image matches guest source, address entry, text smoothing |
-| DiskBootTests, InstallerBootTests, ZZ* (ColorExplore, DarkForest, DimensionBench, IdleSoak, SuperChargerBoot, Tmp030) | environment-gated diagnostics and benchmarks with real disk/ROM images; not part of the normal run |
+| DiskBootTests, InstallerBootTests, ZZ* (ColorExplore, DarkForest, DimensionBench, IdleSoak, DiskBoot, Tmp030) | environment-gated diagnostics and benchmarks with real disk/ROM images; not part of the normal run |

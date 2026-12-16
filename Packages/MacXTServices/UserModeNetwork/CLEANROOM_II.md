@@ -467,7 +467,7 @@ For a service that greets on `opened`, answers each message and finally replies 
   `SystemInfoClipboardService` (MacXTCore, implementing `GuestService`), and the two print
   services (PostScriptPrinting). GuestBrowserHost and PostScriptPrinting import this module for
   `GuestService`.
-- `Windowless`/boot tests (`ZZFloppyAppBootTests`, `PVRootBootTests`, `ZZSuperChargerBootTests`)
+- `Windowless`/boot tests (`ZZFloppyAppBootTests`, `PVRootBootTests`, `ZZDiskBootTests`)
   create `UserNetwork()` for headless boots.
 - App tests with `@testable import UserModeNetwork`: `Tests/MacXTTests/NetworkTests.swift`
   uses the internal constants, `checksum`, and the public interface end to end (ARP, queue
