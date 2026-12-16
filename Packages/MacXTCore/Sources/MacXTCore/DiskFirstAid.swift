@@ -117,6 +117,12 @@ enum DiskFirstAid {
                   rename(work.path, image.path) == 0 else {
                 throw Failure(message: "Could not install the repaired image. Backup: \(backup.path)")
             }
+            let keep: Set = [backup.lastPathComponent, log.lastPathComponent]
+            let prefixes = [".before-first-aid-", ".first-aid-"].map { image.lastPathComponent + $0 }
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            where !keep.contains(name) && prefixes.contains(where: name.hasPrefix) {
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            }
             return backup
         } catch {
             throw Failure(message: "\(error.localizedDescription) Original disk retained. First-aid log: \(log.path)")
