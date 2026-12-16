@@ -91,13 +91,6 @@ struct Windowless {
             }
             return size
         } ?? .standard
-        var speed = MachineSpeed.normal
-        if let option = value("--super-charger") ?? value("--super-turbo") {
-            guard let chosen = Int(option).flatMap(MachineSpeed.init(rawValue:)) else {
-                throw Refusal(words: "--super-charger must be 2 or 4")
-            }
-            speed = chosen
-        }
 
         var targets: [Int: SCSITarget] = [:]
         do {
@@ -127,7 +120,7 @@ struct Windowless {
             machine = try NeXTMachine(rom: Data(contentsOf: rom), model: .m68040,
                                       machine: MachineType(color: has("--color"), turbo: has("--turbo")),
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
-                                      dimensionROM: board, dimensionScreen: screen, floppyDrive: true, speed: speed)
+                                      dimensionROM: board, dimensionScreen: screen, floppyDrive: true)
             machine.bootROMAtNormalSpeed = true
             if let disk = try file("--pv-disk") {
                 machine.bus.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))

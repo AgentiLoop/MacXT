@@ -234,16 +234,6 @@ struct MenuCommands: Commands {
             if let session { MachineItems(session: session) }
             Divider()
             switchItem("Real Speed", \.limitsSpeed)
-            Menu("Super Charger") {
-                Text(Self.nextStart)
-                Picker("Speed", selection: setting(\.superCharger, idle: .normal)) {
-                    ForEach(MachineSpeed.allCases, id: \.self) { speed in
-                        Text(speed == .normal ? "Off" : "\(speed.rawValue)×").tag(speed)
-                    }
-                }
-                .pickerStyle(.inline)
-            }
-            .disabled(session == nil)
             Menu("i860") {
                 Text(Self.nextStart)
                 Picker("Model", selection: setting(\.i860Model, idle: .xr)) {

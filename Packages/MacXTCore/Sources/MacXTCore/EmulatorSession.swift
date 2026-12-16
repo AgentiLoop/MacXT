@@ -116,7 +116,6 @@ final class EmulatorSession: ObservableObject {
     @Published var networkOn = true { didSet { remember() } }
     /// Megabits a second.
     @Published var networkSpeed = 10 { didSet { remember() } }
-    @Published var superCharger = MachineSpeed.normal { didSet { remember() } }
     @Published var verboseBoot = true { didSet { remember() } }
     /// The processor of the next machine's NeXTdimension board.
     @Published var i860Model = I860Model.xr { didSet { remember() } }
@@ -165,9 +164,6 @@ final class EmulatorSession: ObservableObject {
     @Published private(set) var windowScale: Int?
     @Published private(set) var creatingDiskImage = false
     @Published private(set) var hostDiscs = HostDisc.inserted()
-
-    /// The Super Charger setting the running machine was built with.
-    private(set) var machineSuperCharger = MachineSpeed.normal
 
     let store: MachineStore?
     /// Whether the setup is kept for the next launch.
@@ -267,9 +263,6 @@ final class EmulatorSession: ObservableObject {
         atcSoundFix = !options.has("--no-atc-fix")
         networkOn = !options.has("--no-network")
         if let speed = options.number("--network-speed"), Ethernet.speeds.contains(speed) { networkSpeed = speed }
-        if let speed = options.number("--super-charger", "--super-turbo").flatMap(MachineSpeed.init(rawValue:)) {
-            superCharger = speed
-        }
         switch options.value("--i860")?.lowercased() {
         case "xp": i860Model = .xp
         case "xr": i860Model = .xr
@@ -290,7 +283,6 @@ final class EmulatorSession: ObservableObject {
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen,
                          atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
-                         superCharger: superCharger == .normal ? nil : superCharger.rawValue,
                          i860XP: i860Model == .xp ? true : nil,
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
                          startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
@@ -319,7 +311,6 @@ final class EmulatorSession: ObservableObject {
             screen = newValue.display
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
-            superCharger = newValue.superCharger.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
             verboseBoot = newValue.verboseBoot ?? true
             i860Model = newValue.i860XP == true ? .xp : .xr
             restoring = false
@@ -574,10 +565,9 @@ final class EmulatorSession: ObservableObject {
         let machine = try NeXTMachine(rom: Data(contentsOf: rom), model: model, machine: self.machine,
                                       screen: board == nil ? screenSizeAtStart : .standard,
                                       scsiTargets: targets, dimensionROM: board,
-                                      dimensionScreen: screenSizeAtStart, floppyDrive: true, speed: superCharger)
+                                      dimensionScreen: screenSizeAtStart, floppyDrive: true)
         machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
         machine.bus.verboseBoot = verboseBoot
-        machineSuperCharger = machine.bus.speed
         machine.bootROMAtNormalSpeed = true
         machine.bus.dimension?.cpu.reset(model: i860Model)
         if let floppyURL {

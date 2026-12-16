@@ -243,7 +243,7 @@ Two of WebBrowser's menus set how the page looks:
 ## System Info
 
 **SystemInfo.app** is on the MacXT Tools disk too. It shows what the machine that is
-running has: the processor and the board, the Super Charger setting, the memory, the
+running has: the processor and the board, the memory, the
 FPU, the video memory, each screen's size and colors, the network link's speed, and the
 NeXTdimension board if there is one. The network must be on.
 
@@ -259,22 +259,15 @@ what MacXT's timing amounts to, and the network speed is the link you chose.
 
 With **Machine > Real Speed** off, the machine runs as fast as the Mac lets it while
 it has work to do. With it on, MacXT paces execution to a 25 MHz-equivalent instruction
-budget on non-Turbo boards or 33 MHz on Turbo boards, multiplied by Super Charger.
+budget on non-Turbo boards or 33 MHz on Turbo boards.
 This is an instruction-timing model, not cycle-accurate hardware timing.
-
-**Machine > Super Charger** doubles (2×) or quadruples (4×) processor and memory work
-per unit of device time, including NeXTdimension work and the SCSI DMA service budget.
-It takes effect at the next Start, not at Reset. Peripheral clocks, sound timing and
-screen retrace do not accelerate. It does not guarantee a twofold or fourfold gain in
-host performance or application throughput. Turbo machines are separate board models
-with their own ROM.
 
 ## The menus
 
 | Menu | What is in it |
 | --- | --- |
 | **Toolbar** | The machine, the hard disk image, the CD-ROM and Floppy menus, **Start**, **Pause** or **Resume**, and **Reset**. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start. |
-| **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Real Speed**, **Super Charger**, **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Sound** and **ATC Sound Fix**. |
+| **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Real Speed**, **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Sound** and **ATC Sound Fix**. |
 | **Disk** | **New Blank Hard Disk Image…**, **Create Bootable OPENSTEP CD Copy…**, what the CD-ROM drive and the floppy disk drive can do, and **Insert MacXT Tools Disk**. |
 | **Window** | The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off. |
 | **Debug** | **Log Status** writes the machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`. |
@@ -291,7 +284,7 @@ once:
 
 ```sh
 /Applications/MacXT.app/Contents/MacOS/MacXT --rom Rev_2.5_v66.BIN --hd hd.img \
-    --dimension dimension_eeprom.bin --screen 1920x1080 --network-speed 1000 --super-charger 4
+    --dimension dimension_eeprom.bin --screen 1920x1080 --network-speed 1000
 ```
 
 | Option | What it does |
@@ -304,7 +297,6 @@ once:
 | `--color`, `--turbo` | A NeXTstation Color; a NeXTcube Turbo; with both, a NeXTstation Turbo Color. |
 | `--dimension PATH` | A NeXTdimension board with this EEPROM image, in a NeXTcube. |
 | `--screen 1920x1080` | The 1920 by 1080 screen. |
-| `--super-charger 2` or `4` | **Machine > Super Charger**. |
 | `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860). |
 | `--network-speed 100`, `1000` or `2500` | **Machine > Network Speed**. |
 | `--no-network`, `--no-sound`, `--no-atc-fix` | **Machine > Network**, **Sound** and **ATC Sound Fix** off. |

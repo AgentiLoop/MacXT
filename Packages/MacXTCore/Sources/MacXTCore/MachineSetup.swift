@@ -48,7 +48,7 @@ struct MachineSetup: Codable, Equatable {
     var floppyLocked = false, realSpeed = false
     var cdDrive = true, network = true, sound = true
     var display: EmulatorSession.Screen = .automatic
-    var atcSoundFix: Bool? = nil, networkSpeed: Int? = nil, superCharger: Int? = nil
+    var atcSoundFix: Bool? = nil, networkSpeed: Int? = nil
     var i860XP: Bool? = nil
     var solidStateDisk: Bool? = nil
     var ssd: String? = nil
@@ -62,7 +62,6 @@ struct MachineSetup: Codable, Equatable {
         case rom, dimension, hardDisk, cd, floppy
         case floppyLocked, realSpeed, cdDrive, network, sound
         case atcSoundFix, networkSpeed
-        case superCharger = "superTurbo"
         case i860XP, solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot
     }
 }

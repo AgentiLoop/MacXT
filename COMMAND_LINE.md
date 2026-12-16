@@ -104,7 +104,6 @@ either. The ROM files and the saved machines are still in its menu.
 | `--no-network` | Leave the Ethernet connector empty. |
 | `--network-speed N` | The speed of the Ethernet link in megabits a second: `10` (the real boards', and the default), `100`, `1000` or `2500`. See "The network" below. |
 | `--i860 xr` or `xp` | The NeXTdimension board's processor: Machine > i860, or the toolbar's machine menu > Custom > i860. XR is the default. Applies on the next Start. |
-| `--super-charger N` | `2` or `4`: Machine > Super Charger, on any machine. `--super-turbo` remains a compatibility alias. See "Super Charger" below. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
@@ -146,8 +145,7 @@ The rest of the menus, each item with its option and with what it acts on:
 
 | Menu item | Option | Acts on |
 | --- | --- | --- |
-| **Machine > Real Speed** | none | The running machine. Paces the instruction budget to 25 MHz equivalent on non-Turbo boards or 33 MHz on Turbo boards, multiplied by Super Charger; otherwise execution is unthrottled. This is not cycle-accurate timing. |
-| **Machine > Super Charger**: Off, 2×, 4× | `--super-charger 2` or `4` | The next Start, not Reset. See "Super Charger" below. |
+| **Machine > Real Speed** | none | The running machine. Paces the instruction budget to 25 MHz equivalent on non-Turbo boards or 33 MHz on Turbo boards; otherwise execution is unthrottled. This is not cycle-accurate timing. |
 | **Machine > Screen Size**: 1120 × 832, 1920 × 1080 | `--screen 1920x1080` | The next Start. Another size than 1120 by 832 needs a 68040, and is off without one. |
 | **Machine > Show Display**: Automatic, MegaPixel Display, NeXTdimension | none | The running machine: which screen the window shows. Off without a NeXTdimension board. |
 | **Machine > CD-ROM Drive** | `--no-cd-drive` | The next Start. |
@@ -237,34 +235,6 @@ counts are there passes through as it is.
 It was checked in the test harness, which records the machine's sound output, and not
 yet by ear. It handles mono sounds in the format DarkForest uses.
 [DSP_EMULATION.md](DSP_EMULATION.md) has what was measured and the limits.
-
-### Super Charger
-
-**Machine > Super Charger** (`--super-charger 2` or `4`) makes the next machine started do
-two (2×) or four (4×) times the processor and memory work in the same time of its
-devices. It is not one of the turbo boards, which are other machines with their own ROM:
-it works on every machine and with every processor, and it is remembered and saved with
-the machine like the rest of the Machine menu.
-
-CPU and memory work budgets increase, including NeXTdimension execution and SCSI DMA
-service. Peripheral clocks keep their time: timers, the clock chip, screen retrace and
-sound timing do not accelerate. Increased SCSI service is not a measured disk-throughput
-guarantee.
-without Super Charger: every instruction counts as the same share of the devices' time,
-and Super Charger makes that share a half or a quarter. With **Real Speed** on, the Mac
-runs two or four times the instructions a second; with it off the machine already runs
-as fast as the Mac lets it, and what changes is how much it gets done between two ticks
-of its own clock.
-
-Measured without a window, NeXTSTEP 3.3 from an installed hard disk, looking at the
-screen every 20 seconds of the machine's time (the disk image used checks its file
-system and starts again once on the way, also without Super Charger; these historical
-measurements predate the current Turbo timing budget): a NeXTcube (Rev 2.5
-v66) shows the Workspace at 120 seconds, with 2× at 80 and with 4× at 60; a NeXTstation
-Turbo Color (Rev 3.3 v74) at 140, with 2× at 100 and with 4× at 80. The clock chip
-counted the same seconds as the devices in every run. Starting up is not twice as fast
-because much of it is waiting for devices. Not tried yet with Super Charger: OPENSTEP 4.2,
-a NeXTdimension board, the 68030, sound by ear and the window itself.
 
 ### The network
 
@@ -372,7 +342,7 @@ loopback address, for a WebBrowser whose machine has no such service in its own 
 **SystemInfo.app** shows what the machine that is running was built with. MacXT writes
 the report and the application shows it line by line:
 
-- the processor, the board and the **Super Charger** setting, with the processor's
+- the processor and the board, with the processor's
   timing as a MHz equivalent. MacXT counts four clocks to an instruction; it is not a
   measured frequency.
 - the memory installed, and the FPU.
@@ -411,9 +381,9 @@ $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin
 # The same with a 1920 by 1080 screen on the board, in 32-bit color
 $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin --screen 1920x1080
 
-# And with a 1 Gb Ethernet link and Super Charger at 4×
+# And with a 1 Gb Ethernet link
 $MacXT --rom Rev_2.5_v66.BIN --hd hd.img --dimension dimension_eeprom.bin --screen 1920x1080 \
-       --network-speed 1000 --super-charger 4
+       --network-speed 1000
 ```
 
 ### Installing NeXTSTEP 3.3 on a new hard disk
@@ -460,7 +430,7 @@ MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
 | `--screenshot PATH` | Write the screen to this PNG file when the run ends. |
 | `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
 | `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
-| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--super-charger`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
+| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
 
 With a NeXTdimension board each picture is two files: the CPU board's screen under the
 name given, and the board's screen with `-dimension` before the extension.

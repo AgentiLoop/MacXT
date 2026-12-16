@@ -21,7 +21,6 @@ struct SystemInfoReport: Sendable {
         sheet.add("by Todd Bruss")
         sheet.add("CPU", "Motorola 68040")
         sheet.add("Board", MachineType(color: bus.color, turbo: bus.turbo).rawValue)
-        sheet.add("Super Charger", "\(factor) (running machine)")
         sheet.add("CPU timing", "\(bus.cpuFrequencyMHz) MHz equivalent")
         sheet.add("Timing model", "4 clocks/instruction; not measured CPU MHz")
         sheet.add("Instruction budget", "\(Double(bus.instructionsPerSecond) / 1_000_000) million/device second")
@@ -35,7 +34,7 @@ struct SystemInfoReport: Sendable {
         sheet.add("Video RAM speed", "\(factor) CPU transfer budget")
         sheet.add("Network speed", "\(bus.networkSpeed) Mb/s (configured link)")
         sheet.add("Bus speed", "\(factor) CPU/NextBus transfer budget; device clocks fixed")
-        sheet.add("Device timing", "1 microsecond ticks (unchanged by Super Charger)")
+        sheet.add("Device timing", "1 microsecond ticks")
         if let board = bus.dimension?.board {
             sheet.add("NeXTdimension", "Intel i860; \(factor) CPU/RAM/VRAM work budget")
             sheet.add("NeXTdimension video RAM", "\(board.vramBytes >> 10) KiB")

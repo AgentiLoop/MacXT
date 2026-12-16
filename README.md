@@ -111,21 +111,16 @@ guest before quitting or switching disks. SSD startup remains experimental.
   NeXTdimension screen in thousands or millions; its Text Smoothing menu sets how much
   of the Mac's smoothing of text is kept.
 - **System Info for NeXTSTEP** (`Guest/SystemInfo`), on the MacXT Tools disk too. It
-  shows the running machine's processor, board, Super Charger setting, memory, FPU,
+  shows the running machine's processor, board, memory, FPU,
   video memory, screens with their colors and network link speed, and its Copy command
   puts the report on the NeXT pasteboard and on the Mac's clipboard.
-- **Super Charger.** Machine > Super Charger (`--super-charger 2` or `4`) increases
-  processor, memory and SCSI DMA work budgets for the next machine started. CPU timing
-  uses four clocks per instruction; the reported MHz and transfer budgets are not
-  measured host speed or a promise of twofold or fourfold application throughput.
-  Peripheral clocks keep their own time.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file
   is chosen once, in a panel that says which ROM it wants. The window opens the way you
   left it and waits for Start.
 - **Menus and options side by side.** Most of what the Machine menu sets, the command
-  line sets too: `--color`, `--turbo`, `--dimension`, `--screen 1920x1080`, `--super-charger`,
+  line sets too: `--color`, `--turbo`, `--dimension`, `--screen 1920x1080`,
   `--network-speed`, `--no-network`, `--no-sound`, `--no-atc-fix` and `--no-cd-drive`,
   with `--rom`, `--hd`, `--cd` and `--floppy` for the files.
   [COMMAND_LINE.md](COMMAND_LINE.md) has a table of each menu item with its option.
