@@ -229,7 +229,7 @@ width × height × 4 bytes. If smoothing is below 100 the picture is sharpened (
 distance is metrics.top − the shown scroll position (0 if either is unknown). A copy of the
 encoder converts the picture with the page's top as dither offset (0 without metrics) and
 computes the update.
-- A large update while input has been idle for more than 2 s and the previous large update
+- A large update while input has been idle for more than 2 s and the prior large update
   was less than 1.5 s ago is dropped (the copy is discarded) and the idle counter set to −1, so
   it is retried later. Otherwise a large update records the time.
 - The copy becomes the encoder; the shown scroll position becomes metrics.top. If metrics exist
@@ -390,7 +390,7 @@ re-installed whenever the font mode changes.
 - releasing the button on a usable row chooses it — firing `input` then `change` (bubbling)
   only if the selection changes — closes the list and swallows the click that follows; presses
   inside the list do not reach the page;
-- on a focused such select, Up/Down choose the previous/next usable option (re-showing the list
+- on a focused such select, Up/Down choose the prior/next usable option (re-showing the list
   if open), Space toggles the list, Return and Escape close it; their default actions and those
   of the matching keypress are suppressed;
 - a real loss of focus (checked after the current event), scrolling anywhere outside the list,

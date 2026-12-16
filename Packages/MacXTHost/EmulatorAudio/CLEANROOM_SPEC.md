@@ -87,7 +87,7 @@ them. Does not touch the playing state.
 
 ### 3.2 render(left, right, frames)
 
-1. If not playing and (count ≥ L, or count > 0 and nothing was appended since the previous
+1. If not playing and (count ≥ L, or count > 0 and nothing was appended since the prior
    render): playing := true. (A short sound plays once the guest stops adding.)
 2. Clear "appended since render".
 3. available := playing ? min(frames, count / 2) : 0. audible := muted ? 0 : available.

@@ -8,7 +8,7 @@ absent or at most `SoundBuffer.longestGap` frames. The transition compares the
 new silence against the remaining budget before adding, rather than accepting
 an unrestricted first tail and limiting only subsequent callbacks.
 
-Previously, a single callback that exhausted playback and supplied more than
+Earlier, a single callback that exhausted playback and supplied more than
 `longestGap` silent frames left that entire tail pending. Resuming sound on the
 next callback counted the tail as missing audio, contrary to the documented
 quarter-second limit (`SoundOutput.swift:78–80,91–92`). Splitting the same silence

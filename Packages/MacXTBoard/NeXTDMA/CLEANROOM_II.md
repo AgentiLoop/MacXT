@@ -239,7 +239,7 @@ directions become "from memory". Pointers, saved words, the optical burst buffer
 ### 4.5 Sound out (channel 1)
 
 `soundOut` returns the RAM index range of the next block of samples:
-1. If the previous call handed out a block, that block is now considered played: forget it,
+1. If the prior call handed out a block, that block is now considered played: forget it,
    and if the channel is enabled apply the end-of-buffer rule.
 2. Not enabled → `0..<0`.
 3. *next* and *limit* are rounded down to multiples of 4 (stored back).

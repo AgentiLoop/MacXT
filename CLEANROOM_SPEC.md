@@ -574,7 +574,7 @@ Loop while remaining > 0:
    (3.8.5).
 3. Interrupt level from the bus; if non-zero and not (7 while the last level was also 7),
    present it to the CPU. Remember the level. Stop if the CPU is stopped.
-4. Batch size: 1 if the previous instruction touched a device; else min(remaining, quiet
+4. Batch size: 1 if the prior instruction touched a device; else min(remaining, quiet
    instructions + 1), capped by the NeXTdimension limit, by the instructions until the next
    mouse record when motion is pending (≥ 1), and with skipping, by what remains to reach
    the clean-run threshold.
@@ -741,7 +741,7 @@ Before the loop record which drives hold media. Each iteration:
 5. Deliver inputs to the machine (key / mouseMove / mouseButton).
 6. If drawing and (instructions − drawingSince)/rate ≥ drawingLimit: publish a picture,
    stop drawing, drawingLimit := drawingInterval. Else every 1/60 host s publish status only.
-7. Pacing: if reset, unpaced, or previously unpaced: origins := now/current position;
+7. Pacing: if reset, unpaced, or earlier unpaced: origins := now/current position;
    wasUnpaced := not limited. Target = guestOrigin + (now − hostOrigin) × rate, capped at
    position + 30 ms worth (cap also moves the origins). If limited and position + slice >
    target: sleep min(2 ms, shortfall/rate), continue.

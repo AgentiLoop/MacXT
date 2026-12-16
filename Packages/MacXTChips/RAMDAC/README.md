@@ -3,7 +3,7 @@
 ## Compact address mapping — cycle 34
 
 `Sources/Bt463RAMDAC/Bt463.swift:4–29,58–61,99–121` decodes writable register
-addresses into 32 compact storage slots carried by the decoded cell. Previously,
+addresses into 32 compact storage slots carried by the decoded cell. Earlier,
 register words were indexed by the hardware address in a 784-element array.
 The twelve narrow registers, four wide registers and sixteen window entries now
 share a 32-element array. Identity and unmapped addresses have no backing slot.

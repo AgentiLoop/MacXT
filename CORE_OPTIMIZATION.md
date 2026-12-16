@@ -165,7 +165,7 @@ compare those contended timings with isolated results.
 Final Debug and Release Core suites passed (15 discovered tests; four opt-in benchmarks
 skipped in Debug, three in Release with the color benchmark enabled). Source analysis
 reported no issues in the new test file. The root Release MacXT product built successfully.
-Root integration tests and real-guest boots were not rerun; the previously documented
+Root integration tests and real-guest boots were not rerun; the earlier documented
 legacy-CPU compilation blocker remains unresolved. Existing Core edits, disks and the
 running emulator were not modified.
 
@@ -205,7 +205,7 @@ performance comparisons. No color, real-guest, CPU-utilization or power gain is 
 Debug and Release Core suites passed (17 discovered tests, five opt-in benchmarks
 skipped); the enabled white-frame benchmark and root Release MacXT build passed.
 Source analysis reported no issues. Root integration and real-guest tests were not
-rerun; the previously recorded legacy-CPU compilation issue was not addressed.
+rerun; the earlier recorded legacy-CPU compilation issue was not addressed.
 Existing Processor.swift/MachineTypes.swift edits and the running emulator were untouched.
 
 
@@ -241,7 +241,7 @@ No whole-emulator speed, CPU-utilization or power improvement has been measured.
 
 Debug and Release Core suites passed (21 discovered tests, six opt-in benchmarks
 skipped), as did the enabled benchmark, source analysis and root Release MacXT build.
-Root integration and real-guest tests were not rerun; the previously recorded legacy
+Root integration and real-guest tests were not rerun; the earlier recorded legacy
 CPU issue remains outside this change. Existing Processor.swift/MachineTypes.swift
 edits, ssd/ and the running emulator were left untouched.
 Commits: ccfc5f2 (coverage/baseline), 6826ca0 (immutable write access).
@@ -428,7 +428,7 @@ Commits: e8a4f2b identifier tests, 7156d0d color construction, 8c4296e interrupt
 
 ## SCC interrupt routing — cycle 16
 
-Successful control writes previously mirrored the chip interrupt twice: once in the
+Successful control writes earlier mirrored the chip interrupt twice: once in the
 control branch's defer and again after the switch. Data writes now mirror within
 their own branch; control writes retain the defer, including on errors. Clock-select
 accesses remain independent of the interrupt mirror

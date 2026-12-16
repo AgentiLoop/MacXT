@@ -41,8 +41,8 @@ public struct KMS {
     private var muted = false
     private var emphasis = false
     private var gains = [1.0, 1.0]
-    private var previousInputs = [0.0, 0.0]
-    private var previousOutputs = [0.0, 0.0]
+    private var priorInputs = [0.0, 0.0]
+    private var priorOutputs = [0.0, 0.0]
     private var volumeBits: UInt32 = 0
     private var volumeCount = 0
     private var serial: UInt8 = 0
@@ -128,8 +128,8 @@ public struct KMS {
             if command & 0xC7 == 7 {
                 if command & 8 != 0 {
                     if !soundOutActive {
-                        previousInputs = [0, 0]
-                        previousOutputs = [0, 0]
+                        priorInputs = [0, 0]
+                        priorOutputs = [0, 0]
                     }
                     soundOutActive = true
                     mode = command & 0x30
@@ -269,9 +269,9 @@ public struct KMS {
                     let input = copy == 1 && mode & 0x20 != 0 ? 0.0 : Double(raw)
                     var output = input
                     if emphasis {
-                        output = a * input + b * previousInputs[channel] + c * previousOutputs[channel]
-                        previousInputs[channel] = input
-                        previousOutputs[channel] = output
+                        output = a * input + b * priorInputs[channel] + c * priorOutputs[channel]
+                        priorInputs[channel] = input
+                        priorOutputs[channel] = output
                     }
                     samples.append(muted ? 0 : Int16(max(-32768, min(32767, (output * gains[channel]).rounded()))))
                 }

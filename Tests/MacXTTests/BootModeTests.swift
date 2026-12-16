@@ -98,7 +98,7 @@ func bootModeRealBoot(verbose: Bool) throws {
     var progressPanel = false
     var startupComplete = false
     let deadline = Date().addingTimeInterval(tracing ? 600 : 240)
-    var previous = ""
+    var prior = ""
     while Date() < deadline && machine.instructions < 2_000_000_000 {
         if tracing && machine.instructions >= 200_000_000 {
             for _ in 0..<10_000_000 {
@@ -113,9 +113,9 @@ func bootModeRealBoot(verbose: Bool) throws {
             progressPanel = progressPanel || text.contains("Checking disk")
             startupComplete = startupComplete || text.contains("Startup complete")
         }
-        if text != previous {
+        if text != prior {
             print("BOOT MODE \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
-            previous = text
+            prior = text
         }
         if machine.instructions % 100_000_000 == 0 {
             print("BOOT STATE \(verbose) \(machine.instructions) PC \(String(machine.cpu.programCounter, radix: 16)) PV read \(machine.bus.pvBlock?.readBytes ?? 0) write \(machine.bus.pvBlock?.writeBytes ?? 0)")

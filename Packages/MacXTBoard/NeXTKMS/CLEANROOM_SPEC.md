@@ -149,7 +149,7 @@ Kept: scratch, revision, sink, volume/filter state, sound mode/wait. **[compat]*
    throw `keyboardReset`. These are NeXT's documented NMI-monitor and restart key presses;
    the address bits 27–24, bit 31 and bits 23–16 play no part.
 2. key/mouse data := value; if CSR bit 6 is already set (unread), set bit 5 (overrun — the
-   previous record is lost); CSR |= $C0; set the key/mouse interrupt.
+   prior record is lost); CSR |= $C0; set the key/mouse interrupt.
 
 Polled check: a device number d matches if any of the six nibbles of the poll mask at bit
 positions 28, 24, 20, 16, 12, 8 equals d.
@@ -216,10 +216,10 @@ channel's filter must still see its samples in the order above, so every sample 
 
 volume control access(v): muted := v bit 4; de-emphasis := v bit 3. Then:
 - v bit 0 (strobe) set: store volume.
-- else if the previous control byte had bit 0 set (strobe falling): shift := 0, count := 0.
-- else if v bit 2 (clock) set and the previous byte's bit 2 clear (rising): shift := shift
+- else if the prior control byte had bit 0 set (strobe falling): shift := 0, count := 0.
+- else if v bit 2 (clock) set and the prior byte's bit 2 clear (rising): shift := shift
   << 1 | v bit 1 (data); count += 1.
-Finally remember v as the previous control byte.
+Finally remember v as the prior control byte.
 
 store volume: requires count = 11 and shift bits 10–8 = 111. level := min(shift AND $3F, 43).
 Bit 6 selects channel 0 (left), bit 7 channel 1 (right); for each selected: attenuation :=

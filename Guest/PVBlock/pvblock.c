@@ -7,13 +7,13 @@
 /* The 3.3 SDK's spl.h includes an unpublished mach/features.h. */
 static __inline__ unsigned short pv_splhigh(void)
 {
-    unsigned short previous;
-    __asm__ volatile ("movw sr,%0; movw #0x2700,sr" : "=d" (previous) : : "memory");
-    return previous;
+    unsigned short prior;
+    __asm__ volatile ("movw sr,%0; movw #0x2700,sr" : "=d" (prior) : : "memory");
+    return prior;
 }
-static __inline__ void pv_splx(unsigned short previous)
+static __inline__ void pv_splx(unsigned short prior)
 {
-    __asm__ volatile ("movw %0,sr" : : "d" (previous) : "memory");
+    __asm__ volatile ("movw %0,sr" : : "d" (prior) : "memory");
 }
 #define splhigh() pv_splhigh()
 #define splx(value) pv_splx(value)

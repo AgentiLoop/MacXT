@@ -134,7 +134,7 @@ module is used through `@testable import`.
 ### 4.1 Picture formats
 
 A picture is `width` × `height` pixels, rows top to bottom. In the byte buffer each row starts
-`rowBytes` after the previous one; the bytes after a row's pixels and before the next row (the
+`rowBytes` after the prior one; the bytes after a row's pixels and before the next row (the
 gap) are never looked at.
 
 | Format | Bytes for a row of w pixels (`rowBytes(width:)`) | One pixel | Shown as |
@@ -262,7 +262,7 @@ The nine counters in declaration order, each as label, one space, decimal value,
 ### 4.7 DisplayWatchdog
 
 Asked about once a second. `behind` means "the machine has a picture that has not been shown
-since the previous check"; `inSight` means the window can be seen (visible, not occluded, not
+since the prior check"; `inSight` means the window can be seen (visible, not occluded, not
 minimised, display awake).
 
 The watchdog tracks one *stall*: the time it began, the current *stretch* (a run of checks with

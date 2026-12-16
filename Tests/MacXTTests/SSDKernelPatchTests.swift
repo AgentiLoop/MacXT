@@ -77,7 +77,7 @@ func ssdKernelPatchRealBoot() throws {
         machine.bus.network = network
         machine.bus.networkSpeed = 1000
         defer { network.stop() }
-        var previous = ""
+        var prior = ""
         let deadline = Date().addingTimeInterval(240)
         while Date() < deadline && machine.instructions < 2_000_000_000 {
             do { try machine.run(instructions: 5_000_000, skippingIdle: true) } catch {
@@ -116,9 +116,9 @@ func ssdKernelPatchRealBoot() throws {
                 }
             }
             let text = try guestScreenText(machine).joined(separator: " | ")
-            if text != previous {
+            if text != prior {
                 print("RUNTIME SSD \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
-                previous = text
+                prior = text
             }
             if text.lowercased().contains("panic") { panicked = true }
             if machine.instructions % 100_000_000 == 0 {

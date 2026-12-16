@@ -334,7 +334,7 @@ The class keeps a clock in nanoseconds (0 at start) and two retrace beams:
 
 At each event a beam reports its current state and then flips it; the state starts at
 "showing", so the first event (at 1 ms) calls `…Blank(false)`, the next `…Blank(true)`, and so
-on, each event one half period after the previous.
+on, each event one half period after the prior.
 
 `nanosecondsToRetrace` = (earliest next event) − clock.
 

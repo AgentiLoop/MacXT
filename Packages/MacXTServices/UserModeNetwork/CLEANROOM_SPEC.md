@@ -59,7 +59,7 @@ All four are called on the network's serial queue.
 | `public var counts: (sent: Int, received: Int)` | Frames transmitted by / delivered to the guest. |
 | `public func transmit(_ frame: [UInt8])` | sent += 1; process the frame asynchronously on the queue (3.3). |
 | `public func receive() -> [UInt8]?` | Pop the oldest queued frame (received += 1) or nil. |
-| `public func settle()` | Returns once all previously transmitted frames were processed (a synchronous empty task on the queue). Host-socket replies may still be outstanding. |
+| `public func settle()` | Returns once all earlier transmitted frames were processed (a synchronous empty task on the queue). Host-socket replies may still be outstanding. |
 | `public func stop()` | 3.12. Also called on deinit. |
 
 Internal constants: network 10.0.2.0, mask 255.255.255.0, gateway 10.0.2.2, name server

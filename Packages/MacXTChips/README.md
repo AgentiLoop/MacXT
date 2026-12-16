@@ -216,7 +216,7 @@ both changed Swift files. Logs: `/tmp/macxt-c32-*.log`. Commits: `1a11adb` tests
 `Storage/Sources/SCSITargetKit/SCSITarget.swift:219–279` now validates the page,
 calculates the response size, and writes descriptor/page fields into one zero-filled
 array. It no longer constructs and concatenates separate arrays for each page and
-integer field. The previous private `modePage` builder was removed. Final allocation
+integer field. The prior private `modePage` builder was removed. Final allocation
 length truncation and conversion to reply `Data` remain; this is not an allocation-free
 path. Page order, field values, write protection and validation precedence are retained.
 

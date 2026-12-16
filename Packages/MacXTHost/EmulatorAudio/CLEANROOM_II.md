@@ -112,7 +112,7 @@ be appended to from one thread while another renders.
 **[compat]** (negative n is not supported). In order:
 
 1. **Start.** If not playing, start playing when the queue holds at least 4 410 samples
-   (50 ms), or when it holds anything and nothing was appended since the previous render (a
+   (50 ms), or when it holds anything and nothing was appended since the prior render (a
    short sound plays once the guest stops adding to it). If a gap is open (4.3), add it to
    `tally.missing` and close it.
 2. Forget "appended since the last render".

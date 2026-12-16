@@ -126,7 +126,7 @@ KMCSR bits:
 |---|---|
 | $80 | record available |
 | $40 | record not yet read (`recordPending` is exactly this bit) |
-| $20 | overrun: a record arrived while the previous one was unread |
+| $20 | overrun: a record arrived while the prior one was unread |
 | $10 | NMI acknowledge field (only cleared) |
 | $0E | monitor-interrupt field (only cleared) |
 
@@ -275,18 +275,18 @@ and remainder, both filters, and the whole volume state.
 ### 4.10 Volume
 
 State: muted, de-emphasis, a gain per channel (left, right; 1.0 at power-on, kept across
-resets), an 11-bit shift register with a bit count, and the previous serial control byte.
+resets), an 11-bit shift register with a bit count, and the prior serial control byte.
 
 **Serial access** (command $C4, value t = top byte):
 - muted := t has $10; de-emphasis := t has $08 (immediately, every access);
 - if t has $01 (strobe): try to latch;
-- else if the previous byte had $01 (strobe released): shift register and count := 0;
-- else if t has $04 and the previous byte did not (rising clock): shift the bit
+- else if the prior byte had $01 (strobe released): shift register and count := 0;
+- else if t has $04 and the prior byte did not (rising clock): shift the bit
   (t AND $02 ≠ 0) in at the bottom; count += 1;
-- remember t as the previous byte.
+- remember t as the prior byte.
 
 **Direct word** (command $C2, revision > 0, value t): load $700 | t with count 11, try to latch,
-then clear shift register and count. Mute, de-emphasis and the previous serial byte are not
+then clear shift register and count. Mute, de-emphasis and the prior serial byte are not
 touched.
 
 **Latch** succeeds only if the count is exactly 11 and the top three of the eleven bits are
@@ -318,7 +318,7 @@ measurement of NeXT's circuit): a first-order shelf with time constants 50 µs (
 15 µs (zero), discretised with the bilinear transform at 44 100 Hz. With
 P = 2 · 44100 · 50e-6 and Z = 2 · 44100 · 15e-6, each output is
 y = ((1+Z)·x + (1−Z)·x_prev + (P−1)·y_prev) / (1+P), in `Double`, where x_prev and y_prev are
-that channel's previous input and output (0 at rest). DC gain is 1; gain at half the sample
+that channel's prior input and output (0 at rest). DC gain is 1; gain at half the sample
 rate is 0.3. Compute the three coefficients exactly as written ((1+Z)/(1+P), (1−Z)/(1+P),
 (P−1)/(1+P)) and evaluate a·x + b·x_prev + c·y_prev in that order, so results round the same.
 

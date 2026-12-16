@@ -18,7 +18,7 @@ there need not be any bytes after its last pixel.
 
 `Tests/EmulatorDisplayTests/UploadLayoutTests.swift:5–28` exercises Int.min/Int.max,
 zero dimensions and strides, overflowing multi-row descriptions, the convenience
-overload, unchanged previous pixels after rejection and a valid enormous stride.
+overload, unchanged prior pixels after rejection and a valid enormous stride.
 With the original implementation the focused Debug test built but the test helper
 terminated with signal 5. After the change both new tests passed. The original
 log does not include a stack trace; it establishes process termination, not an

@@ -294,12 +294,12 @@ control, or above when there is more room there (minimum 40 px, scrolls if longe
 the control's width, kept on screen, current option centred), showing group labels bold and
 disabled options grey; hover highlights usable rows; releasing on a usable row chooses it
 (firing input and change only if the index changes) and the subsequent click is swallowed.
-Up/down arrows choose the previous/next usable option (re-showing an open list), space
+Up/down arrows choose the prior/next usable option (re-showing an open list), space
 toggles, Return/Escape close; these keys' default actions (and matching keypress) are
 suppressed. Blur of the select, scrolling elsewhere, or resize closes it.
 
 ### 5.8 Files and navigation
-- Open panel: a previous request gets nil; without a file-request handler answer nil; else
+- Open panel: a prior request gets nil; without a file-request handler answer nil; else
   remember the completion and call onFileRequest.
 - provideFile(name, data): only with a pending request (cleared). nil data → nil. Else write to
   a new temporary folder "MacXT-upload-UUID" using the last path component of the name ("file"

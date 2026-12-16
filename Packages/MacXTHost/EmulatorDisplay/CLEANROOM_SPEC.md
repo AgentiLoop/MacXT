@@ -178,7 +178,7 @@ finished, errors, lastError.
 ### 3.6 DisplayWatchdog.check(behind, inSight, now)
 
 Asked once a second; behind = the machine has a picture to show and none was presented since
-the previous check. State: behindSince (optional), stateSince, inSight, told, toldAny.
+the prior check. State: behindSince (optional), stateSince, inSight, told, toldAny.
 
 - behind false: result := recovered(after: now − behindSince) if behindSince is set and
   anything was reported since falling behind, else nil. Then behindSince := nil, toldAny :=
