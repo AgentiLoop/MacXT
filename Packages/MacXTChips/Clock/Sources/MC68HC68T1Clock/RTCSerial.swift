@@ -35,12 +35,24 @@ public struct RTCSerial {
             ram[14] = 0x0B
             ram[17] = turbo ? 0xA0 : 0x20
             ram[18] = 0x73; ram[19] = 0x64
-            var sum = 0
-            for index in stride(from: 0, to: 30, by: 2) { sum += Int(ram[index]) * 256 + Int(ram[index + 1]) }
-            while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
-            let checksum = UInt16(sum) ^ 0xFFFF
-            ram[30] = UInt8(checksum >> 8); ram[31] = UInt8(checksum & 255)
+            updateChecksum()
         }
+    }
+
+    public var verboseBoot: Bool {
+        get { ram[14] & 0x08 != 0 }
+        set {
+            ram[14] = newValue ? ram[14] | 0x08 : ram[14] & ~0x08
+            updateChecksum()
+        }
+    }
+
+    private mutating func updateChecksum() {
+        var sum = 0
+        for index in stride(from: 0, to: 30, by: 2) { sum += Int(ram[index]) * 256 + Int(ram[index + 1]) }
+        while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
+        let checksum = UInt16(sum) ^ 0xFFFF
+        ram[30] = UInt8(checksum >> 8); ram[31] = UInt8(checksum & 255)
     }
 
     public var seconds: Int {
