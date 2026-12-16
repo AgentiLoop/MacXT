@@ -1,4 +1,5 @@
 import EmulatorMedia // TEMP
+import NeXTdimension
 import SCSITargetKit
 import UserModeNetwork
 // Opt-in exploration: boots a copy of a hard disk with Machine > Super Charger and says what
@@ -87,7 +88,12 @@ func checkSuperChargerBoot(_ env: [String: String]) throws {
     let board = try env["MACXT_SC_DIMENSION"].map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: model,
                                   machine: MachineType(color: env["MACXT_SC_COLOR"] != nil, turbo: env["MACXT_SC_TURBO"] != nil),
-                                  scsiTargets: targets, dimensionROM: board, floppyDrive: model == .m68040, speed: speed)
+                                  scsiTargets: targets, dimensionROM: board,
+                                  dimensionScreen: ScreenSize.all.first { $0.option == env["MACXT_SC_DIMENSION_SCREEN"] } ?? .standard,
+                                  floppyDrive: model == .m68040, speed: speed)
+    machine.bootROMAtNormalSpeed = true
+    if env["MACXT_SC_GRAPHICAL"] != nil { machine.bus.verboseBoot = false }
+    if env["MACXT_SC_I860XP"] != nil { machine.bus.dimension?.cpu.reset(model: .xp) }
     if let floppy = env["MACXT_SC_FLOPPY"] { // TEMP
         try machine.insert(Media(url: URL(fileURLWithPath: floppy), writable: ProcessInfo.processInfo.environment["MACXT_SC_FLOPPY_RW"] != nil), in: .floppy)
     }
@@ -134,6 +140,11 @@ func checkSuperChargerBoot(_ env: [String: String]) throws {
             break
         }
         if (0x0100_0000..<0x0102_0000).contains(machine.cpu.programCounter) { inROM.append(elapsed) }
+        if let every = env["MACXT_SC_EVERY"].flatMap(Int.init), board != nil, elapsed % every == 0 {
+            let main = try guestScreenText(machine, savingTo: nil).joined(separator: " | ")
+            let slot = try boardScreenText(machine, savingTo: nil).joined(separator: " | ")
+            print("SC EVERY \(elapsed) s host \(Int(ProcessInfo.processInfo.systemUptime - started)) executed \((machine.instructions - machine.idleInstructions) / 1_000_000)M board writes \(machine.bus.dimension?.board.vramWrites ?? 0) MAIN \(main.prefix(80)) BOARD \(slot.prefix(60))")
+        }
         guard elapsed % 20 == 0 else { continue }
         let picture = out.map { "\($0)/\(speed.rawValue)x-\(elapsed).png" }
         let text = try board == nil ? guestScreenText(machine, savingTo: picture) : boardScreenText(machine, savingTo: picture)
