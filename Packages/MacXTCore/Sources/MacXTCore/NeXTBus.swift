@@ -160,6 +160,8 @@ struct NeXTBus: M68KBus {
     private var timing: BusTiming
     /// A RESET instruction met while device time was behind: done at the next catch-up.
     private var resetOwed = false
+    /// Applied to every disk read before the guest sees it (StringTableFix, NeXTdimension screen).
+    private let readTransform: (inout Data) -> Void
 
     // MARK: - Construction
 
@@ -177,13 +179,14 @@ struct NeXTBus: M68KBus {
             let slotBoard = NeXTdimension.Dimension(rom: dimensionROM, screen: dimensionScreen)
             slotBoard.instructionsPerMicrosecond *= speed.rawValue
             dimension = slotBoard
-            if dimensionScreen != .standard {
-                // The Window Server's driver learns the board's screen as it comes off the disk.
-                for id in targets.keys {
-                    targets[id]?.transformRead = { DimensionBoard.describingScreen(dimensionScreen, inDriver: &$0) }
-                }
-            }
         }
+        // The Window Server's driver learns the board's screen as it comes off the disk.
+        let boardScreen = dimensionROM != nil && dimensionScreen != .standard ? dimensionScreen : nil
+        readTransform = { data in
+            StringTableFix.apply(to: &data)
+            if let boardScreen { DimensionBoard.describingScreen(boardScreen, inDriver: &data) }
+        }
+        for id in targets.keys { targets[id]?.transformRead = readTransform }
 
         let megabyte = 1 << 20
         let image = [UInt8](rom) + [UInt8](repeating: 0, count: 0x2_0000 - rom.count)
@@ -328,7 +331,11 @@ var verboseBoot: Bool {
 
     subscript(scsiTarget id: Int) -> SCSITarget? {
         get { board[scsiTarget: id] }
-        set { board[scsiTarget: id] = newValue }
+        set {
+            var unit = newValue
+            unit?.transformRead = readTransform
+            board[scsiTarget: id] = unit
+        }
     }
 
     var network: (any NetworkAttachment)? {
@@ -628,9 +635,10 @@ var verboseBoot: Bool {
             try enterDeviceSpace()
             pvBlock.writeRegister(value, at: pvOffset, ram: &ram, ramBase: Self.ramBase)
             if pvOffset == 36, value == 1, pvBlock.completed > 0 {
+                let start = Int(pvBlock.readRegister(28) - Self.ramBase)
+                let end = start + Int(pvBlock.completed)
+                ram.withUnsafeMutableBytes { _ = StringTableFix.apply(to: UnsafeMutableRawBufferPointer(rebasing: $0[start..<end])) }
                 if let screen = dimension?.board.screen, screen != .standard {
-                    let start = Int(pvBlock.readRegister(28) - Self.ramBase)
-                    let end = start + Int(pvBlock.completed)
                     var data = Data(ram[start..<end])
                     DimensionBoard.describingScreen(screen, inDriver: &data)
                     ram.replaceSubrange(start..<end, with: data)
