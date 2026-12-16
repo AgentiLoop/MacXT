@@ -538,7 +538,7 @@ final class EmulatorSession: ObservableObject {
 
             // From `start` on the machine belongs to the emulation thread.
             let withDrive = machine.hasMedia(in: .cdROM) != nil
-            let emulator = Emulator(machine: machine, hideStartupVideo: true)
+            let emulator = Emulator(machine: machine)
             emulator.limitsSpeed = limitsSpeed
             emulator.sound.isMuted = !soundOn
             emulator.start()
