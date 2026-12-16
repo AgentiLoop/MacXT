@@ -27,14 +27,16 @@ struct DSPBoard {
         var startMode: UInt32 { UInt32(~(rawValue >> 3) & 3) }
     }
 
-    private enum Rates {
-        static let dspClocksPerMicrosecond = 25
-        static let dmaBytesPerMicrosecond = 8
-    }
+    /// The real DSP56001 ran at 25 MHz with 8 DMA bytes a microsecond. MacXT raises both
+    /// by the same factor as the board clock (50 or 66 MHz).
+    private let dspClocksPerMicrosecond: Int
+    private let dmaBytesPerMicrosecond: Int
 
     init(model: CPUModel, turbo: Bool) {
         self.turbo = turbo
         dsp = DSP(externalWords: 32 * 1024)
+        dspClocksPerMicrosecond = NeXTBus.cpuFrequencyMHz(turbo: turbo)
+        dmaBytesPerMicrosecond = 8 * dspClocksPerMicrosecond / 25
     }
 
     // MARK: Guest-visible registers
@@ -92,10 +94,10 @@ struct DSPBoard {
     }
 
     mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
-        dsp.run(clocks: Rates.dspClocksPerMicrosecond)
+        dsp.run(clocks: dspClocksPerMicrosecond)
         let unpacked = control.contains(.unpacked)
         let link = DMALink(turbo: turbo, unpacked: unpacked)
-        for _ in 0..<Rates.dmaBytesPerMicrosecond {
+        for _ in 0..<dmaBytesPerMicrosecond {
             guard dsp.dmaRequest, dma.dspReady else { break }
             if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = link.wordBytes(dmaMode: dsp.dmaMode) }
             dsp.dmaBytesLeft -= 1

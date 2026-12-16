@@ -211,7 +211,7 @@ struct NeXTBus: M68KBus {
         }
         blendsWrites = !turbo && !color
         foldsMirror = model == .m68040
-        timing = BusTiming(baseCPUFrequencyMHz: turbo ? 50 : 25)
+        timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo))
         board = BoardRegisters(model: model, color: color, turbo: turbo, screen: screen, rom: self.rom,
                                scsiTargets: targets, floppyDrive: floppyDrive)
     }
@@ -229,10 +229,14 @@ var verboseBoot: Bool {
     var cpuFrequencyMHz: Int { baseCPUFrequencyMHz }
     var instructionsPerSecond: Int { cpuFrequencyMHz * 1_000_000 / Self.clocksPerInstruction }
 
+    /// The board clock MacXT runs: 50 MHz equivalent, or 66 MHz on Turbo boards (real boards
+    /// ran at 25 and 33). Device time stays real time; the guest gets more instructions per microsecond.
+    static func cpuFrequencyMHz(turbo: Bool) -> Int { turbo ? 66 : 50 }
+
     /// Instructions that take at least `microseconds` of device time, rounded up.
     static func instructions(forMicroseconds microseconds: Int, turbo: Bool = false) -> Int {
         let cost = clocksPerInstruction
-        return (microseconds * (turbo ? 50 : 25) + cost - 1) / cost
+        return (microseconds * cpuFrequencyMHz(turbo: turbo) + cost - 1) / cost
     }
 
     func instructions(forMicroseconds microseconds: Int) -> Int {

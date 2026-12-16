@@ -13,7 +13,7 @@ func systemInfoDescribesRunningMachine(board: MachineType) throws {
     #expect(text.contains("by Todd Bruss\n"))
     #expect(text.contains("CPU: Motorola 68040\n"))
     #expect(text.contains("Board: \(board.rawValue)\n"))
-    #expect(text.contains("CPU timing: \(board.isTurbo ? 50 : 25) MHz equivalent"))
+    #expect(text.contains("CPU timing: \(NeXTBus.cpuFrequencyMHz(turbo: board.isTurbo)) MHz equivalent"))
     #expect(text.contains("RAM: \(machine.bus.ram.count / (1024 * 1024)) MiB installed"))
     #expect(text.contains("Video RAM (CPU board): \(machine.bus.video.count / 1024) KiB"))
     let colors = machine.bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)"

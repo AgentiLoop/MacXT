@@ -228,10 +228,10 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
 }
 
 @Test(arguments: CPUModel.allCases) func batchedRunMatchesOneInstructionAtATime(model: CPUModel) throws {
-    let total = 200_000
+    let total = NeXTBus.instructions(forMicroseconds: 32_000)
     let reference = try NeXTMachine(rom: timerROM(), model: model)
     try reference.runStepwise(instructions: total)
-    // One interrupt per 6250 instructions, less the start.
+    // One interrupt per millisecond, less the start.
     #expect(try reference.bus.readLong(at: 0x0400_0200) == 31)
 
     let batched = try NeXTMachine(rom: timerROM(), model: model)
@@ -245,7 +245,7 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
 }
 
 @Test func idleLoopIsPassedOverWithoutLosingTime() throws {
-    let total = 200_000
+    let total = NeXTBus.instructions(forMicroseconds: 32_000)
     let machine = try NeXTMachine(rom: timerROM(), model: .m68040)
     try runInPieces(machine, instructions: total, skippingIdle: true)
     #expect(machine.instructions == total)
@@ -264,7 +264,7 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
 func emulatorPacesTheInstructionBudget(board: MachineType) throws {
     let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board)
     let budget = machine.bus.instructions(forMicroseconds: 200_000)
-    #expect(budget == (board.isTurbo ? 2_500_000 : 1_250_000))
+    #expect(budget == (board.isTurbo ? 3_300_000 : 2_500_000))
     let emulator = Emulator(machine: machine)
     emulator.limitsSpeed = true
     let start = ProcessInfo.processInfo.systemUptime

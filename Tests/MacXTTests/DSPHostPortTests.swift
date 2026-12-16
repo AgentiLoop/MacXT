@@ -102,9 +102,9 @@ func dspDMAToMemory(board: MachineType) throws {
     }
     var bus = try preparedBus()
     var reference = try preparedBus()
-    // Four microseconds is exactly 25 non-Turbo or 50 Turbo instructions.
+    // Four microseconds is exactly 50 non-Turbo or 66 Turbo instructions.
     let budget = reference.instructions(forMicroseconds: 4)
-    #expect(budget == (board.isTurbo ? 50 : 25))
+    #expect(budget == (NeXTBus.cpuFrequencyMHz(turbo: board.isTurbo)))
     // Compare batched execution against individual ticks throughout the transfer,
     // not just the completed buffer after a long wait.
     for _ in 0..<80 {

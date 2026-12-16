@@ -73,7 +73,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     var bus = try NeXTBus(rom: turboROM(), turbo: true)
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
         let budget = bus.instructions(forMicroseconds: microseconds)
-        #expect(budget == microseconds * 50 / 4)
+        #expect(budget == (microseconds * NeXTBus.cpuFrequencyMHz(turbo: true) + 3) / 4)
         for _ in 0..<budget { try bus.tick() }
     }
     #expect(try bus.readLong(at: 0x0220_0010) == 0x0D17_038F)
