@@ -45,7 +45,7 @@ struct MachineSetup: Codable, Equatable {
     var rom: String? = nil, dimension: String? = nil
     var screen: ScreenSize = .standard
     var hardDisk: String? = nil, cd: String? = nil, floppy: String? = nil
-    var floppyLocked = false, realSpeed = false
+    var floppyLocked = false
     var cdDrive = true, network = true, sound = true
     var display: EmulatorSession.Screen = .automatic
     var atcSoundFix: Bool? = nil, networkSpeed: Int? = nil
@@ -60,7 +60,7 @@ struct MachineSetup: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
         case rom, dimension, hardDisk, cd, floppy
-        case floppyLocked, realSpeed, cdDrive, network, sound
+        case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case i860XP, solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot
     }

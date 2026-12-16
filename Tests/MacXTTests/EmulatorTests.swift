@@ -29,16 +29,14 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     return (first, last)
 }
 
-@Test(arguments: [false, true]) func emulatorPublishesAPictureOnlyWhenItChanged(realSpeed: Bool) throws {
+@Test func emulatorPublishesAPictureOnlyWhenItChanged() throws {
     let still = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: false), model: .m68040))
-    still.limitsSpeed = realSpeed
     still.start()
     defer { still.stop() }
     let idle = try run(still, frames: 3)
     #expect(idle.last.frame == idle.first.frame && idle.last.video == idle.first.video)
 
     let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
-    drawing.limitsSpeed = realSpeed
     drawing.longestDrawing = 0.05
     drawing.start()
     defer { drawing.stop() }
@@ -95,7 +93,6 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
 
 @Test func aResetMachineIsGivenTheLongDrawingLimitAgain() throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
-    emulator.limitsSpeed = true
     emulator.longestDrawing = 0.4
     emulator.drawingInterval = 0.02
     emulator.start()
@@ -147,9 +144,8 @@ private func fillROM() -> Data {
     return rom
 }
 
-@Test(arguments: [false, true]) func emulatorPublishesOnlyFinishedDrawings(realSpeed: Bool) throws {
+@Test func emulatorPublishesOnlyFinishedDrawings() throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: fillROM(), model: .m68040))
-    emulator.limitsSpeed = realSpeed
     // With the limits as the window app has them: a slow host must not cut a fill short,
     // and neither must the time a fill takes.
     emulator.start()
@@ -171,9 +167,8 @@ private func fillROM() -> Data {
     #expect(seen[4].frame - seen[0].frame == Int(seen[4].video[0] &- seen[0].video[0]))
 }
 
-@Test(arguments: [false, true]) func emulatorShowsAGuestThatDrawsAllTheTime(realSpeed: Bool) throws {
+@Test func emulatorShowsAGuestThatDrawsAllTheTime() throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
-    emulator.limitsSpeed = realSpeed
     emulator.longestDrawing = 0.05
     emulator.drawingInterval = 0.01
     emulator.start()
@@ -258,27 +253,6 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     try runInPieces(busy, instructions: total, skippingIdle: true)
     #expect(busy.instructions == total && busy.idleInstructions == 0)
     #expect(busy.bus.video[0] == UInt8(truncatingIfNeeded: total / 2))
-}
-
-@Test(arguments: MachineType.allCases)
-func emulatorPacesTheInstructionBudget(board: MachineType) throws {
-    let machine = try NeXTMachine(rom: loopROM(drawing: false), model: .m68040, machine: board)
-    let budget = machine.bus.instructions(forMicroseconds: 200_000)
-    #expect(budget == (board.isTurbo ? 3_300_000 : 2_500_000))
-    let emulator = Emulator(machine: machine)
-    emulator.limitsSpeed = true
-    let start = ProcessInfo.processInfo.systemUptime
-    emulator.start()
-    defer { emulator.stop() }
-    while emulator.latest().instructions < budget && ProcessInfo.processInfo.systemUptime - start < 10 {
-        Thread.sleep(forTimeInterval: 0.002)
-    }
-    let elapsed = ProcessInfo.processInfo.systemUptime - start
-    #expect(emulator.latest().failure == nil)
-    #expect(emulator.latest().instructions >= budget)
-    #expect(elapsed >= 0.19)
-    // Broad enough for a loaded host.
-    #expect(elapsed < 0.38)
 }
 
 @Test func emulatorDeliversHostFloppyEjectionToTheGuest() throws {
@@ -387,7 +361,6 @@ func startupPictureIsBlackWithoutChangingGuestMemory(board: MachineType) throws 
     let drawing = Array(rom[0x100..<0x180])
     rom.replaceSubrange(0x100..<0x100 + setup.count + drawing.count, with: setup + drawing)
     let emulator = Emulator(machine: try NeXTMachine(rom: rom, model: .m68040), hideStartupVideo: true)
-    emulator.limitsSpeed = true
     emulator.start()
     defer { emulator.stop() }
     let deadline = Date().addingTimeInterval(10)

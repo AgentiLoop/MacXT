@@ -84,14 +84,6 @@ final class EmulatorSession: ObservableObject {
         }
     }
 
-    /// Real speed.
-    @Published var limitsSpeed = false {
-        didSet {
-            emulator?.limitsSpeed = limitsSpeed
-            remember()
-        }
-    }
-
     @Published var screenSizeChoice = ScreenSize.standard { didSet { remember() } }
 
     /// A ROM chosen by hand is from then on the ROM of this kind of board.
@@ -279,7 +271,7 @@ final class EmulatorSession: ObservableObject {
         get {
             MachineSetup(model: model, machine: machine, rom: romURL?.path, dimension: dimensionURL?.path,
                          screen: screenSizeChoice, hardDisk: hardDiskURL?.path, cd: cdURL?.path,
-                         floppy: floppyURL?.path, floppyLocked: floppyLocked, realSpeed: limitsSpeed,
+                         floppy: floppyURL?.path, floppyLocked: floppyLocked,
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen,
                          atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
@@ -304,7 +296,6 @@ final class EmulatorSession: ObservableObject {
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
             floppyLocked = newValue.floppyLocked && floppyURL != nil
-            limitsSpeed = newValue.realSpeed
             cdDrive = newValue.cdDrive
             networkOn = newValue.network
             soundOn = newValue.sound
@@ -530,7 +521,6 @@ final class EmulatorSession: ObservableObject {
             // From `start` on the machine belongs to the emulation thread.
             let withDrive = machine.hasMedia(in: .cdROM) != nil
             let emulator = Emulator(machine: machine)
-            emulator.limitsSpeed = limitsSpeed
             emulator.sound.isMuted = !soundOn
             emulator.start()
             self.emulator = emulator

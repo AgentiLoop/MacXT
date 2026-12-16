@@ -562,7 +562,7 @@ go, with the volume control applied (attenuation in 2 dB steps for each channel,
 de-emphasis), into a `SoundBuffer`, and an `AVAudioEngine` source node plays that. 22.05
 kHz sounds arrive doubled, by repetition or with zeros, as the guest asks. The output
 loop keeps exactly 44.1 kHz of guest time, and while a sound plays the machine runs at
-real speed whatever Machine > Real Speed says, so that the guest supplies samples as
+real speed, so that the guest supplies samples as
 fast as the Mac plays them. Machine > Sound (`--no-sound`) silences it. Measured: `sndplay
 /NextLibrary/Sounds/Basso.snd` in NeXTSTEP 3.3 delivered the file's samples unchanged.
 Not done: the DSP56001 (NeXTSTEP uses it to decompress some sound files, DarkForest's
@@ -782,7 +782,7 @@ disc in the CD-ROM drive at the next ID (until cycle 60 it was a read-only disk 
 512-byte blocks). The ROM, Hard Disk and CD-ROM items of the toolbar choose the same
 files; Start builds the machine. Use a release build: the machine runs on its own
 thread as fast as it can (about 10 million instructions a second here, against 6.25
-million for a real 25 MHz machine), or at real speed with Machine > Real Speed.
+million for a real 25 MHz machine).
 
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. Command keys go to the guest except Command-Q. Option is the NeXT Alternate key.

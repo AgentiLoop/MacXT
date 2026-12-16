@@ -233,7 +233,6 @@ struct MenuCommands: Commands {
         CommandMenu("Machine") {
             if let session { MachineItems(session: session) }
             Divider()
-            switchItem("Real Speed", \.limitsSpeed)
             Menu("i860") {
                 Text(Self.nextStart)
                 Picker("Model", selection: setting(\.i860Model, idle: .xr)) {

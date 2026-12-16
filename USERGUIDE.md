@@ -257,9 +257,9 @@ what MacXT's timing amounts to, and the network speed is the link you chose.
 
 ## Speed
 
-With **Machine > Real Speed** off, the machine runs as fast as the Mac lets it while
-it has work to do. With it on, MacXT paces execution to a 25 MHz-equivalent instruction
-budget on non-Turbo boards or 50 MHz on Turbo boards.
+The machine runs as fast as the Mac lets it while it has work to do. Device time follows a
+50 MHz-equivalent instruction budget on non-Turbo boards and 66 MHz on Turbo boards, and
+while a sound plays the machine is held to that budget so that the sound keeps its pace.
 This is an instruction-timing model, not cycle-accurate hardware timing.
 
 The Super Charger setting, which made the processor two or four times faster, is gone.
@@ -287,13 +287,13 @@ system reads it from the disk, in memory only: the disk image itself is never ch
 | Menu | What is in it |
 | --- | --- |
 | **Toolbar** | The machine, the hard disk image, the CD-ROM and Floppy menus, **Start**, **Pause** or **Resume**, and **Reset**. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start. |
-| **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Real Speed**, **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Sound** and **ATC Sound Fix**. |
+| **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Sound** and **ATC Sound Fix**. |
 | **Boot** | **Verbose** or **Graphical**: how the system shows its startup (above). |
 | **Disk** | **New Blank Hard Disk Image…**, **Create Bootable OPENSTEP CD Copy…**, what the CD-ROM drive and the floppy disk drive can do, and **Insert MacXT Tools Disk**. |
 | **Window** | The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off. |
 | **Debug** | **Log Status** writes the machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`. |
 
-**Real Speed**, **Sound** and **Show Display** act on the machine that runs.
+**Sound** and **Show Display** act on the machine that runs.
 **Screen Size**, **CD-ROM Drive**, **Network**, **Network Speed**, **ATC Sound Fix** and
 **Boot > Verbose** or **Graphical** are for the next machine started: press Start again
 for them, Reset is not enough.

@@ -39,7 +39,6 @@ private let noOptions = ["MacXT"]
         first.insert(try file("user.iso", in: folder, bytes: 4096), in: .cdROM)
         first.insert(try file("floppy.img", in: folder, bytes: Floppy.sizes[1]), in: .floppy, locked: true)
         first.screenSizeChoice = .hd
-        first.limitsSpeed = true
         first.cdDrive = false
         first.networkOn = false
         first.soundOn = false
@@ -53,7 +52,7 @@ private let noOptions = ["MacXT"]
         #expect(second.setup == first.setup)
         #expect(second.machine == .colorStationTurbo && second.romURL == first.romURL && second.screenSizeChoice == .hd)
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
-        #expect(second.limitsSpeed && !second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
+        #expect(!second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
         #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.i860Model == .xp)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
@@ -160,9 +159,9 @@ private let noOptions = ["MacXT"]
         session.select(session.machines[0])
         #expect(session.setup == color && session.machineName == "NeXTSTEP 3.3 color" && session.savedMachine == session.machines[0])
         // Saved again under its name, a machine takes the place of the one saved before.
-        session.limitsSpeed = true
+        session.cdDrive = false
         session.save(named: "NeXTSTEP 3.3 color")
-        #expect(session.machines.count == 2 && session.machines[0].setup.realSpeed)
+        #expect(session.machines.count == 2 && !session.machines[0].setup.cdDrive)
 
         // The next launch has the list and the machine that was chosen.
         let next = EmulatorSession(store: store, arguments: noOptions)
@@ -195,7 +194,6 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         session.insert(cd, in: .cdROM)
         session.insert(floppy, in: .floppy, locked: enabled)
         session.screenSizeChoice = .hd
-        session.limitsSpeed = enabled
         session.cdDrive = enabled
         session.networkOn = enabled
         session.soundOn = enabled
@@ -206,7 +204,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         let expected = MachineSetup(model: .m68040, machine: .cubeTurbo, rom: rom.path,
                                     dimension: board.path, screen: .hd, hardDisk: disk.path,
                                     cd: cd.path, floppy: floppy.path, floppyLocked: enabled,
-                                    realSpeed: enabled, cdDrive: enabled, network: enabled,
+                                    cdDrive: enabled, network: enabled,
                                     sound: enabled, display: .dimension,
                                     atcSoundFix: enabled ? nil : false, networkSpeed: 2500,
                                     i860XP: enabled ? true : nil)
@@ -224,7 +222,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         #expect(reopened.hardDiskURL == disk && reopened.cdURL == cd && reopened.floppyURL == floppy)
         #expect(reopened.floppyLocked == enabled && reopened.cdDrive == enabled)
         #expect(reopened.screenSizeChoice == .hd && reopened.screen == .dimension)
-        #expect(reopened.limitsSpeed == enabled && reopened.networkOn == enabled)
+        #expect(reopened.networkOn == enabled)
         #expect(reopened.soundOn == enabled && reopened.atcSoundFix == enabled)
         #expect(reopened.networkSpeed == 2500)
         #expect(reopened.i860Model == (enabled ? .xp : .xr))
@@ -305,7 +303,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         #expect(scripted.romURL == turbo)
         scripted.romURL = disk
         scripted.select(scripted.machines[0])
-        scripted.limitsSpeed = true
+        scripted.cdDrive = false
         #expect(store.last == remembered && store.roms == [.turbo: turbo])
 
         // The ROM named on the command line is the machine's, whatever kind of board it has

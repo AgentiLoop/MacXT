@@ -87,7 +87,7 @@ func exploreColor() throws {
     }
 }
 
-// TEMPORARY: CPU use of the paced emulation thread.
+// TEMPORARY: CPU use of the emulation thread.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_PACE_HD"] != nil))
 func explorePacing() throws {
     let env = ProcessInfo.processInfo.environment
@@ -96,7 +96,6 @@ func explorePacing() throws {
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
                                   machine: env["MACXT_PACE_MONO"] != nil ? .cube : .colorStation, scsiTargets: [0: hd])
     let emulator = Emulator(machine: machine)
-    emulator.limitsSpeed = env["MACXT_PACE_UNPACED"] == nil
     emulator.start()
     defer { emulator.stop() }
     func cpuSeconds() -> Double {
@@ -202,7 +201,6 @@ func exploreDrag() throws {
     let held = try locate("File Viewer", in: machine.bus.video, color: color)
     print("DRAG title at \(title), after the first move at \(String(describing: held))")
     let emulator = Emulator(machine: machine)
-    emulator.limitsSpeed = env["MACXT_DRAG_PACED"] != nil
     emulator.start()
     defer { emulator.stop() }
     func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
@@ -261,7 +259,7 @@ func exploreDrag() throws {
     let elapsed = uptime() - start
     let ran = machine.instructions - startInstructions, idle = machine.idleInstructions - startIdle
     print(String(format: "DRAG %@ %@: %.1f polls/s, %.1f pictures/s, longest gap %.0f ms, guest %.2fM instr/s, executed %.2fM/s",
-                 color ? "color" : "mono", emulator.limitsSpeed ? "paced" : "unpaced", Double(ticks) / elapsed,
+                 color ? "color" : "mono", "unpaced", Double(ticks) / elapsed,
                  Double(pictures) / elapsed, longest * 1000, Double(ran) / elapsed / 1e6, Double(ran - idle) / elapsed / 1e6))
     print(String(format: "DRAG window moved in %.1f pictures/s, longest gap %.0f ms", Double(moves) / elapsed, longestMove * 1000))
     print("DRAG torn pictures: \(torn) of \(pictures)")
@@ -343,7 +341,6 @@ func exploreTracking() throws {
     let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
                                   machine: color ? .colorStation : .cube, scsiTargets: [0: hd])
     let emulator = Emulator(machine: machine)
-    emulator.limitsSpeed = false
     emulator.start()
     defer { emulator.stop() }
     func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
@@ -356,8 +353,7 @@ func exploreTracking() throws {
     settle(2)
     let reference = snapshot().video
     func x(_ video: [UInt8]) -> Int { pointerPosition(video, reference: reference, color: color)?.x ?? -1 }
-    for paced in [false, true] {
-        emulator.limitsSpeed = paced
+    do {
         for speed in [3, 7, 12, 20, 35] {
             emulator.send(.move(dx: -3000, dy: -3000))
             settle(1)
@@ -384,7 +380,7 @@ func exploreTracking() throws {
             let minStep = try #require(steps.min()), maxStep = try #require(steps.max())
             let arrival = positions.firstIndex { $0 == last }.map { $0 + 1 - frames } ?? 99
             print(String(format: "TRACK %@ %2d px/frame: lag mean %.1f max %d px | step mean %.1f dev %.1f min %d max %d | end %d of %d, settled %d frames after the last move",
-                         paced ? "paced  " : "unpaced", speed, Double(lags.reduce(0, +)) / Double(lags.count), maxLag, mean, deviation,
+                         "unpaced", speed, Double(lags.reduce(0, +)) / Double(lags.count), maxLag, mean, deviation,
                          minStep, maxStep, last, speed * frames, arrival))
             if env["MACXT_TRACK_VERBOSE"] != nil { print("TRACK steps " + steps.map(String.init).joined(separator: " ")) }
         }

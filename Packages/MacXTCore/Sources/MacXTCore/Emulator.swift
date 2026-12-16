@@ -41,10 +41,9 @@ final class Emulator: @unchecked Sendable {
         var reset = false
         var paused = false
         var stopped = false
-        var realSpeed = false
     }
 
-    /// One pass of the loop: the requests it took, and whether it must keep real speed.
+    /// One pass of the loop: the requests it took, and whether it must keep real speed (while sound plays).
     private struct Turn {
         let inputs: [Input]
         let media: [(drive: NeXTMachine.Drive, medium: Media?)]
@@ -210,12 +209,6 @@ final class Emulator: @unchecked Sendable {
         set { gate.withLock { requests.paused = newValue } }
     }
 
-    /// Real speed: the guest's clock is held to the host's.
-    var limitsSpeed: Bool {
-        get { gate.withLock { requests.realSpeed } }
-        set { gate.withLock { requests.realSpeed = newValue } }
-    }
-
     // MARK: - The emulation thread
 
     private static var hostTime: Double { ProcessInfo.processInfo.systemUptime }
@@ -238,7 +231,7 @@ final class Emulator: @unchecked Sendable {
         requests.media = []
         requests.reset = false
         return Turn(inputs: asked.inputs, media: asked.media, reset: asked.reset, paused: asked.paused,
-                    limited: asked.realSpeed || machine.bus.soundOutputRunning)
+                    limited: machine.bus.soundOutputRunning)
     }
 
     private func run() {

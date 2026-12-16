@@ -128,7 +128,7 @@ target filtered to `bootMode`; Clock package-only tests do not cover application
 | `NeXTMachine.swift` | 449 | A | `NeXTMachine`: CPU + bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. |
 | `ScreenSize.swift` | 314 | A | `NeXTBus` extension: larger-screen video memory size, ROM display-description patch with CRC fix, early-globals move, kernel patches. |
 | `SystemInfo.swift` | 187 | A | Guest services on gateway ports 3334/3335: system report, clipboard copy, uptime. |
-| `Emulator.swift` | 316 | B | `Emulator`: the emulation thread; pacing (real speed / unpaced), input and media queues, "finished drawing" picture publication, guest-ejection counting. |
+| `Emulator.swift` | 316 | B | `Emulator`: the emulation thread; pacing (held to the budget while sound plays), input and media queues, "finished drawing" picture publication, guest-ejection counting. |
 | `EmulatorSession.swift` | 512 | B | `EmulatorSession`: the window's observable model: setup, command-line options, start/pause/reset, media insertion rules, network services, refresh (picture, notices, status log). |
 | `SessionDiskActions.swift` | 120 | B | Open/save panels and alerts: new blank hard disk, bootable OPENSTEP CD copy, blank floppy, media validation, Tools disk lookup. |
 | `SessionDisplayWatch.swift` | 92 | B | `SessionScreen` (Show Display) and the once-a-second display watch that logs lost frames and a frozen picture. |
@@ -724,7 +724,7 @@ machine after `start`).
 - `longestDrawing` = 1.0 guest s, `drawingInterval` = 0.1 guest s (set before start).
 - `start()`: a `Thread` named "MacXT emulation", 8 MiB stack, user-interactive QoS.
 - `send(input)`, `insert(media?, in: drive)` (queued), `latest()` (copy of the snapshot),
-  `stop()`, `reset()` (request), `isPaused` (get/set), `limitsSpeed` (get/set; "real speed").
+  `stop()`, `reset()` (request), `isPaused` (get/set).
 - Constants: drawing piece 1,000 instructions; settled 10,000 instructions without picture
   writes. Picture writes = bus videoWrites + board vramWrites.
 
@@ -772,7 +772,7 @@ instructions, PC, failure, shuttingDown.
 
 ### 6.1 Published state (main actor, `ObservableObject`)
 model (68040), machine (cube; changing to another ROM kind while not restoring sets
-romURL := roms[kind]), running, limitsSpeed (forwarded to the emulator), screenSizeChoice
+romURL := roms[kind]), running, screenSizeChoice
 (standard), romURL (a hand-chosen URL also becomes roms[kind]), hardDiskURL, cdURL
 (private set), cdDrive (true), hasCDDrive, floppyURL / floppyLocked (private set),
 networkOn (true), networkSpeed (10), soundOn
@@ -846,7 +846,7 @@ calling the display watch (6.9). `setWindowScale(p)` / `windowFits(p)` forward t
    3334 (SystemInfoService), 3335 (SystemInfoClipboardService), PostScriptPrintService.port,
    RawPostScriptPrintService.port; bus.networkSpeed := networkSpeed; attach.
 7. Remember colour, turbo, CPU screen, board screen; view.screen; reset shown-frame state.
-   Create the Emulator (limitsSpeed, mute), start it; begin a
+   Create the Emulator (mute), start it; begin a
    user-initiated-allowing-idle-sleep activity "A NeXT machine is running"; hasCDDrive =
    machine has a CD drive; SoundPlayer on the emulator's buffer; running, hasMachine true;
    report "Started <ROM file name>". Errors → notice and report "Could not start: <error>".
@@ -930,7 +930,7 @@ writes to `DiagnosticLog` when logsStatus.
   "Choose the NeXT ROM for the Turbo machines (Rev 3.x, such as Rev 3.3 v74)", "Choose the
   NeXTdimension board's 128 KiB EEPROM image". `MachineType.romKind` = turbo for turbo boards.
 - `MachineSetup` (Codable, Equatable) fields and defaults: model 68040, machine cube, rom,
-  dimension, screen standard, hardDisk, cd, floppy, floppyLocked false, realSpeed false,
+  dimension, screen standard, hardDisk, cd, floppy, floppyLocked false,
   cdDrive true, network true, sound true, display automatic, atcSoundFix (nil = on),
   networkSpeed (nil = 10).
   CPUModel, MachineType, SessionScreen encode as their raw strings.
@@ -988,7 +988,7 @@ writes to `DiagnosticLog` when logsStatus.
 ### 8.2 Scene and menus
 `WindowGroup("MacXT")` with `EmulatorView`, default size 1120 × 832, unified compact
 toolbar without title, commands `MenuCommands` (session = focused scene object):
-- **Machine**: MachineItems; "Real Speed" toggle; "Screen Size"
+- **Machine**: MachineItems; "Screen Size"
   toggles for `ScreenSize.all` (by name, checked = screenSizeAtStart, disabled unless
   `takes`); "Show Display" picker (disabled without a NeXTdimension); "CD-ROM Drive",
   "Network" toggles; "Network Speed" picker over Ethernet.speeds labelled "N Mb", "1 Gb",

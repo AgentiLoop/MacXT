@@ -145,7 +145,6 @@ The rest of the menus, each item with its option and with what it acts on:
 
 | Menu item | Option | Acts on |
 | --- | --- | --- |
-| **Machine > Real Speed** | none | The running machine. Paces the instruction budget to 25 MHz equivalent on non-Turbo boards or 50 MHz on Turbo boards; otherwise execution is unthrottled. This is not cycle-accurate timing. |
 | **Machine > Screen Size**: 1120 × 832, 1920 × 1080 | `--screen 1920x1080` | The next Start. Another size than 1120 by 832 needs a 68040, and is off without one. |
 | **Machine > Show Display**: Automatic, MegaPixel Display, NeXTdimension | none | The running machine: which screen the window shows. Off without a NeXTdimension board. |
 | **Machine > CD-ROM Drive** | `--no-cd-drive` | The next Start. |
@@ -262,7 +261,7 @@ speeds it moves one 50, 5 or 2 microseconds after the last, and takes a frame fr
 network as soon as NeXTSTEP's driver is ready for it.
 
 How much faster that is was measured with NeXTSTEP 3.3 on a NeXTstation Turbo Color (an
-Apple M4 Mac, Real Speed off): 8 MiB over one TCP connection between a program in the
+Apple M4 Mac): 8 MiB over one TCP connection between a program in the
 machine and one on the Mac, in megabits a second by the machine's own clock and, in
 parentheses, by the Mac's.
 
