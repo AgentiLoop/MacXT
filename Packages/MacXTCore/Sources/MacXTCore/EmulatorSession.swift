@@ -117,6 +117,7 @@ final class EmulatorSession: ObservableObject {
     /// Megabits a second.
     @Published var networkSpeed = 10 { didSet { remember() } }
     @Published var superCharger = MachineSpeed.normal { didSet { remember() } }
+    @Published var verboseBoot = true { didSet { remember() } }
     /// The processor of the next machine's NeXTdimension board.
     @Published var i860Model = I860Model.xr { didSet { remember() } }
 
@@ -292,7 +293,8 @@ final class EmulatorSession: ObservableObject {
                          superCharger: superCharger == .normal ? nil : superCharger.rawValue,
                          i860XP: i860Model == .xp ? true : nil,
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
-                         startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path)
+                         startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
+                         verboseBoot: verboseBoot ? nil : false)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -318,6 +320,7 @@ final class EmulatorSession: ObservableObject {
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
             superCharger = newValue.superCharger.flatMap(MachineSpeed.init(rawValue:)) ?? .normal
+            verboseBoot = newValue.verboseBoot ?? true
             i860Model = newValue.i860XP == true ? .xp : .xr
             restoring = false
             if validateSSDPairForSaving() { remember() }
@@ -573,6 +576,7 @@ final class EmulatorSession: ObservableObject {
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true, speed: superCharger)
         machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
+        machine.bus.verboseBoot = verboseBoot
         machineSuperCharger = machine.bus.speed
         machine.bootROMAtNormalSpeed = true
         machine.bus.dimension?.cpu.reset(model: i860Model)
