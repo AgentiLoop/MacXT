@@ -2,6 +2,7 @@ import Foundation
 import MC68HC68T1Clock
 import SCSITargetKit
 import Testing
+import UserModeNetwork
 @testable import MacXTCore
 
 private func bootNVRAM(_ rtc: inout RTCSerial) throws -> [UInt8] {
@@ -73,8 +74,23 @@ func bootModeRealBoot(verbose: Bool) throws {
     try FileManager.default.copyItem(at: source, to: disk)
     defer { try? FileManager.default.removeItem(at: disk) }
     let rom = URL(fileURLWithPath: try #require(env["MACXT_BOOT_MODE_ROM"]))
+    var target = try SCSITarget(writableDisk: disk)
+    target.clockTime = Int(Date().timeIntervalSince1970)
+    let turbo = env["MACXT_BOOT_MODE_TURBO"] != nil
     let machine = try NeXTMachine(rom: Data(contentsOf: rom), model: .m68040,
-                                  scsiTargets: [0: SCSITarget(writableDisk: disk)], floppyDrive: true)
+                                  machine: MachineType(color: false, turbo: turbo),
+                                  screen: env["MACXT_BOOT_MODE_WIDE"] == nil ? .standard : .init(width: 1920, height: 1080),
+                                  scsiTargets: [0: target], floppyDrive: true)
+    let ssd = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-boot-mode-ssd-\(UUID().uuidString).img")
+    defer { try? FileManager.default.removeItem(at: ssd) }
+    if let source = env["MACXT_BOOT_MODE_SSD"] {
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: ssd)
+        machine.bus.pvBlock = try PVBlockDevice(url: ssd)
+    }
+    let network = UserNetwork()
+    machine.bus.network = network
+    machine.bus.networkSpeed = 1000
+    defer { network.stop() }
     machine.bus.verboseBoot = verbose
     machine.bootROMAtNormalSpeed = true
     var desktop = false
