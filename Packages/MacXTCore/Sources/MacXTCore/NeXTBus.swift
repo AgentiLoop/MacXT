@@ -218,6 +218,13 @@ struct NeXTBus: M68KBus {
         board.dma.scsiBurstsPerService = speed.scsiBurstBytes / 16
     }
 
+var verboseBoot: Bool {
+        get { board.rtc.verboseBoot }
+        set { board.rtc.verboseBoot = newValue }
+    }
+
+    
+
     // MARK: - Time
 
     var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }
