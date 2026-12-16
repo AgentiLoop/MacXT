@@ -143,6 +143,7 @@ private final class BootTransitionTrace {
     var panicked = false
     private var faults: [String: Int] = [:]
     private var parserSamples = 0
+    private var pageZeroEvents = 0
 
     init(machine: NeXTMachine, verbose: Bool) {
         self.machine = machine
@@ -205,6 +206,12 @@ private final class BootTransitionTrace {
              0x0406_7B36, 0x0408_9B88, 0x0408_9BB6, 0x0408_9BF0,
              0x0400_BC66, 0x0400_1F96,
              0x0508_6BD2, 0x0508_6A9E, 0x0508_6AF0: break
+        case 0x0405_C43C, 0x0400_901A, 0x0404_763E, 0x0409_47BE, 0x0409_48DE, 0x0400_54CA:
+            guard pageZeroEvents > 0, pageZeroEvents < 60 else { return }
+            pageZeroEvents += 1
+            let sp = machine.cpu.m68040[address: 7]
+            log("kernel \(hex(pc)) caller=\(hex(read(sp))) args=\((1...4).map { hex(read(sp &+ UInt32($0 * 4))) }.joined(separator: ","))")
+            return
         default: return
         }
         guard physical(0x0400_48FC) == 0x4E56_FF14 else { return }
@@ -245,6 +252,15 @@ private final class BootTransitionTrace {
             let count = faults[key]!
             if count <= 3 || count % 10_000 == 0 {
                 log("buserr \(key) count=\(count) frame=\(hex(read(sp &+ 6, bytes: 2))) urp=\(hex(cpu.userRootPointer))")
+                if savedPC == 0x0500_66C0, address == 0, count <= 3 {
+                    if pageZeroEvents == 0 { pageZeroEvents = 1 }
+                    let urp = cpu.userRootPointer
+                    let r = physical(urp)
+                    let t = r.flatMap { $0 & 2 != 0 ? physical($0 & 0xFFFF_FE00) : nil }
+                    let big = cpu.translationControlRegister & 0x4000 != 0
+                    let p = t.flatMap { $0 & 2 != 0 ? physical($0 & (big ? 0xFFFF_FF80 : 0xFFFF_FF00)) : nil }
+                    log("page0 tc=\(hex(cpu.translationControlRegister)) root=\(hex(r)) table=\(hex(t)) page=\(hex(p)) mapped=\(hex(mapped(0, user: true))) sr=\(hex(UInt32(cpu.statusRegister))) handlerPC=\(hex(read(sp &+ 2)))")
+                }
                 if savedPC == 0x0500_66C0, count == 1 {
                     log("strcpy a0=\(hex(cpu[address: 0])) a1=\(hex(cpu[address: 1])) usp=\(hex(cpu.userStackPointer)) stack=\((0..<8).map { hex(read(cpu.userStackPointer &+ UInt32($0 * 4), user: true)) }.joined(separator: ","))")
                 }
