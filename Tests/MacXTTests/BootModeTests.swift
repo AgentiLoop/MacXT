@@ -128,6 +128,7 @@ private final class BootTransitionTrace {
     let mode: String
     var panicked = false
     private var faults: [String: Int] = [:]
+    private var parserSamples = 0
 
     init(machine: NeXTMachine, verbose: Bool) {
         self.machine = machine
@@ -188,16 +189,34 @@ private final class BootTransitionTrace {
         switch pc {
         case 0x0400_491C, 0x0407_006A, 0x0406_7960, 0x0406_8710,
              0x0406_7B36, 0x0408_9B88, 0x0408_9BB6, 0x0408_9BF0,
-             0x0400_BC66, 0x0400_1F96: break
+             0x0400_BC66, 0x0400_1F96,
+             0x0508_6BD2, 0x0508_6A9E, 0x0508_6AF0: break
         default: return
         }
         guard physical(0x0400_48FC) == 0x4E56_FF14 else { return }
         let cpu = machine.cpu.m68040
         let sp = cpu[address: 7]
         switch pc {
+        case 0x0508_6BD2:
+            if parserSamples < 32 {
+                log("string table file=\(string(read(sp &+ 12, user: true) ?? 0, user: true))")
+            }
+        case 0x0508_6A9E, 0x0508_6AF0:
+            guard parserSamples < 32 else { return }
+            parserSamples += 1
+            let fp = cpu[address: 6]
+            let stream = cpu[address: 2]
+            let cursor = read(stream &+ 8, user: true) ?? 0
+            log("string table pc=\(hex(pc)) token=\(hex(cpu[data: 2])) key=\(string(read(fp &- 4, user: true) ?? 0, user: true)) destination=\(hex(read(fp &- 8, user: true))) cursor=\(hex(cursor)) remaining=\(hex(read(stream &+ 16, user: true))) input=\(string(cursor, user: true).debugDescription)")
         case 0x0400_491C:
             let args = cpu[address: 5]
-            log("execve \(string(read(args) ?? 0, user: true))")
+            let argv = read(args &+ 4) ?? 0
+            var arguments: [String] = []
+            for index in 0..<12 {
+                guard let address = read(argv &+ UInt32(index * 4), user: true), address != 0 else { break }
+                arguments.append(string(address, user: true))
+            }
+            log("execve \(string(read(args) ?? 0, user: true)) argv=\(arguments)")
         case 0x0407_006A:
             log("kmioctl command=\(hex(cpu[address: 2])) data=\(hex(read(cpu[address: 3])))")
         case 0x0400_BC66:
