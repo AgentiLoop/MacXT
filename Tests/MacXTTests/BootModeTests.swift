@@ -93,11 +93,20 @@ func bootModeRealBoot(verbose: Bool) throws {
     defer { network.stop() }
     machine.bus.verboseBoot = verbose
     machine.bootROMAtNormalSpeed = true
+    let tracing = env["MACXT_BOOT_MODE_TRACE"] != nil
+    let trace = BootTransitionTrace(machine: machine, verbose: verbose)
     var desktop = false
-    let deadline = Date().addingTimeInterval(240)
+    let deadline = Date().addingTimeInterval(tracing ? 600 : 240)
     var previous = ""
     while Date() < deadline && machine.instructions < 2_000_000_000 {
-        try machine.run(instructions: 10_000_000, skippingIdle: true)
+        if tracing && machine.instructions >= 200_000_000 {
+            for _ in 0..<10_000_000 {
+                trace.observe()
+                try machine.run(instructions: 1)
+            }
+        } else {
+            try machine.run(instructions: 10_000_000, skippingIdle: true)
+        }
         let text = try guestScreenText(machine).joined(separator: " | ")
         if text != previous {
             print("BOOT MODE \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
@@ -109,4 +118,103 @@ func bootModeRealBoot(verbose: Bool) throws {
         if text.contains("File Viewer") { desktop = true; break }
     }
     #expect(desktop, "The selected boot mode did not reach File Viewer")
+    #expect(!trace.panicked, "The kernel panicked during the transition trace")
+}
+
+/// Read-only probes for the OPENSTEP 4.2 kernel extracted from the test bootstrap.
+/// Addresses and argument locations were obtained from that kernel's symbols/disassembly.
+private final class BootTransitionTrace {
+    let machine: NeXTMachine
+    let mode: String
+    var panicked = false
+    private var faults: [String: Int] = [:]
+
+    init(machine: NeXTMachine, verbose: Bool) {
+        self.machine = machine
+        mode = verbose ? "verbose" : "graphical"
+    }
+
+    private func physical(_ address: UInt32, bytes: Int = 4) -> UInt32? {
+        let offset = Int(address &- NeXTBus.ramBase)
+        guard offset <= machine.bus.ram.count - bytes else { return nil }
+        return (0..<bytes).reduce(UInt32(0)) { $0 << 8 | UInt32(machine.bus.ram[offset + $1]) }
+    }
+
+    private func mapped(_ address: UInt32, user: Bool) -> UInt32? {
+        let cpu = machine.cpu.m68040
+        guard cpu.translationControlRegister & 0x8000 != 0 else { return address }
+        for ttr in [cpu.dataTransparentTranslationRegister0, cpu.dataTransparentTranslationRegister1] {
+            let mask = ~(ttr << 8) & 0xFF00_0000
+            if ttr & 0x8000 != 0, (address ^ ttr) & mask == 0,
+               ttr & 0x4000 != 0 || (ttr & 0x2000 != 0) == !user { return address }
+        }
+        let big = cpu.translationControlRegister & 0x4000 != 0
+        let root = user ? cpu.userRootPointer : cpu.supervisorRootPointer
+        guard let r = physical(root + (address >> 25) * 4), r & 2 != 0,
+              let t = physical((r & 0xFFFF_FE00) + (address >> 18 & 0x7F) * 4), t & 2 != 0,
+              var p = physical((t & (big ? 0xFFFF_FF80 : 0xFFFF_FF00)) +
+                               (big ? address >> 13 & 31 : address >> 12 & 63) * 4) else { return nil }
+        if p & 3 == 2 { p = physical(p & ~3) ?? 0 }
+        guard p & 1 != 0 else { return nil }
+        let mask: UInt32 = big ? 0x1FFF : 0xFFF
+        return p & ~mask | address & mask
+    }
+
+    private func read(_ address: UInt32, bytes: Int = 4, user: Bool = false) -> UInt32? {
+        var value: UInt32 = 0
+        for offset in 0..<bytes {
+            guard let at = mapped(address &+ UInt32(offset), user: user),
+                  let byte = physical(at, bytes: 1) else { return nil }
+            value = value << 8 | byte
+        }
+        return value
+    }
+
+    private func string(_ address: UInt32, user: Bool = false) -> String {
+        var bytes: [UInt8] = []
+        for offset in 0..<256 {
+            guard let byte = read(address &+ UInt32(offset), bytes: 1, user: user) else { return "<unmapped>" }
+            if byte == 0 { return String(decoding: bytes, as: UTF8.self) }
+            bytes.append(UInt8(byte))
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private func hex(_ value: UInt32?) -> String { value.map { String($0, radix: 16) } ?? "unmapped" }
+    private func log(_ text: String) { print("TRANSITION \(mode) \(machine.instructions): \(text)") }
+
+    func observe() {
+        let pc = machine.cpu.programCounter
+        switch pc {
+        case 0x0400_491C, 0x0407_006A, 0x0406_7960, 0x0406_8710,
+             0x0406_7B36, 0x0408_9B88, 0x0408_9BB6, 0x0408_9BF0,
+             0x0400_BC66, 0x0400_1F96: break
+        default: return
+        }
+        guard physical(0x0400_48FC) == 0x4E56_FF14 else { return }
+        let cpu = machine.cpu.m68040
+        let sp = cpu[address: 7]
+        switch pc {
+        case 0x0400_491C:
+            let args = cpu[address: 5]
+            log("execve \(string(read(args) ?? 0, user: true))")
+        case 0x0407_006A:
+            log("kmioctl command=\(hex(cpu[address: 2])) data=\(hex(read(cpu[address: 3])))")
+        case 0x0400_BC66:
+            panicked = true
+            log("PANIC \(string(read(sp &+ 4) ?? 0))")
+        case 0x0400_1F96:
+            let savedPC = read(sp &+ 2)
+            let address = read(sp &+ 20)
+            let ssw = read(sp &+ 12, bytes: 2)
+            let key = "pc=\(hex(savedPC)) address=\(hex(address)) ssw=\(hex(ssw))"
+            faults[key, default: 0] += 1
+            let count = faults[key]!
+            if count <= 3 || count % 10_000 == 0 {
+                log("buserr \(key) count=\(count) frame=\(hex(read(sp &+ 6, bytes: 2))) urp=\(hex(cpu.userRootPointer))")
+            }
+        default:
+            log("display entry pc=\(hex(pc)) caller=\(hex(read(sp)))")
+        }
+    }
 }
