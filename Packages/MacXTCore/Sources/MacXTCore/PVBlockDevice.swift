@@ -34,7 +34,9 @@ final class PVBlockDevice {
         func set(_ value: Bool) { lock.withLock { confirmed = value } }
     }
 
-    init(url: URL, writable: Bool = true) throws {
+    /// `locking: false` only for sharing one image with a SCSI target that already holds
+    /// the lock (runtime SSD patch: raw devices use SCSI, the block device uses PV).
+    init(url: URL, writable: Bool = true, locking: Bool = true) throws {
         let descriptor = open(url.path, (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW)
         guard descriptor >= 0 else { throw Failure.system(errno) }
         var accepted = false
@@ -45,7 +47,7 @@ final class PVBlockDevice {
               info.st_size % 512 == 0, info.st_size / 512 <= Int64(Int32.max) else {
             throw Failure.invalidImage
         }
-        guard flock(descriptor, (writable ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
+        guard !locking || flock(descriptor, (writable ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
             throw Failure.inUse
         }
         fd = descriptor

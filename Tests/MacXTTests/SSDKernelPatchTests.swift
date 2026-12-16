@@ -59,17 +59,19 @@ func ssdKernelPatchRealBoot() throws {
     var panicked = false
     var readBytes: UInt64 = 0, writeBytes: UInt64 = 0
     var resetCleared = false
+    var failed = false
     // The machine and PV device live only in this scope, so the image lock is released
     // before the on-disk kernel is checked below.
     try {
-        // The SCSI view is an immutable loading snapshot, not another bootstrap file.
-        var target = try SCSITarget(url: disk, medium: .disk)
+        // One file, two views: raw devices (fsck, labels) use SCSI, the block device uses PV.
+        // The standard backend is uncached, so each sees the other's writes.
+        var target = try SCSITarget(writableDisk: disk)
         target.clockTime = Int(Date().timeIntervalSince1970)
         let machine = try NeXTMachine(rom: rom, model: .m68040, machine: .init(color: false, turbo: true),
                                       scsiTargets: [0: target], floppyDrive: true)
-        let pv = try PVBlockDevice(url: disk)
+        let pv = try PVBlockDevice(url: disk, locking: false)
         machine.bus.pvBlock = pv
-        machine.ssdKernelPatch = try SSDKernelPatch(kernel: original)
+        if env["MACXT_RUNTIME_SSD_CONTROL"] == nil { machine.ssdKernelPatch = try SSDKernelPatch(kernel: original) }
         machine.bus.verboseBoot = verbose
         machine.bootROMAtNormalSpeed = true
         let network = UserNetwork()
@@ -79,7 +81,30 @@ func ssdKernelPatchRealBoot() throws {
         var previous = ""
         let deadline = Date().addingTimeInterval(240)
         while Date() < deadline && machine.instructions < 2_000_000_000 {
-            try machine.run(instructions: 5_000_000, skippingIdle: true)
+            do { try machine.run(instructions: 5_000_000, skippingIdle: true) } catch {
+                print("RUNTIME SSD stopped: \(error) PC \(String(machine.cpu.programCounter, radix: 16)) TC \(String(machine.cpu.m68040.translationControlRegister, radix: 16))")
+                // Report kernel text that differs from the file (the donor is expected to).
+                let textEnd = 0xA0000
+                var changed: [String] = []
+                var index = 0x2000
+                while index < textEnd, changed.count < 12 {
+                    if machine.bus.ram[index] != original[index] {
+                        let start = index
+                        while index < textEnd, machine.bus.ram[index] != original[index] { index += 1 }
+                        changed.append("\(String(start + Int(NeXTBus.ramBase), radix: 16))+\(index - start)")
+                    }
+                    index += 1
+                }
+                print("RUNTIME SSD changed text: \(changed)")
+                let pcAt = Int(machine.cpu.programCounter) - Int(NeXTBus.ramBase)
+                if pcAt >= 64, pcAt + 64 < original.count {
+                    let span = pcAt - 64..<pcAt + 64
+                    print("RUNTIME SSD ram  \(machine.bus.ram[span].map { String(format: "%02x", $0) }.joined())")
+                    print("RUNTIME SSD file \(original[span].map { String(format: "%02x", $0) }.joined())")
+                }
+                failed = true
+                break
+            }
             if machine.ssdKernelPatch?.installed == true {
                 if !reportedPatch {
                     print("RUNTIME SSD installed at \(machine.instructions) instructions")
@@ -105,6 +130,9 @@ func ssdKernelPatchRealBoot() throws {
             if desktopSamples >= 3 { break }
         }
         if let output = env["MACXT_RUNTIME_SSD_OUT"] { _ = try guestScreenText(machine, savingTo: output) }
+        let probe = 0x1AA08..<0x1AA88
+        if let dump = env["MACXT_RUNTIME_SSD_DUMP"] { try Data(machine.bus.ram[0..<0xC0000]).write(to: URL(fileURLWithPath: dump)) }
+        print("RUNTIME SSD end TC \(String(machine.cpu.m68040.translationControlRegister, radix: 16)) text@401aa08 intact=\(machine.bus.ram[probe].elementsEqual(original[probe])) d1e0 intact=\(machine.bus.ram[0xd1e0..<0xd260].elementsEqual(original[0xd1e0..<0xd260]))")
         (readBytes, writeBytes) = (pv.readBytes, pv.writeBytes)
         try machine.reset()
         resetCleared = machine.ssdKernelPatch?.installed == false
@@ -113,6 +141,7 @@ func ssdKernelPatchRealBoot() throws {
     let unchanged = try kernel() == original
     print("RUNTIME SSD result installed=\(reportedPatch) desktop=\(desktopSamples) panic=\(panicked) read=\(readBytes) write=\(writeBytes) kernelUnchanged=\(unchanged)")
     #expect(reportedPatch)
+    #expect(!failed)
     #expect(!panicked)
     #expect(desktopSamples >= 3)
     #expect(readBytes > 0 && writeBytes > 0)

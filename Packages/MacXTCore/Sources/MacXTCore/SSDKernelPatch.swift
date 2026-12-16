@@ -1,16 +1,21 @@
 import Foundation
 
-/// Opt-in experiment: replace the existing disk strategy in RAM, reusing its space.
-/// The source kernel is hash-checked by the converter; no kernel or disk is written.
+/// Opt-in experiment: redirect only the sd *block* strategy (bdevsw slot 6) to the PV driver,
+/// in RAM. `_sdstrategy` stays intact, so raw devices such as /dev/rsd0a (fsck, labels)
+/// keep using SCSI exactly as with the converter's bootstrap. The driver is placed in the
+/// space of `_revarpinput` (532 bytes in both kernels): no kernel code or data refers to it,
+/// and unlike startup code (which NeXTSTEP 3.3 reclaims at 0x400C000-0x401C000) its page is
+/// never reused. Installation waits until `main` or later is running. No kernel or disk is written.
 struct SSDKernelPatch {
     enum Failure: Error { case layout, loadedKernelMismatch }
 
-    private let text: Range<Int>
-    private let function: Range<Int>
+    private let ready: [Range<Int>]
+    private let donor: Range<Int>
     private let original: [UInt8]
     private let replacement: [UInt8]
     private let strategySlot: Int
     private let strategyAddress: Int
+    private let driverAddress: Int
     private(set) var installed = false
 
     init(kernel: Data) throws {
@@ -38,16 +43,27 @@ struct SSDKernelPatch {
             let name = String(decoding: kernel[start...].prefix { $0 != 0 }, as: UTF8.self)
             symbols[name] = word(kernel, record + 8)
         }
-        guard let strategy = symbols["_sdstrategy"], let bdevsw = symbols["_bdevsw"],
-              let end = symbols.values.filter({ $0 > strategy }).min() else { throw Failure.layout }
         let textBase = word(kernel, textCommand + 24)
-        text = textBase..<textBase + word(kernel, textCommand + 28)
-        guard text.contains(strategy), end <= text.upperBound else { throw Failure.layout }
-        let fileOffset = word(kernel, textCommand + 32) + strategy - textBase
-        original = Array(kernel[fileOffset..<fileOffset + end - strategy])
-        function = strategy - Int(NeXTBus.ramBase)..<end - Int(NeXTBus.ramBase)
+        let text = textBase..<textBase + word(kernel, textCommand + 28)
+        func function(_ name: String) throws -> Range<Int> {
+            guard let start = symbols[name], text.contains(start),
+                  let end = symbols.values.filter({ $0 > start }).min(), end <= text.upperBound else {
+                throw Failure.layout
+            }
+            return start..<end
+        }
+        guard let strategy = symbols["_sdstrategy"], let bdevsw = symbols["_bdevsw"] else { throw Failure.layout }
+        let donorFunction = try function("_revarpinput")
+        ready = try ["_main", "_configure", "_setconf", "_vfs_mountroot"].map { name in
+            let range = try function(name)
+            return range.lowerBound - Int(NeXTBus.ramBase)..<range.upperBound - Int(NeXTBus.ramBase)
+        }
+        let fileOffset = word(kernel, textCommand + 32) + donorFunction.lowerBound - textBase
+        original = Array(kernel[fileOffset..<fileOffset + donorFunction.count])
+        donor = donorFunction.lowerBound - Int(NeXTBus.ramBase)..<donorFunction.upperBound - Int(NeXTBus.ramBase)
         strategySlot = bdevsw + 6 * 24 + 8 - Int(NeXTBus.ramBase)
         strategyAddress = strategy
+        driverAddress = donorFunction.lowerBound
 
         let dataBase = word(kernel, dataCommand + 24)
         let dataOffset = word(kernel, dataCommand + 32)
@@ -61,24 +77,31 @@ struct SSDKernelPatch {
             let v = UInt32(truncatingIfNeeded: value)
             for n in 0..<4 { code[offset + n] = UInt8(truncatingIfNeeded: v >> (24 - n * 8)) }
         }
-        for offset in [40, 64, 76, 176, 210, 258] { put(offset, strategy + oldState - oldBase) }
+        let base = donorFunction.lowerBound
+        for offset in [40, 64, 76, 176, 210, 258] { put(offset, base + oldState - oldBase) }
         for offset in [58, 138, 288] {
-            put(offset, word(patched, codeOffset + offset) + oldBase - strategy)
+            put(offset, word(patched, codeOffset + offset) + oldBase - base)
         }
+        // The driver's state word starts cleared, as in the converter's zero-filled __DATA.
+        put(oldState - oldBase, 0)
         replacement = code
     }
 
     mutating func reset() { installed = false }
 
     mutating func installIfReady(pc: UInt32, supervisor: Bool, bus: inout NeXTBus) throws {
-        guard !installed, supervisor, text.contains(Int(pc)) else { return }
-        guard bus.pvBlock != nil, function.lowerBound >= 0, function.upperBound <= bus.ram.count,
+        let at = Int(pc) - Int(NeXTBus.ramBase)
+        guard !installed, supervisor, ready.contains(where: { $0.contains(at) }) else { return }
+        guard bus.pvBlock != nil, donor.lowerBound >= 0, donor.upperBound <= bus.ram.count,
               strategySlot >= 0, strategySlot + 4 <= bus.ram.count,
-              bus.ram[function].elementsEqual(original),
+              bus.ram[donor].elementsEqual(original),
               bus.ram[strategySlot..<strategySlot + 4].reduce(0, { ($0 << 8) | Int($1) }) == strategyAddress else {
             throw Failure.loadedKernelMismatch
         }
-        bus.ram.replaceSubrange(function.lowerBound..<function.lowerBound + replacement.count, with: replacement)
+        bus.ram.replaceSubrange(donor.lowerBound..<donor.lowerBound + replacement.count, with: replacement)
+        let slot = UInt32(driverAddress)
+        bus.ram.replaceSubrange(strategySlot..<strategySlot + 4,
+                                with: (0..<4).map { UInt8(truncatingIfNeeded: slot >> (24 - $0 * 8)) })
         installed = true
     }
 }
