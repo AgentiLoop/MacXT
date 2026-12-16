@@ -278,6 +278,15 @@ struct MenuCommands: Commands {
             switchItem("Sound", \.soundOn)
             switchItem("ATC Sound Fix", \.atcSoundFix)
         }
+        CommandMenu("Boot") {
+            Text(Self.nextStart)
+            Picker("Boot Mode", selection: setting(\.verboseBoot, idle: true)) {
+                Text("Verbose").tag(true)
+                Text("Graphical").tag(false)
+            }
+            .pickerStyle(.inline)
+            .disabled(session == nil)
+        }
         CommandMenu("Disk") {
             if let session {
             Group {
