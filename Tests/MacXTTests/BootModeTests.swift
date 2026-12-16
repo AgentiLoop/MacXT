@@ -96,6 +96,8 @@ func bootModeRealBoot(verbose: Bool) throws {
     let tracing = env["MACXT_BOOT_MODE_TRACE"] != nil
     let trace = BootTransitionTrace(machine: machine, verbose: verbose)
     var desktop = false
+    var progressPanel = false
+    var startupComplete = false
     let deadline = Date().addingTimeInterval(tracing ? 600 : 240)
     var previous = ""
     while Date() < deadline && machine.instructions < 2_000_000_000 {
@@ -108,6 +110,10 @@ func bootModeRealBoot(verbose: Bool) throws {
             try machine.run(instructions: 10_000_000, skippingIdle: true)
         }
         let text = try guestScreenText(machine).joined(separator: " | ")
+        if !verbose && text.contains("OPENSTEP") {
+            progressPanel = progressPanel || text.contains("Checking disk")
+            startupComplete = startupComplete || text.contains("Startup complete")
+        }
         if text != previous {
             print("BOOT MODE \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
             previous = text
@@ -116,6 +122,14 @@ func bootModeRealBoot(verbose: Bool) throws {
             print("BOOT STATE \(verbose) \(machine.instructions) PC \(String(machine.cpu.programCounter, radix: 16)) PV read \(machine.bus.pvBlock?.readBytes ?? 0) write \(machine.bus.pvBlock?.writeBytes ?? 0)")
         }
         if text.contains("File Viewer") { desktop = true; break }
+    }
+    if let folder = env["MACXT_BOOT_MODE_SCREENSHOTS"] {
+        _ = try guestScreenText(machine, savingTo: URL(fileURLWithPath: folder)
+            .appendingPathComponent("boot-\(verbose ? "verbose" : "graphical").png").path)
+    }
+    if !verbose && env["MACXT_BOOT_MODE_REQUIRE_PANEL"] != nil {
+        #expect(progressPanel, "The guest did not display its OPENSTEP progress panel")
+        #expect(startupComplete, "The guest progress panel did not reach Startup complete")
     }
     #expect(desktop, "The selected boot mode did not reach File Viewer")
     #expect(!trace.panicked, "The kernel panicked during the transition trace")
