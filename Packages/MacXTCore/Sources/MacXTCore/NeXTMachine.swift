@@ -139,6 +139,7 @@ final class NeXTMachine {
     /// Whether batches run the guest loops `HostRoutines` knows as host code. The result
     /// is the same either way; off is the reference.
     var runsHostRoutines = true
+    var ssdKernelPatch: SSDKernelPatch?
 
     private let cdROMID: Int?
     private let withBoard: Bool
@@ -180,6 +181,7 @@ final class NeXTMachine {
         bus.dimension?.reset()
         bus.dimensionIdle = false
         bus.resetDevices()
+        ssdKernelPatch?.reset()
         isShuttingDown = false
         bus.superChargerEngaged = !bootROMAtNormalSpeed
         trapFourTarget = nil
@@ -342,7 +344,11 @@ extension NeXTMachine {
         priorLevel = level
     }
 
-    private func watchForKernel() {
+    private func watchForKernel() throws {
+        if ssdKernelPatch?.installed == false {
+            try ssdKernelPatch?.installIfReady(pc: cpu.programCounter,
+                supervisor: cpu.m68040.statusRegister & supervisorBit != 0, bus: &bus)
+        }
         guard bus.screen != .standard, instructions >= kernelLookAt else { return }
         kernelLookAt = instructions + 1_000_000
         if liesInROM(cpu.programCounter), cpu.registerSnapshot.status & supervisorBit != 0 {
@@ -365,7 +371,7 @@ extension NeXTMachine {
         var left = Swift.max(0, limit)
         while left > 0 {
             if bootROMAtNormalSpeed, !bus.superChargerEngaged, !liesInROM(cpu.programCounter) { bus.superChargerEngaged = true }
-            watchForKernel()
+            try watchForKernel()
             let writesBefore = bus.memoryWrites
             if desk.hasWork { try handOverInput() }
             if withBoard, instructions - boardSyncedAt >= 32 { try catchUpBoard() }
@@ -456,6 +462,7 @@ extension NeXTMachine {
     func runStepwise(instructions limit: Int) throws {
         var n = 0
         while n < limit {
+            try watchForKernel()
             if desk.hasWork { try handOverInput() }
             if withBoard { try catchUpBoard() }
             try raise(bus.interruptLevel)
