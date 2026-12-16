@@ -119,6 +119,10 @@ guest before quitting or switching disks. SSD startup remains experimental.
   OPENSTEP 4.2. It is kept in the machine's NVRAM and applies at the next Start. The
   Super Charger setting is gone: it got in the way of the graphical boot. See
   [the user guide](USERGUIDE.md#verbose-or-graphical-boot).
+- **Faster boards.** The non-Turbo boards run at a 50 MHz equivalent and the Turbo boards at
+  66 MHz, and NeXTSTEP 3.3 and OPENSTEP 4.2 report those speeds. The Rev 2.5 boot ROM still
+  runs its self test at 25 MHz, which it needs. Real Speed is gone: the machine runs flat out,
+  and is held to its pace only while a sound plays.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file
