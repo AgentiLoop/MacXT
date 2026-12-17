@@ -131,6 +131,10 @@ guest before quitting or switching disks. SSD startup remains experimental.
   at 33 MHz before).
 - **MacXTPlus.** What MacXT has that Previous does not lives in its own package,
   [`Packages/MacXTPlus`](Packages/MacXTPlus/README.md).
+- **Boot command.** Boot > Boot Command… (`--boot-command`) sets what the ROM boots, kernel
+  arguments included: `sd -s` starts NeXTSTEP single-user. At most 11 characters.
+- **NVRAM file and bridged Ethernet.** Machine > NVRAM File (`--nvram`) keeps the NVRAM between
+  runs; Machine > Network Connection (`--bridge IF`) puts the Ethernet on a Mac interface.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file

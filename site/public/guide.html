@@ -25,7 +25,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.7</div>
+<div class="eyebrow">For MacXT 0.1.8</div>
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
@@ -225,7 +225,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><th>Menu</th><th>What is in it</th></tr>
 <tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
 <tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
-<tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above).</td></tr>
+<tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above). <strong>Boot Command…</strong>: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: <code>sd -s</code> starts NeXTSTEP single-user. At most 11 characters; empty boots the Startup menu's disk.</td></tr>
 <tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
 <tr><td><strong>Window</strong></td><td>The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off.</td></tr>
 <tr><td><strong>Debug</strong></td><td><strong>Log Status</strong> writes the machine's state, and the reason if it halts, to <code>~/Library/Logs/MacXT/</code>.</td></tr>
@@ -245,6 +245,9 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--floppy PATH</code></td><td>The disk in the floppy drive: an image of 737,280, 1,474,560 or 2,949,120 bytes. It is written in place unless the file is read-only or <code>--floppy-locked</code> is given.</td></tr>
 <tr><td><code>--floppy-locked</code></td><td>Write-protect the floppy disk.</td></tr>
 <tr><td><code>--startup hd</code>, <code>ssd</code>, <code>cd</code> (or <code>iso</code>), <code>floppy</code></td><td>The startup disk: the toolbar's <strong>Startup</strong> menu.</td></tr>
+<tr><td><code>--boot-command TEXT</code></td><td><strong>Boot &gt; Boot Command…</strong>: the ROM's boot command with kernel arguments (<code>sd -s</code>), at most 11 characters.</td></tr>
+<tr><td><code>--nvram PATH</code></td><td><strong>Machine &gt; NVRAM File</strong>: keep the NVRAM in this file between runs.</td></tr>
+<tr><td><code>--bridge IF</code></td><td><strong>Machine &gt; Network Connection</strong>: bridge the Ethernet onto a Mac interface such as <code>en0</code>. Needs access to <code>/dev/bpf*</code>; the gateway services (WebBrowser, System Info, printing) are not there while bridged.</td></tr>
 <tr><td><code>--i860 xr</code> or <code>xp</code></td><td>The NeXTdimension board's processor: the XR at 50 MHz (the default) or the XP at 66 MHz.</td></tr>
 <tr><td><code>--color</code></td><td>NeXTstation Color instead of the NeXTcube.</td></tr>
 <tr><td><code>--turbo</code></td><td>NeXTcube Turbo; with <code>--color</code>, NeXTstation Turbo Color. Needs a turbo ROM.</td></tr>
