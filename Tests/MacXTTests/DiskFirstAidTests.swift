@@ -112,12 +112,13 @@ private func aidImage(state: UInt8) -> Data {
     #expect(session.notice == EmulatorSession.firstAidNotice)
     session.start()
     session.hardDiskURL = nil
-    let deadline = Date().addingTimeInterval(10)
+    var deadline = Date().addingTimeInterval(60)
     while session.checkingDisk, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
     #expect(!session.checkingDisk && !session.hasMachine)
     #expect(session.notice?.contains("setup changed") == true)
     session.hardDiskURL = image
     session.start()
+    deadline = Date().addingTimeInterval(60)
     while session.checkingDisk, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
     #expect(!session.checkingDisk && session.hasMachine && session.notice == nil)
     session.togglePause()

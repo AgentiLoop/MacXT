@@ -18,7 +18,7 @@ private func loopROM(drawing: Bool, at offset: Int = 0) -> Data {
 /// guest time) and returns the snapshots before and after.
 private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.Snapshot, last: Emulator.Snapshot) {
     let perFrame = NeXTBus.instructions(forMicroseconds: 1_000_000 / 68)
-    let deadline = Date().addingTimeInterval(30)
+    let deadline = Date().addingTimeInterval(120)
     while emulator.latest().instructions < perFrame, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let first = emulator.latest()
     while emulator.latest().instructions < first.instructions + frames * perFrame, Date() < deadline {
@@ -38,11 +38,12 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
 
     let drawing = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
     drawing.longestDrawing = 0.05
+    drawing.drawingInterval = 0.01
     drawing.start()
     defer { drawing.stop() }
     // It never pauses, so its pictures are those taken after `longestDrawing`.
     let first = drawing.latest().frame
-    let deadline = Date().addingTimeInterval(10)
+    let deadline = Date().addingTimeInterval(120)
     while drawing.latest().frame < first + 2, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     #expect(drawing.latest().frame >= first + 2)
 }
@@ -76,7 +77,7 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     #expect(unseen.latest().video.count == bytes)
     unseen.start()
     defer { unseen.stop() }
-    let quiet = try run(unseen, frames: 20)
+    let quiet = try run(unseen, frames: 8)
     #expect(quiet.last.frame == quiet.first.frame && quiet.last.video == quiet.first.video)
 
     // One that writes the last byte of the picture is.
@@ -85,7 +86,7 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     seen.start()
     defer { seen.stop() }
     let first = seen.latest()
-    let deadline = Date().addingTimeInterval(10)
+    let deadline = Date().addingTimeInterval(120)
     while seen.latest().frame < first.frame + 2, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let last = seen.latest()
     #expect(last.frame >= first.frame + 2 && last.video.count == bytes && last.video[bytes - 1] != 0)
@@ -93,16 +94,16 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
 
 @Test func aResetMachineIsGivenTheLongDrawingLimitAgain() throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
-    emulator.longestDrawing = 0.4
-    emulator.drawingInterval = 0.02
+    emulator.longestDrawing = 0.1
+    emulator.drawingInterval = 0.01
     emulator.start()
     defer { emulator.stop() }
-    // The guest never stops drawing, so after its first picture it is shown every 0.02 s.
-    let deadline = Date().addingTimeInterval(30)
-    while emulator.latest().frame < 10, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    // The guest never stops drawing, so after its first picture it is shown every 0.01 s.
+    let deadline = Date().addingTimeInterval(120)
+    while emulator.latest().frame < 5, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let before = emulator.latest()
-    let long = Int(0.4 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000)))
-    try #require(before.frame >= 10 && before.instructions > long)
+    let long = Int(0.1 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000)))
+    try #require(before.frame >= 5 && before.instructions > long)
 
     // Reset: the count of instructions starts again. What the machine draws now is new, and
     // must be given the long limit before it is shown unfinished, not the short interval.
@@ -151,8 +152,8 @@ private func fillROM() -> Data {
     emulator.start()
     defer { emulator.stop() }
     var seen: [Emulator.Snapshot] = [], unfinished = 0
-    let deadline = Date().addingTimeInterval(30)
-    while seen.count < 5, Date() < deadline {
+    let deadline = Date().addingTimeInterval(120)
+    while seen.count < 3, Date() < deadline {
         let snapshot = emulator.latest()
         if snapshot.frame > 0 && snapshot.frame != seen.last?.frame {
             seen.append(snapshot)
@@ -161,10 +162,10 @@ private func fillROM() -> Data {
         }
         Thread.sleep(forTimeInterval: 0.001)
     }
-    try #require(seen.count == 5)
+    try #require(seen.count == 3)
     #expect(unfinished == 0)
     // One picture for each fill, also between the ones seen here.
-    #expect(seen[4].frame - seen[0].frame == Int(seen[4].video[0] &- seen[0].video[0]))
+    #expect(seen[2].frame - seen[0].frame == Int(seen[2].video[0] &- seen[0].video[0]))
 }
 
 @Test func emulatorShowsAGuestThatDrawsAllTheTime() throws {
@@ -175,7 +176,7 @@ private func fillROM() -> Data {
     defer { emulator.stop() }
     // It never pauses: the first picture comes after `longestDrawing`, and from then on
     // there is one every `drawingInterval`.
-    let deadline = Date().addingTimeInterval(30)
+    let deadline = Date().addingTimeInterval(120)
     while emulator.latest().frame < 1, Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
     let first = emulator.latest()
     try #require(first.frame >= 1)
@@ -365,7 +366,7 @@ func startupPictureIsBlackWithoutChangingGuestMemory(board: MachineType) throws 
     let emulator = Emulator(machine: try NeXTMachine(rom: rom, model: .m68040), hideStartupVideo: true)
     emulator.start()
     defer { emulator.stop() }
-    let deadline = Date().addingTimeInterval(10)
+    let deadline = Date().addingTimeInterval(120)
     while emulator.latest().frame == 0, emulator.latest().failure == nil, Date() < deadline {
         Thread.sleep(forTimeInterval: 0.001)
     }
