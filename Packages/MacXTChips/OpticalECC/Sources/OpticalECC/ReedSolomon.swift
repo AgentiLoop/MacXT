@@ -1,3 +1,6 @@
+// Manual: none held by the project for the NeXT optical sector code; Reed-Solomon behaviour is in
+//   this package's CLEANROOM_SPEC.md.
+
 public enum ReedSolomon {
     private static let powers: [UInt8] = {
         var result = [UInt8](repeating: 1, count: 255)

@@ -1,3 +1,6 @@
+// Manual: none held: no NeXT or Canon manual for the optical storage processor is held by the
+//   project; behaviour is in this package's CLEANROOM_SPEC.md.
+
 import OpticalECC
 
 public protocol OpticalDMA {

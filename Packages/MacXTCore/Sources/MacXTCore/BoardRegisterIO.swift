@@ -1,5 +1,7 @@
 // Clean-room byte read/write decode of the NeXT board register space, including the
 // drive-less floppy controller subset, written from CLEANROOM_SPEC.md (3.5) only.
+// Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses); Intel 82077AA
+//   data sheet for the drive-less floppy controller subset.
 
 import MB8795Ethernet
 import MC68HC68T1Clock

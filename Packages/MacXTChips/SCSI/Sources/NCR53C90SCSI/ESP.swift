@@ -1,3 +1,9 @@
+// Manual: NCR 53C90/53C90A Enhanced SCSI Processor (ESP) data manual (not held by the project; see
+//   CLEANROOM_SPEC.md): transfer counter (0-1), FIFO (2), command (3), status/destination ID (4),
+//   interrupt/timeout (5), sequence step (6), FIFO flags (7), configuration (8), clock conversion
+//   (9), configuration 2 on the 53C90A (11). The address $02014000, the DMA CSR $02000010
+//   and the interrupt bit: NetBSD sys/arch/next68k/include/cpu.h (NEXT_P_SCSI).
+
 import Foundation
 import SCSITargetKit
 

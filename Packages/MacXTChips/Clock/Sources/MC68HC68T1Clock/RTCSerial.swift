@@ -1,3 +1,6 @@
+// Manual: Motorola MC68HC68T1/D data sheet: Table 1 p. 10 (register map: RAM 00h-1Fh, clock
+//   registers 20h-26h, clock control 31h, interrupt control 32h) and p. 18 (serial protocol).
+
 import Foundation
 
 public struct RTCSerial {

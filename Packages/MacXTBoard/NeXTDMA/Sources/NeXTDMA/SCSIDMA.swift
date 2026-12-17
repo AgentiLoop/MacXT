@@ -1,3 +1,6 @@
+// Manual: NetBSD sys/arch/next68k/dev/nextdmareg.h (SCSI channel); partial-burst behaviour is
+//   [compat] in this package's CLEANROOM_SPEC.md.
+
 struct SCSIBurst {
     var offset = 0
     var ready = false

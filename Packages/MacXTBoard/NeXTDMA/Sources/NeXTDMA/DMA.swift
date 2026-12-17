@@ -1,3 +1,7 @@
+// Manual: NetBSD sys/arch/next68k/include/cpu.h and dev/nextdmareg.h (channel addresses, CSR bits,
+//   next/limit/start/stop registers, interrupt bits). Burst behaviour is in no manual the project
+//   holds ([compat] in CLEANROOM_SPEC.md).
+
 import Intel82077
 import MB8795Ethernet
 import NeXTKMS

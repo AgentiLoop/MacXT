@@ -1,3 +1,6 @@
+// Manual: NetBSD sys/arch/next68k/include/cpu.h (NEXT_P_MON address, interrupt bits). No manual for
+//   the monitor chip is held; the modelled commands are in this package's CLEANROOM_SPEC.md.
+
 import EmulatorAudio
 import Foundation
 

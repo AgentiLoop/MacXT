@@ -1,3 +1,7 @@
+// Manual: Zilog Z8530 SCC Serial Communications Controller Technical Manual: read registers RR0,
+//   RR1, RR2, RR3, RR8, RR10, RR12, RR13 and RR15; write registers WR0-WR15 with the WR9 channel
+//   and hardware resets.
+
 public struct SCC {
     public enum Unsupported: Error, CustomStringConvertible {
         case dmaRequest

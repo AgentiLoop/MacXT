@@ -1,3 +1,6 @@
+// Manual: none held: no NeXT or Apple manual for this controller is held by the project; behaviour
+//   is in this package's CLEANROOM_SPEC.md.
+
 public struct ADB {
     public static let interrupt: UInt32 = 0x0000_2000
     private var causes: UInt32 = 0

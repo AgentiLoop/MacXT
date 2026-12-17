@@ -1,3 +1,6 @@
+// Manual: Brooktree Bt463 RAMDAC data sheet: the address register pair, control registers, color
+//   palette RAM and window type table.
+
 public struct Bt463 {
     private var address = 0
     private var component = 0

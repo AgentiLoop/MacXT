@@ -1,4 +1,7 @@
 // Board address map and device state from CLEANROOM_II.md, sections 4.2–4.9.
+// Manual: Intel i860 Microprocessor Programmer's Reference Manual (240329-003) page 3-5 (INT pin)
+//   and page 3-7 (CS8 boot ROM); Brooktree Bt463 RAMDAC data sheet. The board map is in no manual
+//   the project holds (CLEANROOM_II.md).
 import Bt463RAMDAC
 import Foundation
 import I860

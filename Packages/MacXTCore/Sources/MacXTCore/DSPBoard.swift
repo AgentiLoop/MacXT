@@ -1,5 +1,9 @@
 // Clean-room board side of the DSP56001: host port, SCR2 DSP bits, memory switch, DMA bytes
 // and CPU interrupt routing, written from CLEANROOM_SPEC.md (3.7) only.
+// Manual: DSP56000/DSP56001 Digital Signal Processor User's Manual (Motorola 1990) section 10, host
+//   interface (10.2.3.2.6, DMA address counter); NeXT General Reference, Appendix E, "Details of
+//   the DSP" (external memory images); NetBSD next68k cpu.h (NEXT_P_DSP, NEXT_I_DSP_3,
+//   NEXT_I_DSP_4, NEXT_P_DSP_CSR).
 
 import DSP
 import EmulatorAudio

@@ -1,3 +1,6 @@
+// Manual: none held: no NeXT manual for the TMC is held by the project; behaviour is in this
+//   package's CLEANROOM_SPEC.md.
+
 public struct TMC {
     public static let videoIRQ: UInt32 = 0x0000_2000
     public static let nmiIRQ: UInt32 = 0x8000_0000

@@ -1,3 +1,7 @@
+// Manual: Fujitsu MB8795 Ethernet Data Link Controller data sheet: transmit status and mask (0, 1),
+//   receive status and mask (2, 3), transmit and receive mode (4, 5), reset (6), station address
+//   (8-13). Register addresses and bit names: NetBSD sys/arch/next68k.
+
 public protocol EthernetDMA {
     var rxArmed: Bool { get }
     var txFault: Bool { get }

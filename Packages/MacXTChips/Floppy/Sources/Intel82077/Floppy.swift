@@ -1,3 +1,8 @@
+// Manual: Intel 82077AA CHMOS Single-Chip Floppy Disk Controller data sheet: registers SRA, SRB,
+//   DOR, MSR/DSR, FIFO and DIR/CCR; commands SPECIFY (03h), WRITE DATA (05h), READ DATA (06h),
+//   RECALIBRATE (07h), SENSE INTERRUPT STATUS (08h), READ ID (0Ah), FORMAT TRACK (0Dh), SEEK (0Fh),
+//   PERPENDICULAR MODE (12h) and CONFIGURE (13h); step time from SPECIFY.
+
 import EmulatorMedia
 import Foundation
 

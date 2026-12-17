@@ -1,4 +1,6 @@
 // Processor scheduling, retrace and idle detection from CLEANROOM_II.md, sections 4.11–4.12.
+// Manual: Intel i860 Microprocessor Programmer's Reference Manual (240329-003), Appendix C (one
+//   cycle per instruction or aligned pair).
 import Foundation
 import I860
 

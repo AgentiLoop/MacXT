@@ -1,3 +1,6 @@
+// Manual: NetBSD sys/arch/next68k/include/cpu.h (NEXT_P_PRINTER and its interrupt bit). No manual
+//   for the register behaviour is held.
+
 public struct Printer {
     public enum Unsupported: Error, CustomStringConvertible {
         case dataRequest

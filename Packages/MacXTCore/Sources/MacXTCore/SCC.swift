@@ -1,5 +1,7 @@
 // Clean-room NeXT board glue for the Z8530 serial controller: address decode, clock byte
 // and interrupt routing, written from CLEANROOM_SPEC.md (3.6) only.
+// Manual: Zilog Z8530 SCC Technical Manual; NetBSD
+//   sys/arch/next68k/include/cpu.h (SCC address and interrupt bit).
 
 import Z8530
 

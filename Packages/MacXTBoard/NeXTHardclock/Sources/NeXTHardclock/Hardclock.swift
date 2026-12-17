@@ -1,3 +1,6 @@
+// Manual: none held: no NeXT hardware manual for this timer is held by the project; behaviour is in
+//   this package's CLEANROOM_SPEC.md.
+
 public struct Hardclock {
     public static let interrupt: UInt32 = 0x2000_0000
     public private(set) var deadline: UInt64?
