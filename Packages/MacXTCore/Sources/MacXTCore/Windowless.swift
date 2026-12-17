@@ -1,0 +1,275 @@
+// `--windowless`: a NeXT machine run from the command line with no window, for a set number
+// of guest instructions or a script of input, writing the guest's screen to PNG files.
+
+import CoreGraphics
+import EmulatorMedia
+import Foundation
+import I860
+import ImageIO
+import MC68HC68T1Clock
+import NeXTdimension
+import SCSITargetKit
+
+struct Windowless {
+    /// A command line or script the run cannot follow, or a file it cannot use.
+    struct Refusal: Error {
+        let words: String
+    }
+
+    /// One line of a script.
+    enum Command: Equatable {
+        /// Run the guest for this many milliseconds of its own time.
+        case wait(milliseconds: Int)
+        case move(dx: Int, dy: Int)
+        case button(left: Bool, down: Bool)
+        case key(UInt8, modifiers: UInt8, down: Bool)
+        case snap(String)
+    }
+
+    /// How a run ended, and the process's exit status for it.
+    enum Ending: Equatable {
+        case budget, script, poweredOff
+        case halted(String)
+
+        var status: Int32 {
+            if case .halted = self { return 2 }
+            return 0
+        }
+    }
+
+    let machine: NeXTMachine
+    let budget: Int?
+    let screenshot: String?
+    let script: [Command]
+
+    // MARK: - Reading the command line
+
+    @MainActor init(arguments: [String]) throws {
+        func value(_ flag: String) -> String? {
+            guard let at = arguments.firstIndex(of: flag) else { return nil }
+            return arguments.indices.contains(at + 1) ? arguments[at + 1] : nil
+        }
+        func file(_ flag: String) throws -> URL? {
+            guard arguments.contains(flag) else { return nil }
+            guard let path = value(flag), !path.hasPrefix("--") else { throw Refusal(words: "\(flag) requires a path") }
+            guard FileManager.default.fileExists(atPath: path) else { throw Refusal(words: "\(flag): \(path) does not exist") }
+            return URL(fileURLWithPath: path)
+        }
+        let has = { (flag: String) in arguments.contains(flag) }
+
+        guard let rom = try file("--rom") else { throw Refusal(words: "--windowless requires --rom PATH") }
+        if has("--instructions") {
+            guard let count = value("--instructions").flatMap({ Int($0) }), count > 0 else {
+                throw Refusal(words: "--instructions must be a positive integer")
+            }
+            budget = count
+        } else {
+            budget = nil
+        }
+        if let path = try file("--script") {
+            do {
+                script = try Self.commands(in: String(contentsOf: path, encoding: .utf8))
+            } catch let refusal as Refusal {
+                throw Refusal(words: "\(path.path): \(refusal.words)")
+            }
+        } else {
+            script = []
+        }
+        guard budget != nil || has("--script") else {
+            throw Refusal(words: "--windowless requires --instructions N, --script PATH or both")
+        }
+        if has("--screenshot") {
+            guard let path = value("--screenshot"), !path.hasPrefix("--") else { throw Refusal(words: "--screenshot requires a path") }
+            screenshot = path
+        } else {
+            screenshot = nil
+        }
+
+        let screen = try value("--screen").map { option in
+            guard let size = ScreenSize.all.first(where: { $0.option == option }) else {
+                throw Refusal(words: "--screen must be one of " + ScreenSize.all.map(\.option).joined(separator: ", "))
+            }
+            return size
+        } ?? .standard
+
+        var targets: [Int: SCSITarget] = [:]
+        do {
+            if let disk = try file("--hd") { targets[0] = try SCSITarget(writableDisk: disk) }
+            let disc = try file("--cd")
+            if !has("--no-cd-drive") || disc != nil {
+                targets[targets.count] = try SCSITarget(cdROMDrive: disc.map { try SessionDiskActions.media(at: $0, for: .cdROM) })
+            }
+        } catch let refusal as Refusal {
+            throw refusal
+        } catch {
+            throw Refusal(words: "Could not attach a disk: \(error)")
+        }
+        // A fixed clock makes runs repeatable: the guest reads no host time at all.
+        var clock: Int?
+        if has("--clock") {
+            guard let seconds = value("--clock").flatMap({ Int($0) }), seconds >= 0 else {
+                throw Refusal(words: "--clock must be a time in seconds since 1970")
+            }
+            clock = seconds
+        }
+        let now = clock ?? Int(Date().timeIntervalSince1970)
+        for id in targets.keys { targets[id]?.clockTime = now }
+
+        let board = try file("--dimension").map { try Data(contentsOf: $0) }
+        do {
+            machine = try NeXTMachine(rom: Data(contentsOf: rom), model: .m68040,
+                                      machine: MachineType(color: has("--color"), turbo: has("--turbo")),
+                                      screen: board == nil ? screen : .standard, scsiTargets: targets,
+                                      dimensionROM: board, dimensionScreen: screen, floppyDrive: true)
+            if let disk = try file("--pv-disk") {
+                machine.bus.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
+            }
+            if value("--i860")?.lowercased() == "xp" { machine.bus.dimension?.cpu.reset(model: .xp) }
+            if let floppy = try file("--floppy") {
+                try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)
+            }
+        } catch let refusal as Refusal {
+            throw refusal
+        } catch {
+            throw Refusal(words: "Could not build the machine: \(error)")
+        }
+        if let clock { machine.bus.clockSeconds = clock }
+        machine.bus.atcFrameCountsEnabled = !has("--no-atc-fix")
+        machine.runsHostRoutines = !has("--no-host-routines")
+    }
+
+    /// The commands of a script: one a line, words separated by spaces, `#` to the end of a
+    /// line is a comment. Key codes and modifier bytes are hexadecimal.
+    static func commands(in text: String) throws -> [Command] {
+        var commands: [Command] = []
+        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let words = line.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard let verb = words.first else { continue }
+            let refusal = Refusal(words: "line \(index + 1): cannot read \"\(line.trimmingCharacters(in: .whitespaces))\"")
+            let numbers = words.dropFirst().map { Int($0) }
+            func hex(_ at: Int) -> UInt8? {
+                guard words.indices.contains(at) else { return nil }
+                let digits = words[at].hasPrefix("0x") ? String(words[at].dropFirst(2)) : words[at]
+                return UInt8(digits, radix: 16)
+            }
+            switch (verb, words.count) {
+            case ("wait", 2):
+                guard let count = numbers[0], count >= 0 else { throw refusal }
+                commands.append(.wait(milliseconds: count))
+            case ("move", 3):
+                guard let dx = numbers[0], let dy = numbers[1] else { throw refusal }
+                commands.append(.move(dx: dx, dy: dy))
+            case ("down", 1), ("up", 1), ("rdown", 1), ("rup", 1):
+                commands.append(.button(left: !verb.hasPrefix("r"), down: verb.hasSuffix("down")))
+            case ("keydown", 2...3), ("keyup", 2...3), ("key", 2...3):
+                guard let code = hex(1) else { throw refusal }
+                let modifiers = words.count == 3 ? hex(2) : 0
+                guard let modifiers else { throw refusal }
+                if verb != "keyup" { commands.append(.key(code, modifiers: modifiers, down: true)) }
+                if verb != "keydown" { commands.append(.key(code, modifiers: modifiers, down: false)) }
+            case ("snap", 2):
+                commands.append(.snap(words[1]))
+            default:
+                throw refusal
+            }
+        }
+        return commands
+    }
+
+    // MARK: - Running
+
+    private struct Stopped: Error {
+        let ending: Ending
+    }
+
+    /// Runs the script, then the rest of the budget; prints what happened and answers how
+    /// it ended.
+    func run() -> Ending {
+        let started = ProcessInfo.processInfo.systemUptime
+        var ending = Ending.script
+        do {
+            for command in script {
+                switch command {
+                case let .wait(milliseconds):
+                    try advance(by: machine.bus.instructions(forMicroseconds: milliseconds * 1000))
+                case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
+                case let .button(left, down): machine.mouseButton(left: left, down: down)
+                case let .key(code, modifiers, down): machine.key(code, modifiers: modifiers, down: down)
+                case let .snap(path): write(to: path)
+                }
+            }
+            if let budget {
+                try advance(by: budget - machine.instructions)
+                ending = .budget
+            }
+        } catch let stop as Stopped {
+            ending = stop.ending
+        } catch {
+            ending = .halted(String(describing: error))
+        }
+        let seconds = ProcessInfo.processInfo.systemUptime - started
+        switch ending {
+        case .budget: print("Instruction budget used up.")
+        case .script: print("Script finished.")
+        case .poweredOff: print("The guest switched the machine off.")
+        case let .halted(reason): print("Halted: \(reason)")
+        }
+        let done = machine.instructions
+        print(String(format: "%d instructions (%.2f guest seconds) in %.2f host seconds, %.1f million a second; PC=$%08X",
+                     done, Double(done) / Double(machine.bus.instructionsPerSecond), seconds,
+                     Double(done) / max(seconds, 1e-9) / 1_000_000, machine.cpu.programCounter))
+        print(machine.cpu.registerSnapshot.description)
+        if let screenshot { write(to: screenshot) }
+        return ending
+    }
+
+    /// Runs `count` more instructions, or as many as are left of the budget.
+    private func advance(by count: Int) throws {
+        let end = min(machine.instructions + max(0, count), budget ?? .max)
+        while machine.instructions < end {
+            let before = machine.instructions
+            do {
+                try machine.run(instructions: min(end - before, 10_000_000), skippingIdle: true)
+            } catch let error as RTCSerial.Unsupported where error == .powerDown {
+                throw Stopped(ending: .poweredOff)
+            }
+            if machine.instructions == before { throw Stopped(ending: .halted("CPU stopped")) }
+        }
+        if let budget, machine.instructions >= budget, count > 0 { throw Stopped(ending: .budget) }
+    }
+
+    // MARK: - Pictures
+
+    /// The CPU board's screen to `path`; with a NeXTdimension board, the board's screen too,
+    /// to the same name with "-dimension" before the extension.
+    private func write(to path: String) {
+        let screen = machine.bus.screen
+        report(Self.writePNG(machine.bus.rgbaFrame(), width: screen.width, height: screen.height, to: path), path)
+        guard let slot = machine.bus.dimension else { return }
+        let board = slot.board
+        let bytes = board.rowPixels * board.screen.height * 4
+        let vram = board.withVideoMemory { [UInt8]($0.prefix(bytes)) }
+        let picture = DimensionBoard.rgba(vram: vram, enabled: board.displayEnabled, screen: board.screen)
+        let url = URL(fileURLWithPath: path)
+        let named = url.deletingPathExtension().path + "-dimension." + (url.pathExtension.isEmpty ? "png" : url.pathExtension)
+        report(Self.writePNG(picture, width: board.screen.width, height: board.screen.height, to: named), named)
+    }
+
+    private func report(_ written: Bool, _ path: String) {
+        print(written ? "Screenshot written: \(path) at \(machine.instructions) instructions" : "Screenshot failed: \(path)")
+    }
+
+    /// RGBA pixels, alpha ignored, as a PNG file.
+    static func writePNG(_ rgba: [UInt8], width: Int, height: Int, to path: String) -> Bool {
+        guard width > 0, height > 0, rgba.count >= width * height * 4,
+              let provider = CGDataProvider(data: Data(rgba) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let file = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil)
+        else { return false }
+        CGImageDestinationAddImage(file, image, nil)
+        return CGImageDestinationFinalize(file)
+    }
+}

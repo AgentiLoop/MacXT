@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTHardclock/Hardclock.swift": {
+    "source": "Sources/MacXT/Hardclock.swift",
+    "sha256": "46ea7927ae9247107189eff5e023bd49bfce3276889d7c2b941736bdacb310ba",
+    "kind": "adapted legacy source",
+    "extracted_sha256": "6cf1ba753dd6dadc7cdf9bc27914c3caef058bb8796e26d3c8ab188f94457830"
+  },
+  "Tests/NeXTHardclockTests/HardclockTests.swift": {
+    "kind": "new extraction boundary tests",
+    "extracted_sha256": "c9870135995e930acb17c2d63dcc30f3f68d7f07134a4402d373da361fa5c3c5"
+  }
+}

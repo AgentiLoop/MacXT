@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTADB/ADB.swift": {
+    "source": "Sources/MacXT/ADB.swift",
+    "sha256": "d90ba58b996d0c3307c5ebb447b557e2bc1ea01690f6ded59c3e511897e91242",
+    "kind": "adapted legacy source",
+    "extracted_sha256": "386de81e54a3af020b512b2edd7c0b5ea7fbfcfd5fc431b1983a54c4b149beac"
+  },
+  "Tests/NeXTADBTests/ADBTests.swift": {
+    "kind": "new extraction boundary tests",
+    "extracted_sha256": "9c03237c4cc6f1cd82456e8b6f9902e9829a907b457b870888242235b2f1b6dd"
+  }
+}

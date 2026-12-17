@@ -1,0 +1,41 @@
+MacXT
+Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company.
+
+MacXT is proprietary software distributed under the MacXT Software License Agreement
+(see LICENSE). All rights reserved.
+
+MacXT's processors are separate Swift packages, each under the MIT License:
+
+  - M68K       (https://github.com/AgentiLoop/M68K),      the Motorola 68000 family
+  - I860       (https://github.com/AgentiLoop/I860),      the Intel i860 XR of the
+                                                          NeXTdimension board
+  - DSP         (https://github.com/AgentiLoop/DSP),  the Motorola DSP56001
+                                                          sound processor
+
+Everything else in MacXT was written for MacXT in Swift. The hardware it emulates is
+described in the comments of each file, which cite what they were written from:
+
+  - the chip makers' own documentation: Motorola's DSP56000/DSP56001 User's Manual
+    (1990), DSP56000 Family Manual (1995) and DSP56001 data sheet (1991); Motorola's
+    MC68HC68T1 data sheet (MC68HC68T1/D) for the clock chip; Intel's 82077SL floppy
+    controller data sheet (290410-001); Intel's i860 Microprocessor Programmer's
+    Reference Manual (240329-003) for the NeXTdimension board;
+
+  - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
+    document the addresses of the NeXT device registers and the DMA channels. NetBSD
+    is distributed under the BSD licence;
+
+  - the protocol documents for the network services MacXT answers: Sun RPC and XDR
+    (RFC 1057, RFC 1014), BOOTP and its vendor extensions (RFC 951, RFC 1497), the
+    ICMP address-mask reply (RFC 950), RIP (RFC 1058) and NTP (RFC 1305);
+
+  - NeXT's own software, where it is the description of record: the ATC Sound Fix on
+    the DSP DMA path (Sources/MacXT/ATCFrameCounts.swift) is by Todd Bruss, written
+    from NeXT's decoder source (SoundKit, in Apple's Darwin 0.1 release).
+
+Where no manual for a device is held by this project, the source file says so plainly
+and describes only what NeXTSTEP and the boot ROM ask of the device, with a test
+pinning each behaviour.
+
+NeXT, NeXTcube, NeXTstation, NeXTdimension, NeXTSTEP and OPENSTEP identify the systems
+being emulated. MacXT ships no NeXT ROM or operating system: you supply your own.

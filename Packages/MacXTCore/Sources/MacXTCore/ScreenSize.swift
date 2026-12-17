@@ -1,0 +1,267 @@
+// Clean-room larger-screen support: video memory sizing, ROM display-description patch with
+// CRC fix, early-globals move and kernel patches, written from CLEANROOM_SPEC.md (3.9) only.
+
+import Foundation
+import NeXTdimension
+
+// MARK: - Small byte tools
+
+/// Big-endian 32-bit image of an integer (low 32 bits kept).
+private func be32(_ n: Int) -> [UInt8] {
+    [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: n >> $0) }
+}
+
+/// "2A3C 0020" → [0x2A, 0x3C, 0x00, 0x20]; spaces are only for reading.
+private func hex(_ text: String) -> [UInt8] {
+    let digits = Array(text.filter { !$0.isWhitespace })
+    return stride(from: 0, to: digits.count, by: 2).map { UInt8(String(digits[$0...$0 + 1]), radix: 16) ?? 0 }
+}
+
+/// Word-aligned positions where `needle` occurs inside `hay`, inspected in place.
+private func wordAlignedHits(of needle: [UInt8], in hay: ArraySlice<UInt8>) -> [Int] {
+    guard hay.count >= needle.count else { return [] }
+    let first = hay.startIndex
+    return stride(from: first, through: hay.endIndex - needle.count, by: 2).filter {
+        hay[$0..<$0 + needle.count].elementsEqual(needle)
+    }
+}
+
+/// Reflected CRC-32 (polynomial $EDB88320) as the ROM's self test computes it.
+private struct ROMChecksum {
+    private static let table: [UInt32] = (0..<256).map { byte in
+        (0..<8).reduce(UInt32(byte)) { c, _ in c & 1 == 0 ? c >> 1 : (c >> 1) ^ 0xEDB8_8320 }
+    }
+
+    static func of<C: Collection>(_ bytes: C) -> [UInt8] where C.Element == UInt8 {
+        let sum = bytes.reduce(UInt32.max) { crc, byte in
+            (crc >> 8) ^ table[Int((crc ^ UInt32(byte)) & 0xFF)]
+        }
+        return be32(Int(~sum))
+    }
+}
+
+/// One edit: wherever `pattern` appears, `replacement` goes `skip` bytes into it.
+private struct Patch {
+    let pattern: [UInt8]
+    let skip: Int
+    let replacement: [UInt8]
+
+    init(_ pattern: String, _ skip: Int, _ replacement: [UInt8]) {
+        (self.pattern, self.skip, self.replacement) = (hex(pattern), skip, replacement)
+    }
+}
+
+// MARK: - Video memory layout
+
+private struct Layout {
+    let screen: ScreenSize
+    let turbo: Bool
+
+    func lineBytes(color: Bool) -> Int { color ? screen.width << 1 : screen.width >> 2 }
+    var tailRows: Int { turbo ? 104 : 78 }
+    var monoReserve: Int { turbo ? 0x800 : 0x5800 }
+    var cursorLongs: Int { screen.width / 16 }
+}
+
+// MARK: - ROM display description
+
+/// A place in the ROM where one pixel format's display description is filled in.
+private struct DescriptionSite {
+    let twoPixelsPerWord: Bool
+    let hook: Int
+    let returnAt: Int
+
+    private static let widthStore = hex("217C 0000 0460 032C")
+    private static let tailCopy = hex("1168 0009 034C")
+    private static let lookahead = 0x300
+
+    static func all(in rom: [UInt8]) -> [DescriptionSite] {
+        stride(from: 0, to: rom.count - 6, by: 2).compactMap { site(at: $0, in: rom) }
+    }
+
+    private static func site(at p: Int, in rom: [UInt8]) -> DescriptionSite? {
+        let opcode = rom[p], count = rom[p + 1]
+        let register = (opcode >> 1) & 7
+        guard opcode & 0xF1 == 0x70, count == 2 || count == 16,
+              rom[p + 2...p + 5].elementsEqual([0x21, 0x40 | register, 0x03, 0x24]) else { return nil }
+        let limit = min(p + lookahead, rom.count - 2)
+        guard let rts = stride(from: p, to: limit, by: 2).first(where: { rom[$0] == 0x4E && rom[$0 + 1] == 0x75 })
+        else { return nil }
+        let body = rom[p..<rts]
+        guard !wordAlignedHits(of: widthStore, in: body).isEmpty,
+              let hook = wordAlignedHits(of: tailCopy, in: body).first else { return nil }
+        return DescriptionSite(twoPixelsPerWord: count == 2, hook: hook, returnAt: rts)
+    }
+
+    func trampoline(for layout: Layout, original rom: [UInt8]) -> [UInt8] {
+        let line = layout.lineBytes(color: twoPixelsPerWord)
+        let start: Int
+        switch (layout.turbo, twoPixelsPerWord) {
+        case (true, _): start = 0x0C00_0000
+        case (false, true): start = 0x2C00_0000
+        case (false, false): start = Int(NeXTBus.videoBase)
+        }
+        let picture = line * layout.screen.height
+        let fields: KeyValuePairs<Int, Int> = [
+            0x328: line, 0x32C: layout.screen.width, 0x330: layout.screen.width, 0x334: layout.screen.height,
+            0x36C: picture, 0x370: start + picture, 0x374: start + picture, 0x378: line * layout.tailRows,
+        ]
+        let stores: [UInt8] = fields.flatMap { (offset: Int, value: Int) -> [UInt8] in
+            [0x21, 0x7C] + be32(value) + [UInt8(offset >> 8), UInt8(offset & 0xFF)]
+        }
+        return stores + rom[hook...returnAt + 1]
+    }
+}
+
+/// Hands out zero-filled ROM space from $1F000 upward.
+private struct SpareROM {
+    static let origin = 0x1_F000
+    private(set) var next = origin
+
+    var used: Bool { next > Self.origin }
+
+    mutating func claim(_ code: [UInt8], in rom: inout [UInt8]) throws -> Int {
+        let range = next..<next + code.count
+        guard range.upperBound <= rom.count, rom[range].allSatisfy({ $0 == 0 }) else {
+            throw MachineError.screenUnsupported
+        }
+        rom.replaceSubrange(range, with: code)
+        next = range.upperBound
+        return range.lowerBound
+    }
+}
+
+// MARK: - Kernel patch tables
+
+private enum KernelPatches {
+    /// OPENSTEP 4.2 pointer routines, with turbo and classic row lengths side by side.
+    static func pointerRows(_ longs: Int, turbo: Bool) -> [Patch] {
+        [
+            Patch("7A46 2D45 FFF8 0C46 0139 6606 7A48 2D45 FFF8", turbo ? 1 : 13, [UInt8(longs)]),
+            Patch("7E46 3A3C 0139 BA4A 6602 7E48", turbo ? 1 : 11, [UInt8(longs)]),
+        ]
+    }
+
+    static func turbo(_ layout: Layout, color: Bool, videoBytes: Int) -> [Patch] {
+        var list = [
+            Patch("2A3C 0020 0000 9AA9 0048", 2, be32(videoBytes)),
+            Patch("203C 0000 03A8 0C79 0139", 2, be32(layout.screen.height + layout.tailRows)),
+        ]
+        if color {
+            let leftover = videoBytes - layout.lineBytes(color: true) * layout.screen.height
+            list.append(Patch("7A20 4845 9AAA 0048 2545 0054", 0, hex("257C") + be32(leftover) + hex("0054 4E71 4E71")))
+        }
+        if layout.cursorLongs <= 127 {
+            list.append(Patch("0139 7A46 2D45 FF", 3, [UInt8(layout.cursorLongs)]))
+            list += pointerRows(layout.cursorLongs, turbo: true)
+        }
+        return list
+    }
+
+    /// The non-turbo kernels: NeXTSTEP 3.3 and OPENSTEP 4.2 code the same description with
+    /// different registers, so each row below lists both spellings.
+    static func classic(_ layout: Layout) -> [Patch] {
+        let w = be32(layout.screen.width), h = be32(layout.screen.height)
+        let line = layout.lineBytes(color: true)
+        let picture = be32(line * layout.screen.height)
+        let tail = be32(line * layout.tailRows)
+        let rows = be32(layout.screen.height + layout.tailRows)
+
+        typealias Twin = (nextstep: String, openstep: String, skip: Int, value: [UInt8], openstepValue: [UInt8]?)
+        let twins: [Twin] = [
+            ("263C 0000 0460 243C 0000 0480 283C 0000 0340", "243C 0000 0460 223C 0000 0480 263C 0000 0340", 0,
+             hex("263C") + w + hex("243C") + w + hex("283C") + h, hex("243C") + w + hex("223C") + w + hex("263C") + h),
+            ("6606 203C 0000 038E 9084", "6606 203C 0000 038E 9083", 4, rows, nil),
+            ("6606 203C 0000 0900 2140 0004", "6606 203C 0000 0900 2340 0004", 4, be32(line), nil),
+            ("217C 0000 0460 0008", "237C 0000 0460 0008", 2, w, nil),
+            ("6606 203C 0000 0480 2140 000C", "6606 203C 0000 0480 2340 000C", 4, w, nil),
+            ("217C 0000 0340 0010", "237C 0000 0340 0010", 2, h, nil),
+            ("6606 203C 001D 4000 2140 0048", "6606 203C 001D 4000 2340 0048", 4, picture, nil),
+            ("6608 0080 001D 4000 6006", "6608 0680 001D 4000 6006", 4, picture, nil),
+            ("660C 2240 43F1 0E00 2009 E180 6008", "307C 004E 660A 41F0 8E00 2008 E180 600C", 0,
+             hex("203C") + tail + hex("600E"), hex("203C") + tail + hex("6014")),
+        ]
+        var list = twins.map { Patch($0.nextstep, $0.skip, $0.value) }
+            + twins.map { Patch($0.openstep, $0.skip, $0.openstepValue ?? $0.value) }
+        if layout.cursorLongs <= 127 {
+            list.append(Patch("6606 7A48 2D45 FF", 3, [UInt8(layout.cursorLongs)]))
+            list += pointerRows(layout.cursorLongs, turbo: false)
+        }
+        return list
+    }
+}
+
+// MARK: - NeXTBus entry points
+
+extension NeXTBus {
+    static func videoMemoryBytes(_ screen: ScreenSize, color: Bool, turbo: Bool) -> Int {
+        let layout = Layout(screen: screen, turbo: turbo)
+        let need = layout.lineBytes(color: color) * (screen.height + layout.tailRows) + (color ? 0 : layout.monoReserve)
+        var size = 1
+        while size < need { size <<= 1 }
+        return size
+    }
+
+    static func describingScreen(_ screen: ScreenSize, rom image: [UInt8], turbo: Bool, color: Bool = false) throws -> [UInt8] {
+        let layout = Layout(screen: screen, turbo: turbo)
+        var patched = color
+            ? image
+            : movingEarlyGlobals(in: image, to: videoMemoryBytes(screen, color: false, turbo: turbo))
+        var spare = SpareROM()
+        for site in DescriptionSite.all(in: image) {
+            let landing = try spare.claim(site.trampoline(for: layout, original: image), in: &patched)
+            patched.replaceSubrange(site.hook..<site.hook + 6, with: [0x4E, 0xF9] + be32(0x0100_0000 + landing))
+        }
+        guard spare.used else { throw MachineError.screenUnsupported }
+        let stamp = 26..<30
+        if image[stamp].elementsEqual(ROMChecksum.of(image[30...])) {
+            patched.replaceSubrange(stamp, with: ROMChecksum.of(patched[30...]))
+        }
+        return patched
+    }
+
+    static func movingEarlyGlobals(in image: [UInt8], to videoBytes: Int) -> [UInt8] {
+        let growth = videoBytes - 0x4_0000
+        let addresses: [(String, Int)] = [
+            ("DFFC 0003 F800", 2), ("0684 0003 FE00", 2), ("0680 0004 0000 2740 00E8", 2),
+            ("4FF5 0170 0B03 F800", 4), ("2A3C 0B03 A800 4AAE 0010", 2),
+            ("277C 0B03 AC00 00E8", 2), ("277C 0B03 AC00 00EC", 2),
+        ]
+        var copy = image
+        for (text, skip) in addresses {
+            for hit in wordAlignedHits(of: hex(text), in: image[...]) {
+                let spot = hit + skip..<hit + skip + 4
+                let old = image[spot].reduce(0) { ($0 << 8) | Int($1) }
+                copy.replaceSubrange(spot, with: be32(old + growth))
+            }
+        }
+        return copy
+    }
+
+    mutating func extendKernelVideoMemory() {
+        let layout = Layout(screen: screen, turbo: turbo)
+        let edits = turbo
+            ? KernelPatches.turbo(layout, color: color, videoBytes: video.count)
+            : KernelPatches.classic(layout)
+        edits.forEach { apply($0) }
+    }
+
+    /// Every occurrence in the low 2 MiB of RAM, at any byte alignment.
+    private mutating func apply(_ patch: Patch) {
+        let window = min(ram.count, 0x20_0000)
+        var cursor = 0
+        while let hit = ramSearch(patch.pattern, from: cursor, below: window) {
+            let at = hit + patch.skip
+            ram.replaceSubrange(at..<at + patch.replacement.count, with: patch.replacement)
+            cursor = hit + patch.pattern.count
+        }
+    }
+
+    private func ramSearch(_ needle: [UInt8], from start: Int, below end: Int) -> Int? {
+        ram.withUnsafeBytes { buffer -> Int? in
+            guard let origin = buffer.baseAddress,
+                  let found = memmem(origin + start, end - start, needle, needle.count) else { return nil }
+            return origin.distance(to: UnsafeRawPointer(found))
+        }
+    }
+}

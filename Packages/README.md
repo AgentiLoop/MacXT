@@ -1,0 +1,70 @@
+# MacXT's internal packages
+
+The device models and host services are 23 Swift modules in five parent packages. Each
+module has its own folder inside its parent, with its sources, tests and documents
+(`CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`). Each is
+still its own target and library product, under the same name as before, so `import`
+lines did not change.
+
+| Package | What it holds | Modules | Depends on |
+| --- | --- | --- | --- |
+| [`MacXTHost`](MacXTHost/README.md) | Mac-side display, sound and disk images | EmulatorDisplay, EmulatorAudio, EmulatorMedia, EmulatorMediaHost | — |
+| [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC | MacXTHost |
+| [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController | MacXTChips, MacXTHost |
+| [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, `../I860` |
+| [`MacXTServices`](MacXTServices/README.md) | Network services on the guest's private network | UserModeNetwork, GuestBrowserHost, PostScriptPrinting | MacXTChips |
+
+The MacXT app (`../Package.swift`) depends on all five and on `../M68K`, `../I860` and
+`../DSP`.
+
+## Module dependencies
+
+Only these modules depend on other modules; the rest depend on none.
+
+| Module | Depends on |
+| --- | --- |
+| EmulatorMediaHost | EmulatorMedia |
+| Intel82077 | EmulatorMedia |
+| SCSITargetKit | EmulatorMedia |
+| NCR53C90SCSI | SCSITargetKit |
+| NeXTKMS | EmulatorAudio |
+| NeXTDMA | Intel82077, MB8795Ethernet, NeXTKMS |
+| NeXTdimension | I860 (external), Bt463RAMDAC |
+| UserModeNetwork | MB8795Ethernet |
+| GuestBrowserHost | UserModeNetwork |
+| PostScriptPrinting | UserModeNetwork |
+
+```
+MacXTHost ◀── MacXTChips ◀── MacXTBoard
+                  ▲  ▲
+                  │  └────── MacXTServices
+                  └───────── MacXTDimension ──▶ ../I860
+```
+
+Parent packages depend only on packages to their left in this picture, so there are no
+cycles. Keep it that way when moving a module.
+
+## Moving or splitting out a module
+
+1. Move its folder, for example `git mv MacXTChips/Bt463RAMDAC MacXTDimension/Bt463RAMDAC`.
+2. Move its `.library`, `.target` and `.testTarget` entries to the other parent's
+   `Package.swift`. The `path:` values stay the same, relative to the parent.
+3. Where it is used, change `package:` in `.product(name: "Bt463RAMDAC", package: ...)`:
+   in the parents' manifests and in `../Package.swift`. Within one parent a dependency
+   is the plain module name.
+4. Update the module's row and the parents' dependency lines in the READMEs, and the
+   `Package.swift` row of its `CLEANROOM_SPEC.md`.
+
+To make a module a package of its own again, give its folder a `Package.swift` with one
+library and the same target and test target (the default `Sources/` and `Tests/` layout
+already matches). Then add it with `.package(path:)` where it is used.
+
+## Tests
+
+`swift test` in a parent folder runs the tests of all of its modules. `swift test` at the
+top of the repository runs only the app's tests.
+
+## `*_org` folders
+
+The `<Name>_org` folders are the packages as they were before the clean-room rewrite.
+They are kept for reference and are not part of the build.
