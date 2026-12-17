@@ -75,22 +75,22 @@ final class Emulator: @unchecked Sendable {
     }
 
     /// Tells a picture that is being drawn from one that is finished.
-    private struct Easel {
+    private struct Drawing {
         /// While drawing, the machine runs this many instructions between looks.
-        static let piece = 1_000
+        static let lookEvery = 1_000
         /// This many instructions without a picture write: the drawing is finished.
-        static let settled = 10_000
+        static let quietAfter = 10_000
 
-        var drawing = false
-        var since = 0
+        var active = false
+        var startedAt = 0
         var lastWrite = 0
         var seenWrites: Int
         /// Guest seconds a drawing may go on before it is shown unfinished.
-        var patience: Double
+        var limit: Double
 
-        mutating func putDown() {
-            drawing = false
-            since = 0
+        mutating func reset() {
+            active = false
+            startedAt = 0
             lastWrite = 0
         }
     }
@@ -237,7 +237,7 @@ final class Emulator: @unchecked Sendable {
     private func run() {
         var failure: String?
         var pace = Pace(hostOrigin: Self.hostTime, guestOrigin: machine.instructions)
-        var easel = Easel(seenWrites: pictureWrites, patience: longestDrawing)
+        var drawing = Drawing(seenWrites: pictureWrites, limit: longestDrawing)
         var statusDue = 0.0
         var idleUntil = 0.0
         var loaded: [NeXTMachine.Drive: Bool] = [:]
@@ -255,9 +255,9 @@ final class Emulator: @unchecked Sendable {
                 } catch {
                     failure = String(describing: error)
                 }
-                easel.putDown()
+                drawing.reset()
                 // What the machine draws from here is new: it gets the long limit again.
-                easel.patience = longestDrawing
+                drawing.limit = longestDrawing
                 startupPicture = StartupPicture(waitingForKernel: hidesStartupPicture)
                 if hidesStartupPicture {
                     shown.video = [UInt8](repeating: machine.bus.color ? 0 : 0xFF, count: pictureBytes)
@@ -270,7 +270,7 @@ final class Emulator: @unchecked Sendable {
             }
             if turn.paused || failure != nil {
                 publish(failure, picture: true)
-                easel.drawing = false
+                drawing.active = false
                 Thread.sleep(forTimeInterval: 0.02)
                 pace.restart(at: Self.hostTime, position: machine.instructions)
                 continue
@@ -285,11 +285,11 @@ final class Emulator: @unchecked Sendable {
 
             let now = Self.hostTime
             let position = machine.instructions
-            if easel.drawing, Double(position - easel.since) / rate >= easel.patience {
+            if drawing.active, Double(position - drawing.startedAt) / rate >= drawing.limit {
                 // Still drawing after all this time: show what there is, and from now on often.
                 publish(failure, picture: true)
-                easel.drawing = false
-                easel.patience = drawingInterval
+                drawing.active = false
+                drawing.limit = drawingInterval
             } else if now >= statusDue {
                 statusDue = now + 1.0 / 60
                 publish(failure, picture: false)
@@ -309,7 +309,7 @@ final class Emulator: @unchecked Sendable {
             while machine.instructions < end {
                 let before = machine.instructions
                 do {
-                    try machine.run(instructions: easel.drawing ? min(Easel.piece, end - before) : end - before,
+                    try machine.run(instructions: drawing.active ? min(Drawing.lookEvery, end - before) : end - before,
                                     skippingIdle: true)
                 } catch {
                     failure = String(describing: error)
@@ -323,17 +323,17 @@ final class Emulator: @unchecked Sendable {
                 startupPicture.observe(kernelRunning: machine.cpu.m68040.translationControlRegister & 0x8000 != 0,
                                        videoWrites: machine.bus.videoWrites)
                 let writes = pictureWrites
-                if writes != easel.seenWrites {
-                    easel.seenWrites = writes
-                    easel.lastWrite = reached
-                    if !easel.drawing {
-                        easel.drawing = true
-                        easel.since = before
+                if writes != drawing.seenWrites {
+                    drawing.seenWrites = writes
+                    drawing.lastWrite = reached
+                    if !drawing.active {
+                        drawing.active = true
+                        drawing.startedAt = before
                     }
-                } else if easel.drawing, reached - easel.lastWrite >= Easel.settled {
+                } else if drawing.active, reached - drawing.lastWrite >= Drawing.quietAfter {
                     publish(failure, picture: true)
-                    easel.drawing = false
-                    easel.patience = longestDrawing
+                    drawing.active = false
+                    drawing.limit = longestDrawing
                 }
             }
 
