@@ -35,6 +35,7 @@ let package = Package(
             .product(name: "UserModeNetwork", package: "MacXTServices"),
             .product(name: "GuestBrowserHost", package: "MacXTPlus"),
             .product(name: "PostScriptPrinting", package: "MacXTPlus"),
+            .product(name: "SystemInfoHost", package: "MacXTPlus"),
             .product(name: "NeXTHardclock", package: "MacXTBoard"),
             .product(name: "NeXTADB", package: "MacXTBoard"),
             .product(name: "NeXTPrinterInterface", package: "MacXTBoard"),

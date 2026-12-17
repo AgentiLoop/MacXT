@@ -1,15 +1,14 @@
-// Clean-room guest services on gateway ports 3334/3335: system report, clipboard copy,
-// and uptime, written from CLEANROOM_SPEC.md (3.10) only.
+// Clean-room system report for the guest's System Info app, written from CLEANROOM_SPEC.md
+// (3.10) only. The gateway services that send it are in MacXTPlus/SystemInfoHost.
 
-import AppKit
 import Foundation
 import NeXTdimension
-import UserModeNetwork
+import SystemInfoHost
 
 /// A plain-text description of a machine as built, for the guest's System Info app.
 struct SystemInfoReport: Sendable {
-    static let port: UInt16 = 3334
-    static let clipboardPort: UInt16 = 3335
+    static let port = SystemInfoService.port
+    static let clipboardPort = SystemInfoClipboardService.port
 
     let text: String
 
@@ -48,114 +47,17 @@ struct SystemInfoReport: Sendable {
     }
 
     private static func size(_ screen: ScreenSize) -> String { "\(screen.width) x \(screen.height)" }
-
-
 }
 
-/// Port 3334: the report, once, then the connection ends.
-final class SystemInfoService: GuestService {
-    private let report: SystemInfoReport
 
-    init(report: SystemInfoReport) { self.report = report }
-
-    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
-        send(Data(report.text.utf8))
-        close()
-    }
-
-    func received(_ data: Data) {}
-    func drained() {}
-    func closed() {}
+extension SystemInfoService {
+    convenience init(report: SystemInfoReport) { self.init(text: report.text) }
 }
 
-/// Port 3335: COPY copies the host report; COPY <bytes> accepts a bounded complete
-/// guest report. TIME answers host uptime.
-final class SystemInfoClipboardService: GuestService {
-    private static let maximumReport = 8192
+extension SystemInfoClipboardService {
+    convenience init(report: SystemInfoReport) { self.init(text: report.text) }
 
-    private let report: SystemInfoReport
-    private let copy: @MainActor @Sendable (String) -> Bool
-    private var typed = Data()
-    private var payloadLength: Int?
-    private var done = false
-    private var reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)?
-
-    init(report: SystemInfoReport, copy: @escaping @MainActor @Sendable (String) -> Bool = { text in
-        let board = NSPasteboard.general
-        board.clearContents()
-        return board.setString(text, forType: .string)
-    }) {
-        self.report = report
-        self.copy = copy
-    }
-
-    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
-        reply = (send, close)
-    }
-
-    func received(_ data: Data) {
-        guard !done, let reply else { return }
-        guard data.count <= Self.maximumReport + 16 - typed.count else { return finish(reply, with: nil) }
-        typed += data
-        if payloadLength == nil {
-            guard let newline = typed.firstIndex(of: 10) else {
-                if typed.count > 15 { finish(reply, with: nil) }
-                return
-            }
-            guard let command = String(data: typed.prefix(upTo: newline), encoding: .utf8) else {
-                return finish(reply, with: nil)
-            }
-            let body = Data(typed.suffix(from: typed.index(after: newline)))
-            if command.hasPrefix("COPY ") {
-                let digits = command.dropFirst(5)
-                guard !digits.isEmpty, digits.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
-                      let length = Int(digits), length > 0, length <= Self.maximumReport else {
-                    return finish(reply, with: nil)
-                }
-                payloadLength = length
-                typed = body
-            } else {
-                guard body.isEmpty else { return finish(reply, with: nil) }
-                switch command {
-                case "TIME":
-                    finish(reply, with: String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime))
-                case "COPY":
-                    copyReport(report.text, reply: reply)
-                default:
-                    finish(reply, with: nil)
-                }
-                return
-            }
-        }
-        guard let length = payloadLength else { return }
-        guard typed.count <= length else { return finish(reply, with: nil) }
-        guard typed.count == length else { return }
-        guard let text = String(data: typed, encoding: .utf8),
-              text.hasPrefix("MacXT System Info\n"), !text.utf8.contains(0) else {
-            return finish(reply, with: nil)
-        }
-        copyReport(text, reply: reply)
-    }
-
-    private func copyReport(_ text: String, reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)) {
-        done = true
-        let copy = self.copy
-        Task { @MainActor in
-            reply.send(Data((copy(text) ? "OK\n" : "ERROR\n").utf8))
-            reply.close()
-        }
-    }
-
-    private func finish(_ reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void), with answer: String?) {
-        done = true
-        if let answer { reply.send(Data(answer.utf8)) }
-        reply.close()
-    }
-
-    func drained() {}
-
-    func closed() {
-        done = true
-        reply = nil
+    convenience init(report: SystemInfoReport, copy: @escaping @MainActor @Sendable (String) -> Bool) {
+        self.init(text: report.text, copy: copy)
     }
 }

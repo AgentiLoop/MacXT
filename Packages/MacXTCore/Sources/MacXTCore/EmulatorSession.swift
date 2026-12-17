@@ -16,6 +16,7 @@ import MetalKit
 import NeXTdimension
 import PostScriptPrinting
 import SCSITargetKit
+import SystemInfoHost
 import SwiftUI
 import UserModeNetwork
 

@@ -2,6 +2,7 @@ import MB8795Ethernet
 import Foundation
 import Testing
 @testable import MacXTCore
+import SystemInfoHost
 
 @Test(arguments: MachineType.allCases)
 func systemInfoDescribesRunningMachine(board: MachineType) throws {
