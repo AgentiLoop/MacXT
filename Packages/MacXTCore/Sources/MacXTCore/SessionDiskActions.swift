@@ -123,11 +123,12 @@ enum SessionDiskActions {
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }()
 
-    static func insertBlankFloppy(bytes: Int, session: EmulatorSession, failed: (String) -> Void) {
-        guard let target = Dialog.saveLocation("Save the new floppy disk image", suggesting: "Floppy.img",
+    /// `hfs` formats it as an empty Macintosh (HFS) volume; otherwise it is all zeros.
+    static func insertBlankFloppy(bytes: Int, hfs: Bool = false, session: EmulatorSession, failed: (String) -> Void) {
+        guard let target = Dialog.saveLocation("Save the new floppy disk image", suggesting: hfs ? "Mac Floppy.img" : "Floppy.img",
                                                in: Dialog.home("Documents")) else { return }
         do {
-            try Data(count: bytes).write(to: target)
+            try (hfs ? HFSVolume.image(bytes: bytes) : Data(count: bytes)).write(to: target)
         } catch {
             return failed("Could not create \(target.lastPathComponent): \(error.localizedDescription)")
         }

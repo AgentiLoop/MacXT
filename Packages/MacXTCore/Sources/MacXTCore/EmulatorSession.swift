@@ -476,8 +476,8 @@ final class EmulatorSession: ObservableObject {
         SessionDiskActions.createBootableOpenStepCD(session: self) { [weak self] busy in self?.creatingDiskImage = busy }
     }
 
-    func insertBlankFloppy(bytes: Int) {
-        SessionDiskActions.insertBlankFloppy(bytes: bytes, session: self) { say($0) }
+    func insertBlankFloppy(bytes: Int, hfs: Bool = false) {
+        SessionDiskActions.insertBlankFloppy(bytes: bytes, hfs: hfs, session: self) { say($0) }
     }
 
     /// nil ejects. A disc the guest is using stays until the guest lets it go.

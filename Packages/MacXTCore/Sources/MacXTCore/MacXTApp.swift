@@ -357,6 +357,10 @@ struct DriveItems: View {
                 ForEach(Self.blankFloppies, id: \.bytes) { blank in
                     Button(blank.title) { session.insertBlankFloppy(bytes: blank.bytes) }
                 }
+                Divider()
+                ForEach(Self.blankFloppies, id: \.bytes) { blank in
+                    Button("Macintosh (HFS) " + blank.title) { session.insertBlankFloppy(bytes: blank.bytes, hfs: true) }
+                }
             }
             Button("Insert MacXT Tools Disk") {
                 if let tools = EmulatorSession.toolsDisk { session.insert(tools, in: .floppy, locked: true) }
