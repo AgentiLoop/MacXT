@@ -11,6 +11,7 @@ let package = Package(
         .package(path: "../MacXTBoard"),
         .package(path: "../MacXTDimension"),
         .package(path: "../MacXTServices"),
+        .package(path: "../MacXTPlus"),
         .package(path: "../../../M68K"),
         .package(path: "../../../I860"),
         .package(path: "../../../DSP")
@@ -32,8 +33,8 @@ let package = Package(
             .product(name: "NCR53C90SCSI", package: "MacXTChips"),
             .product(name: "MB8795Ethernet", package: "MacXTChips"),
             .product(name: "UserModeNetwork", package: "MacXTServices"),
-            .product(name: "GuestBrowserHost", package: "MacXTServices"),
-            .product(name: "PostScriptPrinting", package: "MacXTServices"),
+            .product(name: "GuestBrowserHost", package: "MacXTPlus"),
+            .product(name: "PostScriptPrinting", package: "MacXTPlus"),
             .product(name: "NeXTHardclock", package: "MacXTBoard"),
             .product(name: "NeXTADB", package: "MacXTBoard"),
             .product(name: "NeXTPrinterInterface", package: "MacXTBoard"),

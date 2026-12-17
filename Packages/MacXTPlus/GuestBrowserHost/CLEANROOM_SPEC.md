@@ -1,6 +1,6 @@
 # GuestBrowserHost — Clean-Room Behavioural Specification
 
-Subject: the Swift package at `Packages/MacXTServices/GuestBrowserHost/` (library product `GuestBrowserHost`):
+Subject: the Swift package at `Packages/MacXTPlus/GuestBrowserHost/` (library product `GuestBrowserHost`):
 the Mac side of the guest's WebBrowser application. A WebKit page is rendered off-screen on the
 Mac; its picture is converted to the guest's pixel format and sent as changed rectangles; the
 guest's mouse, keys, scrolling and file transfers come back. Transport is one TCP connection
@@ -23,7 +23,7 @@ ASCII. Pixel buffers are row-major, top row first.
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `GuestBrowserHost` and test target `GuestBrowserHostTests` of `Packages/MacXTServices/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
+| `Package.swift` | — | No manifest of its own: target and library product `GuestBrowserHost` and test target `GuestBrowserHostTests` of `Packages/MacXTPlus/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/GuestBrowserHost/WebBrowserHost.swift` | 333 | Protocol documentation and `WebBrowserProtocol.port`; `WebBrowserService` (message framing, dispatch, frame pacing); `WebHostServer` (stand-alone loopback listener). |
 | `Sources/GuestBrowserHost/WebFrameEncoder.swift` | 295 | `WebFrameEncoder`: pixel-format conversion with ordered dithering, text sharpening, run-length coding, row/rectangle difference encoding with scroll detection. |

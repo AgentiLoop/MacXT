@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Module | `PostScriptPrinting` (target in `Packages/MacXTServices/Package.swift`, sources in `PostScriptPrinting/Sources/PostScriptPrinting/`, depends on `UserModeNetwork`) |
+| Module | `PostScriptPrinting` (target in `Packages/MacXTPlus/Package.swift`, sources in `PostScriptPrinting/Sources/PostScriptPrinting/`, depends on `UserModeNetwork`) |
 | Basis | Observed behaviour of the implementation at tag `checkpoint-20261215-150755`, and its tests |
 | Supersedes | `CLEANROOM_SPEC.md` (Clean Room I). Do not use the Clean Room I document when reimplementing. |
 | Audience | An implementer who has not read and will not read the module's current or earlier sources, `CLEANROOM_SPEC.md`, or any `_org` copy |

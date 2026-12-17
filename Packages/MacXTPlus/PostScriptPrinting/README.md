@@ -86,7 +86,7 @@ process-wide receive-token limit tests.
 Lines 57–81 retain an opt-in benchmark:
 
 ```
-MACXT_LPD_LINE_BENCHMARK=1 swift test --package-path Packages/MacXTServices -c release --filter lineScanningBenchmark
+MACXT_LPD_LINE_BENCHMARK=1 swift test --package-path Packages/MacXTPlus -c release --filter lineScanningBenchmark
 ```
 
 Each sample receives 256 two-byte data files, aborting each before submission.

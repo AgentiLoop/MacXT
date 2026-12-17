@@ -1,6 +1,6 @@
 # PostScriptPrinting — Clean-Room Behavioural Specification
 
-Subject: the Swift package at `Packages/MacXTServices/PostScriptPrinting/` (library product
+Subject: the Swift package at `Packages/MacXTPlus/PostScriptPrinting/` (library product
 `PostScriptPrinting`): two guest-network print services that accept PostScript jobs from the
 emulated machine on the private user-mode network gateway and hand them, unchanged, to the
 host's CUPS queue `HP_Color_Laser_PS` with `/usr/bin/lp -o raw`. An RFC 1179 (LPD) receive-job
@@ -23,7 +23,7 @@ Notation: LPD codes are the first byte of a line ending in LF (10). "ack" = send
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `PostScriptPrinting` and test target `PostScriptPrintingTests` of `Packages/MacXTServices/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
+| `Package.swift` | — | No manifest of its own: target and library product `PostScriptPrinting` and test target `PostScriptPrintingTests` of `Packages/MacXTPlus/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
 | `README.md` | 69 | User documentation: guest printer setup (remote host 10.0.2.2, queue `lp`, LPD/515), host queue requirement. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/PostScriptPrinting/PostScriptPrinting.swift` | 299 | `PostScriptJob` (internal), `PostScriptPrintService` (LPD), `RawPostScriptPrintService` (JetDirect), `HostPostScriptPrinter` (internal, runs `lp`). |
