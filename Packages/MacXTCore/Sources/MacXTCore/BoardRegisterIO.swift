@@ -143,7 +143,7 @@ private extension Port {
             return try b.esp.readByte(at: a, interrupts: &b.interruptStatus)
         case .ethernet:
             do {
-                return try b.ethernet.readByte(at: a, savedNibble: b.dma.enSavedNibble)
+                return try b.ethernet.readByte(at: a, savedNibble: b.dma.rxNibble)
             } catch let fault as Ethernet.BusError {
                 throw NeXTBusError(address: fault.address, write: fault.write)
             }
@@ -229,7 +229,7 @@ private extension Port {
             b.ramdac.writeByte(v, register: r)
         case .colorVideo(let i):
             b.colorVideo[i] = v
-            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.intC16Video }
+            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.retraceIRQ }
         case .kms:
             try b.kms.writeByte(v, at: a, interrupts: &b.interruptStatus)
         case .scc:
@@ -250,8 +250,8 @@ private extension Port {
         case .bmap(let i):
             if i == 0x34 {
                 switch (v ^ b.bmap[i]) & 0x90 == 0 ? nil : v & 0x90 {
-                case 0x90?: b.tpeSelect = true
-                case 0?: b.tpeSelect = false
+                case 0x90?: b.twistedPair = true
+                case 0?: b.twistedPair = false
                 default: break
                 }
             }
@@ -334,9 +334,9 @@ private enum FloppyRegisters {
         case 0: return b.fdcInterrupt ? 0x82 : 0x02
         case 1: return 0xC0
         case 2: return b.fdcDOR & 0x0F
-        case 4: return b.fdcMSR
+        case 4: return b.fdcStatus
         case 5:
-            b.fdcMSR = 0x80
+            b.fdcStatus = 0x80
             lowerInterrupt(&b)
             return 0
         case 7: return 0
@@ -357,12 +357,12 @@ private enum FloppyRegisters {
         switch r {
         case 5:
             try fifo(v, at: a, &b)
-            b.fdcMSR |= 0x80
+            b.fdcStatus |= 0x80
         case 7:
             break
         case 4 where v & 0x80 != 0:
             abandonCommand(&b)
-            b.fdcMSR = b.fdcMSR & 0xBF | 0x80
+            b.fdcStatus = b.fdcStatus & 0xBF | 0x80
             b.fdcPollDeadline = b.microseconds + 1_000_000
         case 4:
             break
@@ -373,44 +373,44 @@ private enum FloppyRegisters {
             abandonCommand(&b)
             let running = v & 0x04 != 0
             b.fdcPollDeadline = running ? b.microseconds + 1_000_000 : nil
-            if running { b.fdcMSR = b.fdcMSR & 0xBF | 0x80 }
+            if running { b.fdcStatus = b.fdcStatus & 0xBF | 0x80 }
         default:
             throw MachineError.unmapped(a, write: true)
         }
     }
 
     private static func fifo(_ v: UInt8, at a: UInt32, _ b: inout BoardRegisters) throws {
-        if b.fdcPerpend {
-            b.fdcPerpend = false
+        if b.fdcPerpendicular {
+            b.fdcPerpendicular = false
             return
         }
         if b.fdcSpecifyRemaining > 0 {
             b.fdcSpecifyRemaining -= 1
             return
         }
-        if var collected = b.fdcConfigure {
+        if var collected = b.fdcConfig {
             if collected.count == 2, v != 0 { throw MachineError.unmapped(a, write: true) }
             collected.append(v)
             guard collected.count == 3 else {
-                b.fdcConfigure = collected
+                b.fdcConfig = collected
                 return
             }
             if collected[1] & 0x10 != 0 { b.fdcPollDeadline = nil }
-            b.fdcConfigure = nil
+            b.fdcConfig = nil
             return
         }
         switch v {
         case 0x03: b.fdcSpecifyRemaining = 2
-        case 0x12: b.fdcPerpend = true
-        case 0x13: b.fdcConfigure = []
+        case 0x12: b.fdcPerpendicular = true
+        case 0x13: b.fdcConfig = []
         default: throw MachineError.unmapped(a, write: true)
         }
     }
 
     private static func abandonCommand(_ b: inout BoardRegisters) {
-        b.fdcConfigure = nil
+        b.fdcConfig = nil
         b.fdcSpecifyRemaining = 0
-        b.fdcPerpend = false
+        b.fdcPerpendicular = false
         lowerInterrupt(&b)
     }
 

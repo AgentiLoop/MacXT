@@ -33,14 +33,14 @@ private func long(_ tmc: TMC, _ offset: UInt32) -> UInt32 {
     tmc.writeByte(0xFF, offset: 18, interrupts: &interrupts)
     #expect(tmc.readByte(18) == 0xFB) // no parity memory
     tmc.writeByte(1, offset: 35, interrupts: &interrupts)
-    #expect(interrupts == TMC.intNMI)
+    #expect(interrupts == TMC.nmiIRQ)
     tmc.writeByte(0, offset: 35, interrupts: &interrupts)
     #expect(interrupts == 0)
     tmc.videoRetrace(interrupts: &interrupts)
     #expect(interrupts == 0) // not enabled
     tmc.writeByte(2, offset: 128, interrupts: &interrupts)
     tmc.videoRetrace(interrupts: &interrupts)
-    #expect(interrupts == TMC.intVideo)
+    #expect(interrupts == TMC.videoIRQ)
     #expect(tmc.readByte(128) == 3)
     tmc.writeByte(3, offset: 128, interrupts: &interrupts) // writing bit 0 clears it
     #expect(interrupts == 0)

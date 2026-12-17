@@ -1,6 +1,6 @@
 public protocol EthernetDMA {
-    var enRxArmed: Bool { get }
-    var enTxBusExc: Bool { get }
+    var rxArmed: Bool { get }
+    var txFault: Bool { get }
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, endOfChain: Bool,
                                   ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
@@ -18,8 +18,8 @@ public struct Ethernet {
     }
     public enum Link { case disconnected, loopback, twistedPair }
     public static let speeds = [10, 100, 1000, 2500]
-    public static let intEnRx: UInt32 = 0x0000_0200
-    public static let intEnTx: UInt32 = 0x0000_0400
+    public static let rxIRQ: UInt32 = 0x0000_0200
+    public static let txIRQ: UInt32 = 0x0000_0400
     public var network: (any NetworkAttachment)?
     public var turbo = false
     public var megabitsPerSecond = 10
@@ -44,9 +44,9 @@ public struct Ethernet {
     }
 
     private func update(_ interrupts: inout UInt32) {
-        interrupts &= ~(Self.intEnRx | Self.intEnTx)
-        if registers[0] & registers[1] != 0 { interrupts |= Self.intEnTx }
-        if registers[2] & registers[3] != 0 { interrupts |= Self.intEnRx }
+        interrupts &= ~(Self.rxIRQ | Self.txIRQ)
+        if registers[0] & registers[1] != 0 { interrupts |= Self.txIRQ }
+        if registers[2] & registers[3] != 0 { interrupts |= Self.rxIRQ }
     }
 
     public mutating func reset(interrupts: inout UInt32) {
@@ -136,7 +136,7 @@ public struct Ethernet {
         var activity = false
         if incoming == nil && link == .twistedPair {
             var poll = true
-            if megabitsPerSecond > 10 && !dma.enRxArmed {
+            if megabitsPerSecond > 10 && !dma.rxArmed {
                 if pollingSince == nil { pollingSince = now }
                 poll = now &- pollingSince! >= 500
             }
@@ -172,8 +172,8 @@ public struct Ethernet {
         if registers[0] & 0x40 == 0 && (turbo ? registers[4] & 0x80 != 0 : registers[0] & 0x80 != 0) {
             let before = outgoing.count
             let end = dma.ethernetTransmit(into: &outgoing, ram: ram, interrupts: &interrupts)
-            if end == nil || dma.enTxBusExc {
-                if !outgoing.isEmpty || dma.enTxBusExc { registers[0] |= 8 }
+            if end == nil || dma.txFault {
+                if !outgoing.isEmpty || dma.txFault { registers[0] |= 8 }
                 outgoing.removeAll(keepingCapacity: true)
             } else if outgoing.count > before {
                 activity = true

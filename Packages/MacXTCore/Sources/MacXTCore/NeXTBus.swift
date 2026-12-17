@@ -314,7 +314,7 @@ var verboseBoot: Bool {
 
     /// The slot's interrupt line follows the NeXTdimension board's request.
     mutating func syncSlotInterrupt() {
-        guard let request = dimension?.board.nbicIntr else { return }
+        guard let request = dimension?.board.ndIRQ else { return }
         board.remoteInterrupt = request
     }
 

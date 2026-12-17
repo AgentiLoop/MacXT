@@ -78,7 +78,7 @@ import Testing
         #expect(ram.dropFirst(transferred).allSatisfy { $0 == 0xAA })
         #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(transferred))
         #expect(dma.readLong(channel: 0, register: .csr) == (size < 16 ? 0x1800_0000 : 0x0800_0000))
-        #expect(interrupts == DMAController.intSCSIDMA)
+        #expect(interrupts == DMAController.scsiIRQ)
     }
 }
 

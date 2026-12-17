@@ -1,6 +1,6 @@
 public struct TMC {
-    public static let intVideo: UInt32 = 0x0000_2000
-    public static let intNMI: UInt32 = 0x8000_0000
+    public static let videoIRQ: UInt32 = 0x0000_2000
+    public static let nmiIRQ: UInt32 = 0x8000_0000
     public let systemControl1: UInt32
     public var displaySize: (width: Int, height: Int)?
 
@@ -44,10 +44,10 @@ public struct TMC {
             memory = (memory & keep) | UInt32(byte) << shift
         case 35:
             nmi = value & 1
-            interrupts = (interrupts & ~Self.intNMI) | (nmi == 0 ? 0 : Self.intNMI)
+            interrupts = (interrupts & ~Self.nmiIRQ) | (nmi == 0 ? 0 : Self.nmiIRQ)
         case 128:
             video = value & ~1
-            if value & 1 != 0 { interrupts &= ~Self.intVideo }
+            if value & 1 != 0 { interrupts &= ~Self.videoIRQ }
         case 136...139: horizontal = (horizontal & keep) | UInt32(value) << shift
         case 140...143: vertical = (vertical & keep) | UInt32(value) << shift
         default: break
@@ -57,7 +57,7 @@ public struct TMC {
     public mutating func videoRetrace(interrupts: inout UInt32) {
         if video & 2 != 0 {
             video |= 1
-            interrupts |= Self.intVideo
+            interrupts |= Self.videoIRQ
         }
     }
 

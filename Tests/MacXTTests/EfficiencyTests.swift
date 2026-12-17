@@ -49,7 +49,7 @@ import Testing
                         #expect(dma.readLong(channel: 8, register: .current(0)) == expectedNext)
                         #expect(dma.readLong(channel: 8, register: .saved(1)) == savedLimit)
                         #expect(dma.readLong(channel: 8, register: .csr) == expectedCSR)
-                        #expect(dma.enSavedNibble == nibble)
+                        #expect(dma.rxNibble == nibble)
                         #expect(interrupts == 0x0800_0000)
                     }
                     for prefixCount in [0, 65_530, 65_536] {
