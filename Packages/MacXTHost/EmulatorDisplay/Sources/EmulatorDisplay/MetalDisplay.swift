@@ -179,10 +179,18 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         let row = format.rowBytes(width: width)
         guard bytes.count >= row, rowBytes >= row, height - 1 <= (bytes.count - row) / rowBytes,
               let replacement = Self.texture(device: device, bytes: row, height: height) else { return }
+        // One copy for the whole picture: Metal steps through the source by `rowBytes`,
+        // taking `row` bytes from each line. When the last line is shorter than `rowBytes`
+        // (no padding after it), that line is copied on its own so nothing past the end is read.
         bytes.withUnsafeBytes { source in
-            for y in 0..<height {
-                replacement.replace(region: MTLRegionMake2D(0, y, row, 1), mipmapLevel: 0,
-                                    withBytes: source.baseAddress!.advanced(by: y * rowBytes), bytesPerRow: row)
+            let whole = bytes.count / rowBytes >= height ? height : height - 1
+            if whole > 0 {
+                replacement.replace(region: MTLRegionMake2D(0, 0, row, whole), mipmapLevel: 0,
+                                    withBytes: source.baseAddress!, bytesPerRow: rowBytes)
+            }
+            if whole < height {
+                replacement.replace(region: MTLRegionMake2D(0, whole, row, 1), mipmapLevel: 0,
+                                    withBytes: source.baseAddress!.advanced(by: whole * rowBytes), bytesPerRow: row)
             }
         }
         picture = replacement

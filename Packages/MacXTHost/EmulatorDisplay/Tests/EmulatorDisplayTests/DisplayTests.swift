@@ -98,3 +98,16 @@ import EmulatorDisplay
     #expect(wide == expectedWide)
 }
 
+
+/// Padded lines (rowBytes wider than the picture), with and without padding after the last.
+@MainActor @Test func rendererSkipsRowPaddingInOneCopy() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalDisplay(device: device, width: 1, height: 3)
+    let lines: [[UInt8]] = [[10, 20, 30, 0], [40, 50, 60, 0], [70, 80, 90, 0]]
+    let expected: [UInt8] = lines.flatMap { line -> [UInt8] in [line[2], line[1], line[0], 255] }
+    let padded: [UInt8] = lines.flatMap { line -> [UInt8] in line + [99, 99, 99, 99] }
+    renderer.upload(padded, format: .rgbx, width: 1, height: 3, rowBytes: 8)
+    #expect(try renderer.renderOffscreen(width: 1, height: 3) == expected)
+    renderer.upload(Array(padded.dropLast(4)), format: .rgbx, width: 1, height: 3, rowBytes: 8)
+    #expect(try renderer.renderOffscreen(width: 1, height: 3) == expected)
+}
