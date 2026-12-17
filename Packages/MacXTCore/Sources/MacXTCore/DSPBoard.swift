@@ -57,9 +57,9 @@ struct DSPBoard {
         guard wasRunning != runs else { return }
         atcFrameCounts.restart()
         if runs {
-            dsp.start(mode: next.startMode)
+            dsp.launch(chipMode: next.startMode)
         } else {
-            dsp.reset()
+            dsp.hardReset()
         }
     }
 
@@ -70,7 +70,7 @@ struct DSPBoard {
 
     mutating func reset(scr2Byte3: UInt8) {
         control = ControlBits(rawValue: 0)
-        dsp.reset()
+        dsp.hardReset()
         atcFrameCounts.restart()
         memoryEnable(scr2Byte3: scr2Byte3)
     }
@@ -89,11 +89,11 @@ struct DSPBoard {
     func isActive(dmaReady: Bool) -> Bool {
         // A program parked on a wait for the host needs no time until the host comes,
         // so it no longer holds the 68040 to one-microsecond batches.
-        (dsp.running && !dsp.parked) || (dsp.dmaPending && dmaReady)
+        (dsp.isRunning && !dsp.parked) || (dsp.dmaPending && dmaReady)
     }
 
     mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
-        dsp.run(clocks: dspClocksPerMicrosecond)
+        dsp.tick(clocks: dspClocksPerMicrosecond)
         let unpacked = control.contains(.unpacked)
         let link = DMALink(turbo: turbo, unpacked: unpacked)
         for _ in 0..<dmaBytesPerMicrosecond {
@@ -104,7 +104,7 @@ struct DSPBoard {
             if link.padsWords && dsp.dmaBytesLeft == 0 {
                 ended = move(through: 4, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts) || ended
             }
-            if ended && control.contains(.irqBAtBlockEnd) { dsp.latchInterrupt(DSP56K.intIRQB, true) }
+            if ended && control.contains(.irqBAtBlockEnd) { dsp.latchInterrupt(DSP56K.vecLineB, true) }
         }
     }
 
