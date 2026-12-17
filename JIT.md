@@ -29,6 +29,13 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   address, loaded from and stored back to an `MC68040`), `ARM64Assembler` (ported from
   BeigeBox) and `CodeArena` (one MAP_JIT region, W^X switched per thread, instruction cache
   invalidated). `Tests/M68KTests/CompiledCodeTests.swift` runs assembled code on the block.
+- **First compiled instructions** (M68K `MC68040BlockCompiler`): runs of one-word instructions
+  on registers only (MOVEQ; MOVE/MOVEA between registers; ADDQ/SUBQ; ADD, SUB, CMP, AND, OR,
+  EOR, ADDA, SUBA, CMPA on registers; CLR, NEG, NOT, TST, SWAP, EXT, EXTB, EXG), 5,888
+  opcodes, become AArch64 code with exact condition codes (bytes and words are worked at the
+  top of a host register so the host's flags are the 68K's). Each of them alone, and 4,000
+  random runs of up to 64, give the interpreter's registers, PC and SR exactly
+  (`Tests/M68KTests/MC68040BlockCompilerTests.swift`). Not yet called by the run loop.
 
 ## Next
 
@@ -36,9 +43,8 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Native code for the instructions `MC68040FastExecution.fastClass` already picks out
-   (MOVE/MOVEA, MOVEQ, ADDQ/SUBQ, Bcc, DBcc, CMP, TST, CLR, NEG, NOT, ADD, SUB, AND, OR,
-   EOR) on registers and simple addressing modes, with RAM read and written directly.
+2. Memory operands ((An), (An)+, -(An), d16(An)) through load/store helpers, and Bcc/DBcc
+   ending or looping a block, so blocks cover the loops that matter.
 3. Condition codes kept in the host's flags within a block (the host's carry after a
    subtract is the inverse of the 68K's; X is kept apart).
 4. `com.apple.security.cs.allow-jit` in `Bundle/Entitlements.plist` once the app runs
