@@ -225,6 +225,12 @@ var verboseBoot: Bool {
         set { board.rtc.verboseBoot = newValue }
     }
 
+    /// The clock chip's 32 RAM bytes (NVStore keeps them in a file between runs).
+    var clockRAM: [UInt8] {
+        get { board.rtc.clockRAM }
+        set { board.rtc.clockRAM = newValue }
+    }
+
     /// The ROM's boot device in NVRAM: "sd" or "fd" (StartupDisk.bootDrive).
     var bootDrive: String {
         get { board.rtc.bootDrive }

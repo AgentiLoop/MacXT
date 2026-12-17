@@ -60,6 +60,10 @@ struct MachineSetup: Codable, Equatable {
     var verboseBoot: Bool? = nil
     /// CD-ROM or floppy startup; nil for HD and SSD, which `startupSSD` keeps as before.
     var startup: StartupDisk? = nil
+    /// The file that keeps the machine's NVRAM between runs (NVStore); nil: defaults every Start.
+    var nvram: String? = nil
+    /// The Mac interface the Ethernet is bridged onto (LANBridge); nil: the private network.
+    var bridge: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -67,7 +71,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case n11 = "i860XP"
-        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge
     }
 }
 

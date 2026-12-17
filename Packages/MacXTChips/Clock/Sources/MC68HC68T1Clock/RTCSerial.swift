@@ -50,6 +50,13 @@ public struct RTCSerial {
         }
     }
 
+    /// The chip's 32 RAM bytes as they stand, checksum included, to keep between runs.
+    /// Setting takes exactly 32 bytes and keeps them as given; anything else is ignored.
+    public var clockRAM: [UInt8] {
+        get { ram }
+        set { if newValue.count == 32 { ram = newValue } }
+    }
+
     /// The ROM's boot device, RAM bytes 18 and 19 ("sd" from the cold-start RAM): two letters.
     public var bootDrive: String {
         get { String(decoding: ram[18..<20], as: UTF8.self) }

@@ -6,8 +6,10 @@ import EmulatorMedia
 import Foundation
 import I860
 import ImageIO
+import LANBridge
 import MC68HC68T1Clock
 import N10Clock
+import NVStore
 import NeXTdimension
 import SCSITargetKit
 import StartupDisk
@@ -43,6 +45,9 @@ struct Windowless {
     let budget: Int?
     let screenshot: String?
     let script: [Command]
+    /// NVStore file: read at the start, written at the end of the run.
+    let nvram: URL?
+    private var bridge: BPFLink?
 
     // MARK: - Reading the command line
 
@@ -148,7 +153,27 @@ struct Windowless {
         }
         if let clock { machine.bus.clockSeconds = clock }
         machine.bus.atcFrameCountsEnabled = !has("--no-atc-fix")
-        machine.bus.bootDrive = startup.bootDrive
+        if has("--nvram") {
+            guard let path = value("--nvram"), !path.hasPrefix("--") else { throw Refusal(words: "--nvram requires a path") }
+            nvram = URL(fileURLWithPath: path)
+        } else {
+            nvram = nil
+        }
+        let kept = nvram.flatMap { NVStore.load($0) }
+        if let kept { machine.bus.clockRAM = kept }
+        if kept == nil || startup != .hd { machine.bus.bootDrive = startup.bootDrive }
+        if has("--bridge") {
+            guard let interface = value("--bridge"), !interface.hasPrefix("--") else { throw Refusal(words: "--bridge requires an interface") }
+            do {
+                let link = try BPFLink(interface: interface, address: [UInt8](try Data(contentsOf: rom)[8..<14]))
+                machine.bus.network = link
+                bridge = link
+            } catch {
+                throw Refusal(words: error.localizedDescription)
+            }
+        } else {
+            bridge = nil
+        }
         machine.runsHostRoutines = !has("--no-host-routines")
     }
 
@@ -234,6 +259,11 @@ struct Windowless {
                      Double(done) / max(seconds, 1e-9) / 1_000_000, machine.cpu.programCounter))
         print(machine.cpu.registerSnapshot.description)
         if let screenshot { write(to: screenshot) }
+        if let nvram {
+            do { try NVStore.save(machine.bus.clockRAM, to: nvram) } catch { print("NVRAM not saved: \(error.localizedDescription)") }
+        }
+        if let bridge { print("Bridged to \(bridge.interface): \(bridge.counts.sent) frames sent, \(bridge.counts.received) received.") }
+        bridge?.stop()
         return ending
     }
 

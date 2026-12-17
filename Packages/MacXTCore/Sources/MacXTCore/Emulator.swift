@@ -30,6 +30,8 @@ final class Emulator: @unchecked Sendable {
         var shuttingDown = false
         /// How many times the guest has ejected the medium of each drive.
         var ejections: [NeXTMachine.Drive: Int] = [:]
+        /// The clock chip's RAM (NVRAM) as last published, to keep in a file (NVStore).
+        var clockRAM: [UInt8] = []
     }
 
     // MARK: - Working parts
@@ -407,6 +409,7 @@ final class Emulator: @unchecked Sendable {
         let instructions = machine.instructions
         let programCounter = machine.cpu.programCounter
         let shuttingDown = machine.isShuttingDown
+        let clockRAM = machine.bus.clockRAM
         gate.withLock {
             if let video {
                 snapshot.video = video
@@ -425,6 +428,7 @@ final class Emulator: @unchecked Sendable {
             snapshot.programCounter = programCounter
             snapshot.failure = failure
             snapshot.shuttingDown = shuttingDown
+            snapshot.clockRAM = clockRAM
         }
     }
 }

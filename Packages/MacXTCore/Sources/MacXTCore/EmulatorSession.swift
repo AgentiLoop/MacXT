@@ -12,8 +12,10 @@ import GuestBrowserHost
 import I860
 import MB8795Ethernet
 import MC68HC68T1Clock
+import LANBridge
 import MetalKit
 import N10Clock
+import NVStore
 import NeXTdimension
 import PostScriptPrinting
 import SCSITargetKit
@@ -117,6 +119,10 @@ final class EmulatorSession: ObservableObject {
     /// Megabits a second.
     @Published var networkSpeed = 10 { didSet { remember() } }
     @Published var verboseBoot = true { didSet { remember() } }
+    /// Keeps the NVRAM between runs: loaded at Start, written when the machine is switched off.
+    @Published var nvramURL: URL? { didSet { remember() } }
+    /// A Mac interface to bridge the Ethernet onto instead of the private network.
+    @Published var bridgeInterface: String? { didSet { remember() } }
     /// The processor of the next machine's NeXTdimension board.
     @Published var i860Model = I860Model.n10 { didSet { remember() } }
 
@@ -178,6 +184,10 @@ final class EmulatorSession: ObservableObject {
     private var emulator: Emulator?
     private var player: SoundPlayer?
     private var network: UserNetwork?
+    private var bridge: BPFLink?
+    /// Where the running machine's NVRAM goes: at switch-off, at the guest's power-down, at quit.
+    private var nvramTarget: URL?
+    private var savedNVRAM: [UInt8] = []
     private var activity: (any NSObjectProtocol)?
     private weak var view: GuestView?
 
@@ -205,6 +215,12 @@ final class EmulatorSession: ObservableObject {
             status = "Metal initialization failed: \(error)"
         }
         renderer?.onRefresh = { [weak self] in self?.refresh() }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self, let bytes = self.emulator?.latest().clockRAM { self.saveNVRAM(bytes) }
+            }
+        }
         open(options)
     }
 
@@ -269,6 +285,8 @@ final class EmulatorSession: ObservableObject {
         default: break
         }
         if let board = options.file("--dimension") { dimensionURL = board }
+        if let file = options.value("--nvram"), !file.hasPrefix("--") { nvramURL = URL(fileURLWithPath: file) }
+        if let interface = options.value("--bridge"), !interface.hasPrefix("--") { bridgeInterface = interface }
         screenSizeChoice = ScreenSize.all.first { $0.option == options.value("--screen") } ?? .standard
         if rom != nil { start() }
     }
@@ -287,7 +305,8 @@ final class EmulatorSession: ObservableObject {
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
                          startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
                          verboseBoot: verboseBoot ? nil : false,
-                         startup: startup == .cd || startup == .floppy ? startup : nil)
+                         startup: startup == .cd || startup == .floppy ? startup : nil,
+                         nvram: nvramURL?.path, bridge: bridgeInterface)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -312,6 +331,8 @@ final class EmulatorSession: ObservableObject {
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
             verboseBoot = newValue.verboseBoot ?? true
+            nvramURL = file(newValue.nvram)
+            bridgeInterface = newValue.bridge
             i860Model = newValue.n11 == true ? .n11 : .n10
             restoring = false
             if validateSSDPairForSaving() { remember() }
@@ -404,6 +425,18 @@ final class EmulatorSession: ObservableObject {
     }
 
     func choose(_ title: String, in folder: String) -> URL? { SessionDiskActions.choose(title, in: folder) }
+
+    /// A file to keep the NVRAM in: an existing one is used as it is, a new one is written at
+    /// the next switch-off.
+    func chooseNVRAMFile() {
+        let panel = NSSavePanel()
+        panel.title = "Keep this machine's NVRAM in a file"
+        panel.nameFieldStringValue = (savedName.map { $0 + " " } ?? "") + "NVRAM.nvram"
+        panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        nvramURL = url
+        say("NVRAM will be kept in \(url.lastPathComponent). Applies on the next Start.")
+    }
 
     func newBlankHardDisk() { SessionDiskActions.newBlankHardDisk(session: self) }
 
@@ -550,15 +583,29 @@ final class EmulatorSession: ObservableObject {
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true)
         machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
+        // A kept NVRAM comes first; the Boot menu still decides verbose or graphical, and the
+        // Startup menu the boot drive only when it asks for the floppy or a CD-ROM (otherwise a
+        // boot command the guest set is kept).
+        let kept = nvramURL.flatMap { NVStore.load($0) }
+        if let kept { machine.bus.clockRAM = kept }
         machine.bus.verboseBoot = verboseBoot
-        machine.bus.bootDrive = startup.bootDrive
+        if kept == nil || startup == .floppy || startup == .cd { machine.bus.bootDrive = startup.bootDrive }
+        nvramTarget = nvramURL
+        savedNVRAM = kept ?? []
         if let board = machine.bus.dimension { N10Clock.fit(board, model: i860Model) }
         if let floppyURL {
             try machine.insert(SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy)
         }
         machine.bus.atcFrameCountsEnabled = atcSoundFix
 
-        if networkOn {
+        if networkOn, let bridgeInterface {
+            // Bridged: the guest is on the LAN with the address in its ROM; no gateway services.
+            let romBytes = try Data(contentsOf: rom)
+            let link = try BPFLink(interface: bridgeInterface, address: [UInt8](romBytes[8..<14]))
+            machine.bus.networkSpeed = networkSpeed
+            machine.bus.network = link
+            bridge = link
+        } else if networkOn {
             let gateway = UserNetwork()
             machine.bus.networkSpeed = networkSpeed
             machine.bus.network = gateway
@@ -575,6 +622,8 @@ final class EmulatorSession: ObservableObject {
 
     /// Ends the running machine, if there is one, and everything that served it.
     private func switchOff() {
+        if let bytes = emulator?.latest().clockRAM { saveNVRAM(bytes) }
+        nvramTarget = nil
         emulator?.stop()
         emulator = nil
         renderer?.clearVideo()
@@ -584,11 +633,24 @@ final class EmulatorSession: ObservableObject {
         player = nil
         network?.stop()
         network = nil
+        bridge?.stop()
+        bridge = nil
         running = false
         hasMachine = false
         hasCDDrive = false
         startedVolume = "Not started"
         say(nil)
+    }
+
+    /// Writes the running machine's NVRAM to its file, if it keeps one and the bytes changed.
+    private func saveNVRAM(_ bytes: [UInt8]) {
+        guard let nvramTarget, !bytes.isEmpty, bytes != savedNVRAM else { return }
+        do {
+            try NVStore.save(bytes, to: nvramTarget)
+            savedNVRAM = bytes
+        } catch {
+            DiagnosticLog.shared.write("NVRAM not saved to \(nvramTarget.path): \(error.localizedDescription)")
+        }
     }
 
     func togglePause() {
@@ -604,6 +666,7 @@ final class EmulatorSession: ObservableObject {
     func refresh() {
         guard let emulator else { return }
         let latest = emulator.latest()
+        if latest.failure == Self.poweredDown { saveNVRAM(latest.clockRAM) }
         show(latest)
         player?.service()
 

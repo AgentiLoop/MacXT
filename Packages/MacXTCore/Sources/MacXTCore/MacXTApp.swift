@@ -7,6 +7,7 @@ import GuestBrowserHost
 import I860
 import Intel82077
 import MB8795Ethernet
+import LANBridge
 import MetalKit
 import N10Clock
 import StartupDisk
@@ -266,6 +267,20 @@ struct MenuCommands: Commands {
                 }
             }
             .disabled(session == nil || !(session?.networkOn ?? true))
+            Picker("Network Connection", selection: setting(\.bridgeInterface, idle: nil)) {
+                Text("Private Network (NAT)").tag(String?.none)
+                ForEach(BPFLink.interfaces(), id: \.self) { name in
+                    Text("Bridged to " + name).tag(String?.some(name))
+                }
+            }
+            .disabled(session == nil || !(session?.networkOn ?? true))
+            Menu("NVRAM File") {
+                Text(session?.nvramURL.map { "Kept in " + $0.lastPathComponent } ?? "Not kept: defaults at every Start")
+                Button("Keep NVRAM in File…") { session?.chooseNVRAMFile() }
+                Button("Don't Keep NVRAM") { session?.nvramURL = nil }
+                    .disabled(session?.nvramURL == nil)
+            }
+            .disabled(session == nil)
             switchItem("Sound", \.soundOn)
             switchItem("ATC Sound Fix", \.atcSoundFix)
         }
