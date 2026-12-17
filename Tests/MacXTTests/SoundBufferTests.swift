@@ -68,7 +68,6 @@ func soundRenderBenchmark() {
     }
 }
 import Testing
-@testable import MacXTCore
 
 @Test func soundBufferBulkCopiesMatchSampleQueue() {
     let buffer = SoundBuffer()

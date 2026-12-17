@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import DSP
 @testable import MacXTCore
 
 /// The board's side of the DSP, for the particulars no Motorola manual covers: what the

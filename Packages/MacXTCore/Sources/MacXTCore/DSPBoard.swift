@@ -35,7 +35,7 @@ struct DSPBoard {
     private let dspClocksPerMicrosecond: Int
     private let dmaBytesPerMicrosecond: Int
 
-    init(model: CPUModel, turbo: Bool) {
+    init(turbo: Bool) {
         self.turbo = turbo
         dsp = DSP56K(externalWords: 32 * 1024)
         dspClocksPerMicrosecond = NeXTBus.cpuFrequencyMHz(turbo: turbo)

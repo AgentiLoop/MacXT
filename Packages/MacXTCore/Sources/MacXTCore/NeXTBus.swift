@@ -234,7 +234,6 @@ var verboseBoot: Bool {
     // MARK: - Time
 
     var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }
-    var cpuFrequencyMHz: Int { baseCPUFrequencyMHz }
     var instructionsPerSecond: Int { Self.cpuFrequencyMHz(turbo: turbo) * 1_000_000 / Self.clocksPerInstruction }
 
     /// The board clock MacXT runs: 50 MHz equivalent, or 66 MHz on Turbo boards (real boards

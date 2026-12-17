@@ -4,7 +4,6 @@
 //   and levels); MC68040UM section 8 (interrupt levels).
 
 import Bt463RAMDAC
-import DSP
 import EmulatorAudio
 import EmulatorMedia
 import Intel82077
@@ -85,7 +84,7 @@ struct BoardRegisters {
     init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
          rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         (self.model, self.color, self.turbo) = (model, color, turbo)
-        dspBoard = DSPBoard(model: model, turbo: turbo)
+        dspBoard = DSPBoard(turbo: turbo)
         floppy = floppyDrive ? Floppy() : nil
         dma.turbo = turbo
         ethernet.turbo = turbo
@@ -179,8 +178,6 @@ extension BoardRegisters {
 // MARK: - Byte access (decoded in BoardRegisterIO)
 
 extension BoardRegisters {
-    func contains(_ address: UInt32) -> Bool { BoardRegisterIO.contains(address, model: model, color: color, turbo: turbo) }
-
     /// Reads a register byte only if the address holds one, so that the bus does not have to
     /// decode the address a second time to learn whether it does.
     mutating func readByteIfMapped(at address: UInt32) throws -> UInt8? {

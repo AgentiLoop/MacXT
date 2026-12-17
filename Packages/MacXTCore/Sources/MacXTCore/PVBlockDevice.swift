@@ -23,16 +23,6 @@ final class PVBlockDevice {
     private(set) var readBytes: UInt64 = 0
     private(set) var writeBytes: UInt64 = 0
     private(set) var flushes: UInt64 = 0
-    private(set) var transfers: UInt64 = 0
-    private(set) var largestTransfer: UInt32 = 0
-    let rootStatus = RootStatus()
-
-    final class RootStatus: @unchecked Sendable {
-        private let lock = NSLock()
-        private var confirmed = false
-        var isConfirmed: Bool { lock.withLock { confirmed } }
-        func set(_ value: Bool) { lock.withLock { confirmed = value } }
-    }
 
     /// `locking: false` only for sharing one image with a SCSI target that already holds
     /// the lock (runtime SSD patch: raw devices use SCSI, the block device uses PV).

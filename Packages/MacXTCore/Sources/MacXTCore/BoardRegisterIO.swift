@@ -13,32 +13,26 @@ import NeXTTurboMemoryController
 
 /// Byte-wide access to the board's device registers.
 enum BoardRegisterIO {
-    /// Takes the board's three fixed traits, not the board: passing the whole board
-    /// copied it on every device register access.
-    static func contains(_ address: UInt32, model: CPUModel, color: Bool, turbo: Bool) -> Bool {
-        Port(address, model: model, color: color, turbo: turbo) != nil
-    }
-
     static func readByte(at address: UInt32, board: inout BoardRegisters) throws -> UInt8 {
-        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else {
+        guard let port = Port(address, color: board.color, turbo: board.turbo) else {
             throw MachineError.unmapped(address, write: false)
         }
         return try port.read(address, &board)
     }
 
     static func readByteIfMapped(at address: UInt32, board: inout BoardRegisters) throws -> UInt8? {
-        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else { return nil }
+        guard let port = Port(address, color: board.color, turbo: board.turbo) else { return nil }
         return try port.read(address, &board)
     }
 
     static func writeByteIfMapped(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws -> Bool {
-        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else { return false }
+        guard let port = Port(address, color: board.color, turbo: board.turbo) else { return false }
         try port.write(value, address, &board)
         return true
     }
 
     static func writeByte(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws {
-        guard let port = Port(address, model: board.model, color: board.color, turbo: board.turbo) else {
+        guard let port = Port(address, color: board.color, turbo: board.turbo) else {
             throw MachineError.unmapped(address, write: true)
         }
         try port.write(value, address, &board)
@@ -79,7 +73,7 @@ private enum Port {
         address &- base < length
     }
 
-    init?(_ a: UInt32, model: CPUModel, color: Bool, turbo: Bool) {
+    init?(_ a: UInt32, color: Bool, turbo: Bool) {
         let lane = Int(a & 3)
         if let r = Self.floppyOffset(a) { self = .floppy(r) }
         else if Self.within(a, 0x0200_8000, 0x2000) { self = .dspHost }

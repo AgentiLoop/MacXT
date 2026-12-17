@@ -31,7 +31,6 @@ private func boardROM(_ program: [UInt32] = []) -> Data {
 private let nop: UInt32 = 0xA000_0000
 private func orh(_ value: UInt32, _ src: UInt32, _ dest: UInt32) -> UInt32 { 0x3B << 26 | src << 21 | dest << 16 | value }
 private func or(_ value: UInt32, _ src: UInt32, _ dest: UInt32) -> UInt32 { 0x39 << 26 | src << 21 | dest << 16 | value }
-private func addu(_ value: UInt32, _ src: UInt32, _ dest: UInt32) -> UInt32 { 0x21 << 26 | src << 21 | dest << 16 | value }
 private func loadLong(_ offset: UInt32, _ base: UInt32, _ dest: UInt32) -> UInt32 { 0x05 << 26 | base << 21 | dest << 16 | offset | 1 }
 private func storeLong(_ src: UInt32, _ offset: UInt32, _ base: UInt32) -> UInt32 {
     0x07 << 26 | base << 21 | (offset >> 11) << 16 | src << 11 | offset & 0x7FF | 1

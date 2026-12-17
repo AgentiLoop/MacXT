@@ -22,7 +22,6 @@
 // and I860_MATRIX_OUT a folder to keep the pictures in.
 import Foundation
 import Testing
-@testable import MacXTCore
 
 /// One of the four machines the matrix boots.
 struct I860BootCase: CustomStringConvertible, Sendable {

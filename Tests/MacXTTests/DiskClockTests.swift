@@ -1,7 +1,6 @@
 import SCSITargetKit
 import Foundation
 import Testing
-@testable import MacXTCore
 
 private let stale: UInt32 = 784_625_405 // 12 November 1994
 private let now = 1_796_339_000         // 3 December 2026
