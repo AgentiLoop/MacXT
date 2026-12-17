@@ -62,3 +62,16 @@ private func transfer(_ count: Int, _ script: [Int?]) -> (whole: Bool, offsets: 
     // Past the end is refused before any call is made.
     #expect(media.read(size - 1..<size + 1) == nil && !media.write([1, 2], at: size - 1))
 }
+
+@Test func mediaCountsTransfersForTheDriveLight() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data(count: 4096).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let media = try Media(url: url, writable: true)
+    #expect(media.activity == 0)
+    _ = media.read(0..<512)
+    _ = media.read(0..<0)
+    #expect(media.activity == 1)
+    #expect(media.write([1, 2, 3], at: 0))
+    #expect(media.activity == 2)
+}

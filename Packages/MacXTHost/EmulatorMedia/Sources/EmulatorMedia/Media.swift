@@ -1,6 +1,7 @@
 // Fixed-length media and positioned transfers from CLEANROOM_II.md.
 import Foundation
 import Darwin
+import os
 
 public final class Media: @unchecked Sendable {
     public enum MediaError: Error, CustomStringConvertible {
@@ -25,6 +26,9 @@ public final class Media: @unchecked Sendable {
     private var pages: [Int: Data] = [:]
     private var arrival: [Int] = []
     private static let pageSize = 65_536
+    private let transfers = OSAllocatedUnfairLock(initialState: 0)
+    /// How many reads and writes have reached this medium; a drive light watches it change.
+    public var activity: Int { transfers.withLock { $0 } }
 
     public init(data: Data) {
         url = nil
@@ -87,11 +91,17 @@ public final class Media: @unchecked Sendable {
         keep = true
     }
 
-    deinit { if descriptor >= 0 { Darwin.close(descriptor) } }
+    deinit {
+        if descriptor >= 0 {
+            if isWritable { fsync(descriptor) }
+            Darwin.close(descriptor)
+        }
+    }
 
     public func read(_ range: Range<Int>) -> Data? {
         guard range.lowerBound >= 0, range.upperBound <= byteCount else { return nil }
         if range.isEmpty { return Data() }
+        transfers.withLock { $0 &+= 1 }
         if let memory { return memory.subdata(in: range) }
         if backend == .solidState {
             lock.lock(); defer { lock.unlock() }
@@ -142,6 +152,7 @@ public final class Media: @unchecked Sendable {
     public func write(_ bytes: [UInt8], at offset: Int) -> Bool {
         guard isWritable, offset >= 0, offset <= byteCount, bytes.count <= byteCount - offset else { return false }
         if bytes.isEmpty { return true }
+        transfers.withLock { $0 &+= 1 }
         if backend == .solidState { lock.lock() }
         defer { if backend == .solidState { lock.unlock() } }
         let complete = bytes.withUnsafeBytes { buffer in

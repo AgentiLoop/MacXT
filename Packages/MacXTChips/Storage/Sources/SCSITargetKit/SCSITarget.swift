@@ -29,9 +29,17 @@ public struct SCSITarget {
     public var blockCount: Int { (media?.byteCount ?? 0) / blockSize }
     public var writable: Bool { medium == .disk && (media?.isWritable ?? false) }
     public var hasMedia: Bool { media != nil }
+    /// The medium in the drive, for watching its activity.
+    public var currentMedia: Media? { media }
 
+    /// A read-only image read in place: nothing is loaded into memory, whatever its size.
     public init(url: URL, medium: Medium) throws {
-        try self.init(image: Data(contentsOf: url, options: .mappedIfSafe), medium: medium)
+        self.medium = medium
+        blockSize = medium == .disk ? 512 : 2048
+        isRemovable = false
+        let opened = try Media(url: url)
+        guard opened.byteCount % blockSize == 0, opened.byteCount / blockSize <= Int(UInt32.max) else { throw ImageError.invalidSize }
+        media = opened
     }
     public init(image: Data, medium: Medium) throws {
         self.medium = medium
