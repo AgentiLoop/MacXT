@@ -1,0 +1,154 @@
+import AppKit
+import WebKit
+
+extension WebPage {
+    // MARK: Pictures
+
+    /// The page as width × height RGBX pixels on white, top row first; nil while another
+    /// snapshot is being taken or on failure.
+    func snapshot(_ completion: @escaping ([UInt8]?) -> Void) {
+        guard !taking else { return completion(nil) }
+        taking = true
+        let (width, height) = size
+        let settings = WKSnapshotConfiguration()
+        settings.snapshotWidth = NSNumber(value: width)
+        view.takeSnapshot(with: settings) { [weak self] image, _ in
+            self?.taking = false
+            completion(image.flatMap { Self.pixels(of: $0, width: width, height: height) })
+        }
+    }
+
+    static func pixels(of image: NSImage, width: Int, height: Int) -> [UInt8]? {
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(bounds)
+        context.interpolationQuality = .high
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = context.data else { return nil }
+        return Array(UnsafeRawBufferPointer(start: data, count: width * height * 4))
+    }
+
+    // MARK: Scrolling
+
+    /// JavaScript finding what scrolls: an open in-page menu too long for its box, the
+    /// document, a scrollable box under the middle of the view, else the root.
+    static let scroller = """
+        (() => {
+          const tall = e => e && e.scrollHeight > e.clientHeight + 1;
+          const menu = document.querySelector('macxt-select-list');
+          if (tall(menu)) return menu;
+          const root = document.scrollingElement || document.documentElement;
+          if (tall(root)) return root;
+          for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e; e = e.parentElement) {
+            const overflow = getComputedStyle(e).overflowY;
+            if ((overflow === 'auto' || overflow === 'scroll') && tall(e)) return e;
+          }
+          return root;
+        })()
+        """
+
+    func scrollMetrics(_ completion: @escaping ((top: Int, height: Int, view: Int)?) -> Void) {
+        view.evaluateJavaScript("(s => [s.scrollTop, s.scrollHeight, s.clientHeight])(\(Self.scroller))") { result, _ in
+            guard let numbers = result as? [NSNumber], numbers.count == 3 else { return completion(nil) }
+            completion((numbers[0].intValue, numbers[1].intValue, numbers[2].intValue))
+        }
+    }
+
+    /// The guest's scroller: by lines (40 px), by pages, or to a fraction (of 65,535).
+    func scroll(kind: Int, value: Int) {
+        let move: String
+        switch kind {
+        case 0: move = "s.scrollBy({top: \(value) * 40, behavior: 'instant'})"
+        case 1: move = "s.scrollBy({top: \(value) * Math.max(40, s.clientHeight - 40), behavior: 'instant'})"
+        case 2: move = "s.scrollTo({top: (s.scrollHeight - s.clientHeight) * \(value) / 65535, behavior: 'instant'})"
+        default: return
+        }
+        view.evaluateJavaScript("(s => { \(move); })(\(Self.scroller))")
+    }
+
+    /// A pixel-precise scroll wheel turned at (x, y) in the view.
+    func scroll(dx: Int, dy: Int, x: Int, y: Int) {
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                  wheel1: Int32(clamping: -dy), wheel2: Int32(clamping: -dx), wheel3: 0) else { return }
+        let frame = window.frame, screenTop = NSScreen.screens.first?.frame.maxY ?? 0
+        wheel.location = CGPoint(x: frame.minX + CGFloat(x), y: screenTop - (frame.maxY - CGFloat(y)))
+        if let event = NSEvent(cgEvent: wheel) { view.scrollWheel(with: event) }
+    }
+
+    // MARK: Mouse and keys
+
+    func mouse(kind: Int, x: Int, y: Int, clicks: Int) {
+        let types: [NSEvent.EventType] = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged]
+        guard types.indices.contains(kind) else { return }
+        eventNumber += 1
+        guard let event = NSEvent.mouseEvent(with: types[kind], location: NSPoint(x: x, y: size.height - y), modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: eventNumber, clickCount: max(1, clicks),
+                                             pressure: kind == 2 ? 0 : 1) else { return }
+        switch kind {
+        case 1: view.mouseDown(with: event)
+        case 2: view.mouseUp(with: event)
+        default: view.mouseDragged(with: event)
+        }
+    }
+
+    /// NeXT arrow keys in the symbol set: function-key character, Mac key code, direction.
+    static let arrows: [Int: (character: Int, code: UInt16, dx: Int, dy: Int)] = [
+        0xAC: (NSLeftArrowFunctionKey, 123, -40, 0), 0xAD: (NSUpArrowFunctionKey, 126, 0, -40),
+        0xAE: (NSRightArrowFunctionKey, 124, 40, 0), 0xAF: (NSDownArrowFunctionKey, 125, 0, 40),
+    ]
+
+    /// ASCII the guest sends that is not printable: Mac character and key code.
+    static let controls: [Int: (character: Int, code: UInt16)] = [
+        13: (13, 36), 3: (13, 36), 127: (0x7F, 51), 8: (0x7F, 51), 9: (9, 48), 25: (0x19, 48), 27: (27, 53),
+    ]
+
+    func key(down: Bool, set: Int, character: Int, flags: Int) {
+        let modifierBits: [(Int, NSEvent.ModifierFlags)] = [(1, .shift), (2, .control), (4, .option), (8, .command)]
+        let modifiers = NSEvent.ModifierFlags(modifierBits.filter { flags & $0.0 != 0 }.map(\.1))
+        if set == 1 {
+            guard let arrow = Self.arrows[character] else { return }
+            guard let scalar = UnicodeScalar(UInt16(arrow.character)) else { return }
+            let text = String(scalar)
+            let arrowFlags = modifiers.union([.function, .numericPad])
+            guard modifiers.isEmpty else { return send(down, text, arrow.code, arrowFlags) }
+            guard down else { return }
+            // In a text field the arrow moves the cursor; elsewhere it scrolls what scrolls.
+            let script = """
+                (() => {
+                  const e = document.activeElement;
+                  if (e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return true;
+                  \(Self.scroller).scrollBy({left: \(arrow.dx), top: \(arrow.dy), behavior: 'instant'});
+                  return false;
+                })()
+                """
+            view.evaluateJavaScript(script) { [weak self] editing, _ in
+                guard (editing as? Bool) == true else { return }
+                self?.send(true, text, arrow.code, arrowFlags)
+                self?.send(false, text, arrow.code, arrowFlags)
+            }
+            return
+        }
+        guard set == 0 else { return }
+        if let control = Self.controls[character] {
+            send(down, String(UnicodeScalar(UInt8(control.character))), control.code, modifiers)
+        } else if (32...126).contains(character) {
+            send(down, String(UnicodeScalar(UInt8(character))), 0xFF, modifiers)
+        }
+    }
+
+    func send(_ down: Bool, _ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) {
+        guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                           context: nil, characters: text, charactersIgnoringModifiers: text.lowercased(),
+                                           isARepeat: false, keyCode: code) else { return }
+        if down { view.keyDown(with: event) } else { view.keyUp(with: event) }
+    }
+}
