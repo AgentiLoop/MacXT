@@ -30,8 +30,10 @@ struct SystemInfoReport: Sendable {
         sheet.add("Screen colors (CPU board)", bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")
         sheet.add("Network speed", "\(bus.networkSpeed) Mb/s (configured link)")
         sheet.add("Device timing", "1 microsecond ticks")
-        if let board = bus.dimension?.board {
+        if let dimension = bus.dimension {
+            let board = dimension.board
             sheet.add("NeXTdimension", "Intel i860")
+            sheet.add("NeXTdimension clock", "\(dimension.instructionsPerMicrosecond) MHz equivalent")
             sheet.add("NeXTdimension video RAM", "\(board.vramBytes >> 10) KiB")
             sheet.add("NeXTdimension screen", Self.size(board.screen))
             sheet.add("NeXTdimension colors", "16,777,216 colors (24-bit)")

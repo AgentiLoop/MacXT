@@ -226,6 +226,12 @@ var verboseBoot: Bool {
         set { board.rtc.verboseBoot = newValue }
     }
 
+    /// The ROM's boot device in NVRAM: "sd" or "fd" (StartupDisk.bootDrive).
+    var bootDrive: String {
+        get { board.rtc.bootDrive }
+        set { board.rtc.bootDrive = newValue }
+    }
+
     // MARK: - Time
 
     var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }

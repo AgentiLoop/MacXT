@@ -13,9 +13,11 @@ import I860
 import MB8795Ethernet
 import MC68HC68T1Clock
 import MetalKit
+import N10Clock
 import NeXTdimension
 import PostScriptPrinting
 import SCSITargetKit
+import StartupDisk
 import SystemInfoHost
 import SwiftUI
 import UserModeNetwork
@@ -98,7 +100,12 @@ final class EmulatorSession: ObservableObject {
     @Published var hardDiskURL: URL? { didSet { remember() } }
     @Published var ssdURL: URL? { didSet { remember() } }
     @Published var ssdReadOnly = false { didSet { remember() } }
-    @Published var startupSSD = false { didSet { remember() } }
+    /// The volume the next Start starts from (StartupDisk, MacXTPlus).
+    @Published var startup = StartupDisk.hd { didSet { remember() } }
+    var startupSSD: Bool {
+        get { startup == .ssd }
+        set { startup = newValue ? .ssd : .hd }
+    }
     @Published var ssdBootstrapURL: URL? { didSet { remember() } }
     @Published private(set) var startedVolume = "Not started"
     var startupDiskURL: URL? { startupSSD ? ssdBootstrapURL : hardDiskURL }
@@ -242,11 +249,11 @@ final class EmulatorSession: ObservableObject {
             ssdReadOnly = options.has("--pv-read-only")
         }
         ssdBootstrapURL = options.file("--ssd-bootstrap")
-        if let startup = options.value("--startup") {
-            guard startup == "hd" || startup == "ssd" else {
-                return say("--startup requires hd or ssd")
+        if let option = options.value("--startup") {
+            guard let disk = StartupDisk(option: option) else {
+                return say("--startup requires hd, ssd, cd (or iso) or floppy")
             }
-            startupSSD = startup == "ssd"
+            startup = disk
         }
         if let disc = options.file("--cd") { cdURL = disc }
         if let disk = options.file("--floppy") { floppyURL = disk }
@@ -279,7 +286,8 @@ final class EmulatorSession: ObservableObject {
                          n11: i860Model == .n11 ? true : nil,
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
                          startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
-                         verboseBoot: verboseBoot ? nil : false)
+                         verboseBoot: verboseBoot ? nil : false,
+                         startup: startup == .cd || startup == .floppy ? startup : nil)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -292,7 +300,7 @@ final class EmulatorSession: ObservableObject {
             hardDiskURL = file(newValue.hardDisk)
             ssdURL = file(newValue.ssd)
             ssdReadOnly = newValue.ssdReadOnly == true
-            startupSSD = newValue.startupSSD == true
+            startup = newValue.startup ?? (newValue.startupSSD == true ? .ssd : .hd)
             ssdBootstrapURL = file(newValue.ssdBootstrap)
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
@@ -392,35 +400,7 @@ final class EmulatorSession: ObservableObject {
     }
 
     var ssdPairProblem: String? {
-        guard let ssdURL, let ssdBootstrapURL else {
-            return "SSD startup needs ssd.img and bootstrap.img together in the same folder. Choose either file in the SSD menu."
-        }
-        let ssd = ssdURL.resolvingSymlinksInPath().standardizedFileURL
-        let boot = ssdBootstrapURL.resolvingSymlinksInPath().standardizedFileURL
-        guard ssd != boot else { return "SSD and bootstrap must be separate files, not the same image." }
-        guard ssd.lastPathComponent != "bootstrap.img", boot.lastPathComponent != "ssd.img" else {
-            return "SSD and bootstrap are reversed. Select ssd.img as SSD and bootstrap.img as Bootstrap."
-        }
-        guard ssd.deletingLastPathComponent() == boot.deletingLastPathComponent() else {
-            return "SSD and bootstrap are from different folders. Choose a matching pair from one conversion folder."
-        }
-        do {
-            let files = try [ssd, boot].map { try FileManager.default.attributesOfItem(atPath: $0.path) }
-            guard files.allSatisfy({ $0[.type] as? FileAttributeType == .typeRegular && ($0[.size] as? NSNumber)?.int64Value ?? 0 > 0 }) else {
-                return "SSD and bootstrap must be nonempty regular image files."
-            }
-            if let first = files[0][.systemFileNumber] as? NSNumber,
-               let second = files[1][.systemFileNumber] as? NSNumber,
-               first == second, files[0][.systemNumber] as? NSNumber == files[1][.systemNumber] as? NSNumber {
-                return "SSD and bootstrap must be separate files, not hard links to the same image."
-            }
-        } catch {
-            return "Could not read the SSD pair: \(error.localizedDescription)"
-        }
-        if ssdReadOnly || !FileManager.default.isWritableFile(atPath: ssd.path) {
-            return "SSD startup needs a writable SSD. Turn off Read Only and check file permissions."
-        }
-        return nil
+        SSDPair.problem(ssd: ssdURL, bootstrap: ssdBootstrapURL, readOnly: ssdReadOnly)
     }
 
     func choose(_ title: String, in folder: String) -> URL? { SessionDiskActions.choose(title, in: folder) }
@@ -478,6 +458,12 @@ final class EmulatorSession: ObservableObject {
         if startupSSD, let problem = ssdPairProblem {
             return say("Could not start: " + problem)
         }
+        if startup == .cd, cdURL == nil {
+            return say("Could not start: CD-ROM startup needs a disc. Insert an .iso in the CD-ROM menu.")
+        }
+        if startup == .floppy, floppyURL == nil {
+            return say("Could not start: floppy startup needs a disk. Insert one in the Floppy menu.")
+        }
         switchOff()
 
         let needed = [romURL, startupDiskURL, ssdURL, cdURL, floppyURL, dimensionURL].compactMap { $0 }
@@ -531,7 +517,12 @@ final class EmulatorSession: ObservableObject {
             player = SoundPlayer(buffer: emulator.sound)
             running = true
             hasMachine = true
-            startedVolume = startupSSD ? "Started: SSD via bootstrap (root unverified)" : "Started: HD (root unverified)"
+            switch startup {
+            case .hd: startedVolume = "Started: HD (root unverified)"
+            case .ssd: startedVolume = "Started: SSD via bootstrap (root unverified)"
+            case .cd: startedVolume = "Started: CD-ROM \(cdName ?? "") (root unverified)"
+            case .floppy: startedVolume = "Started: floppy \(name(of: floppyURL) ?? "") (root unverified)"
+            }
             report("Started \(romURL.lastPathComponent)")
         } catch {
             say("Could not start: \(error)")
@@ -542,12 +533,13 @@ final class EmulatorSession: ObservableObject {
     /// The machine the setup describes, with its disks in and its network attached.
     private func build(rom: URL) throws -> NeXTMachine {
         var targets: [Int: SCSITarget] = [:]
-        if let hardDiskURL = startupDiskURL {
-            targets[0] = try SCSITarget(writableDisk: hardDiskURL, backend: .standard)
+        let ids = startup.scsiIDs(hardDisk: startupDiskURL != nil, cdROM: cdDrive || cdURL != nil)
+        if let hardDiskURL = startupDiskURL, let id = ids.hardDisk {
+            targets[id] = try SCSITarget(writableDisk: hardDiskURL, backend: .standard)
         }
-        if cdDrive || cdURL != nil {
+        if let id = ids.cdROM {
             let disc = try cdURL.map { try SessionDiskActions.media(at: $0, for: .cdROM) }
-            targets[targets.count] = try SCSITarget(cdROMDrive: disc)
+            targets[id] = try SCSITarget(cdROMDrive: disc)
         }
         let now = Int(Date().timeIntervalSince1970)
         for id in targets.keys { targets[id]?.clockTime = now }
@@ -559,7 +551,8 @@ final class EmulatorSession: ObservableObject {
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true)
         machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
         machine.bus.verboseBoot = verboseBoot
-        machine.bus.dimension?.cpu.reset(model: i860Model)
+        machine.bus.bootDrive = startup.bootDrive
+        if let board = machine.bus.dimension { N10Clock.fit(board, model: i860Model) }
         if let floppyURL {
             try machine.insert(SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy)
         }

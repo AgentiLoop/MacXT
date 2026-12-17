@@ -50,6 +50,17 @@ public struct RTCSerial {
         }
     }
 
+    /// The ROM's boot device, RAM bytes 18 and 19 ("sd" from the cold-start RAM): two letters.
+    public var bootDrive: String {
+        get { String(decoding: ram[18..<20], as: UTF8.self) }
+        set {
+            let letters = Array(newValue.utf8)
+            precondition(letters.count == 2, "a boot drive is two letters")
+            ram[18] = letters[0]; ram[19] = letters[1]
+            updateChecksum()
+        }
+    }
+
     private mutating func updateChecksum() {
         var sum = 0
         for index in stride(from: 0, to: 30, by: 2) { sum += Int(ram[index]) * 256 + Int(ram[index + 1]) }

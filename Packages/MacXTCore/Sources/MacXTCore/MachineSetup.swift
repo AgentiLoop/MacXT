@@ -3,6 +3,8 @@
 
 import AppKit
 import I860
+import N10Clock
+import StartupDisk
 import NeXTdimension
 import SwiftUI
 
@@ -56,6 +58,8 @@ struct MachineSetup: Codable, Equatable {
     var startupSSD: Bool? = nil
     var ssdBootstrap: String? = nil
     var verboseBoot: Bool? = nil
+    /// CD-ROM or floppy startup; nil for HD and SSD, which `startupSSD` keeps as before.
+    var startup: StartupDisk? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -63,7 +67,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case n11 = "i860XP"
-        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup
     }
 }
 
@@ -315,8 +319,8 @@ struct MachineItems: View {
             }
             check("NeXTdimension Board", on: { session.dimensionURL != nil }, act: session.setBoard)
             Picker("i860", selection: $session.i860Model) {
-                Text("i860 XR").tag(I860Model.n10)
-                Text("i860 XP").tag(I860Model.n11)
+                Text(N10Clock.name(.n10)).tag(I860Model.n10)
+                Text(N10Clock.name(.n11)).tag(I860Model.n11)
             }
             .disabled(session.dimensionURL == nil)
         }

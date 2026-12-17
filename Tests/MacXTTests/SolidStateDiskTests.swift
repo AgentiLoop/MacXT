@@ -51,7 +51,7 @@ import Testing
     let explicit = EmulatorSession(arguments: ["MacXT", "--startup", "ssd", "--ssd-bootstrap", bootstrap.path, "--pv-disk", ssd.path, "--hd", hd.path])
     #expect(explicit.startupSSD && explicit.startupDiskURL == bootstrap && explicit.hardDiskURL == hd)
     let invalid = EmulatorSession(arguments: ["MacXT", "--startup", "invalid"])
-    #expect(invalid.notice == "--startup requires hd or ssd")
+    #expect(invalid.notice == "--startup requires hd, ssd, cd (or iso) or floppy")
     store.last = remembered
     let cli = EmulatorSession(store: store, arguments: ["MacXT", "--pv-disk", ssd.path, "--hd", hd.path, "--pv-read-only"])
     #expect(cli.ssdURL == ssd && cli.hardDiskURL == hd && cli.ssdReadOnly)

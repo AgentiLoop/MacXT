@@ -7,8 +7,10 @@ import Foundation
 import I860
 import ImageIO
 import MC68HC68T1Clock
+import N10Clock
 import NeXTdimension
 import SCSITargetKit
+import StartupDisk
 
 struct Windowless {
     /// A command line or script the run cannot follow, or a file it cannot use.
@@ -92,12 +94,21 @@ struct Windowless {
             return size
         } ?? .standard
 
+        let startup = try value("--startup").map { option in
+            guard let disk = StartupDisk(option: option), disk != .ssd else {
+                throw Refusal(words: "--startup must be hd, cd (or iso) or floppy")
+            }
+            return disk
+        } ?? .hd
+
         var targets: [Int: SCSITarget] = [:]
         do {
-            if let disk = try file("--hd") { targets[0] = try SCSITarget(writableDisk: disk) }
+            let hd = try file("--hd")
             let disc = try file("--cd")
-            if !has("--no-cd-drive") || disc != nil {
-                targets[targets.count] = try SCSITarget(cdROMDrive: disc.map { try SessionDiskActions.media(at: $0, for: .cdROM) })
+            let ids = startup.scsiIDs(hardDisk: hd != nil, cdROM: !has("--no-cd-drive") || disc != nil)
+            if let hd, let id = ids.hardDisk { targets[id] = try SCSITarget(writableDisk: hd) }
+            if let id = ids.cdROM {
+                targets[id] = try SCSITarget(cdROMDrive: disc.map { try SessionDiskActions.media(at: $0, for: .cdROM) })
             }
         } catch let refusal as Refusal {
             throw refusal
@@ -124,7 +135,9 @@ struct Windowless {
             if let disk = try file("--pv-disk") {
                 machine.bus.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }
-            if value("--i860")?.lowercased() == "xp" { machine.bus.dimension?.cpu.reset(model: .n11) }
+            if let board = machine.bus.dimension {
+                N10Clock.fit(board, model: value("--i860")?.lowercased() == "xp" ? .n11 : .n10)
+            }
             if let floppy = try file("--floppy") {
                 try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)
             }
@@ -135,6 +148,7 @@ struct Windowless {
         }
         if let clock { machine.bus.clockSeconds = clock }
         machine.bus.atcFrameCountsEnabled = !has("--no-atc-fix")
+        machine.bus.bootDrive = startup.bootDrive
         machine.runsHostRoutines = !has("--no-host-routines")
     }
 

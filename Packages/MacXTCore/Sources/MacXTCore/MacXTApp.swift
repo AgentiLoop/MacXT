@@ -8,6 +8,8 @@ import I860
 import Intel82077
 import MB8795Ethernet
 import MetalKit
+import N10Clock
+import StartupDisk
 import NeXTdimension
 import SCSITargetKit
 import SwiftUI
@@ -236,8 +238,8 @@ struct MenuCommands: Commands {
             Menu("i860") {
                 Text(Self.nextStart)
                 Picker("Model", selection: setting(\.i860Model, idle: .n10)) {
-                    Text("XR").tag(I860Model.n10)
-                    Text("XP").tag(I860Model.n11)
+                    Text(N10Clock.name(.n10)).tag(I860Model.n10)
+                    Text(N10Clock.name(.n11)).tag(I860Model.n11)
                 }
                 .pickerStyle(.inline)
             }
@@ -394,15 +396,14 @@ struct EmulatorView: View {
                         .disabled(!session.hasMachine)
                     Menu(session.machineName) { MachineItems(session: session) }
                         .help("The machine that Start builds: a ready-made one, or one you saved with its disks")
-                    Menu("Startup: " + (session.startupSSD ? "SSD" : "HD")) {
+                    Menu("Startup: " + session.startup.short) {
                         Text("Applies on Start, not Reset")
-                        Picker("Startup Volume", selection: $session.startupSSD) {
-                            Text("HD").tag(false)
-                            Text("SSD (PV root)").tag(true)
+                        Picker("Startup Volume", selection: $session.startup) {
+                            ForEach(StartupDisk.allCases) { Text($0.title).tag($0) }
                         }
                         Text(session.startedVolume)
                     }
-                    .help("HD uses the HD image. SSD uses its separate patched bootstrap and PV image.")
+                    .help("HD uses the HD image. SSD uses its separate patched bootstrap and PV image. CD-ROM starts from the .iso in the CD-ROM drive (put at SCSI ID 0), Floppy from the disk in the floppy drive.")
                     Menu("HD: " + (session.name(of: session.hardDiskURL) ?? "Choose…")) {
                         Button("Choose Hard Disk Image…") {
                             guard let disk = session.choose("Choose a hard disk or PV bootstrap image (it will be written to)",
