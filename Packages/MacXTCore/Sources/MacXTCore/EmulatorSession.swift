@@ -200,6 +200,13 @@ final class EmulatorSession: ObservableObject {
     private var ownNotice: String?
     private var status = "Choose a machine and disk images, then Start."
     private var statusAt = 0.0
+
+    /// Drive lights: a drive is lit while its medium has been read or written since the last look.
+    enum DriveLight: String, CaseIterable { case hd = "HD", cd = "CD", floppy = "FD" }
+    @Published private(set) var litDrives: Set<DriveLight> = []
+    private var lightMedia: [DriveLight: Media] = [:]
+    private var lightCounts: [DriveLight: Int] = [:]
+    private var lightsAt = 0.0
     private var displayWatch = SessionDisplayWatch()
     private var watchTimer: Timer?
 
@@ -494,6 +501,7 @@ final class EmulatorSession: ObservableObject {
                 floppyLocked = locked && url != nil
             }
             emulator?.insert(medium, in: drive)
+            lightMedia[drive == .cdROM ? .cd : .floppy] = medium
             let waits = drive == .cdROM && url != nil && hasMachine && !hasCDDrive
             say(waits ? "The disc will be in the CD-ROM drive after the next Start: this machine was started without the drive" : nil)
         } catch {
@@ -599,6 +607,9 @@ final class EmulatorSession: ObservableObject {
             let disc = try cdURL.map { try SessionDiskActions.media(at: $0, for: .cdROM) }
             targets[id] = try SCSITarget(cdROMDrive: disc)
         }
+        lightMedia = [:]
+        lightMedia[.hd] = ids.hardDisk.flatMap { targets[$0]?.currentMedia }
+        lightMedia[.cd] = ids.cdROM.flatMap { targets[$0]?.currentMedia }
         let now = Int(Date().timeIntervalSince1970)
         for id in targets.keys { targets[id]?.clockTime = now }
 
@@ -623,7 +634,9 @@ final class EmulatorSession: ObservableObject {
         savedNVRAM = kept ?? []
         if let board = machine.bus.dimension { N10Clock.fit(board, model: i860Model) }
         if let floppyURL {
-            try machine.insert(SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked), in: .floppy)
+            let disk = try SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked)
+            try machine.insert(disk, in: .floppy)
+            lightMedia[.floppy] = disk
         }
         machine.bus.atcFrameCountsEnabled = atcSoundFix
 
@@ -655,6 +668,8 @@ final class EmulatorSession: ObservableObject {
         nvramTarget = nil
         emulator?.stop()
         emulator = nil
+        lightMedia = [:]
+        if !litDrives.isEmpty { litDrives = [] }
         renderer?.clearVideo()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
@@ -705,11 +720,14 @@ final class EmulatorSession: ObservableObject {
             case .cdROM:
                 cdURL = nil
                 ownNotice = nil
+                lightMedia[.cd] = nil
             case .floppy:
                 floppyURL = nil
                 floppyLocked = false
+                lightMedia[.floppy] = nil
             }
         }
+        watchDrives()
 
         let words = Self.notice(of: latest) ?? ownNotice
             ?? renderer?.failure.map { "The picture cannot be drawn: \($0)" }
@@ -726,6 +744,20 @@ final class EmulatorSession: ObservableObject {
             line += " | sound: \(sound.missing) frames late, \(sound.dropped) dropped"
         }
         if line != status { report(line) }
+    }
+
+    /// Ten looks a second at each drive's transfer count.
+    private func watchDrives() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lightsAt >= 0.1 else { return }
+        lightsAt = now
+        var lit: Set<DriveLight> = []
+        for light in DriveLight.allCases {
+            let count = lightMedia[light]?.activity
+            if let count, let before = lightCounts[light], count != before { lit.insert(light) }
+            lightCounts[light] = count
+        }
+        if lit != litDrives { litDrives = lit }
     }
 
     /// What the machine itself has to tell the user.
