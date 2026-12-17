@@ -27,3 +27,35 @@ import Testing
     #expect(received.data.isEmpty)
     #expect(received.closed)
 }
+
+@Test func clipboardParserAcceptsTheThreeRequests() {
+    var time = ClipboardRequest.Parser()
+    #expect(time.feed(Data("TIME\n".utf8)) == .complete(.time))
+    var host = ClipboardRequest.Parser()
+    #expect(host.feed(Data("COPY\n".utf8)) == .complete(.copyHostReport))
+    let report = "MacXT System Info\nCPU: 68040\n"
+    var guest = ClipboardRequest.Parser()
+    #expect(guest.feed(Data("COPY \(report.utf8.count)\n\(report)".utf8)) == .complete(.copyGuestReport(report)))
+}
+
+@Test func clipboardParserAssemblesPieces() {
+    let report = "MacXT System Info\nRAM: 64 MB\n"
+    var parser = ClipboardRequest.Parser()
+    for byte in Array("COPY \(report.utf8.count)\n\(report)".utf8).dropLast() {
+        #expect(parser.feed(Data([byte])) == .incomplete)
+    }
+    #expect(parser.feed(Data("\n".utf8)) == .complete(.copyGuestReport(report)))
+}
+
+@Test func clipboardParserRejectsBadInput() {
+    let cases = ["NOPE\n", "TIME\nextra", "COPY 0\n", "COPY 8193\n", "COPY -1\n", "COPY 5\nhello",
+                 "COPY 3\nab\u{0}", String(repeating: "A", count: 16)]
+    for input in cases {
+        var parser = ClipboardRequest.Parser()
+        #expect(parser.feed(Data(input.utf8)) == .rejected, "\(input)")
+        #expect(parser.feed(Data("TIME\n".utf8)) == .rejected)    // stays rejected
+    }
+    var long = ClipboardRequest.Parser()
+    _ = long.feed(Data("COPY 20\n".utf8))
+    #expect(long.feed(Data(repeating: 65, count: 21)) == .rejected)
+}

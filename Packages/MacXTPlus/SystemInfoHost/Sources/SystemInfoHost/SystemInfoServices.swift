@@ -25,15 +25,13 @@ public final class SystemInfoService: GuestService {
 }
 
 /// Port 3335: COPY copies the host report; COPY <bytes> accepts a bounded complete
-/// guest report. TIME answers host uptime.
+/// guest report (grammar in `ClipboardRequest`). TIME answers host uptime.
 public final class SystemInfoClipboardService: GuestService {
     public static let port: UInt16 = 3335
-    private static let maximumReport = 8192
 
     private let text: String
     private let copy: @MainActor @Sendable (String) -> Bool
-    private var typed = Data()
-    private var payloadLength: Int?
+    private var parser = ClipboardRequest.Parser()
     private var done = false
     private var reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)?
 
@@ -52,46 +50,18 @@ public final class SystemInfoClipboardService: GuestService {
 
     public func received(_ data: Data) {
         guard !done, let reply else { return }
-        guard data.count <= Self.maximumReport + 16 - typed.count else { return finish(reply, with: nil) }
-        typed += data
-        if payloadLength == nil {
-            guard let newline = typed.firstIndex(of: 10) else {
-                if typed.count > 15 { finish(reply, with: nil) }
-                return
-            }
-            guard let command = String(data: typed.prefix(upTo: newline), encoding: .utf8) else {
-                return finish(reply, with: nil)
-            }
-            let body = Data(typed.suffix(from: typed.index(after: newline)))
-            if command.hasPrefix("COPY ") {
-                let digits = command.dropFirst(5)
-                guard !digits.isEmpty, digits.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
-                      let length = Int(digits), length > 0, length <= Self.maximumReport else {
-                    return finish(reply, with: nil)
-                }
-                payloadLength = length
-                typed = body
-            } else {
-                guard body.isEmpty else { return finish(reply, with: nil) }
-                switch command {
-                case "TIME":
-                    finish(reply, with: String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime))
-                case "COPY":
-                    copyReport(self.text, reply: reply)
-                default:
-                    finish(reply, with: nil)
-                }
-                return
-            }
+        switch parser.feed(data) {
+        case .incomplete:
+            return
+        case .rejected:
+            finish(reply, with: nil)
+        case .complete(.time):
+            finish(reply, with: String(format: "TIME %.9f\n", ProcessInfo.processInfo.systemUptime))
+        case .complete(.copyHostReport):
+            copyReport(text, reply: reply)
+        case .complete(.copyGuestReport(let report)):
+            copyReport(report, reply: reply)
         }
-        guard let length = payloadLength else { return }
-        guard typed.count <= length else { return finish(reply, with: nil) }
-        guard typed.count == length else { return }
-        guard let text = String(data: typed, encoding: .utf8),
-              text.hasPrefix("MacXT System Info\n"), !text.utf8.contains(0) else {
-            return finish(reply, with: nil)
-        }
-        copyReport(text, reply: reply)
     }
 
     private func copyReport(_ text: String, reply: (send: @Sendable (Data) -> Void, close: @Sendable () -> Void)) {
