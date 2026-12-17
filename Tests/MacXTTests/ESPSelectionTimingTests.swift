@@ -2,7 +2,7 @@ import Testing
 @testable import MacXTCore
 
 private func selectingBoard(timeout: UInt8 = 1, clock: UInt8 = 2) throws -> BoardRegisters {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x20, at: 0x0201_4020)
     try board.writeByte(timeout, at: 0x0201_4005)
     try board.writeByte(clock, at: 0x0201_4009)

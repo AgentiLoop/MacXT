@@ -24,7 +24,6 @@ import SCSITargetKit
 /// glue state (interrupt registers, SCR1/SCR2, BMAP) that ties them to the CPU.
 struct BoardRegisters {
     // Board identity
-    let model: CPUModel
     let color: Bool
     let turbo: Bool
 
@@ -81,9 +80,9 @@ struct BoardRegisters {
     static let retraceIRQ: UInt32 = Bit.colorRetrace
     static let turboMaskZeroBits: UInt32 = 0xC22E_7600
 
-    init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
+    init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
          rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
-        (self.model, self.color, self.turbo) = (model, color, turbo)
+        (self.color, self.turbo) = (color, turbo)
         dspBoard = DSPBoard(turbo: turbo)
         floppy = floppyDrive ? Floppy() : nil
         dma.turbo = turbo

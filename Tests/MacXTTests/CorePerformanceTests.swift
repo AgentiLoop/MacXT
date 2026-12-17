@@ -27,7 +27,7 @@ func coreMemoryWriteThroughput() {
 }
 
 @Test func coreInterruptLevelsMatchPriorityRules() {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     let rules: [(UInt32, Int, Bool)] = [
         (0xC000_0000, 7, false), (0x2000_0000, 7, true),
         (0x3FFC_0000, 6, false), (0x0003_8000, 5, false),
@@ -52,7 +52,7 @@ func coreMemoryWriteThroughput() {
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_CORE_BENCHMARK"] != nil))
 func coreInterruptThroughput() {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     board.irqMask = .max
     var samples: [Double] = []
     for sample in 0..<7 {

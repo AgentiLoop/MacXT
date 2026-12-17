@@ -14,7 +14,7 @@ private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> In
 
 @Test func interruptPriorityMatchesOrderedRules() {
     for turbo in [false, true] {
-        var board = BoardRegisters(model: .m68040, turbo: turbo)
+        var board = BoardRegisters(turbo: turbo)
         for scr2 in [UInt8(0), 0x7F, 0x80, 0xFF] {
             board.systemControl2[2] = scr2
             for first in 0..<32 {
@@ -60,7 +60,7 @@ func interruptPriorityBenchmark() {
     ]
     let rounds = 1_048_576
     for (name, statuses) in cases {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         board.irqMask = name == "masked" ? 0 : UInt32.max
         for scr2 in [UInt8(0), 0x80] {
             board.systemControl2[2] = scr2

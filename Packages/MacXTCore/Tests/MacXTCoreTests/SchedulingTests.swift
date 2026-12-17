@@ -5,7 +5,7 @@ import SCSITargetKit
 
 private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegisters {
     let image = Data((0..<8192).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) })
-    var board = BoardRegisters(model: .m68040, turbo: turbo,
+    var board = BoardRegisters(turbo: turbo,
         scsiTargets: [0: try SCSITarget(image: image, medium: .disk)])
     board.fdcPollDeadline = 17
     guard transfer else { return board }

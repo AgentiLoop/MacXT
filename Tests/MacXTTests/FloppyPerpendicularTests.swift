@@ -3,7 +3,7 @@ import Testing
 
 @Test func floppyPerpendicularConsumesExactlyOneParameter() throws {
     for parameter: UInt8 in [0, 3, 0x12, 0x13, 0x80, 0xFF] {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         for value: UInt8 in [0x12, parameter] {
             try board.writeByte(value, at: 0x0201_41D5)
             #expect(try board.readByte(at: 0x0201_4104) == 0x80)
@@ -20,7 +20,7 @@ import Testing
 }
 
 @Test func floppyPerpendicularPreservesPollAndAssertedIRQ() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(4, at: 0x0201_4102)
     for _ in 0..<999_999 { board.advanceMicrosecond() }
@@ -40,7 +40,7 @@ import Testing
 
 @Test func floppyPerpendicularResetDiscardsParameterPhase() throws {
     for reset in 0..<5 {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         if reset != 1 { try board.writeByte(4, at: 0x0201_4102) }
         try board.writeByte(0x12, at: 0x0201_4105)
         switch reset {

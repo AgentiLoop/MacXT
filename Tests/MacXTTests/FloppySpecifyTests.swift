@@ -3,7 +3,7 @@ import Testing
 
 @Test func floppySpecifyFramingAndCommandParameters() throws {
     for parameter: UInt8 in [0, 1, 3, 0x13, 0x80, 0xFF] {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         for value: UInt8 in [3, parameter, parameter] {
             try board.writeByte(value, at: 0x0201_41D5)
             #expect(try board.readByte(at: 0x0201_4104) == 0x80)
@@ -19,7 +19,7 @@ import Testing
 }
 
 @Test func floppySpecifyPreservesPollAndAssertedIRQ() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(4, at: 0x0201_4102)
     for _ in 0..<999_999 { board.advanceMicrosecond() }
@@ -38,7 +38,7 @@ import Testing
 @Test func floppySpecifyResetDiscardsBothPartialLengths() throws {
     for count in 0...1 {
         for reset in 0..<4 {
-            var board = BoardRegisters(model: .m68040)
+            var board = BoardRegisters()
             try board.writeByte(4, at: 0x0201_4102)
             try board.writeByte(3, at: 0x0201_4105)
             if count == 1 { try board.writeByte(0x13, at: 0x0201_4105) }

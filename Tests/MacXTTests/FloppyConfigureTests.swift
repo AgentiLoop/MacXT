@@ -2,7 +2,7 @@ import Testing
 @testable import MacXTCore
 
 @Test func floppyConfigureCollectsThreeParametersAndCancelsPoll() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(4, at: 0x0201_4102)
     for value: UInt8 in [0x13, 0, 0x57] {
@@ -28,7 +28,7 @@ import Testing
 
 @Test func floppyConfigurePreservesPendingAndAssertedInterrupts() throws {
     for disable: UInt8 in [0, 0x10] {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         try board.writeByte(0x80, at: 0x0200_7803)
         try board.writeByte(4, at: 0x0201_4102)
         // Incomplete command must not cancel polling even when disable is set.
@@ -38,7 +38,7 @@ import Testing
         try board.writeByte(0, at: 0x0201_4105)
         #expect(board.interruptLevel == 3) // completion is not acknowledgement
     }
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(4, at: 0x0201_4102)
     for value: UInt8 in [0x13, 0, 0x40, 0] { try board.writeByte(value, at: 0x0201_4105) }
@@ -48,7 +48,7 @@ import Testing
 
 @Test func floppyConfigureResetDiscardsPartialCommand() throws {
     for reset in 0..<4 {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         try board.writeByte(4, at: 0x0201_4102)
         for value: UInt8 in [0x13, 0, 0x10] { try board.writeByte(value, at: 0x0201_4105) }
         switch reset {
@@ -63,7 +63,7 @@ import Testing
 }
 
 @Test func floppyConfigureRejectsUnsupportedPretrackWithoutCompleting() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(4, at: 0x0201_4102)
     for value: UInt8 in [0x13, 0, 0x10] { try board.writeByte(value, at: 0x0201_4105) }

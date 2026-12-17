@@ -10,7 +10,7 @@ private func counterBytes(_ board: inout BoardRegisters, base: UInt32 = counterB
 
 @Test func eventCounterLatchesWrapsAndMirrors() throws {
     for turbo in [false, true] {
-        var board = BoardRegisters(model: .m68040, turbo: turbo)
+        var board = BoardRegisters(turbo: turbo)
         for elapsed: UInt64 in [0, 1, 0x12345, 0xFFFFF, 0x100000, 0x123456789] {
             board.microseconds = elapsed
             let expected = UInt32(elapsed & 0xFFFFF)
@@ -34,7 +34,7 @@ private func counterBytes(_ board: inout BoardRegisters, base: UInt32 = counterB
 }
 
 @Test func eventCounterCopiesAndResetPreserveLatchSemantics() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     board.microseconds = 0x12345
     _ = try counterBytes(&board)
     let snapshot = board
@@ -81,7 +81,7 @@ func eventCounterReadBenchmark() throws {
         if i > 0 { sharedExtra += UInt64((i - 1) & 255) }
     }
     for shared in [false, true] {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         _ = try counterReads(&board, rounds: 1000, shared: shared)
         var samples: [Double] = []
         for _ in 0..<7 {

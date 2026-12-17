@@ -36,7 +36,7 @@ private func startECCTransfer(_ board: inout BoardRegisters) throws {
 }
 
 @Test func opticalECCTransferRaisesCompletionAndResetClearsIt() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     var ram = [UInt8](repeating: 0x5A, count: 4096)
     try startECCTransfer(&board)
     #expect(board.opticalECCPending)
@@ -52,7 +52,7 @@ private func startECCTransfer(_ board: inout BoardRegisters) throws {
 }
 
 @Test func opticalECCBatchedTimingMatchesSingleTicks() throws {
-    var single = BoardRegisters(model: .m68040)
+    var single = BoardRegisters()
     try startECCTransfer(&single)
     var batch = single
     var oneRAM = [UInt8](repeating: 0xA5, count: 4096)

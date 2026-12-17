@@ -57,7 +57,7 @@ private func floppyROM() -> Data {
 
 
 @Test func floppyDORPollEdgesAndAcknowledgement() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(0xFF, at: 0x0201_41D2)
     #expect(try board.readByte(at: 0x0201_4102) == 0x0F)
@@ -88,7 +88,7 @@ private func floppyROM() -> Data {
 }
 
 @Test func floppyDSRResetRestartsPollWithoutChangingDOR() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(0x0B, at: 0x0201_4102) // reset held low
     for value: UInt8 in [0, 1, 2, 3, 0x3F, 0x40, 0x7F] {
@@ -121,7 +121,7 @@ private func floppyROM() -> Data {
 
 @Test func floppyDSRResetCancellationAndBusAlias() throws {
     for reset in 0..<3 {
-        var board = BoardRegisters(model: .m68040)
+        var board = BoardRegisters()
         try board.writeByte(4, at: 0x0201_4102)
         try board.writeByte(0x80, at: 0x0201_4104)
         switch reset {
@@ -149,7 +149,7 @@ private func floppyROM() -> Data {
             #expect(try bus.readByte(at: 0x0201_4104) == 0)
         }
     }
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     try board.writeByte(0x80, at: 0x0200_7803)
     try board.writeByte(0xFF, at: 0x0201_4107)
     for _ in 0..<1_000_000 { board.advanceMicrosecond() }
@@ -171,7 +171,7 @@ private func floppyROM() -> Data {
 
 
 @Test func floppyDORExternalAndMachineReset() throws {
-    var board = BoardRegisters(model: .m68040)
+    var board = BoardRegisters()
     for machineReset in [false, true] {
         try board.writeByte(0x80, at: 0x0200_7803)
         try board.writeByte(0xFD, at: 0x0201_4102)
