@@ -28,7 +28,6 @@ struct NeXTBus: M68KBus {
 
     /// The CPU core is untimed: an instruction is worth this many board clocks.
     static let clocksPerInstruction = 4
-    static let clocksPerMicrosecond = 25
 
     // MARK: - Pieces of the map
 
