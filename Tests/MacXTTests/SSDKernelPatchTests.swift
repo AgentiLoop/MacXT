@@ -1,4 +1,5 @@
 import Foundation
+import GuestPatches
 import SCSITargetKit
 import Testing
 import UserModeNetwork

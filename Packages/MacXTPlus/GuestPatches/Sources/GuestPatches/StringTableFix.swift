@@ -6,7 +6,7 @@
 
 import Foundation
 
-enum StringTableFix {
+public enum StringTableFix {
     /// bra.b; move.l -4(a6),-(a7); move.l -8(a6),-(a7); bsr.l _strcpy; addq.w #8,a7; moveq #';',d1
     /// (System.framework B, -[NXStringTable readFromStream:] at $5086AEE).
     private static let original: [UInt8] = [
@@ -22,7 +22,7 @@ enum StringTableFix {
 
     /// Fixes every copy of the faulty sequence in `bytes`; answers how many were fixed.
     @discardableResult
-    static func apply(to bytes: UnsafeMutableRawBufferPointer) -> Int {
+    public static func apply(to bytes: UnsafeMutableRawBufferPointer) -> Int {
         guard let base = bytes.baseAddress, bytes.count >= original.count else { return 0 }
         var fixed = 0
         var cursor = 0
@@ -36,7 +36,7 @@ enum StringTableFix {
         return fixed
     }
 
-    static func apply(to data: inout Data) {
+    public static func apply(to data: inout Data) {
         data.withUnsafeMutableBytes { _ = apply(to: $0) }
     }
 }

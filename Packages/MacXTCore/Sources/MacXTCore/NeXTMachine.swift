@@ -3,6 +3,7 @@
 
 import EmulatorMedia
 import Foundation
+import GuestPatches
 import M68K
 import NeXTdimension
 import SCSITargetKit

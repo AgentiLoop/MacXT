@@ -1,4 +1,5 @@
 import Foundation
+import GuestPatches
 @testable import MacXTCore
 import Testing
 
