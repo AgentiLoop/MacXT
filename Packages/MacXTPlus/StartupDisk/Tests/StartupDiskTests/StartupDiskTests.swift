@@ -28,3 +28,11 @@ import Testing
 @Test func pairNeedsBothFiles() {
     #expect(SSDPair.problem(ssd: nil, bootstrap: nil, readOnly: false)?.contains("together") == true)
 }
+
+@Test func bootCommandFitsTheNVRAMField() {
+    #expect(BootCommand.problem("sd -s") == nil)
+    #expect(BootCommand.problem("sd abcdefgh") == nil)
+    #expect(BootCommand.problem("sd abcdefghi") != nil)
+    #expect(BootCommand.problem("sd\u{e9}") != nil)
+    #expect(BootCommand.problem("") == nil)
+}

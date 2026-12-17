@@ -231,6 +231,12 @@ var verboseBoot: Bool {
         set { board.rtc.clockRAM = newValue }
     }
 
+    /// The ROM's whole boot command in NVRAM, kernel arguments included ("sd -s").
+    var bootCommand: String {
+        get { board.rtc.bootCommand }
+        set { board.rtc.bootCommand = newValue }
+    }
+
     /// The ROM's boot device in NVRAM: "sd" or "fd" (StartupDisk.bootDrive).
     var bootDrive: String {
         get { board.rtc.bootDrive }

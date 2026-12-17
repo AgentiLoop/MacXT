@@ -161,7 +161,12 @@ struct Windowless {
         }
         let kept = nvram.flatMap { NVStore.load($0) }
         if let kept { machine.bus.clockRAM = kept }
-        if kept == nil || startup != .hd { machine.bus.bootDrive = startup.bootDrive }
+        if let command = value("--boot-command") {
+            if let problem = BootCommand.problem(command) { throw Refusal(words: "--boot-command: " + problem) }
+            machine.bus.bootCommand = command
+        } else if kept == nil || startup != .hd {
+            machine.bus.bootDrive = startup.bootDrive
+        }
         if has("--bridge") {
             guard let interface = value("--bridge"), !interface.hasPrefix("--") else { throw Refusal(words: "--bridge requires an interface") }
             do {

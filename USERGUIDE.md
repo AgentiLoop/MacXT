@@ -305,7 +305,7 @@ system reads it from the disk, in memory only: the disk image itself is never ch
 | --- | --- |
 | **Toolbar** | The machine, the **Startup** menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, **Start**, **Pause** or **Resume**, and **Reset**. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start. |
 | **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Network Connection** (the private network, or bridged to a Mac interface), **NVRAM File**, **Sound** and **ATC Sound Fix**. |
-| **Boot** | **Verbose** or **Graphical**: how the system shows its startup (above). |
+| **Boot** | **Verbose** or **Graphical**: how the system shows its startup (above). **Boot Command…**: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: `sd -s` starts NeXTSTEP single-user. At most 11 characters, the room NVRAM has; empty boots the Startup menu's disk. |
 | **Disk** | **New Blank Hard Disk Image…**, **Create Bootable OPENSTEP CD Copy…**, what the CD-ROM drive and the floppy disk drive can do, and **Insert MacXT Tools Disk**. |
 | **Window** | The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off. |
 | **Debug** | **Log Status** writes the machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`. |
@@ -337,6 +337,7 @@ once:
 | `--screen 1920x1080` | The 1920 by 1080 screen. |
 | `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860): the XR at 50 MHz, the XP at 66 MHz. |
 | `--startup hd`, `ssd`, `cd` (or `iso`), `floppy` | The toolbar's **Startup** menu. |
+| `--boot-command TEXT` | **Boot > Boot Command…**: what the ROM boots, with kernel arguments (`sd -s` for single-user), at most 11 characters. |
 | `--nvram PATH` | **Machine > NVRAM File**: keep the NVRAM in this file between runs. |
 | `--bridge IF` | **Machine > Network Connection**: bridge the Ethernet onto a Mac interface. |
 | `--network-speed 100`, `1000` or `2500` | **Machine > Network Speed**. |

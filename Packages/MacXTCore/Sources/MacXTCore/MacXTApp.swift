@@ -292,6 +292,11 @@ struct MenuCommands: Commands {
             }
             .pickerStyle(.inline)
             .disabled(session == nil)
+            Divider()
+            Button("Boot Command" + ((session?.bootCommand).map { $0.isEmpty ? "…" : ": " + $0 + "…" } ?? "…")) {
+                session?.chooseBootCommand()
+            }
+            .disabled(session == nil)
         }
         CommandMenu("Disk") {
             if let session {

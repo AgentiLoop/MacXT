@@ -69,3 +69,29 @@ func startupDiskSetsOnlyTheBootDriveAndKeepsTheChecksum(board: MachineType) thro
     floppy.start()
     #expect(floppy.notice?.contains("floppy startup needs a disk") == true)
 }
+
+@Test func bootCommandFillsTheNVRAMFieldWithItsChecksum() throws {
+    var rtc = RTCSerial(rom: [UInt8](repeating: 0, count: 14))
+    rtc.bootCommand = "sd -s"
+    let bytes = try nvram(&rtc)
+    #expect(Array(bytes[18..<30]) == Array("sd -s".utf8) + [UInt8](repeating: 0, count: 7))
+    var sum = stride(from: 0, to: 32, by: 2).reduce(0) { $0 + Int(bytes[$1]) * 256 + Int(bytes[$1 + 1]) }
+    while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
+    #expect(sum == 0xFFFF)
+    #expect(rtc.bootCommand == "sd -s" && rtc.bootDrive == "sd")
+    rtc.bootCommand = "sd abcdefghi"
+    #expect(rtc.bootCommand == "sd -s")
+}
+
+@MainActor @Test func bootCommandComesFromTheCommandLineAndIsRemembered() throws {
+    let domain = "MacXT-BootCommand-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let store = MachineStore(defaults: defaults)
+    #expect(EmulatorSession(arguments: ["MacXT", "--boot-command", "sd -s"]).bootCommand == "sd -s")
+    #expect(EmulatorSession(arguments: ["MacXT", "--boot-command", "sd abcdefghi"]).notice?.contains("at most 11") == true)
+    let session = EmulatorSession(store: store, arguments: ["MacXT"])
+    #expect(session.bootCommand.isEmpty && session.setup.bootCommand == nil)
+    session.bootCommand = "fd"
+    #expect(EmulatorSession(store: store, arguments: ["MacXT"]).bootCommand == "fd")
+}

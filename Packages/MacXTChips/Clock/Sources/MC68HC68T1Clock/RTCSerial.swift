@@ -68,6 +68,18 @@ public struct RTCSerial {
         }
     }
 
+    /// The ROM's whole boot command, RAM bytes 18-29: up to 11 characters and a NUL, as the
+    /// ROM's `p` command stores it ("sd", "fd", "sd -s"). Longer text is not stored.
+    public var bootCommand: String {
+        get { String(decoding: ram[18..<30].prefix { $0 != 0 }, as: UTF8.self) }
+        set {
+            let letters = Array(newValue.utf8)
+            guard letters.count <= 11 else { return }
+            ram.replaceSubrange(18..<30, with: letters + [UInt8](repeating: 0, count: 12 - letters.count))
+            updateChecksum()
+        }
+    }
+
     private mutating func updateChecksum() {
         var sum = 0
         for index in stride(from: 0, to: 30, by: 2) { sum += Int(ram[index]) * 256 + Int(ram[index + 1]) }

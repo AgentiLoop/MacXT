@@ -123,6 +123,8 @@ final class EmulatorSession: ObservableObject {
     @Published var nvramURL: URL? { didSet { remember() } }
     /// A Mac interface to bridge the Ethernet onto instead of the private network.
     @Published var bridgeInterface: String? { didSet { remember() } }
+    /// The boot command, kernel arguments included (BootCommand); empty: the Startup menu decides.
+    @Published var bootCommand = "" { didSet { remember() } }
     /// The processor of the next machine's NeXTdimension board.
     @Published var i860Model = I860Model.n10 { didSet { remember() } }
 
@@ -287,6 +289,10 @@ final class EmulatorSession: ObservableObject {
         if let board = options.file("--dimension") { dimensionURL = board }
         if let file = options.value("--nvram"), !file.hasPrefix("--") { nvramURL = URL(fileURLWithPath: file) }
         if let interface = options.value("--bridge"), !interface.hasPrefix("--") { bridgeInterface = interface }
+        if let command = options.value("--boot-command") {
+            if let problem = BootCommand.problem(command) { return say("--boot-command: " + problem) }
+            bootCommand = command
+        }
         screenSizeChoice = ScreenSize.all.first { $0.option == options.value("--screen") } ?? .standard
         if rom != nil { start() }
     }
@@ -306,7 +312,8 @@ final class EmulatorSession: ObservableObject {
                          startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
                          verboseBoot: verboseBoot ? nil : false,
                          startup: startup == .cd || startup == .floppy ? startup : nil,
-                         nvram: nvramURL?.path, bridge: bridgeInterface)
+                         nvram: nvramURL?.path, bridge: bridgeInterface,
+                         bootCommand: bootCommand.isEmpty ? nil : bootCommand)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -333,6 +340,7 @@ final class EmulatorSession: ObservableObject {
             verboseBoot = newValue.verboseBoot ?? true
             nvramURL = file(newValue.nvram)
             bridgeInterface = newValue.bridge
+            bootCommand = newValue.bootCommand.flatMap { BootCommand.problem($0) == nil ? $0 : nil } ?? ""
             i860Model = newValue.n11 == true ? .n11 : .n10
             restoring = false
             if validateSSDPairForSaving() { remember() }
@@ -425,6 +433,23 @@ final class EmulatorSession: ObservableObject {
     }
 
     func choose(_ title: String, in folder: String) -> URL? { SessionDiskActions.choose(title, in: folder) }
+
+    /// Asks for the boot command; an empty answer goes back to the Startup menu's choice.
+    func chooseBootCommand() {
+        let alert = NSAlert()
+        alert.messageText = "Boot Command"
+        alert.informativeText = "What the ROM boots, with kernel arguments: for example sd -s for single-user, or fd. At most \(BootCommand.longest) characters. Leave it empty to boot from the Startup menu's disk. Applies on the next Start."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = bootCommand
+        field.placeholderString = "sd -s"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        if let problem = BootCommand.problem(text) { return say(problem) }
+        bootCommand = text
+    }
 
     /// A file to keep the NVRAM in: an existing one is used as it is, a new one is written at
     /// the next switch-off.
@@ -589,7 +614,11 @@ final class EmulatorSession: ObservableObject {
         let kept = nvramURL.flatMap { NVStore.load($0) }
         if let kept { machine.bus.clockRAM = kept }
         machine.bus.verboseBoot = verboseBoot
-        if kept == nil || startup == .floppy || startup == .cd { machine.bus.bootDrive = startup.bootDrive }
+        if !bootCommand.isEmpty {
+            machine.bus.bootCommand = bootCommand
+        } else if kept == nil || startup == .floppy || startup == .cd {
+            machine.bus.bootDrive = startup.bootDrive
+        }
         nvramTarget = nvramURL
         savedNVRAM = kept ?? []
         if let board = machine.bus.dimension { N10Clock.fit(board, model: i860Model) }

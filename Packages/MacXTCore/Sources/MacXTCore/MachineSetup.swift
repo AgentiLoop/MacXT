@@ -64,6 +64,8 @@ struct MachineSetup: Codable, Equatable {
     var nvram: String? = nil
     /// The Mac interface the Ethernet is bridged onto (LANBridge); nil: the private network.
     var bridge: String? = nil
+    /// The ROM's boot command with kernel arguments ("sd -s"); nil: the Startup menu decides.
+    var bootCommand: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -71,7 +73,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case n11 = "i860XP"
-        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand
     }
 }
 
