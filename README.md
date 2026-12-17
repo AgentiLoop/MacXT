@@ -123,6 +123,14 @@ guest before quitting or switching disks. SSD startup remains experimental.
   66 MHz, and NeXTSTEP 3.3 and OPENSTEP 4.2 report those speeds. The Rev 2.5 boot ROM still
   runs its self test at 25 MHz, which it needs. Real Speed is gone: the machine runs flat out,
   and is held to its pace only while a sound plays.
+- **Startup disk.** The toolbar's Startup menu starts from the hard disk, the SSD, a CD-ROM
+  image (the drive moves to SCSI ID 0) or the floppy disk (the ROM's boot command becomes
+  `fd`); `--startup hd|ssd|cd|iso|floppy` on the command line. See
+  [the user guide](USERGUIDE.md#startup-disk).
+- **i860 clock.** The NeXTdimension's i860 XR runs at 50 MHz and the XP at 66 MHz (both ran
+  at 33 MHz before).
+- **MacXTPlus.** What MacXT has that Previous does not lives in its own package,
+  [`Packages/MacXTPlus`](Packages/MacXTPlus/README.md).
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file

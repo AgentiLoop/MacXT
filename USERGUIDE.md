@@ -265,6 +265,23 @@ This is an instruction-timing model, not cycle-accurate hardware timing.
 The Super Charger setting, which made the processor two or four times faster, is gone.
 It got in the way of the graphical boot.
 
+## Startup disk
+
+The toolbar's **Startup** menu says what the next Start starts from:
+
+- **HD** (the default): the hard disk image in the HD menu.
+- **SSD (PV root)**: the SSD made by the SSD converter, through its patched bootstrap.
+  Experimental.
+- **CD-ROM (.iso)**: the disc in the CD-ROM drive, which MacXT puts at SCSI ID 0, ahead of
+  the hard disk. A turbo machine with the Rev 3.3 v74 ROM starts the OPENSTEP 4.2 installer
+  from the bootable CD copy with nothing typed. The Rev 2.5 v66 ROM does not start from a
+  CD-ROM: on the non-turbo machines start from the boot floppy disk instead.
+- **Floppy**: the disk in the floppy drive. MacXT sets the ROM's boot command in NVRAM to
+  `fd`, so the NeXTSTEP 3.3 boot floppy disk loads without typing `bfd`.
+
+Start refuses a CD-ROM or floppy startup with an empty drive. The choice is remembered
+with the machine and takes effect at the next Start, not at Reset.
+
 ## Verbose or graphical boot
 
 The **Boot** menu says how NeXTSTEP and OPENSTEP show their startup:
@@ -286,7 +303,7 @@ system reads it from the disk, in memory only: the disk image itself is never ch
 
 | Menu | What is in it |
 | --- | --- |
-| **Toolbar** | The machine, the hard disk image, the CD-ROM and Floppy menus, **Start**, **Pause** or **Resume**, and **Reset**. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start. |
+| **Toolbar** | The machine, the **Startup** menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, **Start**, **Pause** or **Resume**, and **Reset**. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start. |
 | **Machine** | The machines ready made, **My Machines**, **ROM Files** and **Custom**, which sets the processor, the board and the NeXTdimension board one by one. Then **Screen Size**, **Show Display**, **CD-ROM Drive**, **Network**, **Network Speed**, **Sound** and **ATC Sound Fix**. |
 | **Boot** | **Verbose** or **Graphical**: how the system shows its startup (above). |
 | **Disk** | **New Blank Hard Disk Image…**, **Create Bootable OPENSTEP CD Copy…**, what the CD-ROM drive and the floppy disk drive can do, and **Insert MacXT Tools Disk**. |
@@ -318,7 +335,8 @@ once:
 | `--color`, `--turbo` | A NeXTstation Color; a NeXTcube Turbo; with both, a NeXTstation Turbo Color. |
 | `--dimension PATH` | A NeXTdimension board with this EEPROM image, in a NeXTcube. |
 | `--screen 1920x1080` | The 1920 by 1080 screen. |
-| `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860). |
+| `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860): the XR at 50 MHz, the XP at 66 MHz. |
+| `--startup hd`, `ssd`, `cd` (or `iso`), `floppy` | The toolbar's **Startup** menu. |
 | `--network-speed 100`, `1000` or `2500` | **Machine > Network Speed**. |
 | `--no-network`, `--no-sound`, `--no-atc-fix` | **Machine > Network**, **Sound** and **ATC Sound Fix** off. |
 

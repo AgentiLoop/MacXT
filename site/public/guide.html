@@ -25,7 +25,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.6</div>
+<div class="eyebrow">For MacXT 0.1.7</div>
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
@@ -202,6 +202,15 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <h2 id="speed">Speed</h2>
 <p>The machine runs as fast as the Mac lets it while it has work to do. Device time follows a 50 MHz-equivalent instruction budget on non-Turbo boards and 66 MHz on Turbo boards, and while a sound plays the machine is held to that budget so that the sound keeps its pace.</p>
 <p>The Super Charger setting, which made the processor two or four times faster, is gone. It got in the way of the graphical boot.</p>
+<h2 id="startup">Startup disk</h2>
+<p>The toolbar's <strong>Startup</strong> menu says what the next Start starts from:</p>
+<ul>
+<li><strong>HD</strong> (the default): the hard disk image in the HD menu.</li>
+<li><strong>SSD (PV root)</strong>: the SSD made by the SSD converter, through its patched bootstrap. Experimental.</li>
+<li><strong>CD-ROM (.iso)</strong>: the disc in the CD-ROM drive. MacXT puts the drive at SCSI ID 0, ahead of the hard disk. A turbo machine with the Rev 3.3 v74 ROM starts the OPENSTEP 4.2 installer from the bootable CD copy with nothing typed. The Rev 2.5 v66 ROM does not start from a CD-ROM: on the non-turbo machines start from the boot floppy disk instead.</li>
+<li><strong>Floppy</strong>: the disk in the floppy drive. MacXT sets the ROM's boot command in NVRAM to <code>fd</code>, so the NeXTSTEP 3.3 boot floppy disk loads without typing <code>bfd</code>.</li>
+</ul>
+<p>Start refuses a CD-ROM or floppy startup with an empty drive. The choice is remembered with the machine and takes effect at the next Start, not at Reset.</p>
 <h2 id="boot">Verbose or graphical boot</h2>
 <p>The <strong>Boot</strong> menu says how NeXTSTEP and OPENSTEP show their startup:</p>
 <ul>
@@ -214,7 +223,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <h2 id="menus">The menus</h2>
 <div class="tablewrap"><table>
 <tr><th>Menu</th><th>What is in it</th></tr>
-<tr><td><strong>Toolbar</strong></td><td>The machine, the hard disk image, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
+<tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
 <tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
 <tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above).</td></tr>
 <tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
@@ -235,6 +244,8 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--no-cd-drive</code></td><td>Leave the CD-ROM drive out when no disc is given. NeXTSTEP waits about 15 seconds for an empty drive while it starts up.</td></tr>
 <tr><td><code>--floppy PATH</code></td><td>The disk in the floppy drive: an image of 737,280, 1,474,560 or 2,949,120 bytes. It is written in place unless the file is read-only or <code>--floppy-locked</code> is given.</td></tr>
 <tr><td><code>--floppy-locked</code></td><td>Write-protect the floppy disk.</td></tr>
+<tr><td><code>--startup hd</code>, <code>ssd</code>, <code>cd</code> (or <code>iso</code>), <code>floppy</code></td><td>The startup disk: the toolbar's <strong>Startup</strong> menu.</td></tr>
+<tr><td><code>--i860 xr</code> or <code>xp</code></td><td>The NeXTdimension board's processor: the XR at 50 MHz (the default) or the XP at 66 MHz.</td></tr>
 <tr><td><code>--color</code></td><td>NeXTstation Color instead of the NeXTcube.</td></tr>
 <tr><td><code>--turbo</code></td><td>NeXTcube Turbo; with <code>--color</code>, NeXTstation Turbo Color. Needs a turbo ROM.</td></tr>
 <tr><td><code>--dimension PATH</code></td><td>NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. A 68040 NeXTcube or NeXTcube Turbo only.</td></tr>
@@ -259,7 +270,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--screenshot PATH</code></td><td>Write the screen to this PNG file when the run ends.</td></tr>
 <tr><td><code>--clock SECONDS</code></td><td>Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture.</td></tr>
 <tr><td><code>--no-host-routines</code></td><td>Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison.</td></tr>
-<tr><td><code>--hd</code>, <code>--cd</code>, <code>--no-cd-drive</code>, <code>--floppy</code>, <code>--floppy-locked</code>, <code>--color</code>, <code>--turbo</code>, <code>--screen</code>, <code>--dimension</code>, <code>--no-atc-fix</code></td><td>As for the window. The hard disk is written in place: use a copy. There is no network and no sound.</td></tr>
+<tr><td><code>--hd</code>, <code>--cd</code>, <code>--no-cd-drive</code>, <code>--floppy</code>, <code>--floppy-locked</code>, <code>--startup</code> (not <code>ssd</code>), <code>--color</code>, <code>--turbo</code>, <code>--screen</code>, <code>--dimension</code>, <code>--i860</code>, <code>--no-atc-fix</code></td><td>As for the window. The hard disk is written in place: use a copy. There is no network and no sound.</td></tr>
 </table></div>
 <p>With a NeXTdimension board each picture is two files: the CPU board's screen under the name given, and the board's screen with <code>-dimension</code> before the extension.</p>
 <h3 id="cli-script">A script of input</h3>
