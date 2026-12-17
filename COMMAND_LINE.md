@@ -104,6 +104,8 @@ either. The ROM files and the saved machines are still in its menu.
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-network` | Leave the Ethernet connector empty. |
 | `--network-speed N` | The speed of the Ethernet link in megabits a second: `10` (the real boards', and the default), `100`, `1000` or `2500`. See "The network" below. |
+| `--nvram PATH` | Keep the NVRAM (the clock chip's 32 bytes: boot command, verbose switch and the rest the ROM's `p` command sets) in this file: read at Start, written when the machine is switched off, powers down or MacXT quits. Machine > NVRAM File. Without it every Start begins from MacXT's defaults. |
+| `--bridge IF` | Bridge the Ethernet onto this Mac interface (`en0`) through `/dev/bpf*` instead of the private network: the guest is on the LAN with its ROM's Ethernet address. Needs read and write access to `/dev/bpf*`; use a wired interface. The gateway services are not there while bridged. Machine > Network Connection. |
 | `--i860 xr` or `xp` | The NeXTdimension board's processor: Machine > i860, or the toolbar's machine menu > Custom > i860. XR is the default and runs at 50 MHz, XP at 66 MHz (the real board's XR ran at 33 MHz). Applies on the next Start. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
@@ -430,7 +432,7 @@ MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
 | `--screenshot PATH` | Write the screen to this PNG file when the run ends. |
 | `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
 | `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
-| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--startup` (not `ssd`), `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
+| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--startup` (not `ssd`), `--nvram`, `--bridge`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
 
 With a NeXTdimension board each picture is two files: the CPU board's screen under the
 name given, and the board's screen with `-dimension` before the extension.

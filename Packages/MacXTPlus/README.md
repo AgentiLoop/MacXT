@@ -13,6 +13,49 @@ module; each module has its own folder with `Sources/` and `Tests/`.
 | `N10Clock` | The NeXTdimension's i860 clock: XR (N10) 50 MHz, XP (N11) 66 MHz, the board's instructions a microsecond | `EmulatorSession.build`, `Windowless`, the i860 menus |
 | `StartupDisk` | The startup disk: HD, SSD (PV root via its patched bootstrap), CD-ROM image or floppy. Sets the ROM's boot drive in NVRAM (`sd`/`fd`) and the SCSI IDs; `SSDPair` checks an SSD and its bootstrap | `EmulatorSession`, `Windowless`, the Startup menu |
 
+| `NVStore` | The clock chip's 32 NVRAM bytes kept in a file between runs (boot command, verbose switch, everything the ROM's `p` command sets) | `EmulatorSession` (Machine > NVRAM File, `--nvram`), `Windowless` |
+| `LANBridge` | `BPFLink`: the Ethernet bridged onto a Mac interface through `/dev/bpf*`, with the ROM's Ethernet address; group frames and the guest's own pass the kernel filter | `EmulatorSession` (Machine > Network Connection, `--bridge`), `Windowless` |
+
+### NVRAM file
+
+Saved when the machine is switched off (Start of another machine, closing), when the guest
+powers down, and when MacXT quits; loaded at Start. A kept NVRAM wins over the defaults,
+except that the Boot menu still sets verbose or graphical and a Floppy or CD-ROM startup
+still sets the boot drive. Checked headless with the Rev 2.5 v66 ROM: at `NeXT>` the
+ROM's `p` command changed the boot command to `fd`; the file then held `fd` with the ROM's
+checksum, and the next run with the same file printed `Boot command: fd` and booted
+`fd(0,0,0)`. Without the file the same run boots `sd`.
+
+### Bridged Ethernet
+
+`/dev/bpf*` belongs to root: give your user read and write access to it (Wireshark's
+ChmodBPF does) or bridging fails at Start with a message saying so. While bridged the
+gateway services (WebBrowser, System Info, printing) are not there. Wi-Fi access points
+normally drop frames from an address that has not joined them, so bridge a wired
+interface. Checked as root on this Mac's Wi-Fi (`en1`, the only active interface): 30
+ARP frames went out and 9 broadcast frames came in through the filter, but the router's
+unicast reply did not arrive, as expected on Wi-Fi. A wired LAN and a guest boot on a
+bridged link have not been tried: no wired link was up. The opt-in check is
+`MACXT_BRIDGE_IF=en0 MACXT_BRIDGE_ROUTER=192.168.1.1 MACXT_BRIDGE_ADDRESS=0.0.0.0 swift test --filter bridgedARP`
+(needs `/dev/bpf*` access).
+
+### Showing a picture once it is drawn
+
+BeigeBox's FrameHold idea was already in MacXT: the Emulator's Drawing rule publishes a
+picture after 10,000 instructions with no video-memory write, or after 1 guest second of
+continuous drawing and then every 0.1 s. `Tests/MacXTTests/ZZDrawingRuleTests.swift`
+watches one headless boot (v66 ROM, NeXTcube) under both a fixed 60 Hz picture and that
+rule:
+
+| Boot | Rule | Pictures shown | Taken during a drawing | Half drawn |
+| --- | --- | ---: | ---: | ---: |
+| NeXTSTEP 3.3, 100 s | 60 Hz | 247 | 55 | 42 |
+| | Drawing rule | 222 | 0 | 0 |
+| OPENSTEP 4.2, 120 s | 60 Hz | 191 | 77 | 61 |
+| | Drawing rule | 157 | 0 | 0 |
+
+So nothing new was needed; the rule is kept as it is.
+
 Verbose or graphical boot stays where it is stored, in the NVRAM of the clock chip
 (`RTCSerial.verboseBoot`, MacXTChips); `RTCSerial.bootDrive` sits next to it.
 
