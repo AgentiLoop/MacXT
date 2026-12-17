@@ -24,10 +24,10 @@ import Testing
                 for i in 0..<moved { expected[offset + i] = UInt8(i + 1) }
                 #expect(ram == expected)
                 #expect(snapshot == [UInt8](repeating: 0xAA, count: size))
-                #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(offset + moved))
+                #expect(dma.longRead(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(offset + moved))
                 let fault = moved < count
                 let complete = fault || offset + moved == limit
-                #expect(dma.readLong(channel: 0, register: .csr) == (fault ? 0x1800_0000 : complete ? 0x0800_0000 : 0x0100_0000))
+                #expect(dma.longRead(channel: 0, register: .csr) == (fault ? 0x1800_0000 : complete ? 0x0800_0000 : 0x0100_0000))
                 #expect(interrupts == 0x4000 | (complete ? DMAController.scsiIRQ : 0))
                 var saved = dma
                 #expect(saved.scsi.count == count - moved)
@@ -54,8 +54,8 @@ import Testing
         let moved = min(32, size / 4 * 4)
         #expect(Array(ram.prefix(moved)) == (0..<moved).map { UInt8($0 + 1) })
         #expect(ram.dropFirst(moved).allSatisfy { $0 == 0xAA })
-        #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(moved))
-        #expect(dma.readLong(channel: 0, register: .csr) == (size < 32 ? 0x1800_0000 : 0x0800_0000))
+        #expect(dma.longRead(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(moved))
+        #expect(dma.longRead(channel: 0, register: .csr) == (size < 32 ? 0x1800_0000 : 0x0800_0000))
         #expect(interrupts == DMAController.scsiIRQ)
         for i in moved..<supplied { #expect(dma.scsi.removeFirst() == UInt8(i + 1)) }
         #expect(dma.scsi.isEmpty)
@@ -87,8 +87,8 @@ func scsiReceiveBulkBenchmark() throws {
             let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
             #expect(ram == expected)
             #expect(dma.scsi.isEmpty)
-            #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(count))
-            #expect(dma.readLong(channel: 0, register: .csr) == 0x0800_0000)
+            #expect(dma.longRead(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(count))
+            #expect(dma.longRead(channel: 0, register: .csr) == 0x0800_0000)
             #expect(interrupts == DMAController.scsiIRQ)
             if sample != 0 { samples.append(elapsed) }
         }

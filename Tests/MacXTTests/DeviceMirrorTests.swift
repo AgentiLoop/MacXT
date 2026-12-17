@@ -19,15 +19,15 @@ private func mirrorROM() -> Data {
     try bus.writeByte(0xC3, at: 0x0200_6014)
     #expect(try bus.readByte(at: 0x0210_6014) == 0xC3)
     // Board identity, SCR2, interrupt mask and video-DMA pointers through the mirror.
-    #expect(try bus.readLong(at: 0x0210_C000) == bus.readLong(at: 0x0200_C000))
+    #expect(try bus.longRead(at: 0x0210_C000) == bus.longRead(at: 0x0200_C000))
     try bus.writeByte(0x81, at: 0x0210_D003)
     #expect(try bus.readByte(at: 0x0200_D003) == 0x81)
     try bus.writeLong(0x0000_0003, at: 0x0210_7800)
-    #expect(try bus.readLong(at: 0x0200_7800) == 3)
+    #expect(try bus.longRead(at: 0x0200_7800) == 3)
     try bus.writeLong(0x0B00_1234, at: 0x0210_4188)
-    #expect(try bus.readLong(at: 0x0200_4188) == 0x0B00_1234)
+    #expect(try bus.longRead(at: 0x0200_4188) == 0x0B00_1234)
     try bus.writeLong(0x0B00_5678, at: 0x0200_4180)
-    #expect(try bus.readLong(at: 0x0210_4180) == 0x0B00_5678)
+    #expect(try bus.longRead(at: 0x0210_4180) == 0x0B00_5678)
     // The mirror is the device bank only: BMAP and addresses beyond it stay unmapped.
     for address: UInt32 in [0x021C_0000, 0x0212_0000, 0x020F_FFFC] {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }

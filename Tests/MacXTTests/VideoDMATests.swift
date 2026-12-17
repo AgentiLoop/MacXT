@@ -14,7 +14,7 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     let values: [UInt32] = [0x0123_4567, 0x89AB_CDEF, 0xFFFF_FFFF, 0x7654_3210]
     for index in 0..<4 {
         let address = UInt32(0x0200_4180 + index * 4)
-        #expect(try bus.readLong(at: address) == 0)
+        #expect(try bus.longRead(at: address) == 0)
         try bus.writeLong(values[index], at: address)
     }
     // Unsupported widths/alignment must fail without changing any pointer.
@@ -24,17 +24,17 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
         #expect(throws: MachineError.self) { try bus.writeWord(0, at: address) }
         if address & 3 != 0 {
-            #expect(throws: MachineError.self) { try bus.readLong(at: address) }
+            #expect(throws: MachineError.self) { try bus.longRead(at: address) }
             #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
         }
     }
     // Unassigned neighbours, high alias and the video channel's absent init register.
     for address: UInt32 in [0x0200_417C, 0x0200_4190, 0x8200_4180, 0x0200_4380, 0x0200_0020] {
-        #expect(throws: MachineError.self) { try bus.readLong(at: address) }
+        #expect(throws: MachineError.self) { try bus.longRead(at: address) }
         #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
     }
     for index in 0..<4 {
-        #expect(try bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == values[index])
+        #expect(try bus.longRead(at: UInt32(0x0200_4180 + index * 4)) == values[index])
     }
     #expect(bus.interruptLevel == 0)
 }
@@ -55,9 +55,9 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         }
         // A DMA reset clears only the CSRs; the pointers keep their values.
         for index in 0..<4 {
-            #expect(try machine.bus.readLong(at: UInt32(0x0200_4180 + index * 4)) == .max)
+            #expect(try machine.bus.longRead(at: UInt32(0x0200_4180 + index * 4)) == .max)
         }
-        #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
+        #expect(try machine.bus.longRead(at: NeXTBus.ramBase) == 0x1234_5678)
         #expect(machine.bus.video[0] == 0x1B)
     }
 }
@@ -75,7 +75,7 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     try machine.run(instructions: 20)
     #expect(machine.instructions == 9 && machine.cpu.isStopped)
     for index in UInt32(0)..<4 {
-        #expect(try machine.bus.readLong(at: NeXTBus.ramBase + index * 4) == 0x1234_5600 + index)
+        #expect(try machine.bus.longRead(at: NeXTBus.ramBase + index * 4) == 0x1234_5600 + index)
     }
 }
 // The video interrupt: 68 Hz, armed by limit $EA.
@@ -83,16 +83,16 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     var bus = try NeXTBus(rom: videoDMAROM())
     try bus.writeLong(.max, at: 0x0200_7800)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 32_000) { try bus.tick() } // two retraces
-    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     try bus.writeLong(0xEA, at: 0x0200_4184)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 16_000) { try bus.tick() }
-    #expect(try bus.readLong(at: 0x0200_7000) == 0x20)
-    #expect(try bus.readLong(at: 0x0200_0180) == 0x0800_0000)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x20)
+    #expect(try bus.longRead(at: 0x0200_0180) == 0x0800_0000)
     #expect(bus.interruptLevel == 3)
     try bus.writeLong(0x0010_0000, at: 0x0200_0180) // reset clears COMPLETE and the interrupt
-    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 8_000) { try bus.tick() } // before the next retrace
-    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 8_000) { try bus.tick() }
-    #expect(try bus.readLong(at: 0x0200_7000) == 0x20)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x20)
 }

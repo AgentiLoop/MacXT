@@ -12,7 +12,7 @@ private func memoryTraffic(_ board: inout DimensionBoard, rounds: Int) -> Int {
             for i: UInt32 in 0..<256 {
                 let address = base | (i &* 4_093 &+ UInt32(round) &* 64) & 0x00FF_FFFC
                 board.writeLong(i &* 0x0101_0101 ^ UInt32(round), at: address)
-                checksum &+= Int(board.readLong(at: address))
+                checksum &+= Int(board.longRead(at: address))
                 board.writeWord(UInt16(truncatingIfNeeded: i), at: address ^ 2)
                 checksum &+= Int(board.readWord(at: address ^ 2))
                 checksum &+= Int(board.readByte(at: address | 1))
@@ -21,7 +21,7 @@ private func memoryTraffic(_ board: inout DimensionBoard, rounds: Int) -> Int {
         for i: UInt32 in 0..<256 {
             let address = 0xFE00_0000 | (i &* 8_191 &+ UInt32(round)) & 0x003F_FFFC
             board.writeLong(i, at: address)
-            checksum &+= Int(board.readLong(at: address)) &+ Int(board.readByte(at: address | 3))
+            checksum &+= Int(board.longRead(at: address)) &+ Int(board.readByte(at: address | 3))
         }
     }
     return checksum &+ board.vramWrites &+ board.activity

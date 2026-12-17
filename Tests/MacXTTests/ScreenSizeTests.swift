@@ -97,9 +97,9 @@ private let earlyGlobals25: [(offset: Int, bytes: [UInt8], at: Int, moved: UInt3
 
     // The cube's video memory holds what they point to, at $0B000000.
     var bus = try NeXTBus(rom: Data(original), machine: .cube, screen: .hd)
-    #expect(try bus.readLong(at: 0x0100_021A) == 0x0B0F_F800 && bus.video.count == 1 << 20)
+    #expect(try bus.longRead(at: 0x0100_021A) == 0x0B0F_F800 && bus.video.count == 1 << 20)
     try bus.writeLong(0x1234_5678, at: 0x0B0F_F7FC)
-    #expect(try bus.readLong(at: 0x0B0F_F7FC) == 0x1234_5678 && long(bus.video, 0xFF7FC) == 0x1234_5678)
+    #expect(try bus.longRead(at: 0x0B0F_F7FC) == 0x1234_5678 && long(bus.video, 0xFF7FC) == 0x1234_5678)
 }
 
 @Test(arguments: [MachineType.colorStation, .cube]) func nonTurboMachineWithAnHDScreen(machine: MachineType) throws {
@@ -300,11 +300,11 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
 
     // The machine's ROM has them moved, and its video memory holds what they point to.
     var bus = try NeXTBus(rom: Data(original), machine: .cubeTurbo, screen: .hd)
-    #expect(try bus.readLong(at: 0x0100_04D2) == 0x000F_F800 && bus.video.count == 1 << 20)
+    #expect(try bus.longRead(at: 0x0100_04D2) == 0x000F_F800 && bus.video.count == 1 << 20)
     try bus.writeLong(0x1234_5678, at: 0x0C0F_F7FC)
-    #expect(try bus.readLong(at: 0x0C0F_F7FC) == 0x1234_5678 && long(bus.video, 0xFF7FC) == 0x1234_5678)
+    #expect(try bus.longRead(at: 0x0C0F_F7FC) == 0x1234_5678 && long(bus.video, 0xFF7FC) == 0x1234_5678)
     var station = try NeXTBus(rom: Data(original), machine: .colorStationTurbo, screen: .hd)
-    #expect(try station.readLong(at: 0x0100_04D2) == 0x0003_F800)
+    #expect(try station.longRead(at: 0x0100_04D2) == 0x0003_F800)
     // A picture whose rows end within 2 KiB of a power of two gets the next one.
     #expect(NeXTBus.videoMemoryBytes(ScreenSize(width: 1680, height: 1144), color: false, turbo: true) == 1 << 20)
     #expect(420 * (1144 + 104) > (1 << 19) - 0x800 && 420 * (1144 + 104) <= 1 << 19)
@@ -314,12 +314,12 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
     var standard = try NeXTBus(rom: Data(screenROM()), machine: machine)
     // The display counts NeXTSTEP reads its screen size from, whatever timing is written.
-    #expect(try standard.readLong(at: 0x0220_0088) & 0xFFF == 280 && standard.readLong(at: 0x0220_008C) & 0xFFF == 832)
-    #expect(try bus.readLong(at: 0x0220_0088) & 0xFFF == 480 && bus.readLong(at: 0x0220_008C) & 0xFFF == 1080)
+    #expect(try standard.longRead(at: 0x0220_0088) & 0xFFF == 280 && standard.longRead(at: 0x0220_008C) & 0xFFF == 832)
+    #expect(try bus.longRead(at: 0x0220_0088) & 0xFFF == 480 && bus.longRead(at: 0x0220_008C) & 0xFFF == 1080)
     try bus.writeLong(0x3104_8118, at: 0x0220_0088)
     try bus.writeLong(0x1043_0340, at: 0x0220_008C)
     bus.resetDevices()
-    #expect(try bus.readLong(at: 0x0220_0088) == 0x3104_81E0 && bus.readLong(at: 0x0220_008C) == 0x1043_0438)
+    #expect(try bus.longRead(at: 0x0220_0088) == 0x3104_81E0 && bus.longRead(at: 0x0220_008C) == 0x1043_0438)
 
     // Video memory holds the picture and the rows after it; its last pixel is drawn last.
     #expect(bus.video.count == (machine.isColor ? 8 : 1) << 20 && bus.rowPixels == 1920)

@@ -47,15 +47,15 @@ private let sccDMAInterrupt: UInt32 = 0x0020_0000
     try bus.writeByte(1, at: sccControlA)
     try bus.writeByte(0xC0, at: sccControlA) // WR1: DMA request on transmit
     try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 4))
-    #expect(try bus.readLong(at: sccPointers) == buffer + 2)
-    #expect(try bus.readLong(at: sccCSR) == 0x0800_0000) // complete, no longer enabled
-    #expect(try bus.readLong(at: 0x0200_7000) & sccDMAInterrupt != 0)
+    #expect(try bus.longRead(at: sccPointers) == buffer + 2)
+    #expect(try bus.longRead(at: sccCSR) == 0x0800_0000) // complete, no longer enabled
+    #expect(try bus.longRead(at: 0x0200_7000) & sccDMAInterrupt != 0)
     #expect(bus.interruptLevel != 0)
     #expect(try bus.readByte(at: sccControlA) & 1 == 1) // RR0: character available
     #expect(try bus.readByte(at: sccDataA) == 0x41)
     try bus.writeLong(0x0030_0000, at: sccCSR) // the ROM's interrupt handler at $28DA
-    #expect(try bus.readLong(at: sccCSR) == 0)
-    #expect(try bus.readLong(at: 0x0200_7000) & sccDMAInterrupt == 0)
+    #expect(try bus.longRead(at: sccCSR) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & sccDMAInterrupt == 0)
     #expect(bus.interruptLevel == 0)
 }
 

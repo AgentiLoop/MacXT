@@ -215,7 +215,7 @@ func espTargetROMDiagnostic(disk: Bool) throws {
             }
             if pc == 0x0100_6770 || pc == 0x0100_685A {
                 let sp = machine.cpu.registerSnapshot.address[7]
-                let pointer = try machine.bus.readLong(at: sp &+ 4)
+                let pointer = try machine.bus.longRead(at: sp &+ 4)
                 var bytes = [UInt8]()
                 for offset in 0..<256 {
                     let byte = try machine.bus.readByte(at: pointer &+ UInt32(offset))
@@ -231,13 +231,13 @@ func espTargetROMDiagnostic(disk: Bool) throws {
             if bootingDisk && (0x0400_0000..<0x0800_0000).contains(machine.cpu.programCounter) { enteredRAM = true }
             if !reachedDMA, try machine.bus.readByte(at: 0x0201_4003) == 0x90 {
                 reachedDMA = true
-                dmaStart = try machine.bus.readLong(at: 0x0200_4010)
-                print("DMA start next=$\(String(dmaStart, radix: 16)), limit=$\(String(try machine.bus.readLong(at: 0x0200_4014), radix: 16)), csr=$\(String(try machine.bus.readLong(at: 0x0200_0010), radix: 16)), control=$\(String(try machine.bus.readByte(at: 0x0201_4020), radix: 16))")
+                dmaStart = try machine.bus.longRead(at: 0x0200_4010)
+                print("DMA start next=$\(String(dmaStart, radix: 16)), limit=$\(String(try machine.bus.longRead(at: 0x0200_4014), radix: 16)), csr=$\(String(try machine.bus.longRead(at: 0x0200_0010), radix: 16)), control=$\(String(try machine.bus.readByte(at: 0x0201_4020), radix: 16))")
             }
             if reachedDMA && !loggedCompletion {
                 let status = try machine.bus.readByte(at: 0x0201_4004)
                 if status & 0x80 != 0 {
-                    let next = try machine.bus.readLong(at: 0x0200_4010)
+                    let next = try machine.bus.longRead(at: 0x0200_4010)
                     completedDMA = status & 7 == 3
                     loggedCompletion = true
                     print("DMA ESP complete next=$\(String(next, radix: 16)), status=$\(String(status, radix: 16))")

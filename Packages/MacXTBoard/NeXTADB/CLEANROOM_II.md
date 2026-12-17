@@ -31,7 +31,7 @@ public struct ADB {
     public static let interrupt: UInt32   // == 0x0000_2000 (shared with the turbo video interrupt)
     public init()
     public static func contains(_ address: UInt32) -> Bool
-    public func readLong(_ register: UInt32) -> UInt32?
+    public func longRead(_ register: UInt32) -> UInt32?
     public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool
 }
 ```

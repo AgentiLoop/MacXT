@@ -22,7 +22,7 @@ private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> In
                     let status = UInt32(1) << first | UInt32(1) << second
                     for mask in [UInt32.max, UInt32(1) << first, ~(UInt32(1) << first), 0] {
                         board.interruptStatus = status
-                        board.interruptMask = mask
+                        board.irqMask = mask
                         #expect(board.interruptLevel == interruptReference(status: status, mask: mask, scr2: scr2))
                     }
                 }
@@ -33,10 +33,10 @@ private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> In
             random = random &* 1664525 &+ 1013904223
             board.interruptStatus = random
             random = random &* 1664525 &+ 1013904223
-            board.interruptMask = random
+            board.irqMask = random
             board.systemControl2[2] = UInt8(truncatingIfNeeded: random >> 16)
             #expect(board.interruptLevel == interruptReference(status: board.interruptStatus,
-                mask: board.interruptMask, scr2: board.systemControl2[2]))
+                mask: board.irqMask, scr2: board.systemControl2[2]))
         }
     }
 }
@@ -61,11 +61,11 @@ func interruptPriorityBenchmark() {
     let rounds = 1_048_576
     for (name, statuses) in cases {
         var board = BoardRegisters(model: .m68040)
-        board.interruptMask = name == "masked" ? 0 : UInt32.max
+        board.irqMask = name == "masked" ? 0 : UInt32.max
         for scr2 in [UInt8(0), 0x80] {
             board.systemControl2[2] = scr2
             let expected = statuses.reduce(0) {
-                $0 + interruptReference(status: $1, mask: board.interruptMask, scr2: scr2)
+                $0 + interruptReference(status: $1, mask: board.irqMask, scr2: scr2)
             } * (rounds / statuses.count)
             _ = decodeInterrupts(&board, statuses: statuses, rounds: 4096)
             var samples: [Double] = []

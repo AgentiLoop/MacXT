@@ -18,14 +18,14 @@ private func nbicROM(_ program: [UInt8]) -> Data {
 
 @Test(arguments: CPUModel.allCases) func nbicControlRegisterLanes(model: CPUModel) throws {
     var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)
-    #expect(try bus.readLong(at: 0x0202_0000) == 0)
+    #expect(try bus.longRead(at: 0x0202_0000) == 0)
     try bus.writeLong(0x1234_5678, at: 0x0202_0000)
-    #expect(try bus.readLong(at: 0x0202_0000) == 0x1234_5678)
+    #expect(try bus.longRead(at: 0x0202_0000) == 0x1234_5678)
     try bus.writeByte(0xAB, at: 0x0202_0002)
     #expect(try bus.readWord(at: 0x0202_0002) == 0xAB78)
     // The ID register is write-only here; writing it is accepted.
     try bus.writeLong(0x8000_0001, at: 0x0202_0004)
-    #expect(try bus.readLong(at: 0x0202_0000) == 0x1234_AB78)
+    #expect(try bus.longRead(at: 0x0202_0000) == 0x1234_AB78)
 }
 
 @Test(arguments: CPUModel.allCases) func nbicReservedBytesRaiseBusErrors(model: CPUModel) throws {
@@ -46,13 +46,13 @@ private func nbicROM(_ program: [UInt8]) -> Data {
 @Test(arguments: CPUModel.allCases) func nextBusSlotSpace(model: CPUModel) throws {
     var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)
     try bus.writeLong(0x8765_4321, at: 0x0202_0004)
-    #expect(try bus.readLong(at: 0xF0FF_FFF0) == 0x8700_0000)
-    #expect(try bus.readLong(at: 0xF0FF_FFF4) == 0x6500_0000)
-    #expect(try bus.readLong(at: 0xF0FF_FFF8) == 0x4300_0000)
-    #expect(try bus.readLong(at: 0xF0FF_FFFC) == 0x2100_0000)
+    #expect(try bus.longRead(at: 0xF0FF_FFF0) == 0x8700_0000)
+    #expect(try bus.longRead(at: 0xF0FF_FFF4) == 0x6500_0000)
+    #expect(try bus.longRead(at: 0xF0FF_FFF8) == 0x4300_0000)
+    #expect(try bus.longRead(at: 0xF0FF_FFFC) == 0x2100_0000)
     #expect(try bus.readByte(at: 0xF0FF_FFE8) == 0)
     try bus.writeByte(0x80, at: 0xF0FF_FFEC)
-    #expect(try bus.readLong(at: 0xF0FF_FFEC) == 0x8000_0000)
+    #expect(try bus.longRead(at: 0xF0FF_FFEC) == 0x8000_0000)
     try bus.writeByte(0x55, at: 0xF0FF_FFED) // ignored
     #expect(try bus.readByte(at: 0xF0FF_FFED) == 0)
     for address: UInt32 in [0xF0FF_FFE7, 0xF000_0000] {

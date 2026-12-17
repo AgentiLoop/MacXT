@@ -39,7 +39,7 @@ private func load(_ words: [UInt32], into board: inout DimensionBoard) {
 }
 
 private func instructions(of board: inout DimensionBoard) -> [UInt32] {
-    kernelInstructions.map { board.readLong(at: $0.address ^ 4) }
+    kernelInstructions.map { board.longRead(at: $0.address ^ 4) }
 }
 
 @Test func boardWithABiggerScreenHasMoreVideoAndMainMemory() {
@@ -60,9 +60,9 @@ private func instructions(of board: inout DimensionBoard) -> [UInt32] {
         index == 0 ? standard.writeLong(0x1122_3344, at: 0xFE00_0000 + last) : wide.writeLong(0x1122_3344, at: 0xFE00_0000 + last)
     }
     // NeXT's 4 MiB repeat; 8 MiB hold the pixel where it is, and repeat after that.
-    #expect(standard.readLong(at: 0xFE00_0000 + last - (4 << 20)) == 0x1122_3344)
-    #expect(wide.readLong(at: 0xFE00_0000 + last - (4 << 20)) == 0 && wide.readLong(at: 0xFE00_0000 + last) == 0x1122_3344)
-    #expect(wide.readLong(at: 0xFE80_0000 + last) == 0x1122_3344 && wide.readWord(at: 0xFE00_0002 + last) == 0x3344)
+    #expect(standard.longRead(at: 0xFE00_0000 + last - (4 << 20)) == 0x1122_3344)
+    #expect(wide.longRead(at: 0xFE00_0000 + last - (4 << 20)) == 0 && wide.longRead(at: 0xFE00_0000 + last) == 0x1122_3344)
+    #expect(wide.longRead(at: 0xFE80_0000 + last) == 0x1122_3344 && wide.readWord(at: 0xFE00_0002 + last) == 0x3344)
     wide.writeByte(0x99, at: 0xFE7F_FFFF)
     #expect(wide.readByte(at: 0xFEFF_FFFF) == 0x99 && wide.vramWrites == 2)
 
@@ -99,7 +99,7 @@ private func instructions(of board: inout DimensionBoard) -> [UInt32] {
     load(kernelInstructions.map(\.original), into: &data)
     data.writeLong(0xE415_1200, at: 0xF810_0000)
     let withData = data.describeScreenToKernel()
-    #expect(withData && data.readLong(at: 0xF810_0000) == 0xE415_1200)
+    #expect(withData && data.longRead(at: 0xF810_0000) == 0xE415_1200)
 }
 
 // st.c r0,dirbase: the i860 leaves the boot ROM's CS8 mode, as NeXT's kernel does first.
@@ -113,18 +113,18 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     try machine.run(instructions: 2000)
     let started = try #require(machine.bus.dimension)
     #expect(started.cpu[.dirbase] & 0x80 == 0 && !started.kernelRefusesScreen)
-    #expect(try kernelInstructions.map { try machine.bus.readLong(at: $0.address & 0x0FFF_FFFF ^ 4 | 0x2000_0000) } == kernelInstructions.map(\.wide))
+    #expect(try kernelInstructions.map { try machine.bus.longRead(at: $0.address & 0x0FFF_FFFF ^ 4 | 0x2000_0000) } == kernelInstructions.map(\.wide))
     // A board reset by the host is given the screen again by the kernel loaded then.
     try machine.bus.writeLong(0x1001, at: 0x2F80_0000)
     for entry in kernelInstructions { try machine.bus.writeLong(entry.original, at: entry.address & 0x0FFF_FFFF ^ 4 | 0x2000_0000) }
     try machine.run(instructions: 2000)
-    #expect(try machine.bus.readLong(at: 0x2800_2E90) == 0xE415_1E00)
+    #expect(try machine.bus.longRead(at: 0x2800_2E90) == 0xE415_1E00)
 
     // NeXT's own screen changes nothing in the kernel.
     let standard = try NeXTMachine(rom: hostROM(), model: .m68040, dimensionROM: boardROM([leaveCS8]))
     for entry in kernelInstructions { try standard.bus.writeLong(entry.original, at: entry.address & 0x0FFF_FFFF ^ 4 | 0x2000_0000) }
     try standard.run(instructions: 2000)
-    #expect(try standard.bus.readLong(at: 0x2800_2E90) == 0xE415_1200)
+    #expect(try standard.bus.longRead(at: 0x2800_2E90) == 0xE415_1200)
 }
 
 @Test func machineStopsWhenTheBoardsKernelIsNotOneItKnows() throws {

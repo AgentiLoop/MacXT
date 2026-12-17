@@ -13,7 +13,7 @@ private func registerValue(_ round: Int, _ index: Int) -> UInt32 {
 @Test func dimensionRegisterBanksDecodeAndKeepCopies() {
     var board = DimensionBoard(rom: Data(), slot: 5)
     for (index, offset) in dataOffsets.enumerated() {
-        #expect(board.readLong(at: 0xFF00_0000 + offset) == initialData[index])
+        #expect(board.longRead(at: 0xFF00_0000 + offset) == initialData[index])
         board.writeLong(registerValue(7, index), at: 0xFF00_0000 + offset)
     }
     for (index, offset) in dmaOffsets.enumerated() {
@@ -21,7 +21,7 @@ private func registerValue(_ round: Int, _ index: Int) -> UInt32 {
     }
     for offset: UInt32 in 512..<4096 {
         let expected = dataOffsets.firstIndex(of: offset).map { registerValue(7, $0) } ?? 0
-        #expect(board.readLong(at: 0x0F00_0000 + offset) == expected)
+        #expect(board.longRead(at: 0x0F00_0000 + offset) == expected)
     }
     for offset: UInt32 in 0..<0x4000 {
         let expected: UInt32
@@ -30,12 +30,12 @@ private func registerValue(_ round: Int, _ index: Int) -> UInt32 {
         } else {
             expected = offset == 0 ? 2 : offset == 0x30 ? 0x15 : 0
         }
-        #expect(board.readLong(at: 0x0F80_0000 + offset) == expected)
+        #expect(board.longRead(at: 0x0F80_0000 + offset) == expected)
     }
     var saved = board
     for offset in dataOffsets {
         board.writeByte(0xA5, at: 0xFF00_0000 + offset)
-        #expect(board.readLong(at: 0xFF00_0000 + offset) == 0xA5)
+        #expect(board.longRead(at: 0xFF00_0000 + offset) == 0xA5)
         board.writeWord(0xBEEF, at: 0xFF00_0000 + offset)
         #expect(board.readByte(at: 0xFF00_0000 + offset) == 0xEF)
         #expect(board.readWord(at: 0xFF00_0000 + offset) == 0xBEEF)
@@ -47,43 +47,43 @@ private func registerValue(_ round: Int, _ index: Int) -> UInt32 {
         #expect(board.readWord(at: 0xFF80_0000 + offset) == 0)
     }
     board.writeLong(0x1234_5678, at: 0xFF80_10D0)
-    #expect(board.readLong(at: 0xFF80_10B0) == 0x1234_5678)
+    #expect(board.longRead(at: 0xFF80_10B0) == 0x1234_5678)
     board.writeLong(0x8765_4321, at: 0xFF80_10B0)
-    #expect(board.readLong(at: 0xFF80_10D0) == 0x8765_4321)
+    #expect(board.longRead(at: 0xFF80_10D0) == 0x8765_4321)
     for (index, offset) in dataOffsets.enumerated() {
-        #expect(saved.readLong(at: 0xFF00_0000 + offset) == registerValue(7, index))
+        #expect(saved.longRead(at: 0xFF00_0000 + offset) == registerValue(7, index))
     }
     for (index, offset) in dmaOffsets.enumerated() {
-        #expect(saved.readLong(at: 0xFF80_0000 + offset) == registerValue(9, index == 11 ? 13 : index))
+        #expect(saved.longRead(at: 0xFF80_0000 + offset) == registerValue(9, index == 11 ? 13 : index))
     }
     board.writeLong(0xAABB_CCDD, at: 0xF800_0000)
-    #expect(saved.readLong(at: 0xF800_0000) == 0xAABB_CCDD) // RAM is deliberately shared.
+    #expect(saved.longRead(at: 0xF800_0000) == 0xAABB_CCDD) // RAM is deliberately shared.
     board.resetRegisters()
-    #expect(board.readLong(at: 0xFF80_0030) == 0x15)
-    for offset in dmaOffsets { #expect(board.readLong(at: 0xFF80_0000 + offset) == 0) }
-    for offset in dataOffsets { #expect(board.readLong(at: 0xFF00_0000 + offset) == 0xBEEF) }
+    #expect(board.longRead(at: 0xFF80_0030) == 0x15)
+    for offset in dmaOffsets { #expect(board.longRead(at: 0xFF80_0000 + offset) == 0) }
+    for offset in dataOffsets { #expect(board.longRead(at: 0xFF00_0000 + offset) == 0xBEEF) }
 }
 
 @Test func dimensionRegisterHolesAndIICRemainIndependent() {
     var board = DimensionBoard(rom: Data())
     for offset: UInt32 in 0x340..<0x360 where !dataOffsets.contains(offset) {
         board.writeLong(.max, at: 0xFF00_0000 + offset)
-        #expect(board.readLong(at: 0xFF00_0000 + offset) == 0)
+        #expect(board.longRead(at: 0xFF00_0000 + offset) == 0)
     }
     for offset: UInt32 in 0x1000..<0x1100 where offset & 15 != 0 {
         board.writeLong(.max, at: 0xFF80_0000 + offset)
-        #expect(board.readLong(at: 0xFF80_0000 + offset) == 0)
+        #expect(board.longRead(at: 0xFF80_0000 + offset) == 0)
     }
     for (index, offset) in dataOffsets.enumerated() {
-        #expect(board.readLong(at: 0xFF00_0000 + offset) == initialData[index])
+        #expect(board.longRead(at: 0xFF00_0000 + offset) == initialData[index])
     }
-    for offset in dmaOffsets { #expect(board.readLong(at: 0xFF80_0000 + offset) == 0) }
+    for offset in dmaOffsets { #expect(board.longRead(at: 0xFF80_0000 + offset) == 0) }
     for trigger: UInt32 in [0x360, 0x364] {
         board.writeLong(1, at: 0xFF00_0000 + trigger)
         var saved = board
-        for _ in 0..<10 { #expect(board.readLong(at: 0xFF00_0360) == 0x8000_0000) }
-        #expect(board.readLong(at: 0xFF00_0360) == 0)
-        #expect(saved.readLong(at: 0xFF00_0360) == 0x8000_0000)
+        for _ in 0..<10 { #expect(board.longRead(at: 0xFF00_0360) == 0x8000_0000) }
+        #expect(board.longRead(at: 0xFF00_0360) == 0)
+        #expect(saved.longRead(at: 0xFF00_0360) == 0x8000_0000)
     }
 }
 
@@ -105,7 +105,7 @@ func dimensionRegisterBanksBenchmark() {
             for round in 0..<rounds {
                 for (index, address) in addresses.enumerated() {
                     board.writeLong(registerValue(round, index), at: address)
-                    checksum &+= UInt64(board.readLong(at: address))
+                    checksum &+= UInt64(board.longRead(at: address))
                 }
                 if retained { snapshots.append(board) }
             }
@@ -117,7 +117,7 @@ func dimensionRegisterBanksBenchmark() {
                 var saved = snapshots[round]
                 for (index, address) in addresses.enumerated() {
                     let written = index == 18 ? 20 : index // DMA 11 aliases DMA 13.
-                    #expect(saved.readLong(at: address) == registerValue(round, written))
+                    #expect(saved.longRead(at: address) == registerValue(round, written))
                 }
             }
             if sample > 0 { samples.append(elapsed) }

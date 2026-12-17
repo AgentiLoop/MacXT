@@ -9,7 +9,7 @@ import NeXTdimension
     let dimension = Dimension(rom: Data(), screen: .hd)
     dimension.board.writeLong(0x12345678, at: 0xF8000000)
     dimension.reset()
-    #expect(dimension.board.readLong(at: 0xF8000000) == 0x12345678)
+    #expect(dimension.board.longRead(at: 0xF8000000) == 0x12345678)
     #expect(dimension.board.csr0 == 2)
     #expect(dimension.advance(nanoseconds: 0) == 0)
     #expect(dimension.nanosecondsToRetrace == 1_000_000)

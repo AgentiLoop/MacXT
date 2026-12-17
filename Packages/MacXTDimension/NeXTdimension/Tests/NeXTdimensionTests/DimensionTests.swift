@@ -29,35 +29,35 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     var board = DimensionBoard(rom: boardROM(), banks: [16, 4, 0, 4])
     // Main memory: the top four address bits do not matter; a 4 MiB bank repeats.
     board.writeLong(0x1234_5678, at: 0xF800_0010)
-    #expect(board.readLong(at: 0x0800_0010) == 0x1234_5678 && board.readLong(at: 0x2800_0010) == 0x1234_5678)
+    #expect(board.longRead(at: 0x0800_0010) == 0x1234_5678 && board.longRead(at: 0x2800_0010) == 0x1234_5678)
     #expect(board.readWord(at: 0xF800_0012) == 0x5678 && board.readByte(at: 0xF800_0011) == 0x34)
     board.writeLong(0xAABB_CCDD, at: 0xF900_0000)
-    #expect(board.readLong(at: 0xF940_0000) == 0xAABB_CCDD && board.readLong(at: 0xF9C0_0000) == 0xAABB_CCDD)
-    #expect(board.readLong(at: 0xF800_0000) == 0) // not bank 0
+    #expect(board.longRead(at: 0xF940_0000) == 0xAABB_CCDD && board.longRead(at: 0xF9C0_0000) == 0xAABB_CCDD)
+    #expect(board.longRead(at: 0xF800_0000) == 0) // not bank 0
     board.writeLong(0x0102_0304, at: 0xF8FF_FFFC)
-    #expect(board.readLong(at: 0xF8FF_FFFC) == 0x0102_0304 && board.readLong(at: 0xF83F_FFFC) == 0)
+    #expect(board.longRead(at: 0xF8FF_FFFC) == 0x0102_0304 && board.longRead(at: 0xF83F_FFFC) == 0)
     // An empty bank reads zero.
     board.writeLong(.max, at: 0xFA00_0000)
-    #expect(board.readLong(at: 0xFA00_0000) == 0 && board.readByte(at: 0xFA12_3456) == 0)
+    #expect(board.longRead(at: 0xFA00_0000) == 0 && board.readByte(at: 0xFA12_3456) == 0)
     board.writeWord(0xBEEF, at: 0xFB00_0002)
-    #expect(board.readLong(at: 0xFB40_0000) == 0x0000_BEEF)
+    #expect(board.longRead(at: 0xFB40_0000) == 0x0000_BEEF)
     // 4 MiB of video memory, repeating through 16 MiB.
     board.writeLong(0x1122_3344, at: 0xFE00_0000)
     board.writeByte(0x99, at: 0xFE3F_FFFF)
-    #expect(board.readLong(at: 0xFE40_0000) == 0x1122_3344 && board.readByte(at: 0xFEFF_FFFF) == 0x99)
+    #expect(board.longRead(at: 0xFE40_0000) == 0x1122_3344 && board.readByte(at: 0xFEFF_FFFF) == 0x99)
     #expect(board.vramWrites == 2)
     // Dither memory, and nothing between the devices.
     board.writeLong(0xCAFE_F00D, at: 0xFF00_01FC)
-    #expect(board.readLong(at: 0xFF00_01FC) == 0xCAFE_F00D && board.readWord(at: 0xFF00_01FE) == 0xF00D)
+    #expect(board.longRead(at: 0xFF00_01FC) == 0xCAFE_F00D && board.readWord(at: 0xFF00_01FE) == 0xF00D)
     board.writeLong(.max, at: 0xFF40_0000)
-    #expect(board.readLong(at: 0xFF40_0000) == 0 && board.readLong(at: 0xFC00_0000) == 0 && board.readLong(at: 0xF000_0000) == 0)
+    #expect(board.longRead(at: 0xFF40_0000) == 0 && board.longRead(at: 0xFC00_0000) == 0 && board.longRead(at: 0xF000_0000) == 0)
 }
 
 @Test func dimensionEEPROM() {
     var board = DimensionBoard(rom: boardROM())
     // A byte every four addresses, on the top byte lane; every byte in CS8 mode.
     #expect(board.readByte(at: 0xFFF0_0004) == 0x01 && board.readByte(at: 0xFFF0_0007) == 0x01)
-    #expect(board.readLong(at: 0xFFF0_0008) == 0x0200_0000 && board.readWord(at: 0xFFF0_000C) == 0x0300)
+    #expect(board.longRead(at: 0xFFF0_0008) == 0x0200_0000 && board.readWord(at: 0xFFF0_000C) == 0x0300)
     #expect(board.readByte(at: 0xFFF8_0004) == 0x01) // 128 KiB repeating through the megabyte
     #expect(board.readBootByte(at: 0xFFFE_0005) == 0x05 && board.readBootByte(at: 0xFFFF_FF12) == 0x12)
     #expect(board.readBootByte(at: 0xF800_0000) == 0)
@@ -79,11 +79,11 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
 
 @Test func dimensionMemoryController() {
     var board = DimensionBoard(rom: boardROM(), slot: 2)
-    #expect(board.readLong(at: 0xFF80_0000) == 0x02) // CS8
-    #expect(board.readLong(at: 0xFF80_0030) == 0x12) // slot 2, step 1
+    #expect(board.longRead(at: 0xFF80_0000) == 0x02) // CS8
+    #expect(board.longRead(at: 0xFF80_0030) == 0x12) // slot 2, step 1
     #expect(board.readWord(at: 0xFF80_0030) == 0 && board.readByte(at: 0xFF80_0033) == 0) // longs only
     board.writeWord(0xFFFF, at: 0xFF80_0000)
-    #expect(board.readLong(at: 0xFF80_0000) == 0x02)
+    #expect(board.longRead(at: 0xFF80_0000) == 0x02)
     // An interrupt flag reaches the i860's INT pin only with the mask bit below it.
     for (value, pin): (UInt32, Bool) in [(0x08, false), (0x0C, true), (0x04, false), (0x20, false), (0x30, true),
                                          (0x80, false), (0xC0, true), (0x400, false), (0x600, true)] {
@@ -92,7 +92,7 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     }
     // The reset bit asks for a reset and does not stay.
     board.writeLong(0x1001, at: 0xFF80_0000)
-    #expect(board.resetRequested && board.needsAttention && board.readLong(at: 0xFF80_0000) == 0x1000)
+    #expect(board.resetRequested && board.needsAttention && board.longRead(at: 0xFF80_0000) == 0x1000)
     // The retrace flags.
     board.writeLong(0x40, at: 0xFF80_0000)
     board.displayBlank(true)
@@ -113,33 +113,33 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     for (index, offset) in stride(from: UInt32(0x1000), through: 0x10F0, by: 0x10).enumerated() {
         board.writeLong(UInt32(index) * 0x1111, at: 0xFF80_0000 + offset)
     }
-    #expect(board.readLong(at: 0xFF80_1010) == 0x1111 && board.readLong(at: 0xFF80_10F0) == 0xFFFF)
-    #expect(board.readLong(at: 0xFF80_10B0) == 0xDDDD && board.readLong(at: 0xFF80_10D0) == 0xDDDD)
+    #expect(board.longRead(at: 0xFF80_1010) == 0x1111 && board.longRead(at: 0xFF80_10F0) == 0xFFFF)
+    #expect(board.longRead(at: 0xFF80_10B0) == 0xDDDD && board.longRead(at: 0xFF80_10D0) == 0xDDDD)
     board.writeLong(5, at: 0xFF80_2000)
     board.writeLong(1, at: 0xFF80_3000)
-    #expect(board.displayEnabled && board.readLong(at: 0xFF80_2000) == 5 && board.readLong(at: 0xFF80_3000) == 1)
-    #expect(board.readLong(at: 0xFF80_0040) == 0)
+    #expect(board.displayEnabled && board.longRead(at: 0xFF80_2000) == 5 && board.longRead(at: 0xFF80_3000) == 1)
+    #expect(board.longRead(at: 0xFF80_0040) == 0)
 }
 
 @Test func dimensionDataPathAndRAMDAC() {
     var board = DimensionBoard(rom: boardROM())
-    #expect(board.readLong(at: 0xFF00_0350) == 0xC && board.readLong(at: 0xFF00_0358) == 0xD)
+    #expect(board.longRead(at: 0xFF00_0350) == 0xC && board.longRead(at: 0xFF00_0358) == 0xD)
     board.writeLong(0x91, at: 0xFF00_0340)
     board.writeLong(0x1234, at: 0xFF00_0344)
-    #expect(board.readLong(at: 0xFF00_0340) == 0x91 && board.readLong(at: 0xFF00_0344) == 0x1234)
+    #expect(board.longRead(at: 0xFF00_0340) == 0x91 && board.longRead(at: 0xFF00_0344) == 0x1234)
     board.writeLong(7, at: 0xFF00_0320)
-    #expect(board.readLong(at: 0xFF00_0300) == 7 && board.readLong(at: 0xFF00_033C) == 7)
+    #expect(board.longRead(at: 0xFF00_0300) == 7 && board.longRead(at: 0xFF00_033C) == 7)
     // A byte sent on the IIC bus keeps it busy for ten polls.
-    #expect(board.readLong(at: 0xFF00_0360) == 0)
+    #expect(board.longRead(at: 0xFF00_0360) == 0)
     board.writeLong(0x8A02, at: 0xFF00_0360)
-    for _ in 0..<10 { #expect(board.readLong(at: 0xFF00_0360) == 0x8000_0000) }
-    #expect(board.readLong(at: 0xFF00_0360) == 0)
+    for _ in 0..<10 { #expect(board.longRead(at: 0xFF00_0360) == 0x8000_0000) }
+    #expect(board.longRead(at: 0xFF00_0360) == 0)
     // The Bt463 answers every fourth address: address low, high, registers, palette.
     board.writeByte(0x00, at: 0xFF20_0000)
     board.writeByte(0x02, at: 0xFF20_0004)
     #expect(board.readByte(at: 0xFF20_0008) == 0x2A) // ID register at $200
     board.writeLong(0x2000_0000, at: 0xFF20_0000)
-    #expect(board.readLong(at: 0xFF20_0008) == 0x0A00_0000) // revision at $220
+    #expect(board.longRead(at: 0xFF20_0008) == 0x0A00_0000) // revision at $220
 }
 
 @Test func dimensionNBICRegisters() {

@@ -13,7 +13,7 @@ private func traffic(_ ram: inout [UInt8]) throws -> Int {
     try dma.writeLong(DMAController.ramBase + span, channel: 0, register: .current(1), interrupts: &interrupts)
     try dma.writeLong(0x0005_0000, channel: 0, register: .csr, interrupts: &interrupts)   // enable, read
     var source: UInt8 = 0
-    while dma.readLong(channel: 0, register: .csr) & 0x0800_0000 == 0 {
+    while dma.longRead(channel: 0, register: .csr) & 0x0800_0000 == 0 {
         _ = try dma.scsiReceive(nextByte: { source &+= 7; return source }, ram: &ram, interrupts: &interrupts)
     }
     // Memory to device.
@@ -21,7 +21,7 @@ private func traffic(_ ram: inout [UInt8]) throws -> Int {
     try dma.writeLong(DMAController.ramBase, channel: 0, register: .current(0), interrupts: &interrupts)
     try dma.writeLong(DMAController.ramBase + span, channel: 0, register: .current(1), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: 0, register: .csr, interrupts: &interrupts)
-    while dma.readLong(channel: 0, register: .csr) & 0x0800_0000 == 0 {
+    while dma.longRead(channel: 0, register: .csr) & 0x0800_0000 == 0 {
         _ = try dma.scsiSend(accept: { checksum &+= Int($0); return true }, ram: ram, interrupts: &interrupts)
     }
     // DSP, a byte at a time each way.

@@ -17,11 +17,11 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     var cube = try NeXTBus(rom: turboROM(), turbo: true)
     var station = try NeXTBus(rom: turboROM(), machine: .colorStation, turbo: true)
     // SCR1 and its second copy report system type 4; the TMC holds the full identity.
-    #expect(try cube.readLong(at: 0x0200_C000) == 0x0000_4000 && cube.readLong(at: 0x0200_C800) == 0x0000_4000)
-    #expect(try station.readLong(at: 0x0200_C000) == 0xF000_4000)
-    #expect(try cube.readLong(at: 0x0220_0000) == 0x0FFF_8FDF)
-    #expect(try station.readLong(at: 0x0220_0000) == 0xFFFF_5FDF)
-    #expect(try cube.readLong(at: 0x0200_D000) == 0x0000_1080)
+    #expect(try cube.longRead(at: 0x0200_C000) == 0x0000_4000 && cube.longRead(at: 0x0200_C800) == 0x0000_4000)
+    #expect(try station.longRead(at: 0x0200_C000) == 0xF000_4000)
+    #expect(try cube.longRead(at: 0x0220_0000) == 0x0FFF_8FDF)
+    #expect(try station.longRead(at: 0x0220_0000) == 0xFFFF_5FDF)
+    #expect(try cube.longRead(at: 0x0200_D000) == 0x0000_1080)
 
     // Four 32 MiB banks, which cover the non-turbo video address.
     try cube.writeByte(0x5A, at: 0x0BFF_FFFF)
@@ -47,9 +47,9 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
 
     // Mask bits $C22E7600 are always enabled and read back as zero.
     try cube.writeLong(.max, at: 0x0200_7800)
-    #expect(try cube.readLong(at: 0x0200_7800) == 0x3DD1_89FF)
+    #expect(try cube.longRead(at: 0x0200_7800) == 0x3DD1_89FF)
     try cube.writeLong(0, at: 0x0200_7800)
-    #expect(try cube.readLong(at: 0x0200_7800) == 0)
+    #expect(try cube.longRead(at: 0x0200_7800) == 0)
 }
 
 @Test(arguments: CPUModel.allCases) func turboAcceptsAvailableCPU(model: CPUModel) throws {
@@ -76,37 +76,37 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
         #expect(budget == (microseconds * NeXTBus.cpuFrequencyMHz(turbo: true) + 3) / 4)
         for _ in 0..<budget { try bus.tick() }
     }
-    #expect(try bus.readLong(at: 0x0220_0010) == 0x0D17_038F)
+    #expect(try bus.longRead(at: 0x0220_0010) == 0x0D17_038F)
     try bus.writeLong(.max, at: 0x0220_0010)
-    #expect(try bus.readLong(at: 0x0220_0010) == 0xFFFF_FBFF) // no parity memory
+    #expect(try bus.longRead(at: 0x0220_0010) == 0xFFFF_FBFF) // no parity memory
     try bus.writeLong(.max, at: 0x0220_0000) // SCR1 is read only
     try bus.writeLong(.max, at: 0x0220_0004) // a register with no modelled effect
-    #expect(try bus.readLong(at: 0x0220_0000) == 0x0FFF_8FDF && bus.readLong(at: 0x0220_0004) == 0)
-    #expect(try bus.readLong(at: 0x0220_0088) == 0x3104_8118 && bus.readLong(at: 0x0220_008C) == 0x1043_0340)
+    #expect(try bus.longRead(at: 0x0220_0000) == 0x0FFF_8FDF && bus.longRead(at: 0x0220_0004) == 0)
+    #expect(try bus.longRead(at: 0x0220_0088) == 0x3104_8118 && bus.longRead(at: 0x0220_008C) == 0x1043_0340)
 
     try bus.writeLong(0, at: 0x0200_7800) // only the always-enabled interrupts
     try bus.writeLong(1, at: 0x0220_0020)
-    #expect(try bus.readLong(at: 0x0220_0020) == 1 && bus.interruptLevel == 7)
+    #expect(try bus.longRead(at: 0x0220_0020) == 1 && bus.interruptLevel == 7)
     try bus.writeLong(0, at: 0x0220_0020)
     #expect(bus.interruptLevel == 0)
 
     // Video interrupt: enabled by bit 1, pending in bit 0, cleared by writing bit 0.
     try advance(&bus, microseconds: 20_000)
-    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     try bus.writeByte(0x06, at: 0x0220_0080)
     try advance(&bus, microseconds: 15_000)
-    #expect(try bus.readByte(at: 0x0220_0080) == 0x07 && bus.readLong(at: 0x0200_7000) == 0x2000)
+    #expect(try bus.readByte(at: 0x0220_0080) == 0x07 && bus.longRead(at: 0x0200_7000) == 0x2000)
     #expect(bus.interruptLevel == 3)
     try bus.writeByte(0x07, at: 0x0220_0080)
-    #expect(try bus.readByte(at: 0x0220_0080) == 0x06 && bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.readByte(at: 0x0220_0080) == 0x06 && bus.longRead(at: 0x0200_7000) == 0)
 
     bus.resetDevices()
-    #expect(try bus.readLong(at: 0x0220_0010) == 0x0D17_038F && bus.readByte(at: 0x0220_0080) == 0)
+    #expect(try bus.longRead(at: 0x0220_0010) == 0x0D17_038F && bus.readByte(at: 0x0220_0080) == 0)
     // A non-turbo cube has no TMC: the identity and timing registers the turbo board
     // answers with read nothing. The window itself is swallowed on every 68040 board
     // (NeXTMachine.undecodedDeviceWindow), so it reads zero instead of bus-erroring.
     var cube = try NeXTBus(rom: turboROM())
-    #expect(try cube.readLong(at: 0x0220_0010) == 0 && cube.readLong(at: 0x0220_0088) == 0)
+    #expect(try cube.longRead(at: 0x0220_0010) == 0 && cube.longRead(at: 0x0220_0088) == 0)
     #expect(try cube.readByte(at: 0x0220_0000) == 0)
 
 }
@@ -116,30 +116,30 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     try bus.writeLong(0x04, at: 0x0220_8008) // unmask the access interrupt
     try bus.writeLong(0x2C, at: 0x0220_8030) // talk, device 2, register 0
     try bus.writeLong(0x04, at: 0x0220_8020) // transmit: nothing answers
-    #expect(try bus.readLong(at: 0x0220_8028) == 0x04) // timeout
-    #expect(try bus.readLong(at: 0x0220_8000) == 0x04 && bus.readByte(at: 0x0220_8003) == 0x04)
-    #expect(try bus.readLong(at: 0x0200_7000) == 0x2000)
+    #expect(try bus.longRead(at: 0x0220_8028) == 0x04) // timeout
+    #expect(try bus.longRead(at: 0x0220_8000) == 0x04 && bus.readByte(at: 0x0220_8003) == 0x04)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x2000)
     try bus.writeLong(0x04, at: 0x0220_8000) // acknowledge
-    #expect(try bus.readLong(at: 0x0220_8000) == 0 && bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0220_8000) == 0 && bus.longRead(at: 0x0200_7000) == 0)
 
     try bus.writeLong(0x08, at: 0x0220_8020) // bus reset raises its own interrupt bit
-    #expect(try bus.readLong(at: 0x0220_8000) == 0x08 && bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0220_8000) == 0x08 && bus.longRead(at: 0x0200_7000) == 0)
     try bus.writeLong(0x0C, at: 0x0220_8010) // set interrupt bits directly
-    #expect(try bus.readLong(at: 0x0220_8000) == 0x0C && bus.readLong(at: 0x0200_7000) == 0x2000)
+    #expect(try bus.longRead(at: 0x0220_8000) == 0x0C && bus.longRead(at: 0x0200_7000) == 0x2000)
 
     try bus.writeLong(0x1FF, at: 0x0220_8038)
     try bus.writeLong(0x1234_5678, at: 0x0220_8080)
     try bus.writeLong(0x9ABC_DEF0, at: 0x0220_8088)
     try bus.writeLong(0x03, at: 0x0220_8018)
-    #expect(try bus.readLong(at: 0x0220_8038) == 0x7F && bus.readLong(at: 0x0220_8018) == 0x03)
-    #expect(try bus.readLong(at: 0x0220_8080) == 0x1234_5678 && bus.readWord(at: 0x0220_808A) == 0xDEF0)
+    #expect(try bus.longRead(at: 0x0220_8038) == 0x7F && bus.longRead(at: 0x0220_8018) == 0x03)
+    #expect(try bus.longRead(at: 0x0220_8080) == 0x1234_5678 && bus.readWord(at: 0x0220_808A) == 0xDEF0)
 
     // Registers that do not exist and narrow writes are bus errors.
     #expect(throws: busError(0x0220_8004)) { try bus.readByte(at: 0x0220_8004) }
     #expect(throws: busError(0x0220_8004, write: true)) { try bus.writeLong(0, at: 0x0220_8004) }
     #expect(throws: busError(0x0220_8008, write: true)) { try bus.writeByte(0, at: 0x0220_8008) }
     bus.resetDevices()
-    #expect(try bus.readLong(at: 0x0220_8008) == 0 && bus.readLong(at: 0x0220_8028) == 0)
+    #expect(try bus.longRead(at: 0x0220_8008) == 0 && bus.longRead(at: 0x0220_8028) == 0)
 }
 
 @Test(arguments: [false, true]) func scsiDMAFlushAndClearComplete(turbo: Bool) throws {
@@ -151,16 +151,16 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     try bus.writeByte(0x04, at: 0x0201_4020)                 // flush strobe
     try bus.tick()
     // A turbo board flushes a whole zero-padded burst, the others one long word.
-    #expect(try bus.readLong(at: 0x0200_4010) == NeXTBus.ramBase + (turbo ? 16 : 4))
-    #expect(try bus.readLong(at: NeXTBus.ramBase) == 0)
-    #expect(try bus.readLong(at: NeXTBus.ramBase + 12) == (turbo ? 0 : .max))
+    #expect(try bus.longRead(at: 0x0200_4010) == NeXTBus.ramBase + (turbo ? 16 : 4))
+    #expect(try bus.longRead(at: NeXTBus.ramBase) == 0)
+    #expect(try bus.longRead(at: NeXTBus.ramBase + 12) == (turbo ? 0 : .max))
     guard turbo else { return }
     // The burst reached the limit: complete, disabled, interrupt. A turbo board clears
     // COMPLETE although the channel is no longer enabled.
-    #expect(try bus.readLong(at: 0x0200_0010) == 0x0800_0000)
-    #expect(try bus.readLong(at: 0x0200_7000) == 0x0400_0000)
+    #expect(try bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x0400_0000)
     try bus.writeLong(0x0008_0000, at: 0x0200_0010)
-    #expect(try bus.readLong(at: 0x0200_0010) == 0 && bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_0010) == 0 && bus.longRead(at: 0x0200_7000) == 0)
 }
 
 @Test func machineTypesNameTheirBoards() throws {
@@ -190,7 +190,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try bus.readByte(at: 0x0200_6006) == 0x40 && bus.readByte(at: 0x0200_600E) == 0)
     // The receive channel's saved limit is also read at $02004050.
     try bus.writeLong(0x0400_2040, at: 0x0200_4144)
-    #expect(try bus.readLong(at: 0x0200_4050) == 0x0400_2040)
+    #expect(try bus.longRead(at: 0x0200_4050) == 0x0400_2040)
 }
 
 @Test func turboEthernetLoopbackAndCollision() throws {
@@ -213,8 +213,8 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     for (index, byte) in frame.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
     // 57 bytes and the CRC are 61, padded to 64: the saved limit, and the next pointer
     // moved to the 16-byte boundary after it.
-    #expect(try bus.readLong(at: 0x0200_4050) == 0x0400_2040 && bus.readByte(at: 0x0200_6007) == 0)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x0400 != 0) // transmit interrupt
+    #expect(try bus.longRead(at: 0x0200_4050) == 0x0400_2040 && bus.readByte(at: 0x0200_6007) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x0400 != 0) // transmit interrupt
 
     // Without loopback nothing is on the wire: 16 collisions.
     try bus.writeByte(0xBE, at: 0x0200_6000)
@@ -234,7 +234,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
         try bus.writeByte(0x02, at: 0x0200_E002) // enable
         try bus.writeByte(0xC5, at: 0x0200_E003) // access keyboard/mouse register
         try bus.writeLong(0xF000_0000, at: 0x0200_E004) // version of device 0
-        #expect(try bus.readLong(at: 0x0200_E008) == 0x2000_0101 | revision << 16)
+        #expect(try bus.longRead(at: 0x0200_E008) == 0x2000_0101 | revision << 16)
         #expect(try [bus.readByte(at: 0x0201_4103), bus.readByte(at: 0x0201_4106)] == identity)
     }
 }

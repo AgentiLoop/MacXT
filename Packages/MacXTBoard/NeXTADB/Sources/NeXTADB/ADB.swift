@@ -15,7 +15,7 @@ public struct ADB {
         (0x0220_8000...0x0220_80FF).contains(address)
     }
 
-    public func readLong(_ register: UInt32) -> UInt32? {
+    public func longRead(_ register: UInt32) -> UInt32? {
         switch register {
         case 0x00: return causes
         case 0x08: return mask

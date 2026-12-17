@@ -68,7 +68,7 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     #expect(bus.floppyHasMedia == true)
     // Registers: A has "not write-protected" clear for a read-only image; B, the board's
     // two, the main status before the controller leaves reset.
-    #expect(try bus.readLong(at: 0x0201_4100) == 0x00C0_0003)
+    #expect(try bus.longRead(at: 0x0201_4100) == 0x00C0_0003)
     #expect(try bus.readByte(at: 0x0201_4104) == 0)
     #expect(try bus.readByte(at: 0x0201_4106) == 0x41)
     // Leaving reset: ready, and one interrupt a second later.
@@ -126,20 +126,20 @@ private func setDMA(_ bus: inout NeXTBus, next: UInt32, limit: UInt32, toMemory:
     try setDMA(&bus, next: 0x0400_2000, limit: 0x0400_2400, toMemory: true)
     try send(&bus, [0x46, 4, 2, 1, 17, 2, 18, 0x1B, 0xFF])
     try advance(&bus, microseconds: 114_000 + 11_100)
-    #expect(try bus.readLong(at: 0x0200_4010) == 0x0400_2000)
+    #expect(try bus.longRead(at: 0x0200_4010) == 0x0400_2000)
     try advance(&bus, microseconds: 20)
-    #expect(try bus.readLong(at: 0x0200_4010) == 0x0400_2200)
+    #expect(try bus.longRead(at: 0x0200_4010) == 0x0400_2200)
     #expect(bus.interruptLevel == 0)
     try advance(&bus, microseconds: 11_110)
     let first = (2 * 2 + 1) * 18 + 16
     #expect(bus.ram[0x2000..<0x2400].elementsEqual(image[first * 512..<(first + 2) * 512]))
     // The channel is complete (level 6) and the controller has its result: the end of
     // the transfer is reported as "end of cylinder", with the sector after the last.
-    #expect(try bus.readLong(at: 0x0200_7000) == 0x0400_0080)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x0400_0080)
     #expect(bus.interruptLevel == 6)
     #expect(try bus.readByte(at: 0x0201_4104) == 0xC0)
     #expect(try results(&bus, 7) == [0x44, 0x80, 0, 2, 1, 19, 2])
-    #expect(try bus.readLong(at: 0x0200_7000) == 0x0400_0000)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x0400_0000)
     // READ ID tells where the head is.
     try send(&bus, [0x4A, 0])
     try advance(&bus, microseconds: 11_120)

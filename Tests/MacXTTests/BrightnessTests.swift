@@ -11,7 +11,7 @@ private func brightnessROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
 
 @Test(arguments: CPUModel.allCases) func brightnessLanesAndBounds(model: CPUModel) throws {
     var bus = try NeXTBus(rom: brightnessROM(), model: model)
-    #expect(try bus.readLong(at: 0x0201_0000) == 0)
+    #expect(try bus.longRead(at: 0x0201_0000) == 0)
     try bus.writeLong(0x1234_5678, at: 0x0201_0000)
     for lane in UInt32(0)..<4 {
         #expect(try bus.readByte(at: 0x0201_0000 + lane)
@@ -20,13 +20,13 @@ private func brightnessROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     try bus.writeByte(0xAB, at: 0x0201_0001)
     try bus.writeWord(0xCDEF, at: 0x0201_0002)
     #expect(try bus.readWord(at: 0x0201_0000) == 0x12AB)
-    #expect(try bus.readLong(at: 0x0201_0000) == 0x12AB_CDEF)
+    #expect(try bus.longRead(at: 0x0201_0000) == 0x12AB_CDEF)
     for address: UInt32 in [0x0200_FFFF, 0x0201_0004, 0x8201_0000] {
         #expect(throws: MachineError.self) { try bus.readByte(at: address) }
         #expect(throws: MachineError.self) { try bus.writeByte(0, at: address) }
     }
     #expect(throws: MachineError.self) { try bus.readWord(at: 0x0201_0003) }
-    #expect(throws: MachineError.self) { try bus.readLong(at: 0x0201_0002) }
+    #expect(throws: MachineError.self) { try bus.longRead(at: 0x0201_0002) }
     #expect(bus.interruptLevel == 0)
 }
 
@@ -42,8 +42,8 @@ private func brightnessROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
         } else {
             try machine.reset()
         }
-        #expect(try machine.bus.readLong(at: 0x0201_0000) == 0)
-        #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
+        #expect(try machine.bus.longRead(at: 0x0201_0000) == 0)
+        #expect(try machine.bus.longRead(at: NeXTBus.ramBase) == 0x1234_5678)
         #expect(machine.bus.video[0] == 0x1B)
     }
 }
@@ -61,5 +61,5 @@ private func brightnessROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     let machine = try NeXTMachine(rom: brightnessROM(program), model: model)
     try machine.run(instructions: 10)
     #expect(machine.cpu.isStopped && machine.instructions == 5)
-    #expect(try machine.bus.readLong(at: NeXTBus.ramBase) == 0x12AB_CDEF)
+    #expect(try machine.bus.longRead(at: NeXTBus.ramBase) == 0x12AB_CDEF)
 }

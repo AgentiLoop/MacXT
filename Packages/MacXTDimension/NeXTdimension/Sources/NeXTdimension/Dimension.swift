@@ -262,7 +262,7 @@ public struct DimensionBoard: I860Bus {
     }
     public mutating func readByte(at address: UInt32) -> UInt8 { UInt8(truncatingIfNeeded: read(address, width: 1)) }
     public mutating func readWord(at address: UInt32) -> UInt16 { UInt16(truncatingIfNeeded: read(address, width: 2)) }
-    @inline(__always) public mutating func readLong(at address: UInt32) -> UInt32 { read(address, width: 4) }
+    @inline(__always) public mutating func longRead(at address: UInt32) -> UInt32 { read(address, width: 4) }
     public mutating func writeByte(_ value: UInt8, at address: UInt32) { write(UInt32(value), at: address, width: 1) }
     public mutating func writeWord(_ value: UInt16, at address: UInt32) { write(UInt32(value), at: address, width: 2) }
     public mutating func writeLong(_ value: UInt32, at address: UInt32) { write(value, at: address, width: 4) }

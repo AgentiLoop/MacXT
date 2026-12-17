@@ -53,7 +53,7 @@ private func combined(_ old: UInt8, _ new: UInt8, _ function: UInt32) -> UInt8 {
                         try bytes.writeByte(UInt8(truncatingIfNeeded: value >> ((width - lane - 1) * 8)),
                                             at: base + offset + UInt32(lane))
                     }
-                    #expect(try wide.readLong(at: target + offset) == bytes.readLong(at: target + offset))
+                    #expect(try wide.longRead(at: target + offset) == bytes.longRead(at: target + offset))
                     #expect(wide.memoryWrites == bytes.memoryWrites)
                     #expect(wide.videoWrites == bytes.videoWrites)
                     #expect(wide.needsAttention == bytes.needsAttention)
@@ -129,10 +129,10 @@ private func combined(_ old: UInt8, _ new: UInt8, _ function: UInt32) -> UInt8 {
     var copy = original
     try copy.writeLong(0xFFFF_FFFF, at: 0x1C00_0000)
     try copy.writeWord(0xFFFF, at: 0x0D00_0000)
-    #expect(try original.readLong(at: NeXTBus.ramBase) == 0x1234_5678)
-    #expect(try original.readLong(at: NeXTBus.videoBase) == 0x1234_5678)
-    #expect(try copy.readLong(at: NeXTBus.ramBase) == 0xFFFF_FFFF)
-    #expect(try copy.readLong(at: NeXTBus.videoBase) == 0xFFFF_5678)
+    #expect(try original.longRead(at: NeXTBus.ramBase) == 0x1234_5678)
+    #expect(try original.longRead(at: NeXTBus.videoBase) == 0x1234_5678)
+    #expect(try copy.longRead(at: NeXTBus.ramBase) == 0xFFFF_FFFF)
+    #expect(try copy.longRead(at: NeXTBus.videoBase) == 0xFFFF_5678)
 }
 
 @Test func aliasGuestExecutionMatchesStepwise() throws {

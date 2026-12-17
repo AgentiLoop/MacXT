@@ -94,7 +94,7 @@ public struct DimensionBoard: I860Bus {
     // I860Bus
     public mutating func readByte(at address: UInt32) -> UInt8
     public mutating func readWord(at address: UInt32) -> UInt16
-    @inline(__always) public mutating func readLong(at address: UInt32) -> UInt32
+    @inline(__always) public mutating func longRead(at address: UInt32) -> UInt32
     public mutating func writeByte(_ value: UInt8, at address: UInt32)
     public mutating func writeWord(_ value: UInt16, at address: UInt32)
     public mutating func writeLong(_ value: UInt32, at address: UInt32)
@@ -400,22 +400,22 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 
 | # | Steps | Expected |
 |---|---|---|
-| 1 | banks [16,16,0,4]: `writeLong($11223344, $F8FFFFFE)`; `readLong($F8FFFFFE)`, `readWord($F9000000)`, `readLong($F8FFFFFC)` | $11223344, $3344, $00001122 |
-| 2 | same board: `writeLong($AABBCCDD, $FB3FFFFE)`; `readLong($FB3FFFFE)`, `readWord($FB000000)`, `readWord($FB400000)`, `readLong($FBFFFFFE)` | $AABBCCDD, 0, 0, $AABBCCDD |
-| 3 | `writeLong($55667788, $38000000)`; `readLong($F8000000)`, `readLong($08000000)` | $55667788 twice |
+| 1 | banks [16,16,0,4]: `writeLong($11223344, $F8FFFFFE)`; `longRead($F8FFFFFE)`, `readWord($F9000000)`, `longRead($F8FFFFFC)` | $11223344, $3344, $00001122 |
+| 2 | same board: `writeLong($AABBCCDD, $FB3FFFFE)`; `longRead($FB3FFFFE)`, `readWord($FB000000)`, `readWord($FB400000)`, `longRead($FBFFFFFE)` | $AABBCCDD, 0, 0, $AABBCCDD |
+| 3 | `writeLong($55667788, $38000000)`; `longRead($F8000000)`, `longRead($08000000)` | $55667788 twice |
 | 4 | activity across: 4 reads (RAM, VRAM, CSR0, $FC000000); then flash byte, data-path long, RAMDAC byte reads; then `writeLong(1, $FC000000)`, `writeWord(1, $FF800010)` | +0; +3; +2; CSR1 still 0 |
-| 5 | `readLong` $FF804000, $FF804030, $FF80C030, $FF810000 | $2, $12, $12, 0 |
-| 6 | `readByte($FF000350)`, `readWord($FF000358)`, `readLong($FF000F50)`, `readLong($FF001350)` | $0C, $000D, 0, $0000000C |
-| 7 | `writeLong($01020304, $FF0001FE)`; `readWord($FF0001FE)`, `readLong($FF0001FE)`; `writeLong(…, $FF00034C)`, read back | 0, 0; 0 |
+| 5 | `longRead` $FF804000, $FF804030, $FF80C030, $FF810000 | $2, $12, $12, 0 |
+| 6 | `readByte($FF000350)`, `readWord($FF000358)`, `longRead($FF000F50)`, `longRead($FF001350)` | $0C, $000D, 0, $0000000C |
+| 7 | `writeLong($01020304, $FF0001FE)`; `readWord($FF0001FE)`, `longRead($FF0001FE)`; `writeLong(…, $FF00034C)`, read back | 0, 0; 0 |
 | 8 | flash: write $40 to $FFF00000, $5A to $FFF00040; `readByte($FFF00040)`, `readBootByte($FFF00010)` | $5A, $5A |
 | 9 | then $20, $20 to $FFF00000; read $FFF00040; boot byte $FFF00010 | 0 (command still $20); $FF |
 | 10 | then $40 (→ command), read $FFF00040; then $00 (programs cell 0), read $FFF00040 | 0; $FF |
 | 11 | then $90; read bytes $FFF00000, $FFF00004; long $FFF00000; `resetRegisters()`, read $FFF00004 | $89, $B4, $89000000; $FF |
 | 12 | `readBootByte` $0FF00005, $FFEF0005 (erased flash) | $FF, 0 |
 | 13 | ROM = [1,2,3]: `readByte` $FFF00008, $FFF0000C | $03, $00 |
-| 14 | slot 4: `readLong($FF800030)`, `csr0`, `interruptRequest` | $14, $2, false |
+| 14 | slot 4: `longRead($FF800030)`, `csr0`, `interruptRequest` | $14, $2, false |
 | 15 | `displayBlank(true)` | CSR0 $182; activity +0 (not watched) |
-| 16 | `readLong($FF800000)`; `displayBlank(false)`; again `displayBlank(false)`; `videoBlank(true)` | CSR0 $82, activity +1; then CSR0 $C82, no further activity |
+| 16 | `longRead($FF800000)`; `displayBlank(false)`; again `displayBlank(false)`; `videoBlank(true)` | CSR0 $82, activity +1; then CSR0 $C82, no further activity |
 | 17 | CSR0 writes $08, $0C, $04, $20, $30, $80, $C0, $400, $600 | INT pin false, true, false, false, true, false, true, false, true |
 | 18 | `writeLong($41, $FF800000)` | CSR0 $40; `resetRequested` and `needsAttention` true; INT false |
 | 19 | `resetRegisters()` | CSR0 $2; `resetRequested` false; slot ID unchanged |
@@ -425,7 +425,7 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 23 | write $1000 + $10·i := i × $1111 for i = 0…15; read $1010, $10F0, $10B0, $10D0 | $1111, $FFFF, $DDDD, $DDDD |
 | 24 | data path: `writeLong(1, $FF000360)`; 11 reads of $FF000360 | $80000000 ten times, then 0 |
 | 25 | `writeLong(7, $FF000320)`; read $FF000300, $FF00033C | 7, 7 |
-| 26 | RAMDAC: `writeByte(0, $FF200000)`, `writeByte(2, $FF200004)`, `readByte($FF200008)`; `writeLong($20000000, $FF200000)`, `readLong($FF200008)` | $2A; $0A000000 |
+| 26 | RAMDAC: `writeByte(0, $FF200000)`, `writeByte(2, $FF200004)`, `readByte($FF200008)`; `writeLong($20000000, $FF200000)`, `longRead($FF200008)` | $2A; $0A000000 |
 | 27 | `rgba` of 8 MiB VRAM with pixel 0 = 1,2,3,4 and pixel 1920 = 5,6,7,8, `.hd`, enabled | 8 294 400 bytes; [1,2,3,255]; second row starts [5,6,7,255] |
 | 28 | `rgba` standard, 4 MiB VRAM: bytes 0–7 = FF 80 40 00 01 02 03 04; pixel 1151 = 09 09 09 09; pixel 1152 = 10 20 30 40; enabled, then disabled | 3 727 360 bytes; [FF,80,40,FF,01,02,03,FF]; output pixel 1120 = [10,20,30,FF]; output pixel 1119 = [0,0,0,FF]; disabled pixel 0 = [0,0,0,FF] |
 | 29 | `ScreenSize.standard.name`, `.hd.option`; `videoMemoryBytes` standard, hd, 2048 × 1100; `banks(.hd)`; `rowPixels` standard, 1120 × 900 | "1120 × 832", "1920x1080"; 4 194 304, 8 388 608, 16 777 216; [16,16,16,16]; 1152, 1120 |

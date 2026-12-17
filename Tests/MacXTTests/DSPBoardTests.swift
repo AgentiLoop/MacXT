@@ -60,7 +60,7 @@ private let irqbProgram: [UInt32] = {
     try bus.writeByte(0x21, at: 0x0200_8000)         // 24-bit DMA, RREQ: DSP to host
 
     try bus.advance(instructions: bus.instructions(forMicroseconds: 400))
-    #expect(try bus.readLong(at: 0x0200_00D0) & 0x0800_0000 != 0, "the block completed")
+    #expect(try bus.longRead(at: 0x0200_00D0) & 0x0800_0000 != 0, "the block completed")
     let flags = try bus.readByte(at: 0x0200_8002) & 0x18
     #expect(flags == (enabled ? 0x18 : 0), "HF2 and HF3 say whether the IRQB handler ran")
 }
@@ -85,7 +85,7 @@ func dspExternalMemorySwitchHasOppositeSenses(board: MachineType) throws {
         try bus.writeByte(scr2Byte3, at: 0x0200_D003)
         try bootDSP(program, scr2Byte0: 0x90, on: &bus)
         try bus.advance(instructions: bus.instructions(forMicroseconds: 200))
-        return try bus.readLong(at: 0x0200_8004) & 0xFF_FFFF
+        return try bus.longRead(at: 0x0200_8004) & 0xFF_FFFF
     }
 
     let withBitSet = try readBack(scr2Byte3: 0x20)

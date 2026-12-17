@@ -55,7 +55,7 @@ Protocols implemented (defined in the dependencies; see their specs): `EthernetD
 | `var ethernetReceiveArmed: Bool` | Receive CSR has both ENABLE and SUPDATE. |
 | `var ethernetSavedLimit: UInt32` | Receive channel saved limit. |
 | `static func register(at address: UInt32) -> (channel: Int, register: Register)?` | 3.2. |
-| `func readLong(channel:, register:) -> UInt32` | 3.3. |
+| `func longRead(channel:, register:) -> UInt32` | 3.3. |
 | `mutating func writeLong(_ value: UInt32, channel:, register:, interrupts:) throws` | 3.3. |
 | `mutating func reset()` | 3.4. |
 | `mutating func scsiReceive(nextByte:, ram: inout, interrupts:) throws -> Bool` | 3.10. |
@@ -114,7 +114,7 @@ Performance: every register lies below offset $4400, so the decode may be one lo
 table of one byte per long offset below $4400 (channel × 16 + kind), built once by running
 the search above in table order. The answers must equal the search's for every address.
 
-### 3.3 readLong / writeLong
+### 3.3 longRead / writeLong
 
 Read: CSR; saved[i]; current[i]; initial → current[0] (reads back next).
 Write: saved[i] / current[i] := value. initial → current[0] := value; on channel 0 also

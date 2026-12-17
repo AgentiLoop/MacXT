@@ -15,16 +15,16 @@ import NeXTDMA
     var dma = DMAController(), interrupts: UInt32 = 0
     try dma.writeLong(0x0400_1000, channel: 0, register: .current(0), interrupts: &interrupts)
     try dma.writeLong(0x0400_2000, channel: 0, register: .current(1), interrupts: &interrupts)
-    #expect(dma.readLong(channel: 0, register: .current(1)) == 0x0400_2000)
-    #expect(dma.readLong(channel: 0, register: .initial) == 0x0400_1000)
+    #expect(dma.longRead(channel: 0, register: .current(1)) == 0x0400_2000)
+    #expect(dma.longRead(channel: 0, register: .initial) == 0x0400_1000)
 }
 
 @Test func dmaCSRCommandsSetAndResetState() throws {
     var dma = DMAController(), interrupts: UInt32 = 0
     try dma.writeLong(0x0003_0000, channel: 0, register: .csr, interrupts: &interrupts) // set enable, single update
-    #expect(dma.readLong(channel: 0, register: .csr) == 0x0300_0000)
+    #expect(dma.longRead(channel: 0, register: .csr) == 0x0300_0000)
     try dma.writeLong(0x0010_0000, channel: 0, register: .csr, interrupts: &interrupts) // reset
-    #expect(dma.readLong(channel: 0, register: .csr) == 0)
+    #expect(dma.longRead(channel: 0, register: .csr) == 0)
 }
 
 @Test func dmaMemoryToMemoryThrowsOnNonTurbo() throws {

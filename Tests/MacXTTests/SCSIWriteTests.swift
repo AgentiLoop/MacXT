@@ -180,9 +180,9 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel) throws {
         try host.ticks(1)
         #expect(try host.read(4) == 0x93) // interrupt, count zero, STATUS phase
         #expect(try host.read(0) == 0 && host.read(1) == 0)
-        #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 1024)
-        #expect(try host.bus.readLong(at: 0x0200_0010) == 0x0800_0000) // complete, disabled
-        #expect(try host.bus.readLong(at: 0x0200_7000) & 0x0400_1000 == 0x0400_1000)
+        #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 1024)
+        #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000) // complete, disabled
+        #expect(try host.bus.longRead(at: 0x0200_7000) & 0x0400_1000 == 0x0400_1000)
         #expect(try host.read(5) == 0x10)
         try host.complete()
         let file = try Data(contentsOf: url)

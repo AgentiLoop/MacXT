@@ -81,7 +81,7 @@ spaces); `option` = "WxH".
 | `var displayEnabled: Bool` | vramControl bit 0. |
 | `mutating func resetRegisters()` | 3.1. |
 | `mutating func displayBlank(_ blank: Bool)`, `videoBlank(_:)` | 3.4. |
-| `readByte/readWord/readLong(at:)`, `writeByte/writeWord/writeLong(_:at:)` (all mutating) | 3.2–3.3. |
+| `readByte/readWord/longRead(at:)`, `writeByte/writeWord/writeLong(_:at:)` (all mutating) | 3.2–3.3. |
 | `mutating func readBootByte(at:) -> UInt8` | ROM region → rom[address AND $1FFFF]; else 0. |
 | `func nbicRead(_ register: UInt32) -> UInt8?`; `mutating func nbicWrite(_ value: UInt8, _ register: UInt32) -> Bool` | 3.8. |
 | `static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8]` | 3.10. |

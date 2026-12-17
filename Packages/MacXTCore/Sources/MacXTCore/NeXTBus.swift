@@ -69,7 +69,7 @@ struct NeXTBus: M68KBus {
 
         var control: UInt32 = 0
         var identity: UInt32 = 0
-        var interruptMask: UInt8 = 0
+        var irqMask: UInt8 = 0
 
         /// Byte `lane` (0 = most significant) of a long.
         private static func lane(_ lane: UInt32, of long: UInt32) -> UInt8 {
@@ -99,7 +99,7 @@ struct NeXTBus: M68KBus {
         /// A slot register: the interrupt status always reads clear.
         func slotByte(_ register: Int) -> UInt8 {
             switch register {
-            case 12: interruptMask
+            case 12: irqMask
             case 16...28 where register % 4 == 0: Self.lane(UInt32(register / 4) - 4, of: identity)
             default: 0
             }
@@ -107,7 +107,7 @@ struct NeXTBus: M68KBus {
 
         mutating func setSlotByte(_ value: UInt8, _ register: Int) -> Bool {
             switch register {
-            case 12: interruptMask = value
+            case 12: irqMask = value
             case 13, 14, 15: break
             default: return false
             }
@@ -478,12 +478,12 @@ var verboseBoot: Bool {
         return UInt16(high) << 8 | UInt16(try readByte(at: address &+ 1))
     }
 
-    mutating func readLong(at address: UInt32) throws -> UInt32 {
+    mutating func longRead(at address: UInt32) throws -> UInt32 {
         if let index = mainMemory.index(of: address, width: 4) { return Cells.long(in: ram, at: index) }
         if let index = romIndex(address, width: 4) { return Cells.long(in: rom, at: index) }
         if let index = videoIndex(address, width: 4) { return Cells.long(in: video, at: index) }
         if let slot = slotAddress(address), !isSlotChip(slot) {
-            guard let answer = dimension?.board.readLong(at: slot) else { throw NeXTBusError(address: address, write: false) }
+            guard let answer = dimension?.board.longRead(at: slot) else { throw NeXTBusError(address: address, write: false) }
             return answer
         }
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)

@@ -28,7 +28,7 @@ func exploreColor() throws {
         }
         let r = machine.cpu.registerSnapshot
         let sp = r.address[7]
-        let stack = (0..<8).map { String((try? machine.bus.readLong(at: sp &+ UInt32($0 * 4))) ?? 0xDEAD, radix: 16) }
+        let stack = (0..<8).map { String((try? machine.bus.longRead(at: sp &+ UInt32($0 * 4))) ?? 0xDEAD, radix: 16) }
         print("TRAP at \(machine.instructions) PC=\(String(machine.cpu.programCounter, radix: 16)) stack \(stack) D=\(r.data.map { String($0, radix: 16) }) A=\(r.address.map { String($0, radix: 16) })")
         print("TRAP flow " + recent.map { String($0, radix: 16) }.joined(separator: " "))
         return
@@ -76,8 +76,8 @@ func exploreColor() throws {
         print("REGS PC=" + String(machine.cpu.programCounter, radix: 16) + " D=" + r.data.map { String($0, radix: 16) }.joined(separator: ",") + " A=" + r.address.map { String($0, radix: 16) }.joined(separator: ","))
     }
     print("PCS " + histogram.sorted { $0.value > $1.value }.prefix(12).map { String(format: "$%08X:%d", $0.key, $0.value) }.joined(separator: " "))
-    print(String(format: "INT status=$%08X mask=$%08X scr2=$%08X level=%d SR=$%04X", (try? machine.bus.readLong(at: 0x0200_7000)) ?? 0,
-                 (try? machine.bus.readLong(at: 0x0200_7800)) ?? 0, (try? machine.bus.readLong(at: 0x0200_D000)) ?? 0,
+    print(String(format: "INT status=$%08X mask=$%08X scr2=$%08X level=%d SR=$%04X", (try? machine.bus.longRead(at: 0x0200_7000)) ?? 0,
+                 (try? machine.bus.longRead(at: 0x0200_7800)) ?? 0, (try? machine.bus.longRead(at: 0x0200_D000)) ?? 0,
                  machine.bus.interruptLevel, machine.cpu.registerSnapshot.status))
     let ram = machine.bus.ram
     for base in [0x1FF_E100, 0x3FF_E100, 0x7FF_E100] where base + 0x1000 < ram.count

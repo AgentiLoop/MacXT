@@ -64,7 +64,7 @@ private enum Port {
     case brightness(Int)
     case memoryTiming(Int)
     case interruptStatus(UInt32)
-    case interruptMask(UInt32)
+    case irqMask(UInt32)
     case scr2(Int)
     case scr1(UInt32)
     case slotID(UInt32)
@@ -95,7 +95,7 @@ private enum Port {
         else if Self.within(a, 0x0201_0000, 4) { self = .brightness(lane) }
         else if Self.within(a, 0x0200_6010, 5) { self = .memoryTiming(Int(a - 0x0200_6010)) }
         else if Self.within(a, 0x0200_7000, 4) { self = .interruptStatus(Self.shift(a)) }
-        else if Self.within(a, 0x0200_7800, 4) { self = .interruptMask(Self.shift(a)) }
+        else if Self.within(a, 0x0200_7800, 4) { self = .irqMask(Self.shift(a)) }
         else if Self.within(a, 0x0200_D000, 4) { self = .scr2(lane) }
         else if Self.within(a, 0x0200_C000, 4) { self = .scr1(Self.shift(a)) }
         else if Self.within(a, 0x0200_C800, 4) { self = .slotID(Self.shift(a)) }
@@ -158,7 +158,7 @@ private extension Port {
         case .opticalWindow:
             return b.optical.readByte(Int(a & 0x1F))
         case .adb:
-            guard let long = b.adb.readLong(a & 0xFC) else { throw NeXTBusError(address: a, write: false) }
+            guard let long = b.adb.longRead(a & 0xFC) else { throw NeXTBusError(address: a, write: false) }
             return Self.lane(of: long, a)
         case .tmc(let r):
             return b.tmc.readByte(r)
@@ -176,8 +176,8 @@ private extension Port {
             return b.memoryTiming[i]
         case .interruptStatus(let s):
             return UInt8(truncatingIfNeeded: b.interruptStatus >> s)
-        case .interruptMask(let s):
-            let visible = b.turbo ? b.interruptMask & ~BoardRegisters.turboMaskZeroBits : b.interruptMask
+        case .irqMask(let s):
+            let visible = b.turbo ? b.irqMask & ~BoardRegisters.turboMaskZeroBits : b.irqMask
             return UInt8(truncatingIfNeeded: visible >> s)
         case .scr2(let i):
             return b.systemControl2[i]
@@ -240,9 +240,9 @@ private extension Port {
             b.memoryTiming[i] = v
         case .interruptStatus(let s):
             b.interruptStatus = Self.merge(v, into: b.interruptStatus, at: s)
-        case .interruptMask(let s):
+        case .irqMask(let s):
             let forced = b.turbo ? BoardRegisters.turboMaskZeroBits : 0
-            b.interruptMask = Self.merge(v, into: b.interruptMask, at: s) | forced
+            b.irqMask = Self.merge(v, into: b.irqMask, at: s) | forced
         case .scr2(let lane):
             try SystemControl2.write(v, lane: lane, &b)
         case .scr1, .slotID:

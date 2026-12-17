@@ -72,7 +72,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public init()
 
     public static func register(at address: UInt32) -> (channel: Int, register: Register)?
-    public func readLong(channel: Int, register: Register) -> UInt32
+    public func longRead(channel: Int, register: Register) -> UInt32
     public mutating func writeLong(_ value: UInt32, channel: Int, register: Register, interrupts: inout UInt32) throws
     public mutating func reset()
 
@@ -112,7 +112,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
 ### 3.1 Out-of-domain input **[compat]**
 
 `channel` must be 0…11 and the index in `.saved(i)`/`.current(i)` 0…3. Anything else traps
-(the process stops). `readLong`/`writeLong` accept every register kind on every channel, even
+(the process stops). `longRead`/`writeLong` accept every register kind on every channel, even
 ones `register(at:)` never returns (for example `.saved` on channel 2); those are plain storage.
 
 ### 3.2 Internal names used by the package tests (fixed)
@@ -395,7 +395,7 @@ A leftover burst is still offered after the channel was disabled by its limit.
 ## 5. How MacXT uses it
 
 `BoardRegisters` owns one `DMAController` and sets `turbo` from the machine model. 32-bit bus
-writes in device space go first to `register(at:)`/`writeLong`; reads to `readLong` (on turbo,
+writes in device space go first to `register(at:)`/`writeLong`; reads to `longRead` (on turbo,
 offset $4050 with bit 12 ignored reads `ethernetSavedLimit` instead). `NeXTBus` leaves
 `scsiBurstsPerService` at 1 (one 16-byte burst per service).
 

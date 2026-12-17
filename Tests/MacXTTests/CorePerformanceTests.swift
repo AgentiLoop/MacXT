@@ -37,7 +37,7 @@ func coreMemoryWriteThroughput() {
     for enabled in [false, true] {
         board.systemControl2[2] = enabled ? 0x80 : 0
         for mask: UInt32 in [0, .max, 0x5555_5555, 0xAAAA_AAAA] {
-            board.interruptMask = mask
+            board.irqMask = mask
             for high in 0..<32 {
                 for low in 0..<32 {
                     board.interruptStatus = (1 << high) | (1 << low)
@@ -53,7 +53,7 @@ func coreMemoryWriteThroughput() {
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_CORE_BENCHMARK"] != nil))
 func coreInterruptThroughput() {
     var board = BoardRegisters(model: .m68040)
-    board.interruptMask = .max
+    board.irqMask = .max
     var samples: [Double] = []
     for sample in 0..<7 {
         var checksum = 0

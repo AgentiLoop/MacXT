@@ -39,7 +39,7 @@ func floppyRewriteFormatsInterleavedIDsWithFill(board: MachineType) throws {
     try rig.dma([0, 0, 3, 2, 0, 0, 1, 2])
     try rig.command([0x4D, 0, 2, 2, 0x54, 0xE5])
     try rig.advance()
-    #expect(try rig.bus.readLong(at: 0x0200_7000) & Floppy.interrupt != 0)
+    #expect(try rig.bus.longRead(at: 0x0200_7000) & Floppy.interrupt != 0)
     let result = try rig.result()
     #expect(result[0] & 0x40 == 0)
     let stored = try Data(contentsOf: url)
@@ -54,7 +54,7 @@ func floppyRewriteValidationAlwaysCompletes(board: MachineType) throws {
     for command: [UInt8] in [[0x4D, 0, 2, 2, 0x54, 0], [0x46, 0, 0, 0, 2, 2, 1, 0x1B, 0xFF]] {
         try rig.command(command)
         try rig.advance()
-        #expect(try rig.bus.readLong(at: 0x0200_7000) & Floppy.interrupt != 0)
+        #expect(try rig.bus.longRead(at: 0x0200_7000) & Floppy.interrupt != 0)
         #expect(try rig.result()[0] & 0x40 != 0)
     }
 }

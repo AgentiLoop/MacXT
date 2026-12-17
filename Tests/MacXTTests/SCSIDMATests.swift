@@ -74,7 +74,7 @@ func scsiDMATransferPadDiscardsTail(model: CPUModel) throws {
     try host.ticks(1)
     try host.write(0x20, 0x3C)
     try host.ticks(1)
-    let next = try host.bus.readLong(at: 0x0200_4010)
+    let next = try host.bus.longRead(at: 0x0200_4010)
     #expect(next == host.buffer + 7240)
     for offset: UInt32 in 7240..<7680 { try host.bus.writeByte(0xA5, at: host.buffer + offset) }
     for expected in [UInt8(0x91), UInt8(0x83)] {
@@ -84,7 +84,7 @@ func scsiDMATransferPadDiscardsTail(model: CPUModel) throws {
         try host.ticks(1)
         #expect(try host.read(4) == expected)
         #expect(try host.read(7) == 0)
-        #expect(try host.bus.readLong(at: 0x0200_4010) == next)
+        #expect(try host.bus.longRead(at: 0x0200_4010) == next)
         if expected == 0x91 { #expect(try host.read(5) == 0x10) }
     }
     #expect(try host.read(0) == 72 && host.read(1) == 0)
@@ -124,13 +124,13 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     let burst = 16
     try host.ticks(512 / burst - 1)
     #expect(try host.read(4) & 0x80 == 0)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + UInt32(512 - burst))
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + UInt32(512 - burst))
     try host.ticks(1)
     #expect(try host.bytes(512) == Data((0..<512).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
     #expect(try host.read(4) == 0x93)
     #expect(try host.read(0) == 0 && host.read(1) == 0)
-    #expect(try host.bus.readLong(at: 0x0200_0010) == 0x0800_0000)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 512)
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 512)
     #expect(host.bus.interruptLevel == 6)
     try host.complete()
     #expect(host.bus.interruptLevel == 6) // ESP acknowledge does not acknowledge DMA
@@ -145,13 +145,13 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.ticks(3)
     #expect(try host.read(4) == 0x83) // phase changed with residual count, no TC
     #expect(try host.read(0) == 44)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 32)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 32)
     try host.write(0x20, 0x3C)
     try host.ticks(1)
     #expect(try host.bytes(4, offset: 32) == Data("0001".utf8))
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 36)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 36)
     for _ in 0..<11 { try host.write(0x20, 0x3C); try host.ticks(1) }
-    #expect(try host.bus.readLong(at: 0x0200_0010) == 0x0800_0000)
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000)
     #expect(try host.bytes(44, offset: 36) == Data(repeating: 0, count: 44))
     try host.complete()
 }
@@ -161,7 +161,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.select([8, 0, 0, 0, 128, 0])
     try host.configure(count: 0, limit: 65536)
     try host.ticks(4096)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 65536)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 65536)
     #expect(try host.read(4) == 0x93)
     try host.complete()
     try host.select([8, 0, 0, 0, 1, 0])
@@ -187,14 +187,14 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.bus.writeLong(host.buffer + 48, at: 0x0200_401C)
     try host.bus.writeLong(0x0007_0000, at: 0x0200_0010)
     try host.ticks(2)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 48)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 48)
     #expect(try host.bytes(16, offset: 32) == Data((16..<32).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
     #expect(try host.read(5) == 0x10)
     try host.write(3, 3)
     #expect(try host.read(5) == 0x80)
     host.bus.resetDevices()
-    #expect(try host.bus.readLong(at: 0x0200_0010) == 0)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 48) // pointers retained
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 48) // pointers retained
 }
 
 @Test func scsiDMAFIFOPathAndPrefetchedDrain() throws {
@@ -225,7 +225,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.select([8, 0, 0, 0, 1, 0])
     try host.configure(count: 12, limit: 16, offset: 4)
     try host.ticks(1)
-    #expect(try host.bus.readLong(at: 0x0200_4010) == host.buffer + 16)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 16)
     #expect(try host.bytes(12, offset: 4) == Data((0..<12).map { UInt8($0 * 7 + 3) }))
     #expect(try host.read(5) == 0x10)
     try host.configure(count: 16, limit: 16, offset: 1)
@@ -233,8 +233,8 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.bus.writeLong(0x0800_0000, at: 0x0200_4210) // outside RAM
     try host.bus.writeLong(0x0800_0010, at: 0x0200_4014)
     try host.ticks(1)
-    #expect(try host.bus.readLong(at: 0x0200_0010) == 0x1800_0000)
-    #expect(try host.bus.readLong(at: 0x0200_7000) & 0x0400_0000 != 0)
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x1800_0000)
+    #expect(try host.bus.longRead(at: 0x0200_7000) & 0x0400_0000 != 0)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SCSI_MEDIA"] != nil))

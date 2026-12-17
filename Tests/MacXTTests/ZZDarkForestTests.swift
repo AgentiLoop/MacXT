@@ -130,7 +130,7 @@ func exploreDarkForest() throws {
             var handlers: [UInt32: Int] = [:]
             do {
                 let cpu = machine.cpu.m68040
-                for vector in (2..<64).reversed() { handlers[(try? machine.bus.readLong(at: cpu.vectorBaseRegister &+ UInt32(vector * 4))) ?? 0] = vector }
+                for vector in (2..<64).reversed() { handlers[(try? machine.bus.longRead(at: cpu.vectorBaseRegister &+ UInt32(vector * 4))) ?? 0] = vector }
                 print("TRACE vbr \(String(cpu.vectorBaseRegister, radix: 16)) handlers \(handlers.count)")
             }
             defer { print("TRACE vectors \(vectors.sorted { $0.key < $1.key })") }
@@ -144,7 +144,7 @@ func exploreDarkForest() throws {
                         var entry = tasks[urp] ?? (machine.instructions, 0, [])
                         entry.count += 1
                         func user(_ va: UInt32) -> UInt32 {
-                            func long(_ a: UInt32) -> UInt32 { (try? machine.bus.readLong(at: a)) ?? 0 }
+                            func long(_ a: UInt32) -> UInt32 { (try? machine.bus.longRead(at: a)) ?? 0 }
                             let e1 = long((urp & 0xFFFF_FE00) + ((va >> 25) & 0x7F) * 4)
                             guard e1 & 2 != 0 else { return 0xBAD1 }
                             let e2 = long((e1 & 0xFFFF_FE00) + ((va >> 18) & 0x7F) * 4)
@@ -179,7 +179,7 @@ func exploreDarkForest() throws {
             let end = machine.instructions + numbers[0] * 1_000_000
             var last = "", lines = 0
             while machine.instructions < end, failure == nil {
-                func long(_ a: UInt32) -> String { String((try? machine.bus.readLong(at: a)) ?? 0xDEAD, radix: 16) }
+                func long(_ a: UInt32) -> String { String((try? machine.bus.longRead(at: a)) ?? 0xDEAD, radix: 16) }
                 let now = "kms \(long(0x0200_E000)) csr \(long(0x0200_0040)) next \(long(0x0200_4040)) limit \(long(0x0200_4044)) start \(long(0x0200_4048)) stop \(long(0x0200_404C)) ints \(long(0x0200_7000)) mask \(long(0x0200_7800))"
                 if now != last, lines < numbers[1] { print("SND \(machine.instructions / 1000)k \(now)"); lines += 1 }
                 last = now

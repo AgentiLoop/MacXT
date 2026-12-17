@@ -37,7 +37,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
             machine.mouseButton(left: false, down: right)
             reference.bus.mouse(dx: 0, dy: 0, left: left, right: right)
         }
-        expected.append(try reference.bus.readLong(at: 0x0200_E008))
+        expected.append(try reference.bus.longRead(at: 0x0200_E008))
     }
     for index in 0..<2048 { try enqueue(index) }
     var consumed = 0
@@ -47,7 +47,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
         // An unread record must block the next queued event, without overrun.
         try machine.run(instructions: 3)
         #expect(try machine.bus.readByte(at: 0x0200_E001) == 0xC0)
-        #expect(try machine.bus.readLong(at: 0x0200_E008) == expected[consumed])
+        #expect(try machine.bus.longRead(at: 0x0200_E008) == expected[consumed])
         consumed += 1
         if consumed == 1025 {
             for index in 2048..<4096 { try enqueue(index) }
@@ -58,7 +58,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
     // Refill after a complete drain.
     try enqueue(4096)
     try machine.run(instructions: 1)
-    #expect(try machine.bus.readLong(at: 0x0200_E008) == expected.last)
+    #expect(try machine.bus.longRead(at: 0x0200_E008) == expected.last)
 }
 
 @Test func queuedInputResetDiscardsPartiallyConsumedBacklog() throws {
@@ -66,7 +66,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
     for _ in 0..<1024 { machine.key(0x4A, down: true) }
     for _ in 0..<513 {
         try machine.run(instructions: 1)
-        _ = try machine.bus.readLong(at: 0x0200_E008)
+        _ = try machine.bus.longRead(at: 0x0200_E008)
     }
     machine.mouseMove(dx: 100, dy: -50)
     try machine.reset()
@@ -75,7 +75,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
     #expect(!machine.bus.kmsRecordPending)
     machine.key(0x4A, modifiers: 0x02, down: false)
     try machine.run(instructions: 1)
-    #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x1000_82CA)
+    #expect(try machine.bus.longRead(at: 0x0200_E008) == 0x1000_82CA)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_INPUT_BENCHMARK"] == "1"))
@@ -91,7 +91,7 @@ func inputQueueBenchmark() throws {
                 let start = DispatchTime.now().uptimeNanoseconds
                 for _ in 0..<size {
                     try machine.run(instructions: 1)
-                    checksum &+= UInt64(try machine.bus.readLong(at: 0x0200_E008))
+                    checksum &+= UInt64(try machine.bus.longRead(at: 0x0200_E008))
                 }
                 elapsed += DispatchTime.now().uptimeNanoseconds - start
             }

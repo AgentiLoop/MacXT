@@ -41,13 +41,13 @@ func nvramROMBootDiagnostic() throws {
         let pc = machine.cpu.programCounter
         if pc == 0x0100_6770 || pc == 0x0100_685A {
             let sp = machine.cpu.registerSnapshot.address[7]
-            let format = try string(at: machine.bus.readLong(at: sp &+ 4))
+            let format = try string(at: machine.bus.longRead(at: sp &+ 4))
             var message = format
             if format.contains("Boot command: %s") {
-                message += " argument=" + (try string(at: machine.bus.readLong(at: sp &+ 8)))
+                message += " argument=" + (try string(at: machine.bus.longRead(at: sp &+ 8)))
             }
             if format.contains("Error code %x") {
-                message += " argument=" + String(try machine.bus.readLong(at: sp &+ 8), radix: 16)
+                message += " argument=" + String(try machine.bus.longRead(at: sp &+ 8), radix: 16)
             }
             messages.append(message)
             print("ROM \(machine.instructions): \(message.debugDescription)")

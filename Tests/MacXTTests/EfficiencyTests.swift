@@ -46,9 +46,9 @@ import Testing
                                                 ram: &ram, interrupts: &interrupts)
                         #expect(ram == expected)
                         #expect(position == expectedPosition)
-                        #expect(dma.readLong(channel: 8, register: .current(0)) == expectedNext)
-                        #expect(dma.readLong(channel: 8, register: .saved(1)) == savedLimit)
-                        #expect(dma.readLong(channel: 8, register: .csr) == expectedCSR)
+                        #expect(dma.longRead(channel: 8, register: .current(0)) == expectedNext)
+                        #expect(dma.longRead(channel: 8, register: .saved(1)) == savedLimit)
+                        #expect(dma.longRead(channel: 8, register: .csr) == expectedCSR)
                         #expect(dma.rxNibble == nibble)
                         #expect(interrupts == 0x0800_0000)
                     }
@@ -77,8 +77,8 @@ import Testing
                         var actual = [UInt8](repeating: 0xA5, count: prefixCount)
                         #expect(dma.ethernetTransmit(into: &actual, ram: original, interrupts: &interrupts) == !fault)
                         #expect(actual == expected)
-                        #expect(dma.readLong(channel: 7, register: .current(0)) == expectedNext)
-                        #expect(dma.readLong(channel: 7, register: .csr) == expectedCSR)
+                        #expect(dma.longRead(channel: 7, register: .current(0)) == expectedNext)
+                        #expect(dma.longRead(channel: 7, register: .csr) == expectedCSR)
                         #expect(interrupts == 0x1000_0000)
                     }
                 }

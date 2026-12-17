@@ -228,7 +228,7 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     let reference = try NeXTMachine(rom: timerROM(), model: model)
     try reference.runStepwise(instructions: total)
     // One interrupt per millisecond, less the start.
-    #expect(try reference.bus.readLong(at: 0x0400_0200) == 31)
+    #expect(try reference.bus.longRead(at: 0x0400_0200) == 31)
 
     let batched = try NeXTMachine(rom: timerROM(), model: model)
     try runInPieces(batched, instructions: total, skippingIdle: false)
@@ -237,7 +237,7 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     #expect(batched.cpu.registerSnapshot.status == reference.cpu.registerSnapshot.status)
     #expect(batched.cpu.registerSnapshot.address == reference.cpu.registerSnapshot.address)
     #expect(batched.bus.ram == reference.bus.ram)
-    #expect(try batched.bus.readLong(at: 0x0200_7000) == reference.bus.readLong(at: 0x0200_7000))
+    #expect(try batched.bus.longRead(at: 0x0200_7000) == reference.bus.longRead(at: 0x0200_7000))
 }
 
 @Test func idleLoopIsPassedOverWithoutLosingTime() throws {
@@ -247,7 +247,7 @@ private func runInPieces(_ machine: NeXTMachine, instructions total: Int, skippi
     try runInPieces(machine, instructions: total, skippingIdle: true)
     #expect(machine.instructions == total)
     // The interrupts still arrive on time, and most of the waiting is not executed.
-    #expect(try machine.bus.readLong(at: 0x0400_0200) == 31)
+    #expect(try machine.bus.longRead(at: 0x0400_0200) == 31)
     #expect(machine.idleInstructions > total * 3 / 4)
 
     // A loop that changes memory is not idle.

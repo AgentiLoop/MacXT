@@ -29,7 +29,7 @@ import NeXTdimension
                 switch readWidth {
                 case 1: actual = UInt32(board.readByte(at: address))
                 case 2: actual = UInt32(board.readWord(at: address))
-                default: actual = board.readLong(at: address)
+                default: actual = board.longRead(at: address)
                 }
                 activity += 1
                 #expect(actual == expected, "offset \(offset), write \(width), read \(readWidth)")
@@ -48,11 +48,11 @@ import NeXTdimension
     original.writeLong(0x1234_5678, at: 0xFF00_0001)
     var copy = original
     copy.writeLong(0xAABB_CCDD, at: 0xFF00_0001)
-    #expect(original.readLong(at: 0xFF00_0001) == 0x1234_5678)
-    #expect(copy.readLong(at: 0xFF00_0001) == 0xAABB_CCDD)
+    #expect(original.longRead(at: 0xFF00_0001) == 0x1234_5678)
+    #expect(copy.longRead(at: 0xFF00_0001) == 0xAABB_CCDD)
     original.writeWord(0x9988, at: 0xFF00_0002)
-    #expect(original.readLong(at: 0xFF00_0001) == 0x1299_8878)
-    #expect(copy.readLong(at: 0xFF00_0001) == 0xAABB_CCDD)
+    #expect(original.longRead(at: 0xFF00_0001) == 0x1299_8878)
+    #expect(copy.longRead(at: 0xFF00_0001) == 0xAABB_CCDD)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ND_BENCHMARK"] == "1"))
@@ -65,7 +65,7 @@ func ditherTransferBenchmark() {
             for offset: UInt32 in 0..<509 {
                 let address = 0xFF00_0000 + offset
                 board.writeLong(offset &* 0x0103_070B ^ round, at: address)
-                checksum &+= UInt64(board.readLong(at: address))
+                checksum &+= UInt64(board.longRead(at: address))
                 board.writeWord(UInt16(truncatingIfNeeded: round), at: address)
                 checksum &+= UInt64(board.readWord(at: address))
                 board.writeByte(UInt8(truncatingIfNeeded: offset), at: address)

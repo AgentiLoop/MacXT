@@ -69,7 +69,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         }
         return nil
     }
-    public func readLong(channel: Int, register: Register) -> UInt32 {
+    public func longRead(channel: Int, register: Register) -> UInt32 {
         switch register {
         case .csr: return channels[channel].status
         case let .saved(index): return channels[channel].saved[index]

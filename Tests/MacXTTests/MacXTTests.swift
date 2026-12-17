@@ -17,12 +17,12 @@ private func syntheticROM() -> Data {
 
 @Test func memoryMapAndBigEndianAccess() throws {
     var bus = try NeXTBus(rom: syntheticROM())
-    #expect(try bus.readLong(at: 0) == 0x0401_0000)
-    #expect(try bus.readLong(at: 0x0100_0004) == 0x100)
+    #expect(try bus.longRead(at: 0) == 0x0401_0000)
+    #expect(try bus.longRead(at: 0x0100_0004) == 0x100)
     try bus.writeLong(0x1234_ABCD, at: NeXTBus.ramBase)
     #expect(try bus.readByte(at: NeXTBus.ramBase) == 0x12)
     #expect(try bus.readWord(at: NeXTBus.ramBase + 2) == 0xABCD)
-    #expect(try bus.readLong(at: NeXTBus.ramBase) == 0x1234_ABCD)
+    #expect(try bus.longRead(at: NeXTBus.ramBase) == 0x1234_ABCD)
     try bus.writeByte(0x67, at: 0x07FF_FFFF)
     #expect(try bus.readByte(at: 0x07FF_FFFF) == 0x67)
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0800_0000) }

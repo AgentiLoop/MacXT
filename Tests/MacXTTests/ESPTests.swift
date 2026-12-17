@@ -32,13 +32,13 @@ private func espROM() -> Data {
     #expect(try bus.readByte(at: 0x0201_4007) == 1)
     try bus.writeByte(0x42, at: 0x0201_4003)  // select with ATN
     #expect(try bus.readByte(at: 0x0201_4004) == 0x83) // INT, status phase
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x1000 != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x1000 != 0)
     #expect(bus.interruptLevel == 3)
     #expect(try bus.readByte(at: 0x0201_4006) == 0)
     #expect(try bus.readByte(at: 0x0201_4005) == 0x20) // disconnected; read clears
     #expect(try bus.readByte(at: 0x0201_4005) == 0)
     #expect(try bus.readByte(at: 0x0201_4004) == 0x03)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x1000 == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x1000 == 0)
 }
 
 @Test func espResetAndIllegalCommands() throws {

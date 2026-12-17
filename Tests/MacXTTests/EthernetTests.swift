@@ -33,12 +33,12 @@ private func ethernetROM() -> Data {
     try bus.writeLong(0x0000_0400, at: 0x0200_7800)
     try bus.writeByte(0xFF, at: 0x0200_6001)
     #expect(try bus.readByte(at: 0x0200_6001) == 0xAF)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x400 != 0) // ready & ready mask
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x400 != 0) // ready & ready mask
     #expect(bus.interruptLevel == 3)
     try bus.writeByte(0x80, at: 0x0200_6000)                 // ready bit is read-only
     #expect(try bus.readByte(at: 0x0200_6000) == 0x80)
     try bus.writeByte(0x00, at: 0x0200_6001)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x400 == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x400 == 0)
 }
 
 // The transmit and receive DMA paths with loopback.
@@ -56,14 +56,14 @@ private func ethernetROM() -> Data {
     try bus.writeLong(0x0001_0000, at: 0x0200_0110)          // TX enable
     try bus.writeByte(0x00, at: 0x0200_6006)                 // leave reset
     for _ in 0..<20_000 { try bus.tick() }
-    #expect(try bus.readLong(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
-    #expect(try bus.readLong(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
-    #expect(try bus.readLong(at: 0x0200_4140) == 0x0400_2000)               // RX saved next
-    #expect(try bus.readLong(at: 0x0200_4144) == 0x0400_2040)               // RX saved limit: 64 bytes
+    #expect(try bus.longRead(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
+    #expect(try bus.longRead(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
+    #expect(try bus.longRead(at: 0x0200_4140) == 0x0400_2000)               // RX saved next
+    #expect(try bus.longRead(at: 0x0200_4144) == 0x0400_2040)               // RX saved limit: 64 bytes
     #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)                  // packet OK
     #expect(try bus.readByte(at: 0x0200_6000) & 0x20 != 0)                  // TX received
     for (index, byte) in frame.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x1800_0000 == 0x1800_0000) // both DMA interrupts
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x1800_0000 == 0x1800_0000) // both DMA interrupts
 }
 
 @Test func ethernetTransmitWithoutLoopbackCollides() throws {
@@ -98,7 +98,7 @@ func ethernetResetDiscardsPendingLoopback(board: MachineType) throws {
     try dma.writeLong(0x0400_0200, channel: 8, register: .current(1), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: 8, register: .csr, interrupts: &interrupts)
     _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(dma.readLong(channel: 8, register: .current(0)) == 0x0400_0100)
+    #expect(dma.longRead(channel: 8, register: .current(0)) == 0x0400_0100)
     #expect(try ethernet.readByte(at: 0x0200_6002) & 0x80 == 0)
 }
 
@@ -124,8 +124,8 @@ func ethernetDMAFaultDoesNotConsumeQueuedDescriptor(board: MachineType) throws {
                                    endOfChain: false, ram: &ram, interrupts: &interrupts)
             #expect(position == 0)
         }
-        #expect(dma.readLong(channel: channel, register: .current(0)) == 0x0500_0000)
-        #expect(dma.readLong(channel: channel, register: .csr) & 0x1B00_0000 == 0x1A00_0000)
+        #expect(dma.longRead(channel: channel, register: .current(0)) == 0x0500_0000)
+        #expect(dma.longRead(channel: channel, register: .csr) & 0x1B00_0000 == 0x1A00_0000)
     }
 }
 
@@ -149,6 +149,6 @@ func ethernetPartialTransmitFaultDiscardsFrame(board: MachineType) throws {
     try dma.writeLong(0x0400_0080, channel: 8, register: .current(1), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: 8, register: .csr, interrupts: &interrupts)
     _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(dma.readLong(channel: 8, register: .current(0)) == 0x0400_0000)
+    #expect(dma.longRead(channel: 8, register: .current(0)) == 0x0400_0000)
     #expect(try ethernet.readByte(at: 0x0200_6002) & 0x80 == 0)
 }

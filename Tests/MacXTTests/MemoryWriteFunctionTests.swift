@@ -73,7 +73,7 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
                     }
                     #expect(try bus.readByte(at: alias + offset) == (function == 0 ? 0xFF : 0))
                     #expect(try bus.readWord(at: alias + offset) == (function == 0 ? 0xFFFF : 0))
-                    #expect(try bus.readLong(at: alias + offset) == (function == 0 ? 0xFFFF_FFFF : 0))
+                    #expect(try bus.longRead(at: alias + offset) == (function == 0 ? 0xFFFF_FFFF : 0))
                 }
             }
         }
@@ -112,10 +112,10 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
     try machine.run(instructions: 10)
     #expect(machine.cpu.isStopped)
     #expect(machine.instructions == 5)
-    #expect(try machine.bus.readLong(at: NeXTBus.videoBase) == 0x1B55_AAFF)
+    #expect(try machine.bus.longRead(at: NeXTBus.videoBase) == 0x1B55_AAFF)
     #expect(try machine.bus.readWord(at: NeXTBus.ramBase) == 0x5500)
     try machine.reset()
-    #expect(try machine.bus.readLong(at: NeXTBus.videoBase) == 0x1B55_AAFF)
+    #expect(try machine.bus.longRead(at: NeXTBus.videoBase) == 0x1B55_AAFF)
     #expect(try machine.bus.readWord(at: NeXTBus.ramBase) == 0x5500)
 }
 

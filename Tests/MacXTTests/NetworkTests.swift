@@ -717,7 +717,7 @@ private func ethernetROM() -> Data {
     #expect(try bus.readByte(at: 0x0200_6000) & 0x22 == 0)                  // no collision, nothing heard back
     #expect(network.waiting.isEmpty)
     #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)                  // packet OK
-    #expect(try bus.readLong(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
+    #expect(try bus.longRead(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
     incoming += [0, 0, 0, 0]                                                // with its checksum's four bytes
     for (index, byte) in incoming.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
     #expect(bus.ram[0x2000 + incoming.count] == 0)

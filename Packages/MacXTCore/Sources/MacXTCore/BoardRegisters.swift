@@ -41,7 +41,7 @@ struct BoardRegisters {
     var interruptStatus: UInt32 = 0
     /// SCSI DMA services so far: the emulator does not sleep through a disk wait.
     private(set) var scsiServices = 0
-    var interruptMask: UInt32 = 0
+    var irqMask: UInt32 = 0
 
     // Device time
     var microseconds: UInt64 = 0
@@ -150,7 +150,7 @@ extension BoardRegisters {
     }
 
     var interruptLevel: Int {
-        let pending = interruptStatus & interruptMask
+        let pending = interruptStatus & irqMask
         let nmiEnabled = systemControl2[2] & 0x80 != 0
         let hit = LevelRule.table.first { rule in
             pending & rule.bits != 0 && (!rule.needsSCR2Enable || nmiEnabled)
@@ -221,7 +221,7 @@ extension BoardRegisters {
         let offset = address &- 0x0200_0000
         if turbo, offset < 0x2_0000, offset & 0x1_EFFF == 0x4050 { return dma.rxLimit }
         guard let slot = DMAController.register(at: address) else { return nil }
-        return dma.readLong(channel: slot.channel, register: slot.register)
+        return dma.longRead(channel: slot.channel, register: slot.register)
     }
 
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
@@ -456,7 +456,7 @@ extension BoardRegisters {
         adb = ADB()
         ethernet.reset(interrupts: &interruptStatus)
         twistedPair = false
-        interruptMask = 0
+        irqMask = 0
         dspBoard.reset(scr2Byte3: systemControl2[3])
     }
 }

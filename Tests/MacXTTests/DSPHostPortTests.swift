@@ -13,12 +13,12 @@ private func dspROM() -> Data {
 @Test(arguments: CPUModel.allCases) func dspHostPortResetValues(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
     for base: UInt32 in [0x0200_8000, 0x0200_8008, 0x0200_9FF8] {
-        #expect(try bus.readLong(at: base) == 0x0012_060F)
-        #expect(try bus.readLong(at: base + 4) == 0)
+        #expect(try bus.longRead(at: base) == 0x0012_060F)
+        #expect(try bus.longRead(at: base + 4) == 0)
     }
     try bus.writeByte(0xFF, at: 0x0200_8002)
     #expect(try bus.readByte(at: 0x0200_8002) == 0x06)
-    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_A000) }
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_7FFF) }
 }
@@ -65,7 +65,7 @@ func dspRunsOnTheBus(model: CPUModel) throws {
         try bus.advance(instructions: replyBudget)
         #expect(bus.interruptLevel == 3)
         #expect(try bus.readByte(at: 0x0200_8002) & 0x81 == 0x81)
-        let back = try bus.readLong(at: 0x0200_8004) & 0xFF_FFFF
+        let back = try bus.longRead(at: 0x0200_8004) & 0xFF_FFFF
         #expect(back == (word << 1) & 0xFF_FFFF)
         #expect(bus.interruptLevel == 0)
     }
@@ -74,7 +74,7 @@ func dspRunsOnTheBus(model: CPUModel) throws {
     for (i, byte) in [UInt8(0), 0, 1].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
     try bus.advance(instructions: replyBudget)
     #expect(bus.interruptLevel == 4)
-    #expect(try bus.readLong(at: 0x0200_8004) & 0xFF_FFFF == 2)
+    #expect(try bus.longRead(at: 0x0200_8004) & 0xFF_FFFF == 2)
     #expect(bus.interruptLevel == 0)
 }
 
@@ -111,15 +111,15 @@ func dspDMAToMemory(board: MachineType) throws {
         for _ in 0..<budget { try reference.tick() }
         try bus.advance(instructions: budget)
         for address: UInt32 in [0x0200_40D0, 0x0200_00D0, 0x0200_7000, 0x0200_8000, buffer] {
-            #expect(try bus.readLong(at: address) == reference.readLong(at: address))
+            #expect(try bus.longRead(at: address) == reference.longRead(at: address))
         }
         #expect(try bus.readWord(at: buffer + 4) == reference.readWord(at: buffer + 4))
         #expect(bus.interruptLevel == reference.interruptLevel)
     }
-    #expect(try bus.readLong(at: buffer) == 0x1234_2468)
+    #expect(try bus.longRead(at: buffer) == 0x1234_2468)
     #expect(try bus.readWord(at: buffer + 4) == 0x48D0)
-    #expect(try bus.readLong(at: 0x0200_00D0) & 0x0900_0000 == 0x0800_0000) // complete, disabled
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x0010_0000 != 0)
+    #expect(try bus.longRead(at: 0x0200_00D0) & 0x0900_0000 == 0x0800_0000) // complete, disabled
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x0010_0000 != 0)
 }
 
 // The DSP control bits of SCR2 change only DSP state.
@@ -129,16 +129,16 @@ func dspDMAToMemory(board: MachineType) throws {
     for (lane, value): (UInt32, UInt8) in [(0, 0x80), (0, 0xF8), (0, 0x18), (3, 0x20), (3, 0x60), (3, 0xE0), (3, 0)] {
         try bus.writeByte(value, at: 0x0200_D000 + lane)
         #expect(try bus.readByte(at: 0x0200_D000 + lane) == value)
-        #expect(try bus.readLong(at: 0x0200_7000) == 0)
+        #expect(try bus.longRead(at: 0x0200_7000) == 0)
         #expect(bus.interruptLevel == 0)
     }
     try bus.writeByte(0x83, at: 0x0200_D000) // DSP start alongside both software interrupts
-    #expect(try bus.readLong(at: 0x0200_7000) == 3)
+    #expect(try bus.longRead(at: 0x0200_7000) == 3)
     try bus.writeLong(0x00FF_08A0, at: 0x0200_D000) // the NeXTSTEP 3.3 kernel's write
-    #expect(try bus.readLong(at: 0x0200_D000) & 0xFFFF_00FF == 0x00FF_00A0)
-    #expect(try bus.readLong(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_D000) & 0xFFFF_00FF == 0x00FF_00A0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     bus.resetDevices()
-    #expect(try bus.readLong(at: 0x0200_D000) == 0)
+    #expect(try bus.longRead(at: 0x0200_D000) == 0)
 }
 
 // Unpacked DMA (SCR2 byte 0 bit $20): a 24-bit word occupies a longword of memory, with the
@@ -173,7 +173,7 @@ func dspUnpackedDMALayout(board: MachineType) throws {
     try bus.advance(instructions: bus.instructions(forMicroseconds: 200))
     let expected: UInt32 = board.isTurbo ? 0x0012_3456 : 0x1234_5600
     let expected2: UInt32 = board.isTurbo ? 0x00AB_CDEF : 0xABCD_EF00
-    #expect(try bus.readLong(at: buffer) == expected)
-    #expect(try bus.readLong(at: buffer + 4) == expected2)
-    #expect(try bus.readLong(at: 0x0200_00D0) & 0x0800_0000 != 0) // complete
+    #expect(try bus.longRead(at: buffer) == expected)
+    #expect(try bus.longRead(at: buffer + 4) == expected2)
+    #expect(try bus.longRead(at: 0x0200_00D0) & 0x0800_0000 != 0) // complete
 }

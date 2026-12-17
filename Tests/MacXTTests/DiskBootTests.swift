@@ -60,8 +60,8 @@ func diskBootExecutionDiagnostic() throws {
                         var frame = registers.address[6]
                         for _ in 0..<5 {
                             guard (0x0400_0000..<0x07FF_FFF8).contains(frame) else { break }
-                            lateCallers.append(try machine.bus.readLong(at: frame + 4))
-                            frame = try machine.bus.readLong(at: frame)
+                            lateCallers.append(try machine.bus.longRead(at: frame + 4))
+                            frame = try machine.bus.longRead(at: frame)
                         }
                     }
                 }
@@ -72,7 +72,7 @@ func diskBootExecutionDiagnostic() throws {
             if enteredLoader && (0x0400_0000..<0x0438_0000).contains(pc) { enteredLowRAM = true }
             if pc == 0x0438_1C68 {
                 let sp = machine.cpu.registerSnapshot.address[7]
-                let pointer = try machine.bus.readLong(at: sp &+ 4)
+                let pointer = try machine.bus.longRead(at: sp &+ 4)
                 var bytes = [UInt8]()
                 for offset in 0..<256 {
                     let byte = try machine.bus.readByte(at: pointer &+ UInt32(offset))

@@ -76,8 +76,8 @@ import Testing
         let transferred = min(size & ~3, 16)
         #expect(Array(ram.prefix(transferred)) == (0..<transferred).map { UInt8($0) })
         #expect(ram.dropFirst(transferred).allSatisfy { $0 == 0xAA })
-        #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(transferred))
-        #expect(dma.readLong(channel: 0, register: .csr) == (size < 16 ? 0x1800_0000 : 0x0800_0000))
+        #expect(dma.longRead(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(transferred))
+        #expect(dma.longRead(channel: 0, register: .csr) == (size < 16 ? 0x1800_0000 : 0x0800_0000))
         #expect(interrupts == DMAController.scsiIRQ)
     }
 }
@@ -100,7 +100,7 @@ import Testing
             }, ram: &ram, interrupts: &interrupts)
         }
         #expect(ram == (0..<32).map { UInt8($0) })
-        #expect(dma.readLong(channel: 0, register: .csr) == 0x0800_0000)
+        #expect(dma.longRead(channel: 0, register: .csr) == 0x0800_0000)
         try dma.writeLong(DMAController.ramBase, channel: 0, register: .initial, interrupts: &interrupts)
         try dma.writeLong(0x0011_0000, channel: 0, register: .csr, interrupts: &interrupts)
         var received: [UInt8] = []

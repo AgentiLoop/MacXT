@@ -68,7 +68,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try bus.writeByte(0x41, at: dataA)
     #expect(try bus.readByte(at: controlA) & 0x01 == 0x01)
     #expect(try readRegister(&bus, controlA, 3) == 0x20)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x0002_0000 != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x0002_0000 != 0)
     #expect(bus.interruptLevel == 5)
     // Vector with status (channel B read, status low): A Rx → $0C.
     try writeRegister(&bus, controlA, 2, 0x40)
@@ -76,7 +76,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(try readRegister(&bus, controlA, 2) == 0x40)
     #expect(try bus.readByte(at: dataA) == 0x41)
     #expect(try bus.readByte(at: controlA) & 0x01 == 0)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x0002_0000 == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x0002_0000 == 0)
     #expect(try readRegister(&bus, controlB, 2) == 0x46) // nothing pending
 }
 
@@ -86,10 +86,10 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try writeRegister(&bus, controlA, 9, 0x08)
     try bus.writeByte(0x55, at: dataA) // no loopback: byte leaves, Tx interrupt pends
     #expect(try readRegister(&bus, controlA, 3) == 0x10)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x0002_0000 != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x0002_0000 != 0)
     try bus.writeByte(0x28, at: controlA) // reset pending Tx interrupt
     #expect(try readRegister(&bus, controlA, 3) == 0)
-    #expect(try bus.readLong(at: 0x0200_7000) & 0x0002_0000 == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x0002_0000 == 0)
     try writeRegister(&bus, controlA, 12, 0x33)
     try writeRegister(&bus, controlA, 9, 0xC0) // hardware reset
     #expect(try readRegister(&bus, controlA, 1) == 0x06)
@@ -120,7 +120,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try bus.writeByte(0x71, at: dataA)
     #expect(try readRegister(&bus, controlA, 0) & 1 == 0)
     #expect(try readRegister(&bus, controlA, 3) == 0)
-    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt == 0)
 }
 
 // §3.2.5: a channel reset affects only the selected channel. RR3 reports both.
@@ -134,7 +134,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(try readRegister(&bus, controlA, 3) == 0x12)
     try writeRegister(&bus, control, 9, control == controlA ? 0x88 : 0x48)
     #expect(try readRegister(&bus, controlA, 3) == (control == controlA ? 0x02 : 0x10))
-    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt != 0)
 }
 
 @Test func sccHardwareResetClearsRegisterPointerAndPreservesOtherInterrupts() throws {
@@ -153,11 +153,11 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try writeRegister(&bus, controlA, 9, 0xDC)
     try writeRegister(&bus, controlA, 1, 0x02)
     try bus.writeByte(0x41, at: dataA)
-    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt != 0)
     #expect(try readRegister(&bus, controlB, 2) == 0x10)
     bus.resetDevices()
     try writeRegister(&bus, controlA, 1, 0x02)
     try bus.writeByte(0x42, at: dataA)
-    #expect(try bus.readLong(at: 0x0200_7000) & SCC.interrupt == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt == 0)
     #expect(try readRegister(&bus, controlB, 2) == 0x08)
 }

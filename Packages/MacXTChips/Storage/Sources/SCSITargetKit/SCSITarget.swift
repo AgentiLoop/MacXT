@@ -92,13 +92,13 @@ public struct SCSITarget {
             searchedSuperblock = true
             if media.byteCount >= 512, let label = media.read(0..<min(1024, media.byteCount)),
                [Array("NeXT".utf8), Array("dlV2".utf8), Array("dlV3".utf8)].contains(Array(label.prefix(4))) {
-                let sectorSize = Int(Int32(bitPattern: UInt32(Self.number(label, 92))))
+                let sectorBytes = Int(Int32(bitPattern: UInt32(Self.number(label, 92))))
                 let partition = Int(label[188]) - 97
-                if [512, 1024, 2048, 4096].contains(sectorSize), (0...7).contains(partition) {
+                if [512, 1024, 2048, 4096].contains(sectorBytes), (0...7).contains(partition) {
                     let entry = 190 + 46 * partition
                     if entry + 4 <= label.count {
                         let base = Int(Int32(bitPattern: UInt32(Self.number(label, entry))))
-                        let start = (Self.number(label, 112, 2) + base) * sectorSize + 8192
+                        let start = (Self.number(label, 112, 2) + base) * sectorBytes + 8192
                         if base >= 0 && start <= media.byteCount - 1376 { superblock = start }
                     }
                 }

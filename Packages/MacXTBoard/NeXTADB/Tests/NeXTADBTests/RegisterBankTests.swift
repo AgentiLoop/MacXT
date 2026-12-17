@@ -8,11 +8,11 @@ import NeXTADB
     let stored: [UInt32] = [8, 24, 48, 56, 128, 136]
     var chip = ADB(), line: UInt32 = 0x8000_0101
     for offset in UInt32(0)..<65536 {
-        #expect((chip.readLong(offset) != nil) == readable.contains(offset))
+        #expect((chip.longRead(offset) != nil) == readable.contains(offset))
         #expect(chip.writeLong(0, register: offset, interrupts: &line) == writable.contains(offset))
     }
     for offset in [UInt32.max, 0x8000_0000, 0xFFFF_FF88] {
-        #expect(chip.readLong(offset) == nil)
+        #expect(chip.longRead(offset) == nil)
         #expect(!chip.writeLong(.max, register: offset, interrupts: &line))
     }
     #expect(line == 0x8000_0101)
@@ -24,10 +24,10 @@ import NeXTADB
         let snapshot = chip
         for (index, offset) in stored.enumerated() {
             let expected = (value ^ UInt32(index)) & (offset == 56 ? 0x7F : .max)
-            #expect(snapshot.readLong(offset) == expected)
+            #expect(snapshot.longRead(offset) == expected)
             #expect(chip.writeLong(0, register: offset, interrupts: &line))
-            #expect(snapshot.readLong(offset) == expected)
-            #expect(chip.readLong(offset) == 0)
+            #expect(snapshot.longRead(offset) == expected)
+            #expect(chip.longRead(offset) == 0)
         }
     }
 }
@@ -40,16 +40,16 @@ import NeXTADB
             let snapshot = chip
             #expect(chip.writeLong(control, register: 32, interrupts: &line))
             let pending: UInt32 = (control & 4 != 0 ? 4 : 0) | (control & 8 != 0 ? 8 : 0)
-            #expect(chip.readLong(0) == pending)
-            #expect(chip.readLong(40) == (control & 4 != 0 ? 4 : 0))
+            #expect(chip.longRead(0) == pending)
+            #expect(chip.longRead(40) == (control & 4 != 0 ? 4 : 0))
             #expect(line == 0x8000_0101 | (pending & mask != 0 ? ADB.interrupt : 0))
-            #expect(snapshot.readLong(0) == 0)
-            #expect(snapshot.readLong(40) == 0)
+            #expect(snapshot.longRead(0) == 0)
+            #expect(snapshot.longRead(40) == 0)
             #expect(chip.writeLong(.max, register: 16, interrupts: &line))
-            #expect(chip.readLong(0) == .max)
+            #expect(chip.longRead(0) == .max)
             #expect(line == 0x8000_0101 | (mask != 0 ? ADB.interrupt : 0))
             #expect(chip.writeLong(.max, register: 0, interrupts: &line))
-            #expect(chip.readLong(0) == 0)
+            #expect(chip.longRead(0) == 0)
             #expect(line == 0x8000_0101)
         }
     }
@@ -73,8 +73,8 @@ func adbRegisterBankBenchmark() {
                 _ = chip.writeLong(value, register: 56, interrupts: &line)
                 _ = chip.writeLong(12, register: 8, interrupts: &line)
                 _ = chip.writeLong(12, register: 32, interrupts: &line)
-                checksum += UInt64(chip.readLong(128)!) + UInt64(chip.readLong(136)!)
-                checksum += UInt64(chip.readLong(56)!) + UInt64(chip.readLong(0)!)
+                checksum += UInt64(chip.longRead(128)!) + UInt64(chip.longRead(136)!)
+                checksum += UInt64(chip.longRead(56)!) + UInt64(chip.longRead(0)!)
                 _ = chip.writeLong(12, register: 0, interrupts: &line)
                 if retained { snapshots.append(chip) }
             }
@@ -82,11 +82,11 @@ func adbRegisterBankBenchmark() {
             #expect(checksum == UInt64(rounds) * UInt64(UInt32.max) + UInt64(rounds * 12 + rounds * 127 / 2))
             #expect(line == 0)
             for (index, snapshot) in snapshots.enumerated() {
-                #expect(snapshot.readLong(128) == UInt32(index))
-                #expect(snapshot.readLong(136) == ~UInt32(index))
-                #expect(snapshot.readLong(56) == UInt32(index & 127))
-                #expect(snapshot.readLong(0) == 0)
-                #expect(snapshot.readLong(40) == 4)
+                #expect(snapshot.longRead(128) == UInt32(index))
+                #expect(snapshot.longRead(136) == ~UInt32(index))
+                #expect(snapshot.longRead(56) == UInt32(index & 127))
+                #expect(snapshot.longRead(0) == 0)
+                #expect(snapshot.longRead(40) == 4)
             }
             if sample > 0 { samples.append(elapsed) }
         }

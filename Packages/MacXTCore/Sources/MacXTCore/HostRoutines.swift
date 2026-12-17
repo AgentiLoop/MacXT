@@ -63,7 +63,7 @@ struct HostRoutines: M68KHostRoutines {
             for move in 0..<8 {
                 at = head &+ UInt32(move * 2)
                 memory.runProgress(executed + done)
-                let value = try memory.readLong(at: source)
+                let value = try memory.longRead(at: source)
                 try memory.writeLong(value, at: target)
                 source &+= 4
                 target &+= 4

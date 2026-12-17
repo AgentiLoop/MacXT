@@ -35,7 +35,7 @@ Notation: bit 0 is least significant. All registers are 32-bit longs.
 | `public static let interrupt: UInt32 = 0x0000_2000` | The controller's bit in the board interrupt-status word (shared on turbo boards with the video interrupt). |
 | `public init()` | All registers 0 (both data longs 0). |
 | `public static func contains(_ address: UInt32) -> Bool` | True when `address AND $FFFFFF00 == $02208000`, i.e. $02208000–$022080FF. |
-| `public func readLong(_ register: UInt32) -> UInt32?` | 3.2. `register` is the offset within the page ($00–$FC). nil = no readable register. |
+| `public func longRead(_ register: UInt32) -> UInt32?` | 3.2. `register` is the offset within the page ($00–$FC). nil = no readable register. |
 | `public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool` | 3.3. false = no writable register. |
 
 Consumer contract (MacXT, turbo boards only): a nil read or false write becomes a bus error;
@@ -59,7 +59,7 @@ Note: no operation ever sets RESETTING, ACCESSING or POLLING (status is otherwis
 changed by 3.4). Their tests below are therefore dead in practice but are part of the
 behaviour definition. **[compat]**
 
-### 3.2 readLong(register)
+### 3.2 longRead(register)
 
 | Offset | Returns |
 |---|---|

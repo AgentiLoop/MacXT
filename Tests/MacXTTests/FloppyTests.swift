@@ -31,7 +31,7 @@ private func floppyROM() -> Data {
             #expect(try bus.readByte(at: base + offset) == expected)
         }
     }
-    #expect(try bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
+    #expect(try bus.longRead(at: 0x0201_4100) == 0x02C0_0003)
     for offset: UInt32 in [0, 1, 3, 5, 6] {
         #expect(throws: MachineError.self) { try bus.writeByte(0xFF, at: 0x0201_4100 + offset) }
     }
@@ -51,7 +51,7 @@ private func floppyROM() -> Data {
     #expect(try machine.bus.readByte(at: 0x0201_4104) == 0x80)
     try machine.reset()
     #expect(try machine.bus.readByte(at: 0x0201_4104) == 0x80)
-    #expect(try machine.bus.readLong(at: 0x0201_4100) == 0x02C0_0003)
+    #expect(try machine.bus.longRead(at: 0x0201_4100) == 0x02C0_0003)
 }
 
 
