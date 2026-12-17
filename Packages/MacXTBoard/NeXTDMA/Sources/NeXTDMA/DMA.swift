@@ -26,6 +26,9 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public private(set) var rxNibble: UInt8 = 0
     public var ethernetStarted = false
     public var scsiBurstsPerService = 1
+    /// Counts the transfers that wrote main memory (wrapping): a change tells the bus that
+    /// RAM changed behind the CPU's back.
+    public private(set) var memoryStores = 0
     var scsi = SCSIBurst()
 
     private struct Channel {
@@ -157,7 +160,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         guard dspReady else { return (0, false) }
         guard let start = index(channels[6].next, count: 1, capacity: ram.count) else { channels[6].fault(); return (0, false) }
         let result: UInt8
-        if toMemory { ram[start] = byte; result = 0 } else { result = ram[start] }
+        if toMemory { ram[start] = byte; result = 0; memoryStores &+= 1 } else { result = ram[start] }
         channels[6].next += 1
         let last = channels[6].next == channels[6].limit
         if last { end(6, &interrupts) }
@@ -215,6 +218,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         if copied > 0 {
             let offset = Int(start - Self.ramBase)
             ram.replaceSubrange(offset..<(offset + copied), with: packet[position..<(position + copied)])
+            memoryStores &+= 1
         }
         position += copied
         channels[8].next += UInt32(copied)
@@ -267,6 +271,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             while optical.count >= 4 && channels[2].next < channels[2].limit {
                 guard let start = index(channels[2].next, count: 4, capacity: ram.count) else { channels[2].fault(); break transfer }
                 optical.moveWord(into: &ram, at: start)
+                memoryStores &+= 1
                 channels[2].next += 4
             }
             if !optical.isEmpty { break }
@@ -285,6 +290,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
                 return
             }
             scsi.moveWord(into: &ram, at: start)
+            memoryStores &+= 1
             channels[0].next += 4
         }
     }
@@ -340,6 +346,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
                 guard channels[0].next < channels[0].limit else { break }
                 guard let start = index(channels[0].next, count: 1, capacity: ram.count) else { channels[0].fault(); break }
                 ram[start] = scsi.isEmpty ? 0 : scsi.removeFirst()
+                memoryStores &+= 1
                 channels[0].next += 1
             }
         } else {
@@ -348,6 +355,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             scsi.pad(to: 4)
             if let start = index(channels[0].next, count: 4, capacity: ram.count) {
                 scsi.moveWord(into: &ram, at: start)
+                memoryStores &+= 1
                 channels[0].next += 4
             } else { channels[0].fault() }
         }
