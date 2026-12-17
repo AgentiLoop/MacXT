@@ -110,7 +110,7 @@ final class EmulatorSession: ObservableObject {
     @Published var networkSpeed = 10 { didSet { remember() } }
     @Published var verboseBoot = true { didSet { remember() } }
     /// The processor of the next machine's NeXTdimension board.
-    @Published var i860Model = I860Model.xr { didSet { remember() } }
+    @Published var i860Model = I860Model.n10 { didSet { remember() } }
 
     @Published var soundOn = true {
         didSet {
@@ -256,8 +256,8 @@ final class EmulatorSession: ObservableObject {
         networkOn = !options.has("--no-network")
         if let speed = options.number("--network-speed"), Ethernet.speeds.contains(speed) { networkSpeed = speed }
         switch options.value("--i860")?.lowercased() {
-        case "xp": i860Model = .xp
-        case "xr": i860Model = .xr
+        case "xp": i860Model = .n11
+        case "xr": i860Model = .n10
         default: break
         }
         if let board = options.file("--dimension") { dimensionURL = board }
@@ -275,7 +275,7 @@ final class EmulatorSession: ObservableObject {
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen,
                          atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
-                         i860XP: i860Model == .xp ? true : nil,
+                         n11: i860Model == .n11 ? true : nil,
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
                          startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
                          verboseBoot: verboseBoot ? nil : false)
@@ -303,7 +303,7 @@ final class EmulatorSession: ObservableObject {
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
             verboseBoot = newValue.verboseBoot ?? true
-            i860Model = newValue.i860XP == true ? .xp : .xr
+            i860Model = newValue.n11 == true ? .n11 : .n10
             restoring = false
             if validateSSDPairForSaving() { remember() }
         }

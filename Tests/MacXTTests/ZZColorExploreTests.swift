@@ -63,7 +63,7 @@ func exploreColor() throws {
         let moved = zip(corner, machine.bus.video).reduce(0) { $0 + ($1.0 != $1.1 ? 1 : 0) }
         // Command-q would log out; a plain key press on the desktop only has to be taken.
         machine.key(0x39, down: true); machine.key(0x39, down: false); try settle(10)
-        print("MOUSE bytes changed after moving the pointer: \(moved); record pending after a key: \(machine.bus.keyboardMouseRecordPending)")
+        print("MOUSE bytes changed after moving the pointer: \(moved); record pending after a key: \(machine.bus.kmsRecordPending)")
     }
     var histogram: [UInt32: Int] = [:]
     for _ in 0..<200_000 {
@@ -314,7 +314,7 @@ func exploreMouseRecords() throws {
         try run(30_000_000)
     }
     func record(_ dx: Int, _ dy: Int) throws {
-        while machine.bus.keyboardMouseRecordPending { try run(500) }
+        while machine.bus.kmsRecordPending { try run(500) }
         machine.bus.mouse(dx: dx, dy: dy, left: false, right: false)
     }
     try park()

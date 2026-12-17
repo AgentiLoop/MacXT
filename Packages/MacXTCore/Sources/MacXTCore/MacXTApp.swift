@@ -235,9 +235,9 @@ struct MenuCommands: Commands {
             Divider()
             Menu("i860") {
                 Text(Self.nextStart)
-                Picker("Model", selection: setting(\.i860Model, idle: .xr)) {
-                    Text("XR").tag(I860Model.xr)
-                    Text("XP").tag(I860Model.xp)
+                Picker("Model", selection: setting(\.i860Model, idle: .n10)) {
+                    Text("XR").tag(I860Model.n10)
+                    Text("XP").tag(I860Model.n11)
                 }
                 .pickerStyle(.inline)
             }

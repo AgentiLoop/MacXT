@@ -187,11 +187,11 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readLong(at: 0x0200_E000) == 0x0000_0200)
     try command(&bus, 0xC6, 0x01FF_FFF1) // NeXTSTEP's mask: keyboard 0 and mouse 1
     bus.mouse(dx: 3, dy: -2, left: false, right: false)
-    #expect(bus.keyboardMouseRecordPending)
+    #expect(bus.kmsRecordPending)
     #expect(try bus.readLong(at: 0x0200_7000) == 0x08)
     // Movement is reported negated in seven bits; a set button bit means "up".
     #expect(try bus.readLong(at: 0x0200_E008) == 0x0100_0000 | 2 << 9 | 0x100 | 0x7D << 1 | 1)
-    #expect(!bus.keyboardMouseRecordPending)
+    #expect(!bus.kmsRecordPending)
     bus.mouse(dx: -100, dy: 100, left: true, right: false) // limited to 63 a record
     #expect(try bus.readLong(at: 0x0200_E008) == 0x0100_0000 | 0x41 << 9 | 0x100 | 63 << 1)
     bus.mouse(dx: 0, dy: 0, left: false, right: true)
@@ -221,7 +221,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     try machine.run(instructions: 10)
     #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x0100_0000 | 5 << 9 | 0x100 | 0x76 << 1)
     try machine.run(instructions: 200_000)
-    #expect(!machine.bus.keyboardMouseRecordPending) // nothing is left to send
+    #expect(!machine.bus.kmsRecordPending) // nothing is left to send
 }
 
 @Test func mouseStepsNeverOvershoot() {

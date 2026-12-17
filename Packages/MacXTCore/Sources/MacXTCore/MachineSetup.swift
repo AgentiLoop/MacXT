@@ -49,7 +49,7 @@ struct MachineSetup: Codable, Equatable {
     var cdDrive = true, network = true, sound = true
     var display: EmulatorSession.Screen = .automatic
     var atcSoundFix: Bool? = nil, networkSpeed: Int? = nil
-    var i860XP: Bool? = nil
+    var n11: Bool? = nil
     var solidStateDisk: Bool? = nil
     var ssd: String? = nil
     var ssdReadOnly: Bool? = nil
@@ -62,7 +62,8 @@ struct MachineSetup: Codable, Equatable {
         case rom, dimension, hardDisk, cd, floppy
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
-        case i860XP, solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot
+        case n11 = "i860XP"
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot
     }
 }
 
@@ -314,8 +315,8 @@ struct MachineItems: View {
             }
             check("NeXTdimension Board", on: { session.dimensionURL != nil }, act: session.setBoard)
             Picker("i860", selection: $session.i860Model) {
-                Text("i860 XR").tag(I860Model.xr)
-                Text("i860 XP").tag(I860Model.xp)
+                Text("i860 XR").tag(I860Model.n10)
+                Text("i860 XP").tag(I860Model.n11)
             }
             .disabled(session.dimensionURL == nil)
         }
@@ -329,7 +330,7 @@ struct MachineList: View {
     @Environment(\.dismiss) private var dismiss
 
     private func boardLabel(_ setup: MachineSetup) -> String {
-        setup.machine.rawValue + (setup.dimension != nil ? " with NeXTdimension" + (setup.i860XP == true ? " (i860 XP)" : "") : "")
+        setup.machine.rawValue + (setup.dimension != nil ? " with NeXTdimension" + (setup.n11 == true ? " (i860 XP)" : "") : "")
     }
 
     var body: some View {

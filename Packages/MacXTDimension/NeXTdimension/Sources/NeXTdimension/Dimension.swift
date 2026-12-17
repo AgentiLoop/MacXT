@@ -44,7 +44,7 @@ public struct DimensionBoard: I860Bus {
     public var vramControl: UInt32 { control[20] }
     public var needsAttention: Bool { resetRequested }
     public private(set) var interruptRequest = false
-    public var hostInterruptPending: Bool { status & mask & 0x80 != 0 }
+    public var nbicIntr: Bool { status & mask & 0x80 != 0 }
     public var displayEnabled: Bool { vramControl & 1 != 0 }
 
     private let main: BoardMemory

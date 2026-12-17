@@ -89,10 +89,10 @@ public final class Dimension: @unchecked Sendable {
                 cpu.reset()
                 wantsScreen = board.screen != .standard
             }
-            if executed >= budget || cpu.isHalted { break }
+            if executed >= budget || cpu.halted { break }
             executed += cpu.run(memory: &board, instructions: budget - executed)
         }
-        if board.activity != initialActivity || cpu.isHalted {
+        if board.activity != initialActivity || cpu.halted {
             quietRuns = 0
         } else {
             quietRuns += 1

@@ -15,8 +15,8 @@ private final class FilterNetwork: NetworkAttachment, @unchecked Sendable {
 }
 
 private struct FilterDMA: EthernetDMA {
-    var ethernetReceiveArmed: Bool { true }
-    var transmitBusException: Bool { false }
+    var enRxArmed: Bool { true }
+    var enTxBusExc: Bool { false }
     var frames = 0
     var bytes = 0
     var last: [UInt8] = []
@@ -76,7 +76,7 @@ private func accepted(_ frame: [UInt8], node: [UInt8], turbo: Bool, mode: UInt8)
                     let delay = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
                     let wanted = accepted(frame, node: node, turbo: turbo, mode: mode)
                     #expect(dma.frames == (wanted ? 1 : 0))
-                    #expect(interrupts == 0x40000000 | (wanted ? Ethernet.receiveInterrupt : 0))
+                    #expect(interrupts == 0x40000000 | (wanted ? Ethernet.intEnRx : 0))
                     #expect(delay == 5)
                     #expect(network.remaining == 0)
                     if wanted {

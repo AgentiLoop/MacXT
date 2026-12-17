@@ -16,10 +16,10 @@ public struct KMS {
             }
         }
     }
-    public static let keyMouseInterrupt: UInt32 = 0x0000_0008
-    public static let monitorInterrupt: UInt32 = 0x0000_0010
-    public static let soundOverrunInterrupt: UInt32 = 0x0000_0100
-    public static let nmiInterrupt: UInt32 = 0x8000_0000
+    public static let intKeyMouse: UInt32 = 0x0000_0008
+    public static let intMonitor: UInt32 = 0x0000_0010
+    public static let intSoundOvrun: UInt32 = 0x0000_0100
+    public static let intNMI: UInt32 = 0x8000_0000
     public var revision: UInt8 = 0
     public private(set) var soundOutActive = false
     public var sink: SoundBuffer?
@@ -62,7 +62,7 @@ public struct KMS {
         case 4...7: return UInt8(truncatingIfNeeded: data >> ((7 - lane) * 8))
         case 8...11:
             keyboard &= ~0xC0
-            interrupts &= ~Self.keyMouseInterrupt
+            interrupts &= ~Self.intKeyMouse
             return UInt8(truncatingIfNeeded: record >> ((11 - lane) * 8))
         default: return UInt8(truncatingIfNeeded: scratch >> ((15 - lane) * 8))
         }
@@ -75,16 +75,16 @@ public struct KMS {
             sound = (sound & ~0x88) | (value & 0x88)
             if value & 0x20 != 0 && !soundOutActive {
                 sound &= ~0x60
-                interrupts &= ~Self.soundOverrunInterrupt
+                interrupts &= ~Self.intSoundOvrun
             }
             if value & 2 != 0 {
                 sound &= ~6
-                interrupts &= ~Self.soundOverrunInterrupt
+                interrupts &= ~Self.intSoundOvrun
             }
         case 1:
-            if value & 0x20 != 0 { keyboard &= ~0xE0; interrupts &= ~Self.keyMouseInterrupt }
-            if value & 0x10 != 0 { keyboard &= ~0x10; interrupts &= ~Self.nmiInterrupt }
-            if value & 2 != 0 { keyboard &= ~0x0E; interrupts &= ~Self.monitorInterrupt }
+            if value & 0x20 != 0 { keyboard &= ~0xE0; interrupts &= ~Self.intKeyMouse }
+            if value & 0x10 != 0 { keyboard &= ~0x10; interrupts &= ~Self.intNMI }
+            if value & 2 != 0 { keyboard &= ~0x0E; interrupts &= ~Self.intMonitor }
         case 2:
             if enabled && value & 2 == 0 { reset(interrupts: &interrupts) }
             transmitter = value & 3
@@ -167,7 +167,7 @@ public struct KMS {
             let modifiers = (value >> 8) & 0x7F
             let key = value & 0x7F
             if key == 0x26 && modifiers != 0 && modifiers & ~0x18 == 0 {
-                interrupts |= Self.nmiInterrupt
+                interrupts |= Self.intNMI
                 return
             }
             if key == 0x25 && modifiers == 0x28 { throw Unsupported.keyboardReset }
@@ -175,7 +175,7 @@ public struct KMS {
         record = value
         if recordPending { keyboard |= 0x20 }
         keyboard |= 0xC0
-        interrupts |= Self.keyMouseInterrupt
+        interrupts |= Self.intKeyMouse
     }
     private mutating func query(_ value: UInt32, interrupts: inout UInt32) throws {
         let request = UInt8(value >> 24)
@@ -197,7 +197,7 @@ public struct KMS {
     private mutating func underrun(_ interrupts: inout UInt32) {
         status = 0x0F
         sound |= 0x20
-        interrupts |= Self.soundOverrunInterrupt
+        interrupts |= Self.intSoundOvrun
     }
     public mutating func passSoundOut(quietMicroseconds count: Int) {
         if soundOutActive { countdown -= count }
@@ -233,7 +233,7 @@ public struct KMS {
     }
     private mutating func reset(interrupts: inout UInt32) {
         reset()
-        interrupts &= ~(Self.keyMouseInterrupt | Self.monitorInterrupt | Self.soundOverrunInterrupt | Self.nmiInterrupt)
+        interrupts &= ~(Self.intKeyMouse | Self.intMonitor | Self.intSoundOvrun | Self.intNMI)
     }
     private mutating func volume(_ value: UInt8) {
         muted = value & 0x10 != 0

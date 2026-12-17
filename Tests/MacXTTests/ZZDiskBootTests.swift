@@ -89,7 +89,7 @@ func checkDiskBoot(_ env: [String: String]) throws {
                                   dimensionScreen: ScreenSize.all.first { $0.option == env["MACXT_BOOT_DIMENSION_SCREEN"] } ?? .standard,
                                   floppyDrive: model == .m68040)
     if env["MACXT_BOOT_GRAPHICAL"] != nil { machine.bus.verboseBoot = false }
-    if env["MACXT_BOOT_I860XP"] != nil { machine.bus.dimension?.cpu.reset(model: .xp) }
+    if env["MACXT_BOOT_I860XP"] != nil { machine.bus.dimension?.cpu.reset(model: .n11) }
     if let floppy = env["MACXT_BOOT_FLOPPY"] { // TEMP
         try machine.insert(Media(url: URL(fileURLWithPath: floppy), writable: ProcessInfo.processInfo.environment["MACXT_BOOT_FLOPPY_RW"] != nil), in: .floppy)
     }

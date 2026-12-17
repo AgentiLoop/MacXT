@@ -119,10 +119,10 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     #expect(board.csr0 == 0x4C0)
     // CSR1 bit 0 is the board's interrupt to the host, masked in its NBIC.
     board.writeLong(1, at: 0xFF80_0010)
-    #expect(board.nbicRead(0xFFFF_FFE8) == 0x80 && !board.hostInterruptPending)
-    #expect(board.nbicWrite(0x80, 0xFFFF_FFEC) && board.hostInterruptPending)
+    #expect(board.nbicRead(0xFFFF_FFE8) == 0x80 && !board.nbicIntr)
+    #expect(board.nbicWrite(0x80, 0xFFFF_FFEC) && board.nbicIntr)
     board.writeLong(0, at: 0xFF80_0010)
-    #expect(board.nbicRead(0xFFFF_FFE8) == 0 && !board.hostInterruptPending)
+    #expect(board.nbicRead(0xFFFF_FFE8) == 0 && !board.nbicIntr)
     // The other registers store longs; $10B0 and $10D0 are one register.
     for (index, offset) in stride(from: UInt32(0x1000), through: 0x10F0, by: 0x10).enumerated() {
         board.writeLong(UInt32(index) * 0x1111, at: 0xFF80_0000 + offset)

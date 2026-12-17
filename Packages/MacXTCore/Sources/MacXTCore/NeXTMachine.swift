@@ -216,7 +216,7 @@ extension NeXTMachine {
         // Movement that is not due yet is the usual case while the pointer moves, and it
         // is settled without asking the bus (which costs a copy of the bus).
         if !desk.hasEvents, instructions < desk.nextMotionAt { return }
-        if bus.keyboardMouseRecordPending { return }
+        if bus.kmsRecordPending { return }
         if desk.hasEvents {
             switch desk.takeEvent() {
             case let .press(code, modifiers, down):

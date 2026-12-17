@@ -35,7 +35,7 @@ struct BoardRegisters {
     var systemControl2 = Self.zeros(4)
     var eventCounter = SIMD4<UInt8>(repeating: 0)
     var eventCounterStart: UInt64 = 0
-    var twistedPairSelected = false
+    var tpeSelect = false
 
     // Interrupt registers
     var interruptStatus: UInt32 = 0
@@ -64,20 +64,20 @@ struct BoardRegisters {
 
     // Floppy: a real drive, or the bare controller state used when there is none.
     var floppy: Floppy?
-    var floppyMainStatus: UInt8 = 0
-    var floppyDOR: UInt8 = 0
-    var floppyInterruptPending = false
-    var floppyPollDeadline: UInt64?
-    var floppyConfigureBytes: [UInt8]?
-    var floppySpecifyRemaining = 0
-    var floppyPerpendicularPending = false
+    var fdcMSR: UInt8 = 0
+    var fdcDOR: UInt8 = 0
+    var fdcInterrupt = false
+    var fdcPollDeadline: UInt64?
+    var fdcConfigure: [UInt8]?
+    var fdcSpecifyRemaining = 0
+    var fdcPerpend = false
 
     enum UnsupportedControl: Error, CustomStringConvertible {
         case remoteInterrupt
         var description: String { "Unimplemented SCR2 control: remote interrupt" }
     }
 
-    static let colorRetraceInterrupt: UInt32 = Bit.colorRetrace
+    static let intC16Video: UInt32 = Bit.colorRetrace
     static let turboMaskZeroBits: UInt32 = 0xC22E_7600
 
     init(model: CPUModel, color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
@@ -219,7 +219,7 @@ extension BoardRegisters {
 
     func readDMALong(at address: UInt32) -> UInt32? {
         let offset = address &- 0x0200_0000
-        if turbo, offset < 0x2_0000, offset & 0x1_EFFF == 0x4050 { return dma.ethernetSavedLimit }
+        if turbo, offset < 0x2_0000, offset & 0x1_EFFF == 0x4050 { return dma.enRxSavedLimit }
         guard let slot = DMAController.register(at: address) else { return nil }
         return dma.readLong(channel: slot.channel, register: slot.register)
     }
@@ -242,7 +242,7 @@ extension BoardRegisters {
         kms.mouse(dx: dx, dy: dy, left: left, right: right, interrupts: &interruptStatus)
     }
 
-    var keyboardMouseRecordPending: Bool { kms.recordPending }
+    var kmsRecordPending: Bool { kms.recordPending }
     var soundOutputRunning: Bool { kms.soundOutActive }
 
     var soundSink: SoundBuffer? {
@@ -347,7 +347,7 @@ extension BoardRegisters {
     }
 
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
-        let link = ethernet.link(twistedPair: twistedPairSelected)
+        let link = ethernet.link(twistedPair: tpeSelect)
         return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 }
@@ -363,7 +363,7 @@ extension BoardRegisters {
             var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
             if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
             if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
-            if let due = floppyPollDeadline { soonest = min(soonest, due) }
+            if let due = fdcPollDeadline { soonest = min(soonest, due) }
             if let due = floppy?.deadline { soonest = min(soonest, due) }
             if let due = hardclock.deadline { soonest = min(soonest, due) }
             if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
@@ -402,7 +402,7 @@ extension BoardRegisters {
             nextRetrace += Timing.retracePeriod
             retrace()
         }
-        if let due = floppyPollDeadline, microseconds >= due { firePoll() }
+        if let due = fdcPollDeadline, microseconds >= due { firePoll() }
         esp.advanceMicrosecond(interrupts: &interruptStatus)
         hardclock.advance(now: microseconds, interrupts: &interruptStatus)
     }
@@ -416,9 +416,9 @@ extension BoardRegisters {
     }
 
     private mutating func firePoll() {
-        floppyPollDeadline = nil
-        floppyMainStatus = floppyMainStatus & 0xF0 | 0x80
-        floppyInterruptPending = true
+        fdcPollDeadline = nil
+        fdcMSR = fdcMSR & 0xF0 | 0x80
+        fdcInterrupt = true
         interruptStatus |= Bit.floppy
     }
 }
@@ -428,12 +428,12 @@ extension BoardRegisters {
 extension BoardRegisters {
     mutating func resetFloppy() {
         floppy?.reset(interrupts: &interruptStatus)
-        floppyDOR = 0
-        floppyConfigureBytes = nil
-        floppySpecifyRemaining = 0
-        floppyPerpendicularPending = false
-        floppyPollDeadline = nil
-        floppyInterruptPending = false
+        fdcDOR = 0
+        fdcConfigure = nil
+        fdcSpecifyRemaining = 0
+        fdcPerpend = false
+        fdcPollDeadline = nil
+        fdcInterrupt = false
         interruptStatus &= ~Bit.floppy
     }
 
@@ -455,7 +455,7 @@ extension BoardRegisters {
         tmc.reset()
         adb = ADB()
         ethernet.reset(interrupts: &interruptStatus)
-        twistedPairSelected = false
+        tpeSelect = false
         interruptMask = 0
         dspBoard.reset(scr2Byte3: systemControl2[3])
     }

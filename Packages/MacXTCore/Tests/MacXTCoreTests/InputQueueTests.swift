@@ -43,7 +43,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
     var consumed = 0
     while consumed < expected.count {
         try machine.run(instructions: 1)
-        #expect(machine.bus.keyboardMouseRecordPending)
+        #expect(machine.bus.kmsRecordPending)
         // An unread record must block the next queued event, without overrun.
         try machine.run(instructions: 3)
         #expect(try machine.bus.readByte(at: 0x0200_E001) == 0xC0)
@@ -54,7 +54,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
         }
     }
     try machine.run(instructions: 1)
-    #expect(!machine.bus.keyboardMouseRecordPending)
+    #expect(!machine.bus.kmsRecordPending)
     // Refill after a complete drain.
     try enqueue(4096)
     try machine.run(instructions: 1)
@@ -72,7 +72,7 @@ private func enableInput(_ machine: NeXTMachine) throws {
     try machine.reset()
     try enableInput(machine)
     try machine.run(instructions: 1)
-    #expect(!machine.bus.keyboardMouseRecordPending)
+    #expect(!machine.bus.kmsRecordPending)
     machine.key(0x4A, modifiers: 0x02, down: false)
     try machine.run(instructions: 1)
     #expect(try machine.bus.readLong(at: 0x0200_E008) == 0x1000_82CA)

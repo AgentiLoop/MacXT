@@ -17,9 +17,9 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     }
     public enum Register { case csr, saved(Int), current(Int), initial }
     public static let ramBase: UInt32 = 0x0400_0000
-    public static var scsiInterrupt: UInt32 { 0x0400_0000 }
+    public static var intSCSIDMA: UInt32 { 0x0400_0000 }
     public var turbo = false
-    public private(set) var ethernetSavedNibble: UInt8 = 0
+    public private(set) var enSavedNibble: UInt8 = 0
     public var ethernetStarted = false
     public var scsiBurstsPerService = 1
     var scsi = SCSIBurst()
@@ -180,9 +180,9 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         } else { channels[channel].status &= ~0x0100_0000 }
         interrupts |= Self.lines[channel]
     }
-    public var transmitBusException: Bool { channels[7].status & 0x1000_0000 != 0 }
-    public var ethernetReceiveArmed: Bool { channels[8].enabled && channels[8].chained }
-    public var ethernetSavedLimit: UInt32 { channels[8].saved[1] }
+    public var enTxBusExc: Bool { channels[7].status & 0x1000_0000 != 0 }
+    public var enRxArmed: Bool { channels[8].enabled && channels[8].chained }
+    public var enRxSavedLimit: UInt32 { channels[8].saved[1] }
     public mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool? {
         guard channels[7].enabled else { return nil }
         let rawLimit = channels[7].limit
@@ -219,7 +219,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             let end = channels[8].next
             channels[8].saved[1] = end
             if turbo {
-                ethernetSavedNibble = UInt8(end & 15)
+                enSavedNibble = UInt8(end & 15)
                 if !chained { channels[8].next = min(limit, (end & ~15) + 16) }
             }
             if endOfChain { channels[8].next |= 0x4000_0000 }

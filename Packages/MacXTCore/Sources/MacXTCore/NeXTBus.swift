@@ -314,7 +314,7 @@ var verboseBoot: Bool {
 
     /// The slot's interrupt line follows the NeXTdimension board's request.
     mutating func syncSlotInterrupt() {
-        guard let request = dimension?.board.hostInterruptPending else { return }
+        guard let request = dimension?.board.nbicIntr else { return }
         board.remoteInterrupt = request
     }
 
@@ -328,7 +328,7 @@ var verboseBoot: Bool {
         board.mouse(dx: dx, dy: dy, left: left, right: right)
     }
 
-    var keyboardMouseRecordPending: Bool { board.keyboardMouseRecordPending }
+    var kmsRecordPending: Bool { board.kmsRecordPending }
 
     subscript(scsiTarget id: Int) -> SCSITarget? {
         get { board[scsiTarget: id] }

@@ -28,7 +28,7 @@ import Testing
                 let fault = moved < count
                 let complete = fault || offset + moved == limit
                 #expect(dma.readLong(channel: 0, register: .csr) == (fault ? 0x1800_0000 : complete ? 0x0800_0000 : 0x0100_0000))
-                #expect(interrupts == 0x4000 | (complete ? DMAController.scsiInterrupt : 0))
+                #expect(interrupts == 0x4000 | (complete ? DMAController.intSCSIDMA : 0))
                 var saved = dma
                 #expect(saved.scsi.count == count - moved)
                 for i in moved..<count { #expect(saved.scsi.removeFirst() == UInt8(i + 1)) }
@@ -56,7 +56,7 @@ import Testing
         #expect(ram.dropFirst(moved).allSatisfy { $0 == 0xAA })
         #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(moved))
         #expect(dma.readLong(channel: 0, register: .csr) == (size < 32 ? 0x1800_0000 : 0x0800_0000))
-        #expect(interrupts == DMAController.scsiInterrupt)
+        #expect(interrupts == DMAController.intSCSIDMA)
         for i in moved..<supplied { #expect(dma.scsi.removeFirst() == UInt8(i + 1)) }
         #expect(dma.scsi.isEmpty)
     }
@@ -89,7 +89,7 @@ func scsiReceiveBulkBenchmark() throws {
             #expect(dma.scsi.isEmpty)
             #expect(dma.readLong(channel: 0, register: .current(0)) == DMAController.ramBase + UInt32(count))
             #expect(dma.readLong(channel: 0, register: .csr) == 0x0800_0000)
-            #expect(interrupts == DMAController.scsiInterrupt)
+            #expect(interrupts == DMAController.intSCSIDMA)
             if sample != 0 { samples.append(elapsed) }
         }
         print("DMA RECEIVE budget=\(budget) median_ms=\(samples.sorted()[3]) samples_ms=\(samples)")

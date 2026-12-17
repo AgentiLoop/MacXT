@@ -48,7 +48,7 @@ import NeXTDMA
     var buffer: [UInt8] = []
     #expect(dma.ethernetTransmit(into: &buffer, ram: ram, interrupts: &interrupts) == true)
     #expect(buffer == [8, 9, 10, 11])
-    #expect(!dma.transmitBusException)
+    #expect(!dma.enTxBusExc)
 
     var bad = DMAController()
     try bad.writeLong(0x0300_0000, channel: 7, register: .current(0), interrupts: &interrupts)
@@ -56,5 +56,5 @@ import NeXTDMA
     try bad.writeLong(0x0001_0000, channel: 7, register: .csr, interrupts: &interrupts)
     buffer = []
     #expect(bad.ethernetTransmit(into: &buffer, ram: ram, interrupts: &interrupts) == false)
-    #expect(bad.transmitBusException)
+    #expect(bad.enTxBusExc)
 }

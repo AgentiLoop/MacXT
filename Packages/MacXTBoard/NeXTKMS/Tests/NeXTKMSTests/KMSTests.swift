@@ -36,7 +36,7 @@ private struct TestDMA: SoundOutputDMA {
     chip.passSoundOut(quietMicroseconds: 21)
     chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &interrupts)
     #expect(dma.requests == 2)
-    #expect(interrupts == KMS.soundOverrunInterrupt)
+    #expect(interrupts == KMS.intSoundOvrun)
     #expect(chip.soundOutQuietMicroseconds == 100)
     chip.reset()
     chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &interrupts)
@@ -50,13 +50,13 @@ private struct TestDMA: SoundOutputDMA {
     for commands: UInt8 in [0x08, 0x10, 0x18] {
         interrupts = 0
         try chip.key(0x26, modifiers: commands, down: true, interrupts: &interrupts)
-        #expect(interrupts == KMS.nmiInterrupt && !chip.recordPending)
+        #expect(interrupts == KMS.intNMI && !chip.recordPending)
     }
     // With Shift held too, on the release, or without a Command key it is an ordinary record.
     for (held, down): (UInt8, Bool) in [(0x0A, true), (0x08, false), (0x00, true)] {
         interrupts = 0
         try chip.key(0x26, modifiers: held, down: down, interrupts: &interrupts)
-        #expect(interrupts == KMS.keyMouseInterrupt && chip.recordPending)
+        #expect(interrupts == KMS.intKeyMouse && chip.recordPending)
         _ = chip.readByte(at: 8, interrupts: &interrupts)
     }
     #expect(throws: KMS.Unsupported.self) {

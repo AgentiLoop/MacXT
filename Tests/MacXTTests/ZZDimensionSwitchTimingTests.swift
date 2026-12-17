@@ -24,7 +24,7 @@ func dimensionSwitchTiming() throws {
                                   dimensionROM: Data(contentsOf: URL(fileURLWithPath: try #require(env["MACXT_SWITCH_ND"]))),
                                   dimensionScreen: screen, floppyDrive: true)
     machine.bus.verboseBoot = false
-    if env["MACXT_SWITCH_XP"] != nil { machine.bus.dimension?.cpu.reset(model: .xp) }
+    if env["MACXT_SWITCH_XP"] != nil { machine.bus.dimension?.cpu.reset(model: .n11) }
     machine.bus.atcFrameCountsEnabled = env["MACXT_SWITCH_ATC"] != nil
     let network = env["MACXT_SWITCH_NET"] != nil ? UserNetwork() : nil
     machine.bus.network = network

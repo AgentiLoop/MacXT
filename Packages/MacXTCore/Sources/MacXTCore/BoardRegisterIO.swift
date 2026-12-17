@@ -143,7 +143,7 @@ private extension Port {
             return try b.esp.readByte(at: a, interrupts: &b.interruptStatus)
         case .ethernet:
             do {
-                return try b.ethernet.readByte(at: a, savedNibble: b.dma.ethernetSavedNibble)
+                return try b.ethernet.readByte(at: a, savedNibble: b.dma.enSavedNibble)
             } catch let fault as Ethernet.BusError {
                 throw NeXTBusError(address: fault.address, write: fault.write)
             }
@@ -229,7 +229,7 @@ private extension Port {
             b.ramdac.writeByte(v, register: r)
         case .colorVideo(let i):
             b.colorVideo[i] = v
-            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.colorRetraceInterrupt }
+            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.intC16Video }
         case .kms:
             try b.kms.writeByte(v, at: a, interrupts: &b.interruptStatus)
         case .scc:
@@ -250,8 +250,8 @@ private extension Port {
         case .bmap(let i):
             if i == 0x34 {
                 switch (v ^ b.bmap[i]) & 0x90 == 0 ? nil : v & 0x90 {
-                case 0x90?: b.twistedPairSelected = true
-                case 0?: b.twistedPairSelected = false
+                case 0x90?: b.tpeSelect = true
+                case 0?: b.tpeSelect = false
                 default: break
                 }
             }
@@ -331,12 +331,12 @@ private enum FloppyRegisters {
         if r == 8 { return 0x04 }
         if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
         switch r {
-        case 0: return b.floppyInterruptPending ? 0x82 : 0x02
+        case 0: return b.fdcInterrupt ? 0x82 : 0x02
         case 1: return 0xC0
-        case 2: return b.floppyDOR & 0x0F
-        case 4: return b.floppyMainStatus
+        case 2: return b.fdcDOR & 0x0F
+        case 4: return b.fdcMSR
         case 5:
-            b.floppyMainStatus = 0x80
+            b.fdcMSR = 0x80
             lowerInterrupt(&b)
             return 0
         case 7: return 0
@@ -357,65 +357,65 @@ private enum FloppyRegisters {
         switch r {
         case 5:
             try fifo(v, at: a, &b)
-            b.floppyMainStatus |= 0x80
+            b.fdcMSR |= 0x80
         case 7:
             break
         case 4 where v & 0x80 != 0:
             abandonCommand(&b)
-            b.floppyMainStatus = b.floppyMainStatus & 0xBF | 0x80
-            b.floppyPollDeadline = b.microseconds + 1_000_000
+            b.fdcMSR = b.fdcMSR & 0xBF | 0x80
+            b.fdcPollDeadline = b.microseconds + 1_000_000
         case 4:
             break
         case 2:
-            let resetEdge = (b.floppyDOR ^ v) & 0x04 != 0
-            b.floppyDOR = v
+            let resetEdge = (b.fdcDOR ^ v) & 0x04 != 0
+            b.fdcDOR = v
             guard resetEdge else { return }
             abandonCommand(&b)
             let running = v & 0x04 != 0
-            b.floppyPollDeadline = running ? b.microseconds + 1_000_000 : nil
-            if running { b.floppyMainStatus = b.floppyMainStatus & 0xBF | 0x80 }
+            b.fdcPollDeadline = running ? b.microseconds + 1_000_000 : nil
+            if running { b.fdcMSR = b.fdcMSR & 0xBF | 0x80 }
         default:
             throw MachineError.unmapped(a, write: true)
         }
     }
 
     private static func fifo(_ v: UInt8, at a: UInt32, _ b: inout BoardRegisters) throws {
-        if b.floppyPerpendicularPending {
-            b.floppyPerpendicularPending = false
+        if b.fdcPerpend {
+            b.fdcPerpend = false
             return
         }
-        if b.floppySpecifyRemaining > 0 {
-            b.floppySpecifyRemaining -= 1
+        if b.fdcSpecifyRemaining > 0 {
+            b.fdcSpecifyRemaining -= 1
             return
         }
-        if var collected = b.floppyConfigureBytes {
+        if var collected = b.fdcConfigure {
             if collected.count == 2, v != 0 { throw MachineError.unmapped(a, write: true) }
             collected.append(v)
             guard collected.count == 3 else {
-                b.floppyConfigureBytes = collected
+                b.fdcConfigure = collected
                 return
             }
-            if collected[1] & 0x10 != 0 { b.floppyPollDeadline = nil }
-            b.floppyConfigureBytes = nil
+            if collected[1] & 0x10 != 0 { b.fdcPollDeadline = nil }
+            b.fdcConfigure = nil
             return
         }
         switch v {
-        case 0x03: b.floppySpecifyRemaining = 2
-        case 0x12: b.floppyPerpendicularPending = true
-        case 0x13: b.floppyConfigureBytes = []
+        case 0x03: b.fdcSpecifyRemaining = 2
+        case 0x12: b.fdcPerpend = true
+        case 0x13: b.fdcConfigure = []
         default: throw MachineError.unmapped(a, write: true)
         }
     }
 
     private static func abandonCommand(_ b: inout BoardRegisters) {
-        b.floppyConfigureBytes = nil
-        b.floppySpecifyRemaining = 0
-        b.floppyPerpendicularPending = false
+        b.fdcConfigure = nil
+        b.fdcSpecifyRemaining = 0
+        b.fdcPerpend = false
         lowerInterrupt(&b)
     }
 
     private static func lowerInterrupt(_ b: inout BoardRegisters) {
-        b.floppyInterruptPending = false
+        b.fdcInterrupt = false
         b.interruptStatus &= ~0x80
     }
 }
