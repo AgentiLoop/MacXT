@@ -12,12 +12,14 @@ the same as when each was a package of its own.
 | Module | Folder | What it is | Depends on, in MacXTServices | Depends on, other packages |
 | --- | --- | --- | --- | --- |
 | `UserModeNetwork` | `UserModeNetwork/` | Unprivileged user-space NAT network for the emulated Ethernet | — | `MB8795Ethernet` (MacXTChips) |
-| `GuestBrowserHost` | `GuestBrowserHost/` | Mac side of the guest's WebBrowser (off-screen WebKit) | `UserModeNetwork` | — |
-| `PostScriptPrinting` | `PostScriptPrinting/` | LPD/JetDirect print services that pass PostScript to a Mac queue | `UserModeNetwork` | — |
+
+`GuestBrowserHost` and `PostScriptPrinting` moved to [`../MacXTPlus`](../MacXTPlus/README.md),
+with what else MacXT has that Previous does not. Their benchmark notes below are kept as
+written; run them from `../MacXTPlus` now.
 
 Package dependencies: `MacXTChips`.
 
-Used by other packages: only the MacXT app. The MacXT app uses every module.
+Used by other packages: MacXTPlus and the MacXT app.
 
 ## Tests
 

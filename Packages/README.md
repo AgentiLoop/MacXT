@@ -1,6 +1,6 @@
 # MacXT's internal packages
 
-The device models and host services are 23 Swift modules in five parent packages. Each
+The device models and host services are 25 Swift modules in six parent packages. Each
 module has its own folder inside its parent, with its sources, tests and documents
 (`CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`). Each is
 still its own target and library product, under the same name as before, so `import`
@@ -12,9 +12,10 @@ lines did not change.
 | [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC | MacXTHost |
 | [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController | MacXTChips, MacXTHost |
 | [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, `../I860` |
-| [`MacXTServices`](MacXTServices/README.md) | Network services on the guest's private network | UserModeNetwork, GuestBrowserHost, PostScriptPrinting | MacXTChips |
+| [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
+| [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk | MacXTServices, MacXTDimension, `../I860` |
 
-The MacXT app (`../Package.swift`) depends on all five and on `../M68K`, `../I860` and
+The MacXT app (`../Package.swift`) depends on all six and on `../M68K`, `../I860` and
 `../DSP`.
 
 ## Module dependencies
@@ -33,12 +34,15 @@ Only these modules depend on other modules; the rest depend on none.
 | UserModeNetwork | MB8795Ethernet |
 | GuestBrowserHost | UserModeNetwork |
 | PostScriptPrinting | UserModeNetwork |
+| SystemInfoHost | UserModeNetwork |
+| N10Clock | I860 (external), NeXTdimension |
 
 ```
 MacXTHost ◀── MacXTChips ◀── MacXTBoard
                   ▲  ▲
-                  │  └────── MacXTServices
-                  └───────── MacXTDimension ──▶ ../I860
+                  │  └────── MacXTServices ◀──┐
+                  └───────── MacXTDimension ◀─┴── MacXTPlus ──▶ ../I860
+                                  └──▶ ../I860
 ```
 
 Parent packages depend only on packages to their left in this picture, so there are no
