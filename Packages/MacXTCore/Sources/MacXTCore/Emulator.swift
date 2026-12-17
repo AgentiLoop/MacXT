@@ -43,6 +43,11 @@ final class Emulator: @unchecked Sendable {
         var reset = false
         var paused = false
         var stopped = false
+
+        /// True while nothing has been asked of the emulation thread.
+        var idle: Bool {
+            !paused && !stopped && !reset && inputs.isEmpty && media.isEmpty
+        }
     }
 
     /// One pass of the loop: the requests it took, and whether it must keep real speed (while sound plays).
@@ -129,7 +134,9 @@ final class Emulator: @unchecked Sendable {
 
     // MARK: - State
 
-    private let gate = NSLock()
+    /// Held for `requests` and `snapshot`, and signalled whenever `requests` changes so the
+    /// emulation thread can wait for an order instead of waking to look.
+    private let gate = NSCondition()
     private var startupPicture: StartupPicture
     private let hidesStartupPicture: Bool
     private var requests = Requests()
@@ -186,29 +193,52 @@ final class Emulator: @unchecked Sendable {
     }
 
     func send(_ input: Input) {
-        gate.withLock { requests.inputs.append(input) }
+        gate.lock()
+        requests.inputs.append(input)
+        gate.signal()
+        gate.unlock()
     }
 
     /// nil ejects.
     func insert(_ media: Media?, in drive: NeXTMachine.Drive) {
-        gate.withLock { requests.media.append((drive, media)) }
+        gate.lock()
+        requests.media.append((drive, media))
+        gate.signal()
+        gate.unlock()
     }
 
     func latest() -> Snapshot {
-        gate.withLock { snapshot }
+        gate.lock()
+        defer { gate.unlock() }
+        return snapshot
     }
 
     func stop() {
-        gate.withLock { requests.stopped = true }
+        gate.lock()
+        requests.stopped = true
+        gate.signal()
+        gate.unlock()
     }
 
     func reset() {
-        gate.withLock { requests.reset = true }
+        gate.lock()
+        requests.reset = true
+        gate.signal()
+        gate.unlock()
     }
 
     var isPaused: Bool {
-        get { gate.withLock { requests.paused } }
-        set { gate.withLock { requests.paused = newValue } }
+        get {
+            gate.lock()
+            defer { gate.unlock() }
+            return requests.paused
+        }
+        set {
+            gate.lock()
+            requests.paused = newValue
+            gate.signal()
+            gate.unlock()
+        }
     }
 
     // MARK: - The emulation thread
@@ -234,6 +264,13 @@ final class Emulator: @unchecked Sendable {
         requests.reset = false
         return Turn(inputs: asked.inputs, media: asked.media, reset: asked.reset, paused: asked.paused,
                     limited: machine.bus.soundOutputRunning)
+    }
+
+    /// Waits, while paused or halted, to be told; a paused MacXT costs no CPU.
+    private func awaitOrder() {
+        gate.lock()
+        defer { gate.unlock() }
+        while requests.idle { gate.wait(until: Date().addingTimeInterval(1)) }
     }
 
     private func run() {
@@ -264,16 +301,16 @@ final class Emulator: @unchecked Sendable {
                 if hidesStartupPicture {
                     shown.video = [UInt8](repeating: machine.bus.color ? 0 : 0xFF, count: pictureBytes)
                     shown.videoWrites = machine.bus.videoWrites
-                    gate.withLock {
-                        snapshot.video = shown.video
-                        snapshot.frame += 1
-                    }
+                    gate.lock()
+                    snapshot.video = shown.video
+                    snapshot.frame += 1
+                    gate.unlock()
                 }
             }
             if turn.paused || failure != nil {
                 publish(failure, picture: true)
                 drawing.active = false
-                Thread.sleep(forTimeInterval: 0.02)
+                awaitOrder()
                 pace.restart(at: Self.hostTime, position: machine.instructions)
                 continue
             }
@@ -343,7 +380,9 @@ final class Emulator: @unchecked Sendable {
             for drive in NeXTMachine.Drive.allCases {
                 let holds = holdsMedium(drive)
                 if loaded[drive] == true, !holds {
-                    gate.withLock { snapshot.ejections[drive, default: 0] += 1 }
+                    gate.lock()
+                    snapshot.ejections[drive, default: 0] += 1
+                    gate.unlock()
                 }
                 loaded[drive] = holds
             }
@@ -410,25 +449,25 @@ final class Emulator: @unchecked Sendable {
         let programCounter = machine.cpu.programCounter
         let shuttingDown = machine.isShuttingDown
         let clockRAM = machine.bus.clockRAM
-        gate.withLock {
-            if let video {
-                snapshot.video = video
-                snapshot.frame += 1
-                snapshot.dimensionIsLatest = false
-            }
-            if let boardPicture {
-                snapshot.dimension = boardPicture
-                snapshot.dimensionIsLatest = true
-            }
-            if boardChanged {
-                snapshot.dimensionEnabled = boardEnabled
-                snapshot.frame += 1
-            }
-            snapshot.instructions = instructions
-            snapshot.programCounter = programCounter
-            snapshot.failure = failure
-            snapshot.shuttingDown = shuttingDown
-            snapshot.clockRAM = clockRAM
+        gate.lock()
+        if let video {
+            snapshot.video = video
+            snapshot.frame += 1
+            snapshot.dimensionIsLatest = false
         }
+        if let boardPicture {
+            snapshot.dimension = boardPicture
+            snapshot.dimensionIsLatest = true
+        }
+        if boardChanged {
+            snapshot.dimensionEnabled = boardEnabled
+            snapshot.frame += 1
+        }
+        snapshot.instructions = instructions
+        snapshot.programCounter = programCounter
+        snapshot.failure = failure
+        snapshot.shuttingDown = shuttingDown
+        snapshot.clockRAM = clockRAM
+        gate.unlock()
     }
 }
