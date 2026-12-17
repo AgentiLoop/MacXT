@@ -1,6 +1,7 @@
 // Stereo queue and host playback from CLEANROOM_II.md, sections 4.1–4.4.
 import AVFoundation
 import Foundation
+import os
 
 public final class SoundBuffer: @unchecked Sendable {
     public static let rate = 44_100
@@ -15,7 +16,9 @@ public final class SoundBuffer: @unchecked Sendable {
             self.dropped = dropped
         }
     }
-    private let lock = NSLock()
+    /// An unfair lock: no allocation or syscall when uncontended, and the audio thread
+    /// donates its priority to the emulator thread if it has to wait for an `append`.
+    private let lock = OSAllocatedUnfairLock()
     private var samples = [Int16](repeating: 0, count: rate * 2)
     private var head = 0
     private var count = 0
@@ -39,16 +42,21 @@ public final class SoundBuffer: @unchecked Sendable {
     }
     public func append(_ input: [Int16]) {
         lock.lock(); defer { lock.unlock() }
-        let kept = min(input.count, samples.count)
-        let discarded = max(0, count + kept - samples.count)
+        let capacity = samples.count
+        let kept = min(input.count, capacity)
+        let discarded = max(0, count + kept - capacity)
         totals.dropped += (discarded + input.count - kept) / 2
-        head = (head + discarded) % samples.count
+        head = (head + discarded) % capacity
         count -= discarded
-        var tail = (head + count) % samples.count
-        for sample in input.suffix(kept) {
-            samples[tail] = sample
-            tail += 1
-            if tail == samples.count { tail = 0 }
+        let tail = (head + count) % capacity
+        // At most two block copies: up to the end of the ring, then from its start.
+        input.withUnsafeBufferPointer { source in
+            samples.withUnsafeMutableBufferPointer { ring in
+                let from = source.baseAddress! + (input.count - kept)
+                let first = min(kept, capacity - tail)
+                (ring.baseAddress! + tail).update(from: from, count: first)
+                ring.baseAddress!.update(from: from + first, count: kept - first)
+            }
         }
         count += kept
         appended = true
@@ -57,17 +65,25 @@ public final class SoundBuffer: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         precondition(frames >= 0)
         let amount = min(frames * 2, count)
-        var result = [Int16]()
-        result.reserveCapacity(amount)
-        for _ in 0..<amount { result.append(pop()) }
+        var result = [Int16](repeating: 0, count: amount)
+        result.withUnsafeMutableBufferPointer { target in
+            visit(amount) { segment, offset in
+                (target.baseAddress! + offset).update(from: segment.baseAddress!, count: segment.count)
+            }
+        }
         return result
     }
-    private func pop() -> Int16 {
-        let value = samples[head]
-        head += 1
-        if head == samples.count { head = 0 }
-        count -= 1
-        return value
+    /// Removes the oldest `amount` samples, handing them over in at most two contiguous
+    /// pieces with each piece's offset into the whole.
+    private func visit(_ amount: Int, _ body: (UnsafeBufferPointer<Int16>, Int) -> Void) {
+        let capacity = samples.count
+        let first = min(amount, capacity - head)
+        samples.withUnsafeBufferPointer { ring in
+            body(UnsafeBufferPointer(rebasing: ring[head..<head + first]), 0)
+            if amount > first { body(UnsafeBufferPointer(rebasing: ring[0..<amount - first]), first) }
+        }
+        head = (head + amount) % capacity
+        count -= amount
     }
     public func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>?, frames: Int) {
         lock.lock(); defer { lock.unlock() }
@@ -79,17 +95,28 @@ public final class SoundBuffer: @unchecked Sendable {
         }
         appended = false
         let amount = playing ? min(frames, count / 2) : 0
-        for index in 0..<amount {
-            let l = Float(pop()) / 32768
-            let r = Float(pop()) / 32768
-            if let right {
-                left[index] = muted ? 0 : l
-                right[index] = muted ? 0 : r
-            } else { left[index] = muted ? 0 : (l + r) / 2 }
+        let scale: Float = muted ? 0 : 1.0 / 32768
+        // Samples are interleaved left, right. An odd-sized append can leave a pair split
+        // across the end of the ring, so the read position wraps per sample, not per piece.
+        let capacity = samples.count
+        samples.withUnsafeBufferPointer { ring in
+            var at = head
+            for index in 0..<amount {
+                let l = Float(ring[at]) * scale
+                at += 1; if at == capacity { at = 0 }
+                let r = Float(ring[at]) * scale
+                at += 1; if at == capacity { at = 0 }
+                if let right {
+                    left[index] = l
+                    right[index] = r
+                } else { left[index] = (l + r) / 2 }
+            }
         }
-        for index in amount..<frames {
-            left[index] = 0
-            right?[index] = 0
+        head = (head + amount * 2) % capacity
+        count -= amount * 2
+        if amount < frames {
+            (left + amount).update(repeating: 0, count: frames - amount)
+            right.map { ($0 + amount).update(repeating: 0, count: frames - amount) }
         }
         totals.rendered += amount
         if amount < frames {
