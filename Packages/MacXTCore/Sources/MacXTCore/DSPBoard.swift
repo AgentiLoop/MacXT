@@ -9,7 +9,7 @@ import NeXTDMA
 /// the external memory switch, byte-wise DMA between RAM and the host port, and the two
 /// CPU interrupt lines the DSP can drive.
 struct DSPBoard {
-    private(set) var dsp: DSP
+    private(set) var dsp: DSP56K
     var atcFrameCounts = ATCFrameCounts()
 
     private let turbo: Bool
@@ -33,7 +33,7 @@ struct DSPBoard {
 
     init(model: CPUModel, turbo: Bool) {
         self.turbo = turbo
-        dsp = DSP(externalWords: 32 * 1024)
+        dsp = DSP56K(externalWords: 32 * 1024)
         dspClocksPerMicrosecond = NeXTBus.cpuFrequencyMHz(turbo: turbo)
         dmaBytesPerMicrosecond = 8 * dspClocksPerMicrosecond / 25
     }
@@ -43,11 +43,11 @@ struct DSPBoard {
     static func hostRegister(_ address: UInt32) -> Int { Int(address & 7) }
 
     mutating func readHostPort(_ address: UInt32) -> UInt8 {
-        dsp.readHost(Self.hostRegister(address))
+        dsp.readHI(Self.hostRegister(address))
     }
 
     mutating func writeHostPort(_ value: UInt8, address: UInt32) {
-        dsp.writeHost(value, register: Self.hostRegister(address))
+        dsp.writeHI(value, register: Self.hostRegister(address))
     }
 
     mutating func writeControl(_ value: UInt8) {
@@ -89,7 +89,7 @@ struct DSPBoard {
     func isActive(dmaReady: Bool) -> Bool {
         // A program parked on a wait for the host needs no time until the host comes,
         // so it no longer holds the 68040 to one-microsecond batches.
-        (dsp.running && !dsp.parked) || (dsp.dmaRequest && dmaReady)
+        (dsp.running && !dsp.parked) || (dsp.dmaPending && dmaReady)
     }
 
     mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
@@ -97,14 +97,14 @@ struct DSPBoard {
         let unpacked = control.contains(.unpacked)
         let link = DMALink(turbo: turbo, unpacked: unpacked)
         for _ in 0..<dmaBytesPerMicrosecond {
-            guard dsp.dmaRequest, dma.dspReady else { break }
-            if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = link.wordBytes(dmaMode: dsp.dmaMode) }
+            guard dsp.dmaPending, dma.dspReady else { break }
+            if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = link.wordBytes(dmaMode: dsp.hostMode) }
             dsp.dmaBytesLeft -= 1
             var ended = move(through: 7 - dsp.dmaBytesLeft, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts)
             if link.padsWords && dsp.dmaBytesLeft == 0 {
                 ended = move(through: 4, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts) || ended
             }
-            if ended && control.contains(.irqBAtBlockEnd) { dsp.setInterrupt(DSP.intIRQB, true) }
+            if ended && control.contains(.irqBAtBlockEnd) { dsp.latchInterrupt(DSP56K.intIRQB, true) }
         }
     }
 
@@ -126,12 +126,12 @@ struct DSPBoard {
     /// One byte between memory and a host register; true when the DMA block ended.
     private mutating func move(through register: Int, unpacked: Bool, dma: inout DMAController,
                                ram: inout [UInt8], interrupts: inout UInt32) -> Bool {
-        let intoDSP = dsp.dmaDirection == 2
-        let outgoing: UInt8 = intoDSP ? 0 : dsp.readHost(register)
+        let intoDSP = dsp.requestEnables == 2
+        let outgoing: UInt8 = intoDSP ? 0 : dsp.readHI(register)
         let (incoming, blockEnd) = dma.dspByte(outgoing, toMemory: !intoDSP, ram: &ram, interrupts: &interrupts)
         if intoDSP {
-            let wide = dsp.dmaMode == 2 && !unpacked
-            dsp.writeHost(atcFrameCounts.pass(incoming, sixteenBitWords: wide), register: register)
+            let wide = dsp.hostMode == 2 && !unpacked
+            dsp.writeHI(atcFrameCounts.pass(incoming, sixteenBitWords: wide), register: register)
         }
         return blockEnd
     }
