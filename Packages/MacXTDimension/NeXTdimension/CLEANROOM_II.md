@@ -80,7 +80,7 @@ public struct DimensionBoard: I860Bus {
     public var vramControl: UInt32 { get }
     public var needsAttention: Bool { get }
     public private(set) var interruptRequest = false
-    public var hostInterruptPending: Bool { get }
+    public var ndIRQ: Bool { get }                 // was hostInterruptPending
     public var displayEnabled: Bool { get }
 
     public init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks, screen: ScreenSize = .standard)
@@ -116,6 +116,38 @@ public extension DimensionBoard {
     static func banks(_ screen: ScreenSize) -> [Int]
     mutating func describeScreenToKernel() -> Bool
     static func describingScreen(_ screen: ScreenSize, inDriver data: inout Data)
+    static func describingScreen(_ screen: ScreenSize, inDriver bytes: UnsafeMutableRawBufferPointer)
+}
+
+// The board as its host sees it (section 5; added in the reorganisation of MacXTCore).
+public extension DimensionBoard {
+    @inlinable static func address(forHost address: UInt32) -> UInt32?
+    @inlinable static func isRegister(_ address: UInt32) -> Bool
+    @inlinable static func isSlotChip(_ address: UInt32) -> Bool
+    @inlinable mutating func hostByte(at address: UInt32) -> UInt8?
+    @inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32) -> Bool
+}
+
+public enum DimensionUnfit: Error, Equatable, Sendable {
+    case noSlot
+    case screenRefused
+}
+
+public extension Dimension {
+    static func fitted(rom: Data, screen: ScreenSize = .standard, hasSlots: Bool) throws -> Dimension
+}
+
+public struct DimensionPace: Sendable {
+    @inlinable public static var interval: Int { get }     // 32
+    @inlinable public static var busyBatch: Int { get }    // 512
+    public private(set) var syncedAt = 0
+    public init()
+    @inlinable public func isDue(at instructions: Int) -> Bool
+    public mutating func passedOver(_ count: Int)
+    public mutating func catchUp(_ board: Dimension, to instructions: Int,
+                                 cyclesPerInstruction: Int, clockMHz: Int) throws -> Int?
+    @inlinable public static func batchCap(_ board: Dimension?, idle: Bool,
+                                           cyclesPerInstruction: Int, clockMHz: Int) -> Int
 }
 
 public final class Dimension: @unchecked Sendable {
@@ -288,7 +320,7 @@ Register number r = `register` AND $1F (the host passes whole slot addresses).
   anything else → 0. Reading has no side effect.
 - `nbicWrite` (always counts as activity): r = $0C sets the mask and returns true; r = $0D,
   $0E, $0F return true and change nothing; any other r returns false.
-- `hostInterruptPending` = status bit 7 AND mask bit 7.
+- `ndIRQ` (earlier `hostInterruptPending`) = status bit 7 AND mask bit 7.
 
 ### 4.9 Picture
 
@@ -380,22 +412,65 @@ sum of what `run` returned. The instruction rate is read at each slice.
 wants the screen" flag re-armed for a non-standard screen, not asleep, quiet count 0. Memory,
 clock, beams, `idleInstructions`, `kernelRefusesScreen` and the idle threshold are kept.
 
-## 5. How MacXT uses it
+## 5. The board as its host sees it
 
-`NeXTBus` creates one `Dimension` when a NeXTdimension ROM is configured (68040 mono cube only),
-multiplies `instructionsPerMicrosecond` by the machine speed factor, and, for a non-standard
-screen, applies `describingScreen` to everything read from SCSI disks or the paravirtual block
-device. Host addresses $2xxxxxxx and $F2xxxxxx are mapped to the board by setting the top bits;
-board addresses at or above $FFFFFFE8 go to `nbicRead`/`nbicWrite` (byte only, nil/false → bus
-error), everything else to the board's read/write methods. A host write to the board while it
-idles makes the host stop and resync. `syncSlotInterrupt` copies `hostInterruptPending` to the
-slot interrupt line.
+Until the reorganisation of MacXTCore this section only described what MacXT's bus and
+machine did around the module. The rules are the board's, so the module now holds them
+(`DimensionSlot.swift`); the machine keeps only what is its own: its flags, its counters and
+its errors. No NeXT document for the NextBus or the board is held; everything here is
+**[compat]**.
 
-`NeXTMachine` converts elapsed CPU instructions to nanoseconds and calls `advance`; throws
-`dimensionScreenUnsupported` when `kernelRefusesScreen` becomes true; uses `idle` and
-`nanosecondsToRetrace` to batch more host instructions while the card sleeps; calls `reset()` on
-machine reset. `Emulator` and the headless runner read `vramWrites`, `displayEnabled`,
-`withVideoMemory`, `rowPixels`, `screen` and `rgba` to show the card's picture.
+### 5.1 Host addresses
+
+The board is in slot 2. `address(forHost: A)`: top four bits of A = 2 (board space,
+$2xxxxxxx) → A OR $F0000000; top eight bits = $F2 (slot space) → A OR $0F000000; else nil.
+`isRegister(B)`: B ≥ $FF000000. `isSlotChip(B)`: B ≥ $FFFFFFE8 (the NBIC of section 4.8,
+which the host reaches a byte at a time whatever the width of its access).
+`hostByte(at: B)`: slot chip → `nbicRead(B)`, else `readByte(at: B)`.
+`setHostByte(v, at: B)`: slot chip → `nbicWrite(v, B)`, else `writeByte(v, at: B)` and true.
+nil and false are bus errors for the host.
+
+What the machine does with them (`NeXTBus` in `Packages/MacXTMachine`): it asks
+`address(forHost:)` only when it has a board, after its own memory, ROM and video; an access
+to a register ends the batch of host instructions being run; bytes go through
+`hostByte`/`setHostByte`; words and longs outside the slot chip go to the board's
+word and long methods, inside it they are done as bytes; a host write to the board while the
+board idles ends the host's batch too. `syncSlotInterrupt` copies `ndIRQ` to the host's
+remote-interrupt request.
+
+### 5.2 Pace
+
+A `DimensionPace` holds: syncedAt = 0, carry = 0, passed over = 0.
+
+`catchUp(board, to: n, cyclesPerInstruction: c, clockMHz: f)`:
+1. behind = n − syncedAt; if behind ≤ 0 return nil, nothing changes.
+2. scaled = behind × c × 1000 + carry; carry = scaled mod f.
+3. work = `board.advance(nanoseconds: scaled div f)`.
+4. If `board.kernelRefusesScreen`: throw `DimensionUnfit.screenRefused` (syncedAt and passed
+   over unchanged).
+5. syncedAt = n; result = passed over if work = 0, else 0; passed over = 0.
+
+`passedOver(k)` adds k. `isDue(at: n)` = n − syncedAt ≥ 32.
+`batchCap(board, idle, c, f)` = 512 if board is nil or idle is false, else
+max(512, `board.nanosecondsToRetrace` × f div (c × 1000)).
+
+What the machine does with them (`NeXTMachine`): c = 4 and f = the clock its device time is
+counted with (50, turbo 66, and 25 in a non-turbo boot ROM). It catches up before a batch
+when `isDue`, after every run, and before every instruction of its stepwise loop; a returned
+number is added to its rest time, and then it notes `board.idle` for the bus; it caps every
+batch with `batchCap`; it calls `passedOver` for idle-loop instructions it skips; it makes a
+new `DimensionPace` and calls `reset()` at machine reset. `Emulator` and the headless runner
+read `vramWrites`, `displayEnabled`, `withVideoMemory`, `rowPixels`, `screen` and `rgba` to
+show the card's picture; `N10Clock` (MacXTPlus) sets `instructionsPerMicrosecond`.
+
+### 5.3 Unfit
+
+`Dimension.fitted(rom:screen:hasSlots:)` throws `DimensionUnfit.noSlot` when `hasSlots` is
+false, else returns `Dimension(rom: rom, screen: screen)`. The machine asks its board's facts
+whether it has NextBus slots (the NeXTcube and NeXTcube Turbo do) and reports `noSlot` as its
+own `needsCube`, `screenRefused` as its own `dimensionScreenUnsupported`. For a non-standard
+screen the machine applies `describingScreen` to everything read from SCSI disks (the `Data`
+form) or the paravirtual block device (the bytes form).
 
 ## 6. Test vectors
 
@@ -422,7 +497,7 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 17 | CSR0 writes $08, $0C, $04, $20, $30, $80, $C0, $400, $600 | INT pin false, true, false, false, true, false, true, false, true |
 | 18 | `writeLong($41, $FF800000)` | CSR0 $40; `resetRequested` and `needsAttention` true; INT false |
 | 19 | `resetRegisters()` | CSR0 $2; `resetRequested` false; slot ID unchanged |
-| 20 | `writeLong(3, $FF800010)`; `nbicRead($F4FFFFE8)`; `hostInterruptPending` | $80; false |
+| 20 | `writeLong(3, $FF800010)`; `nbicRead($F4FFFFE8)`; `ndIRQ` | $80; false |
 | 21 | `nbicWrite($80, $FFFFFFEC)`; pending; `nbicRead` of r = 0, 7, 8, 9, $C, $10, $11, $14, $18, $1C, $1F | true, true; nil, nil, $80, 0, $80, $C0, 0, 0, 0, $01, 0 |
 | 22 | `nbicWrite` at r = $00, $08, $0B, $10, $1F | false each |
 | 23 | write $1000 + $10·i := i × $1111 for i = 0…15; read $1010, $10F0, $10B0, $10D0 | $1111, $FFFF, $DDDD, $DDDD |
@@ -449,7 +524,19 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 44 | `DimensionBoard(rom: Data(), banks: [8, 0, 0, 0])` | traps |
 | 45 | package test `dimensionMemoryTrafficIsStable` | checksums 8 796 094 336 000 (all banks 16) and 6 597 070 819 840 ([4,0,16,4]) |
 
-Vectors 35–42 depend on the reference `I860` package's instruction timing.
+| 46 | `address(forHost:)` of $20000000, $28001000, $2FFFFFFF, $F2000000, $F2FFFFE8; of $02000000, $30000000, $F0FFFFE8, $F3000000 | $F0000000, $F8001000, $FFFFFFFF, $FF000000, $FFFFFFE8; nil each |
+| 47 | `isRegister` $FEFFFFFF, $FF000000; `isSlotChip` $FFFFFFE7, $FFFFFFE8 | false, true; false, true |
+| 48 | ROM of zeros: `setHostByte($5A, $F8000003)`, `hostByte($F8000003)`; `hostByte` $FFFFFFE4, $FFFFFFF0, $FFFFFFFC; `setHostByte($80, $FFFFFFEC)`, `hostByte($FFFFFFEC)`; `setHostByte(0, …)` at $FFFFFFE8, $FFFFFFF0 | true, $5A; 0, $C0, $01; true, $80; false, false |
+| 49 | then `writeLong(1, $FF800010)`; `ndIRQ`, `hostByte($FFFFFFE8)` | true, $80 |
+| 50 | `Dimension.fitted(rom:, hasSlots: false)`; `fitted(rom:, screen: .hd, hasSlots: true)` | throws `noSlot`; a board with `screen` hd, CSR0 $2 |
+| 51 | `Dimension` as in 35, new `DimensionPace`: `isDue(at:)` 31, 32; `catchUp(to: 0, 3, 25)`; `catchUp(to: 100, 3, 25)`, `syncedAt`, to retrace; `catchUp(to: 50, 3, 25)` | false, true; nil; 0, 100, 988 000; nil (syncedAt still 100) |
+| 52 | new board and pace: `catchUp(to: k, 3, 33)` for k = 1…11 | to retrace 999 000 (the carry makes eleven steps 1000 ns) |
+| 53 | new board and pace: `passedOver(400)`, `catchUp(to: 1000, 3, 25)`; then catch up every 1000 until `board.idle`; `passedOver(300)`, `passedOver(200)`, catch up 1000 further; and again | 0; …; 500; 0 |
+| 54 | new board: `batchCap(nil, idle: true, 3, 25)`, `batchCap(board, idle: false, 3, 25)`, `batchCap(board, idle: true, 3, 25)`; after `advance(990_000)` the last again | 512, 512, 8333; 512 |
+| 55 | ROM of zeros with reset code [st.c r0,dirbase = $38400000], screen hd, new pace: `catchUp(to: 100·k, 3, 25)` for k = 1…20 | one of them throws `screenRefused`; `kernelRefusesScreen` true; `syncedAt` < 2000. With the standard screen none throws, `syncedAt` 2000 |
+| 56 | 64 bytes of $4E with `48 78 03 40 48 78 04 60 42 A7 2F 02 2F 0A` at 20: `describingScreen(.hd, inDriver:)` on the bytes in place | bytes 20–27 become `48 78 04 38 48 78 07 80`; same as the `Data` form |
+
+Vectors 35–42 and 51–55 depend on the reference `I860` package's instruction timing.
 
 ## 7. Not modelled
 

@@ -47,6 +47,16 @@ The colour register decode and the two picture conversions are those modules' to
 stays here is what is on the path of the guest's drawing: the memory-write functions of the
 NeXTcube.
 
+## The NeXTdimension
+
+The rules of the board in its slot are the board's module's too (`NeXTdimension`,
+`DimensionSlot.swift`): which host addresses are its own (`DimensionBoard.address(forHost:)`),
+which of them are registers and which the slot's chip, how far its i860 runs for the host's
+instructions and how long a batch may be (`DimensionPace`), and that it needs a machine with
+NextBus slots (`Dimension.fitted`, `DimensionUnfit`). The bus and the machine call these and
+keep what is their own: the flags that end a batch, the counters, the bus error and the two
+`MachineError` cases with their texts.
+
 ## Public interface
 
 `NeXTMachine`, `MachineType`, `CPUModel`, `MachineError`, `NeXTBusError` and

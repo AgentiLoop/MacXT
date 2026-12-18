@@ -21,5 +21,17 @@
     "source": "Sources/MacXT/ScreenSize.swift",
     "sha256": "95e11aadf64b65d9575cec95f2ccd706aa68927eaf0f2a7ed6dfdf4215b6e798",
     "renamed": "Was Sources/NeXTdimension/ScreenSize.swift; the ScreenSize struct moved to Packages/MacXTHost/GuestScreen and the DimensionBoard extension stayed here."
+  },
+  "Sources/NeXTdimension/DimensionSlot.swift": {
+    "source": "Packages/MacXTMachine/Sources/MacXTMachine/NeXTBus.swift and NeXTMachine.swift (MacXT 300f25c)",
+    "sha256": {
+      "NeXTBus.swift": "8f14da3ad5de8ef3b004044887d37103595997f8e06bf51e422de6cc3551dbcc",
+      "NeXTMachine.swift": "1529d06b7e6c21dc001607c8104935f9ac80329d6b409e647042b092b044293f"
+    },
+    "kind": "moved source",
+    "selection": "NeXTBus: slotAddress, isSlotChip, the slot branch of readByte and writeByte, the needsCube guard of init. NeXTMachine: catchUpBoard, boardBatchCap, boardSyncedAt, boardNanoCarry, boardSkipped."
+  },
+  "Tests/NeXTdimensionTests/SlotTests.swift": {
+    "kind": "new tests for the moved source"
   }
 }

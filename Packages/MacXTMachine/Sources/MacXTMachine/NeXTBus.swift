@@ -152,8 +152,12 @@ struct NeXTBus: M68KBus {
 
         var targets = scsiTargets
         if let dimensionROM {
-            guard facts.hasNextBusSlots, model == .m68040 else { throw MachineError.needsCube }
-            dimension = NeXTdimension.Dimension(rom: dimensionROM, screen: dimensionScreen)
+            do {
+                dimension = try NeXTdimension.Dimension.fitted(rom: dimensionROM, screen: dimensionScreen,
+                                                               hasSlots: facts.hasNextBusSlots)
+            } catch is DimensionUnfit {
+                throw MachineError.needsCube
+            }
         }
         // The Window Server's driver learns the board's screen as it comes off the disk.
         let boardScreen = dimensionROM != nil && dimensionScreen != .standard ? dimensionScreen : nil
@@ -163,10 +167,7 @@ struct NeXTBus: M68KBus {
         }
         pvReadTransform = { bytes in
             StringTableFix.apply(to: bytes)
-            guard let boardScreen else { return }
-            var data = Data(bytes)
-            DimensionBoard.describingScreen(boardScreen, inDriver: &data)
-            bytes.copyBytes(from: data)
+            if let boardScreen { DimensionBoard.describingScreen(boardScreen, inDriver: bytes) }
         }
         for id in targets.keys { targets[id]?.transformRead = readTransform }
 
@@ -423,19 +424,17 @@ var verboseBoot: Bool {
         return BusMemory.writeFunction(at: address, videoCount: video.count, videoMask: videoMask)
     }
 
-    /// The NeXTdimension board's own address for a host address in its board or slot space.
+    /// The NeXTdimension board's own address for a host address in its board or slot space
+    /// (the board's module says which those are), if the machine has the board.
     @inline(__always) private func slotAddress(_ address: UInt32) -> UInt32? {
-        guard dimension != nil else { return nil }
-        if address >> 28 == 0x2 { return address | 0xF000_0000 }
-        if address >> 24 == 0xF2 { return address | 0x0F00_0000 }
-        return nil
+        dimension == nil ? nil : DimensionBoard.address(forHost: address)
     }
 
     /// Notes an access to the board's registers and answers whether it is to the slot's
     /// own interface chip, which is only a byte wide.
     @inline(__always) private mutating func isSlotChip(_ slot: UInt32) -> Bool {
-        if slot >= 0xFF00_0000 { needsAttention = true }
-        return slot >= 0xFFFF_FFE8
+        if DimensionBoard.isRegister(slot) { needsAttention = true }
+        return DimensionBoard.isSlotChip(slot)
     }
 
     /// A host write is about to reach the board: an idling i860 must hear of it.
@@ -453,8 +452,8 @@ var verboseBoot: Bool {
         if videoWindow.holds(address) { return video[Int(address & videoMask)] }
         if let alias = blend(at: address) { return alias.function == 0 ? 0xFF : 0 }
         if let slot = slotAddress(address) {
-            let answer = isSlotChip(slot) ? dimension?.board.nbicRead(slot) : dimension?.board.readByte(at: slot)
-            guard let answer else { throw NeXTBusError(address: address, write: false) }
+            _ = isSlotChip(slot)
+            guard let answer = dimension?.board.hostByte(at: slot) else { throw NeXTBusError(address: address, write: false) }
             return answer
         }
         let pvOffset = address &- PVBlockDevice.base
@@ -575,11 +574,8 @@ var verboseBoot: Bool {
         }
         if let slot = slotAddress(address) {
             wakeSlotBoard()
-            if isSlotChip(slot) {
-                guard dimension?.board.nbicWrite(value, slot) == true else { throw NeXTBusError(address: address, write: true) }
-            } else {
-                guard dimension?.board.writeByte(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
-            }
+            _ = isSlotChip(slot)
+            guard dimension?.board.setHostByte(value, at: slot) == true else { throw NeXTBusError(address: address, write: true) }
             memoryWrites &+= 1
             return
         }

@@ -3,8 +3,10 @@
 Subject: the Swift package at `Packages/MacXTDimension/NeXTdimension/` (library product `NeXTdimension`): the
 NeXTdimension NextBus board — its address map, main and video memory, memory controller, data
 path, Bt463 RAMDAC wiring, Intel 28F010 flash EEPROM, NBIC slot registers, picture
-extraction, screen-size support, and the `Dimension` wrapper that runs the board's i860 in step
-with machine time, including idle-loop skipping.
+extraction, screen-size support, the `Dimension` wrapper that runs the board's i860 in step
+with machine time, including idle-loop skipping, and (since the reorganisation of MacXTCore)
+the board as its host sees it: its host addresses, the pace kept between the two processors
+and the machines it cannot be fitted to (sections 3.14–3.16, `DimensionSlot.swift`).
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
@@ -32,10 +34,12 @@ $FFFFFFFF.
 | `Sources/NeXTdimension/Dimension.swift` | 402 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
 | `Sources/NeXTdimension/DimensionExecution.swift` | 168 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
 | `Sources/NeXTdimension/DimensionStorage.swift` | 62 | Internal `DimensionStorage`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
-| `Sources/NeXTdimension/DimensionScreen.swift` | 65 | `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. Was `ScreenSize.swift` (108 lines) until `ScreenSize` itself moved to the `GuestScreen` module of `MacXTHost`. |
+| `Sources/NeXTdimension/DimensionScreen.swift` | 72 | `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch (for `Data` and for bytes in memory). Was `ScreenSize.swift` (108 lines) until `ScreenSize` itself moved to the `GuestScreen` module of `MacXTHost`. |
+| `Sources/NeXTdimension/DimensionSlot.swift` | 111 | The board as its host sees it: `DimensionBoard`'s host address decode and host byte access, `DimensionUnfit`, `Dimension.fitted`, `DimensionPace` (3.14–3.16). Moved here from `NeXTBus.swift` and `NeXTMachine.swift` of `Packages/MacXTMachine` in the reorganisation of MacXTCore. |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
 | `Tests/NeXTdimensionTests/DimensionTests.swift` | 196 | Swift Testing; see Part 4. |
 | `Tests/NeXTdimensionTests/ScreenTests.swift` | 16 | Swift Testing; see Part 4. |
+| `Tests/NeXTdimensionTests/SlotTests.swift` | 151 | Swift Testing: sections 3.14–3.16; see Part 4. |
 | `Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift` | 53 | Swift Testing: memory traffic checksum, opt-in benchmark; see Part 4. |
 
 From I860: protocol `I860Bus` — byte/word/long read and write, `readBootByte(at:)`,
@@ -79,7 +83,7 @@ spaces); `option` = "WxH".
 | `private(set) var vramControl: UInt32` | |
 | `var resetRequested: Bool`; `var needsAttention: Bool` (= resetRequested) | |
 | `var interruptRequest: Bool` | 3.4. |
-| `var hostInterruptPending: Bool` | NBIC status AND mask AND $80 ≠ 0. |
+| `var ndIRQ: Bool` | NBIC status AND mask AND $80 ≠ 0: the request the slot hands to the host (3.14). Named `hostInterruptPending` before the renamings of 1732bff and 8954344. |
 | `var displayEnabled: Bool` | vramControl bit 0. |
 | `mutating func resetRegisters()` | 3.1. |
 | `mutating func displayBlank(_ blank: Bool)`, `videoBlank(_:)` | 3.4. |
@@ -89,6 +93,10 @@ spaces); `option` = "WxH".
 | `static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8]` | 3.10. |
 | `mutating func describeScreenToKernel() -> Bool` | 3.11. |
 | `static func describingScreen(_ screen:, inDriver data: inout Data)` | 3.11. |
+| `static func describingScreen(_ screen:, inDriver bytes: UnsafeMutableRawBufferPointer)` | 3.11, on bytes where they lie (a disk read straight into guest memory). Same result as the `Data` form on a copy of them. |
+| `@inlinable static func address(forHost address: UInt32) -> UInt32?` | 3.14. |
+| `@inlinable static func isRegister(_ address: UInt32) -> Bool`; `@inlinable static func isSlotChip(_ address: UInt32) -> Bool` | 3.14. |
+| `@inlinable mutating func hostByte(at address: UInt32) -> UInt8?`; `@inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32) -> Bool` | 3.14. |
 
 ### 2.3 `public final class Dimension: @unchecked Sendable`
 
@@ -103,8 +111,29 @@ spaces); `option` = "WxH".
 | `func reset()` | board.resetRegisters(); cpu.reset(); kernel-screen flag := screen ≠ standard; idle false; quiet calls 0. Memory kept. |
 | `private(set) var idleInstructions: Int`, `private(set) var idle: Bool` | |
 | `@discardableResult func run(instructions count: Int) -> Int` | 3.13. |
+| `static func fitted(rom: Data, screen: ScreenSize = .standard, hasSlots: Bool) throws -> Dimension` | 3.16. |
 
 Used from one thread at a time.
+
+### 2.4 `public enum DimensionUnfit: Error, Equatable, Sendable`
+
+Cases `noSlot` and `screenRefused` (3.16). No associated values, no description of its own:
+the machine that catches one says what it means to the user.
+
+### 2.5 `public struct DimensionPace: Sendable`
+
+| Member | Behaviour |
+|---|---|
+| `init()` | Nothing owed: synced at 0, no carry, nothing passed over. |
+| `@inlinable static var interval: Int` (32); `@inlinable static var busyBatch: Int` (512) | 3.15. |
+| `private(set) var syncedAt: Int` | The host's instruction count at the last catch-up that was not refused. |
+| `@inlinable func isDue(at instructions: Int) -> Bool` | instructions − syncedAt ≥ interval. |
+| `mutating func passedOver(_ count: Int)` | Adds to the host instructions passed over as idle since the last catch-up. |
+| `mutating func catchUp(_ board: Dimension, to instructions: Int, cyclesPerInstruction: Int, clockMHz: Int) throws -> Int?` | 3.15. Throws `DimensionUnfit.screenRefused`. |
+| `@inlinable static func batchCap(_ board: Dimension?, idle: Bool, cyclesPerInstruction: Int, clockMHz: Int) -> Int` | 3.15. |
+
+A value type: the machine keeps one beside its instruction counter and makes a new one at
+reset.
 
 ---
 
@@ -277,6 +306,91 @@ Return the instructions executed (idle ones excluded).
 7. Not found: quiet calls := 0; quietNeeded := min(2 × quietNeeded, 64); return count − left.
    (Instructions cycled during detection are not counted.)
 
+### 3.14 The board in its host's address space **[compat]**
+
+No NeXT document for the NextBus or for the board is held; these ranges are what the host's
+boot ROM and NeXTSTEP's driver for the board address, and what answers there.
+
+The board sits in slot 2. Two ranges of the host's 32-bit addresses reach it:
+- board space: every address whose top four bits are 2 ($20000000–$2FFFFFFF);
+- slot space: every address whose top eight bits are $F2 ($F2000000–$F2FFFFFF).
+
+`address(forHost: A)`: board space → A OR $F0000000; slot space → A OR $0F000000; any other A
+→ nil. Both results are board addresses as in 3.2 (the two ranges overlap on the board's last
+16 MiB: host $2Fxxxxxx and $F2xxxxxx are the same cells).
+
+`isRegister(B)`: B ≥ $FF000000 — the data path, the RAMDAC, the memory controller, the ROM and
+the slot's chip, everything but main and video memory. After an access to one the host must
+stop the batch of instructions it is running, so that the i860 runs before the host's next
+instruction can depend on it (MacXT policy; the machine does it, section 3.2 of
+`Packages/MacXTMachine/CLEANROOM_SPEC.md`).
+
+`isSlotChip(B)`: B ≥ $FFFFFFE8 — the last 24 bytes, the registers of the slot's NBIC (3.8).
+They are a byte wide to the host: the host reads and writes them a byte at a time, also when
+its own access is a word or a long (most significant byte first, at ascending addresses).
+
+`hostByte(at: B)`: slot chip → `nbicRead(B)` (nil where 3.8 says so); else `readByte(at: B)`,
+never nil. `setHostByte(v, at: B)`: slot chip → `nbicWrite(v, B)`; else `writeByte(v, at: B)`
+and true. nil and false are bus errors for the host. Words and longs outside the slot chip
+go to `readWord`/`longRead`/`writeWord`/`writeLong` (3.3) and always answer.
+
+The interrupt: the slot's line to the host is `ndIRQ` (NBIC status AND mask AND $80 ≠ 0;
+status bit 7 follows bit 0 of the memory controller's CSR1, 3.5). The host copies it to its
+remote-interrupt request after every catch-up (3.15); there is no path the other way.
+
+### 3.15 Pace: the i860 in step with the host **[compat]**
+
+Emulator policy throughout; the only hardware fact is that the i860 has its own clock (33
+MHz here, one instruction a cycle: `instructionsPerMicrosecond`, 3.12).
+
+The host counts instructions; each is `cyclesPerInstruction` cycles of a clock of `clockMHz`
+megahertz. The machine passes the two numbers its own device time is counted with: 4
+cycles an instruction, and the clock of its board (50 MHz, 66 on a turbo board; 25 while a
+board that is not a turbo runs its boot ROM). The examples below use other numbers.
+
+State of a `DimensionPace`: syncedAt (0), carry (0), passed over (0).
+
+`catchUp(board, to: n, cyclesPerInstruction: c, clockMHz: f)`:
+1. behind := n − syncedAt. If behind ≤ 0, return nil and change nothing.
+2. scaled := behind × c × 1000 + carry; carry := scaled mod f.
+3. work := board.advance(nanoseconds: ⌊scaled / f⌋) (3.12).
+4. If board.kernelRefusesScreen (3.13 step 2), throw `DimensionUnfit.screenRefused`; syncedAt
+   and the passed-over count stay as they were (the carry has moved).
+5. syncedAt := n. rest := passed over if work = 0, else 0. passed over := 0. Return rest.
+
+rest is the number of host instructions that were skipped as an idle loop while the board
+executed nothing either: the host may count them as time in which nothing in the machine
+worked. If the board worked, the host's idle time was not rest.
+
+After a catch-up that returned a number, the host notes `board.idle` (3.13) and copies `ndIRQ`
+(3.14). While the board is idle, the host's first write to it must end the host's batch, so
+that the board wakes at that instruction and not at the end of a long batch (the machine
+does this; see 3.2 of the machine's specification).
+
+When the host catches up:
+- before any batch, if `isDue` (32 or more instructions since the last catch-up);
+- after its run ends;
+- before every instruction in the stepwise reference loop.
+
+`batchCap(board, idle, c, f)`: busyBatch (512) if the board is nil or not idle; else
+max(512, ⌊board.nanosecondsToRetrace × f / (c × 1000)⌋) — an idle board cannot change before
+its next retrace, so the host may run to it in one batch.
+
+### 3.16 What the board cannot be fitted to
+
+`Dimension.fitted(rom:screen:hasSlots:)`: `hasSlots` false → throw `DimensionUnfit.noSlot`;
+else `Dimension(rom: rom, screen: screen)` (slot 2, banks for the screen). Of NeXT's machines
+only the NeXTcube and NeXTcube Turbo have NextBus slots (their `BoardFacts`,
+`Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md`); the NeXTstations have none.
+
+`DimensionUnfit.screenRefused`: thrown by `catchUp` when a screen other than NeXT's was asked
+for and the kernel the host loaded into the board is not one in which the five instructions
+of 3.11 are found once each. The board is left as it is; the machine must stop, since the
+kernel would draw to a screen of another size than the one shown. **[compat]**
+
+The machine turns `noSlot` into its `needsCube` and `screenRefused` into its
+`dimensionScreenUnsupported` (their texts are the machine's).
+
 ---
 
 ## Part 4 — Test files
@@ -292,6 +406,19 @@ Return the instructions executed (idle ones excluded).
 | `boardPicture` | 1152-pixel rows, first 1120 shown, alpha forced 255; blanked picture black. |
 | `screenSizingAndResetBoundary` | hd: 8 MiB video, 1920-pixel rows; reset keeps memory and restores CS8; zero advance; first retrace at 1 ms. |
 
+`SlotTests.swift` (sections 3.14–3.16):
+
+| Test | Behaviour pinned |
+|---|---|
+| `hostAddressesOfTheBoard` | $20000000 → $F0000000, $28001000 → $F8001000, $2FFFFFFF → $FFFFFFFF, $F2000000 → $FF000000, $F2FFFFE8 → $FFFFFFE8; nil for 0, $02000000, $1FFFFFFF, $30000000, $48000000, $F0FFFFE8, $F1FFFFFF, $F3000000, $F4FFFFF0; register and slot-chip boundaries at $FF000000 and $FFFFFFE8. |
+| `hostBytesGoToTheBoardOrToItsSlotChip` | A byte stored in main memory through `setHostByte`; ROM byte below the chip; ID bytes $C0 … $01; mask written and read; writes to status and ID refused; `ndIRQ` and status $80 after CSR1 bit 0 with the mask set. |
+| `boardNeedsAMachineWithSlots` | `noSlot` without slots; with them, a board with the screen asked for (default standard). |
+| `paceTurnsHostInstructionsIntoBoardTime` | `isDue` at 32; nil when nothing is owed; 100 instructions × 3 cycles at 25 MHz = 12,000 ns (to retrace 988,000); the carry: eleven single instructions at 33 MHz are 1,000 ns; a host count below syncedAt changes nothing. |
+| `instructionsPassedOverAreRestOnlyWhileTheBoardRestsToo` | Passed-over instructions return 0 while the board works; once it idles they are returned, summed, once. |
+| `batchIsShortWhileTheBoardWorksAndRunsToTheRetraceWhileItIdles` | 512 for no board and for a working board; 8,333 for an idle board 1 ms from its retrace at 25 MHz; 512 again 10,000 ns from it. |
+| `paceStopsAtAKernelThatCannotBeGivenTheScreen` | hd board leaving CS8 with no kernel: `screenRefused`, syncedAt not advanced by the refused call; the standard screen is never refused. |
+| `driverPatchReachesBytesReadStraightIntoMemory` | The raw-bytes form of `describingScreen` gives the same bytes as the `Data` form and leaves other bytes alone. |
+
 Benchmark tests:
 
 | Test | Behaviour pinned |
@@ -301,5 +428,6 @@ Benchmark tests:
 
 ## Part 5 — Not modelled
 Video input/output chips and the IIC protocol, JPEG compression, video and memory-controller
-DMA, the host's NextBus side beyond NBIC registers, real flash programming semantics (AND of
-bits, timing), cache/timing effects of bus cycles.
+DMA, the host's NextBus side beyond the NBIC registers and the address decode of 3.14 (no bus
+arbitration, no other slot, no interrupt from the host to the board), real flash programming
+semantics (AND of bits, timing), cache/timing effects of bus cycles.

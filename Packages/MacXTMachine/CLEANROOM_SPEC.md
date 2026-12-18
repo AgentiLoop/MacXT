@@ -33,6 +33,7 @@ specification governs and the text here is kept as the record it was written fro
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
 | What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the forced mask bits, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
+| The NeXTdimension seam: which host addresses are the board's, which of them are registers and which the slot's chip, byte access to them and what a refusal is (3.2.3 step 4, 3.2.4 step 4, the word and long rules after them); how far the i860 runs for the host's instructions, the batch limit and what counts as rest (3.8.5); why a machine cannot take the board (3.2.1 step 3) and why it stops when the board's kernel refuses a screen (3.8.5) | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_II.md`, section 5 (the same in its `CLEANROOM_SPEC.md`, 3.14–3.16): `DimensionBoard.address(forHost:)`, `isRegister`, `isSlotChip`, `hostByte`, `setHostByte`; `DimensionPace`; `Dimension.fitted`, `DimensionUnfit`. The machine keeps its own part: `needsAttention`, `dimensionIdle`, `memoryWrites`, `NeXTBusError`, and the texts of `needsCube` and `dimensionScreenUnsupported` |
 | Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
 | The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
 
@@ -84,12 +85,12 @@ host-side `MachineError` that stops the emulation.
 | `README.md`, `LICENSE`, `NOTICE.md`, `PROVENANCE.json` | — | What the package is and why it is one target; MIT licence; where the sources came from, with their SHA-256. | — |
 | `Sources/MacXTMachine/Processor.swift` | 83 | `CPUModel` and `Processor`, a thin wrapper over the M68K library's `MC68040`. | 2.1 |
 | `Sources/MacXTMachine/MachineTypes.swift` | 95 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
-| `Sources/MacXTMachine/NeXTBus.swift` | 682 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
+| `Sources/MacXTMachine/NeXTBus.swift` | 678 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
 | `Sources/MacXTMachine/BusMemory.swift` | 106 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
 | `Sources/MacXTMachine/BusTiming.swift` | 127 | Device time per instruction: SCSI bursts, microsecond ticks, optical ECC steps, Ethernet passes, quiet-time fast-forward. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 443 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 337 | Byte read and write decode of the board register space. | 3.5 |
-| `Sources/MacXTMachine/NeXTMachine.swift` | 494 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
+| `Sources/MacXTMachine/NeXTMachine.swift` | 490 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
 | `Sources/MacXTMachine/LargerScreen.swift` | 29 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9 |
 | `Sources/MacXTMachine/BoardClock.swift` | 18 | `NeXTBus`'s entry point into GuestPatches' `BoardClock`. | GuestPatches `CLEANROOM_SPEC.md`, Part 3 |
@@ -224,11 +225,12 @@ floppyDrive = false) throws`:
 1. turbo := requested OR machine.isTurbo. Timing with base 33 (turbo) or 25 MHz.
 2. ROM must be exactly 65,536 or 131,072 bytes, else `invalidROM(n)`. A non-68040 model is
    allowed only for a non-turbo cube, else `needs68040`.
-3. With a NeXTdimension ROM: the machine must be a cube (not colour) with a 68040, else
-   `needsCube`. Create `Dimension(rom:, screen: dimensionScreen)`. If the
+3. With a NeXTdimension ROM: `Dimension.fitted(rom:, screen: dimensionScreen, hasSlots:)`
+   with the board facts' `hasNextBusSlots` (the board's module decides: a machine without
+   NextBus slots gets `DimensionUnfit`, reported as `needsCube`). If the
    dimension screen is not standard, set every SCSI target's read transform to
    `DimensionBoard.describingScreen(dimensionScreen, inDriver:)` (patches the Window Server
-   driver as it is read from disk).
+   driver as it is read from disk), and the PV disk's to the form of it for bytes in memory.
 4. ROM image: the ROM followed by zeros to 128 KiB.
 5. RAM: 128 MiB (turbo), 32 MiB (non-turbo colour), else 64 MiB, zeroed.
 6. Non-standard screen requires a 68040 (`screenUnsupported`). Standard: ROM = image;
@@ -270,10 +272,10 @@ In order:
 1. A < $20000 → ROM[A]. $01000000–$0101FFFF → ROM[A − $01000000].
 2. RAM range → RAM. Video window → video[A AND mask].
 3. Write-function alias → $FF if function 0, else 0.
-4. NeXTdimension present and A in board space (A >> 28 = 2 → board address A OR
-   $F0000000) or slot space (top byte $F2 → A OR $0F000000): if the board address ≥
-   $FF000000 set needsAttention; if ≥ $FFFFFFE8 → NBIC read (nil → bus error), else the
-   board's byte read.
+4. NeXTdimension present and `DimensionBoard.address(forHost: A)` not nil (board space,
+   A >> 28 = 2 → board address A OR $F0000000; slot space, top byte $F2 → A OR $0F000000):
+   if `isRegister` (board address ≥ $FF000000) set needsAttention; then the board's
+   `hostByte` (≥ $FFFFFFE8 the slot's chip, else the board's byte read; nil → bus error).
 5. Device access begins (touch: if device time is not exact throw `DeviceTimeStale`
    before any effect; else needsAttention := true). D := mirror fold of A.
 6. DMA byte register (68030 board only) → value. Board contains D → board read (3.5).
@@ -296,7 +298,8 @@ Everything else is composed of two words / two bytes, most significant first.
 3. Alias → read target byte, store the combined byte at the target (counts as a RAM or
    video write).
 4. NeXTdimension: if the bus flagged the board idle, set needsAttention and clear the
-   flag; register/board write as for reads (false/nil → bus error); memoryWrites += 1.
+   flag; needsAttention for a register as for reads; the board's `setHostByte` (false →
+   bus error); memoryWrites += 1.
 5. Touch device; D := fold. DMA byte write (68030 CSR) → done. Board contains D → board
    write.
 6. Absent → bus error. $02020000–3 → NBIC control byte (big-endian merge);
@@ -628,13 +631,18 @@ instructions += done; shutdown watch at the PC; `catchUp(done)`; rethrow other e
 NeXTdimension sync, interrupt as in step 3, step, tick. Both must give identical results.
 
 #### 3.8.5 NeXTdimension synchronisation
-Elapsed instructions × clocksPerInstruction × 1000 (+ remainder) / base MHz →
-nanoseconds (remainder kept); advance the board; if its kernel refused the screen patch,
-halt `dimensionScreenUnsupported`; if the board did no work, add the instructions skipped
-since the last sync to rest time; bus idle := i860 idle. Always bring the slot interrupt
-up to date. Batch limit: 512; while the i860 idles, up to the board's next retrace
-converted to instructions (not below 512). The first host write to the board while
-it idles ends the batch (3.2.4).
+The arithmetic is the board's module's (`DimensionPace`, NeXTdimension `CLEANROOM_II.md`
+5.2); the machine holds one `DimensionPace`, a new one at reset, and gives it its numbers.
+`catchUp(board, to: instructions, cyclesPerInstruction: clocksPerInstruction, clockMHz: base
+MHz)`: elapsed instructions × clocksPerInstruction × 1000 (+ remainder) / base MHz →
+nanoseconds (remainder kept); the board advances; if its kernel refused the screen patch it
+throws `DimensionUnfit`, and the machine halts with `dimensionScreenUnsupported`; else it
+returns the instructions skipped since the last sync if the board did no work (0 if it
+did), which the machine adds to rest time; bus idle := i860 idle. Always bring the slot
+interrupt up to date. Skipped idle-loop instructions are told to it with `passedOver`
+(3.8.4). Due when `isDue` (32 instructions since the last sync). Batch limit: `batchCap` —
+512; while the i860 idles, up to the board's next retrace converted to instructions (not
+below 512). The first host write to the board while it idles ends the batch (3.2.4).
 
 #### 3.8.6 Shutdown detection
 Every 4,096 instructions the system-call handler := the RAM long at VBR + 36 × 4 (TRAP #4).

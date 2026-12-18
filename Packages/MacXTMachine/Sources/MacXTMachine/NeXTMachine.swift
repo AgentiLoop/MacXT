@@ -157,9 +157,7 @@ public final class NeXTMachine {
     private var trapFourTarget: UInt32?
     private var trapFourRefreshAt = 0
 
-    private var boardSyncedAt = 0
-    private var boardNanoCarry = 0
-    private var boardSkipped = 0
+    private var boardPace = DimensionPace()
 
     public init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
@@ -183,7 +181,7 @@ public final class NeXTMachine {
         romSamples = 0
         bus.useCPUClock(inROM: true)
         desk.clear()
-        (boardSyncedAt, boardNanoCarry, boardSkipped) = (0, 0, 0)
+        boardPace = DimensionPace()
         bus.dimension?.reset()
         bus.dimensionIdle = false
         bus.resetDevices()
@@ -315,27 +313,25 @@ extension NeXTMachine {
 // MARK: NeXTdimension
 
 extension NeXTMachine {
+    /// The i860 runs up to the host's instruction count; how far is the board's module's
+    /// (NeXTdimension's `DimensionPace`).
     private func catchUpBoard() throws {
-        let behind = instructions - boardSyncedAt
-        if behind > 0 {
-            let mhz = bus.baseCPUFrequencyMHz
-            let scaled = behind * NeXTBus.clocksPerInstruction * 1000 + boardNanoCarry
-            boardNanoCarry = scaled % mhz
-            guard let board = bus.dimension else { return }
-            let work = board.advance(nanoseconds: scaled / mhz)
-            if bus.dimension?.kernelRefusesScreen == true { throw MachineError.dimensionScreenUnsupported }
-            boardSyncedAt = instructions
-            if work == 0 { restInstructions += boardSkipped }
-            boardSkipped = 0
-            bus.dimensionIdle = bus.dimension?.idle == true
+        guard let board = bus.dimension else { return }
+        do {
+            if let rest = try boardPace.catchUp(board, to: instructions, cyclesPerInstruction: NeXTBus.clocksPerInstruction,
+                                                clockMHz: bus.baseCPUFrequencyMHz) {
+                restInstructions += rest
+                bus.dimensionIdle = board.idle
+            }
+        } catch is DimensionUnfit {
+            throw MachineError.dimensionScreenUnsupported
         }
         bus.syncSlotInterrupt()
     }
 
     private var boardBatchCap: Int {
-        let busy = 512
-        guard bus.dimensionIdle, let ns = bus.dimension?.nanosecondsToRetrace else { return busy }
-        return Swift.max(busy, ns * bus.baseCPUFrequencyMHz / (NeXTBus.clocksPerInstruction * 1000))
+        DimensionPace.batchCap(bus.dimension, idle: bus.dimensionIdle, cyclesPerInstruction: NeXTBus.clocksPerInstruction,
+                               clockMHz: bus.baseCPUFrequencyMHz)
     }
 }
 
@@ -391,7 +387,7 @@ extension NeXTMachine {
             try watchForKernel()
             let writesBefore = bus.memoryWrites
             if desk.hasWork { try handOverInput() }
-            if withBoard, instructions - boardSyncedAt >= 32 { try catchUpBoard() }
+            if withBoard, boardPace.isDue(at: instructions) { try catchUpBoard() }
             try raise(bus.pendingInterruptLevel())
             if cpu.isStopped { break }
 
@@ -428,7 +424,7 @@ extension NeXTMachine {
             try bus.advance(instructions: skip)
             instructions += skip
             idleInstructions += skip
-            if withBoard { boardSkipped += skip } else { restInstructions += skip }
+            if withBoard { boardPace.passedOver(skip) } else { restInstructions += skip }
             return ran + skip
         case .inconclusive where window < IdleGovernor.probeLength:
             return ran

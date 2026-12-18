@@ -62,4 +62,11 @@ public extension DimensionBoard {
             data[base + 7] = UInt8(truncatingIfNeeded: screen.width)
         }
     }
+
+    /// The same for bytes read from a disk straight into the guest's memory.
+    static func describingScreen(_ screen: ScreenSize, inDriver bytes: UnsafeMutableRawBufferPointer) {
+        var data = Data(bytes)
+        describingScreen(screen, inDriver: &data)
+        bytes.copyBytes(from: data)
+    }
 }
