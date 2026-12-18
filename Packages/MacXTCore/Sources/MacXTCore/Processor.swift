@@ -68,11 +68,11 @@ struct Processor {
     /// With `routines`, the guest loops `HostRoutines` knows are run as host code.
     @inline(__always)
     mutating func run(memory bus: inout NeXTBus, instructions limit: Int, executed done: inout Int,
-                      routines: Bool = false) throws {
+                      routines: Bool = false, blocks: MC68040BlockCache? = nil) throws {
         if routines {
-            try m68040.run(memory: &bus, instructions: limit, executed: &done, routines: HostRoutines())
+            try m68040.run(memory: &bus, instructions: limit, executed: &done, routines: HostRoutines(), blocks: blocks)
         } else {
-            try m68040.run(memory: &bus, instructions: limit, executed: &done)
+            try m68040.run(memory: &bus, instructions: limit, executed: &done, routines: NoHostRoutines(), blocks: blocks)
         }
     }
 

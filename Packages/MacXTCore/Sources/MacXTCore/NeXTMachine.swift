@@ -135,6 +135,9 @@ final class NeXTMachine {
     /// Whether batches run the guest loops `HostRoutines` knows as host code. The result
     /// is the same either way; off is the reference.
     var runsHostRoutines = true
+    /// Compiled 68040 blocks (M68K `MC68040BlockCache`), when the JIT is on; nil interprets
+    /// everything. The result is the same either way.
+    var blocks: MC68040BlockCache?
     var ssdKernelPatch: SSDKernelPatch?
 
     private let cdROMID: Int?
@@ -459,7 +462,7 @@ extension NeXTMachine {
         bus.needsAttention = false
         bus.deviceTimeExact = false
         do {
-            try cpu.run(memory: &bus, instructions: count, executed: &executed, routines: runsHostRoutines)
+            try cpu.run(memory: &bus, instructions: count, executed: &executed, routines: runsHostRoutines, blocks: blocks)
         } catch {
             pending = error
         }

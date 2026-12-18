@@ -432,6 +432,7 @@ MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
 | `--script PATH` | Run the commands in this file (below), then stop, or go on to `--instructions` if it is given. At least one of the two is required. |
 | `--screenshot PATH` | Write the screen to this PNG file when the run ends. |
 | `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
+| `--jit` | Run the 68040's register-only runs of instructions as compiled AArch64 code (M68K `MC68040BlockCache`; arm64 Macs only). The result is the same, picture for picture; at the end it prints how many blocks were compiled and what share of instructions they ran. Experimental, and not yet faster. |
 | `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
 | `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--startup` (not `ssd`), `--boot-command`, `--nvram`, `--bridge`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
 

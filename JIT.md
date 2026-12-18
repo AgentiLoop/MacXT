@@ -35,7 +35,14 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   opcodes, become AArch64 code with exact condition codes (bytes and words are worked at the
   top of a host register so the host's flags are the 68K's). Each of them alone, and 4,000
   random runs of up to 64, give the interpreter's registers, PC and SR exactly
-  (`Tests/M68KTests/MC68040BlockCompilerTests.swift`). Not yet called by the run loop.
+  (`Tests/M68KTests/MC68040BlockCompilerTests.swift`).
+- **Blocks in the run loop** (M68K `MC68040BlockCache`, `MC68040.run(…, blocks:)`; MacXT
+  `--windowless --jit`). A run of two or more compiled instructions at the PC is compiled
+  once, its words read again and compared before each use, and run on the register block.
+  On the benchmark above: the same registers, PC and picture as without it; 131,126 blocks
+  compiled, 28.8 million runs, 84.4 million instructions (14.1%). No faster yet (11.9 s
+  against 11.8 s): the blocks are short (2.9 instructions on average), and each run copies
+  the registers in and out and fetches its words again. `Tests/M68KTests/MC68040BlockRunTests.swift`.
 
 ## Next
 

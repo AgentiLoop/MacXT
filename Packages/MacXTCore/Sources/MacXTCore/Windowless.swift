@@ -7,6 +7,7 @@ import Foundation
 import I860
 import ImageIO
 import LANBridge
+import M68K
 import MC68HC68T1Clock
 import N10Clock
 import NVStore
@@ -180,6 +181,10 @@ struct Windowless {
             bridge = nil
         }
         machine.runsHostRoutines = !has("--no-host-routines")
+        if has("--jit") {
+            machine.blocks = MC68040BlockCache()
+            if machine.blocks == nil { print("JIT: not available on this host; interpreting") }
+        }
     }
 
     /// The commands of a script: one a line, words separated by spaces, `#` to the end of a
@@ -263,6 +268,10 @@ struct Windowless {
                      done, Double(done) / Double(machine.bus.instructionsPerSecond), seconds,
                      Double(done) / max(seconds, 1e-9) / 1_000_000, machine.cpu.programCounter))
         print(machine.cpu.registerSnapshot.description)
+        if let blocks = machine.blocks {
+            print(String(format: "JIT: %d blocks compiled, %d runs, %d instructions (%.1f%%)", blocks.compiled, blocks.runs,
+                         blocks.instructions, Double(blocks.instructions) * 100 / Double(max(1, done))))
+        }
         if let screenshot { write(to: screenshot) }
         if let nvram {
             do { try NVStore.save(machine.bus.clockRAM, to: nvram) } catch { print("NVRAM not saved: \(error.localizedDescription)") }
