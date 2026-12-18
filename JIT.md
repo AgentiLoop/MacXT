@@ -159,6 +159,17 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   all 281 M68K tests match. Benchmark: same picture and end state; 67.1% compiled;
   9.59-9.66 s against 11.96-11.98 s interpreted. The gain is small: what is left of the
   interpreter's share is spread thin over many kinds of instruction.
+- **MOVEM.** Registers to (An), -(An), (d16,An), (d8,An,Xn) and absolute addresses;
+  memory ((An), (An)+, (d16,An), (d8,An,Xn), absolute, PC-relative) to registers, words
+  sign-extended. The interpreter works on a copy of the processor, so a fault part-way
+  leaves every register as it was: compiled loads wait in 16 scratch words of the register
+  block until all are done, stores take the registers as they were, and (An)+/-(An) write
+  the address register last. A MOVEM test with the list faulting part-way (stores and
+  loads), on a device and in RAM matches the interpreter, and fails if loads go straight to
+  the registers; the random tests on eight seeds and all 282 M68K tests pass. Benchmark:
+  same picture and end state; 68.3% compiled; 9.60-9.97 s against 11.94-12.35 s
+  interpreted. A store whose fault the 68040 holds back is left to the interpreter, which
+  makes the whole MOVEM again: stores before it into a device are then made twice.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -169,9 +180,9 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. MOVEM (MOVEM.L to -(A7) and from (d16,A6)) and bit operations on memory; then, as
-   the remaining interpreted share is spread thin, cheaper block entry (registers kept in
-   host registers within a block) rather than more instruction kinds. Chaining only pays
+2. Cheaper block entry and exit (68K registers kept in host registers within a block, the
+   register copy in and out of `MC68040` avoided), now that the interpreted share is
+   spread thin; bit operations on memory if they show up in a new count. Chaining only pays
    once the next block is known at compile time (a direct link patched in the code), not
    looked up again from Swift. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
