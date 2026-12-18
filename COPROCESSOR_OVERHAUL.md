@@ -1,7 +1,6 @@
-# Coprocessor overhaul: DSP56001 and i860 (proposal, not started)
+# Coprocessor overhaul: DSP56001 and i860
 
-Status: design only. Nothing here is implemented. Step 1 (profiling) is done; see "Step 1 result"
-below. Both packages stay clean-room (written from the Motorola and Intel manuals only), and so does everything proposed here.
+Status: DSP built, i860 not started; see "Where it stands" below. Both packages stay clean-room (written from the Motorola and Intel manuals only), and so does everything proposed here.
 
 ## The idea in one line
 
@@ -196,6 +195,11 @@ a compiler, because the contents of each stage are known when the code is transl
   the processor (copy-on-write), changing the copies; `compiledStoresLeaveCopiesAlone`
   pins it. `compiledEdgesMatchTheInterpreter` covers rounding ties, rounding overflow and
   the refused shape, which random data rarely reaches.
+- **DSP compiled REP** (DSP f9cd849): `REP #n` of one compiled-subset word runs every pass
+  but the last natively (a repeated word is not interruptible and never a wait); the
+  interpreter takes the last pass, which ends the sequence and restores LC. DO loops and REP
+  share `runNative`. `compiledRepeatRunsExactlyAsTheInterpreter` covers counts up to 255 and
+  65,536, rings and interrupts raised mid-sequence.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
@@ -204,6 +208,23 @@ a compiler, because the contents of each stage are known when the code is transl
   single ones (`DSPBoard.catchUp`, checked by `catchingUpMatchesSingleMicroseconds`), so
   only the CPU's view of the interrupt lines can be late, by at most the horizon. A DSP
   working alone no longer holds the 68040 to one-microsecond batches.
+
+## Where it stands (2026-12-18)
+
+DSP: built. Adaptive horizon (MacXT), shared decoder and decoded notes, lazy condition codes,
+DO-loop phrases, and the AArch64 compiler for DO and REP over the signal-processing core
+(X:Y: loads and stores with X0-Y1/A/B, MPY/MAC/MPYR/MACR, linear and ring pointers). Still
+interpreted: reverse-carry addressing, (Rn)+Nn on a ring, the other parallel-move formats
+inside compiled loops, rounding or limiting with scaling on, and anything off-chip.
+
+i860: not started. Read for it: the run loop (Execution.swift) already has a quiet lane over
+pre-classified cached lines, the pipelines are small value types (FloatingPointPipelines.swift)
+and the graphics unit is already lane-wise SWAR (GraphicsInstructions.swift `laneSum`), so the
+cheap parts of the plan are done in another form. What is left is the native trace compiler
+(pipeline erasure, FP file in NEON, graphics in NEON, loop lifting) and the second thread.
+Each needs IEEE rounding modes, fsr result status and precise traps in native code, which is
+a project of its own; a host-side horizon would need the 68040 batches to know the time of a
+board access inside a batch, which they do not.
 
 ## Open questions
 
