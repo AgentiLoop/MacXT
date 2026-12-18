@@ -170,6 +170,15 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   same picture and end state; 68.3% compiled; 9.60-9.97 s against 11.94-12.35 s
   interpreted. A store whose fault the 68040 holds back is left to the interpreter, which
   makes the whole MOVEM again: stores before it into a device are then made twice.
+- **Full-format indexed operands, all register shifts and rotates, CMPM, MUL, bit operations
+  on memory** (M68K 86e4c2d). OPENSTEP 4.2 is now checked alongside NeXTSTEP 3.3: both,
+  windowless from `boot/` (`openstep42-hd.img`, 1.2 billion instructions; `nextstep33-hd.img`,
+  600 million), end with the same registers, PC and screenshot with and without `--jit`.
+  Compiled share 69.6% (OPENSTEP) and 69.7% (NeXTSTEP); instructions still sent to the
+  interpreter one at a time fell from 93.6 to 58.7 million (OPENSTEP) and 43.2 to 34.9
+  million (NeXTSTEP). What is left, largest first: the copy loops the interpreter runs in
+  bulk (DBF with MOVE.L (Ay)+,(Ax)+ / Dy,(Ax)+), MOVEC, MOVE from/to SR, MOVES, bit fields,
+  DIVL, ADDX, RTE, and compiled instructions standing alone between interpreted ones.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
