@@ -74,6 +74,13 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   35.5% compiled (212.8 million instructions in 68.9 million runs); 11.89–11.91 s, about
   what interpreting takes (11.78–11.96 s measured on this machine). Blocks still average
   3.1 instructions and every loop iteration is a block run of its own.
+- **Loops inside a block.** A branch taken back to the block's own start goes round again
+  in compiled code while the run has room for another whole pass (the block is called with
+  the run's limit; w27 counts the passes' instructions, which the load/store helpers add to
+  the instruction number they report). Device accesses and stores into the block's code
+  still end it after the instruction. Benchmark: same picture and end state; 11.74–11.80 s
+  against 11.85 s interpreted. Block runs fell only from 68.9 to 68.1 million: few hot loops
+  in this boot close on their block's first instruction.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -84,10 +91,9 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Loops inside a block: a branch back to the block's own start goes on in compiled code
-   (counting instructions against the run's limit, and leaving on a device access or a
-   store into the block) instead of ending the block. Then less work per block run (the
-   registers copied in and out each time, the lookup). Then Bcc/DBcc
+2. Less work per block run (the registers copied in and out each time, the lookup), and
+   chaining a block's exit straight to the next block. Then memory operands for CMP, TST,
+   ADD, SUB, AND, OR and CLR, so blocks get longer. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
