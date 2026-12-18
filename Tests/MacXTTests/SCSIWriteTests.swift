@@ -3,6 +3,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 /// Runs `body` with a zero-filled temporary image of `blocks` 512-byte blocks.
 private func withTemporaryDisk(blocks: Int, _ body: (URL) throws -> Void) throws {

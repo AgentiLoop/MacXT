@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_PV_GUEST"] != nil))
 @MainActor func pvBlockNativeGuest() throws {

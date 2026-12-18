@@ -3,6 +3,7 @@ import UserModeNetwork
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 @testable import UserModeNetwork
 
 private typealias UserNetwork = UserModeNetwork.UserNetwork

@@ -3,6 +3,7 @@
 
 import EmulatorDisplay
 import GuestScreen
+import MacXTMachine
 import MetalKit
 import NeXTdimension
 import SwiftUI
@@ -58,7 +59,7 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
     /// The CPU board's video memory as it lies; absent or entirely white video is black.
     func upload(video: [UInt8], color: Bool, turbo: Bool, screen: ScreenSize) {
         let format: PictureFormat = color ? .rgb444 : .gray2
-        let pitch = BusMemory.rowPixels(turbo: turbo, screen: screen)
+        let pitch = NeXTMachine.rowPixels(turbo: turbo, screen: screen)
         uploadPicture(video, format: format, screen: screen, rowBytes: format.rowBytes(width: pitch))
     }
 

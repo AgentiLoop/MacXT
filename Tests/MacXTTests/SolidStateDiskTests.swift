@@ -3,6 +3,7 @@ import Foundation
 import SCSITargetKit
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @MainActor @Test func solidStateSelectionPersistsAndOldSetupsDefaultOff() throws {
     let domain = "MacXT-SSD-\(UUID().uuidString)"

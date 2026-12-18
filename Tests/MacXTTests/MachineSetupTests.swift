@@ -5,6 +5,7 @@ import GuestScreen
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 /// User defaults of their own for one test, and a folder for its files; both are removed
 /// when `body` returns.

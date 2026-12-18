@@ -4,6 +4,7 @@ import SCSITargetKit
 import Testing
 import UserModeNetwork
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Opt-in: runs a hard disk through the app's own emulation thread (Emulator) on a cube with
 // the NeXTdimension board, as the app builds it, and logs once a second of host time what

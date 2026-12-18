@@ -2,6 +2,7 @@ import EmulatorMedia
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 /// A ROM whose program is an endless loop, optionally changing a byte of video memory.
 private func loopROM(drawing: Bool, at offset: Int = 0) -> Data {

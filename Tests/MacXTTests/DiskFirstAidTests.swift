@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import EmulatorMedia
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func aidFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacXT-first-aid-tests-\(UUID().uuidString)")

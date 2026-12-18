@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test func shortROMUsesZeroFilledUpperAperture() throws {
     var rom = Data(repeating: 0, count: 64 * 1024)

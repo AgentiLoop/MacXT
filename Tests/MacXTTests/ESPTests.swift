@@ -2,6 +2,7 @@ import NCR53C90SCSI
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Expected behaviour of the NCR53C90 with no SCSI targets attached.
 private func espROM() -> Data {

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import SCSITargetKit
 @testable import Intel82077
-@testable import MacXTCore
+@testable import MacXTMachine
 
 private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegisters {
     let image = Data((0..<8192).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) })

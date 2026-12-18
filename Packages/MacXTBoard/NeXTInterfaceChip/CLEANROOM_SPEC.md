@@ -10,7 +10,8 @@ describes observable behaviour, state and interfaces only. It contains no source
 Scope of evidence: the private `InterfaceChip` of `NeXTBus.swift` and
 `BusMemory.nextBusRegister` as they stood in MacXTCore (MacXT HEAD 0e5636b), the bus code
 that called them, the application's `CLEANROOM_SPEC.md` (3.2.3 steps 8–9, 3.2.4 steps 6–7,
-3.2.5) and the application's `NBICTests`.
+3.2.5; that text is now in MacXTMachine's `CLEANROOM_SPEC.md`, same numbers) and the
+application's `NBICTests`.
 Manual: none held. No NeXT manual for the NextBus interface chip is held by the project.
 What is modelled is what the NeXT ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 read and write; it is
 all marked **[compat]** and must be reproduced.

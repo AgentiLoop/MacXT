@@ -6,29 +6,29 @@ import M68K
 
 /// The processor families a saved setup may name. Only the 68040 can be chosen today; the
 /// older names stay decodable so setups written by earlier versions still load.
-enum CPUModel: String, Identifiable {
+public enum CPUModel: String, Identifiable, Codable, Sendable {
     //case m68000 = "68000"
     //case m68020 = "68020"
     //case m68030 = "68030"
     case m68040 = "68040"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 }
 
 extension CPUModel: CaseIterable {
     /// What the app offers: a single choice.
-    static var allCases: [CPUModel] { [.m68040] }
+    public static var allCases: [CPUModel] { [.m68040] }
 }
 
 /// The CPU of a NeXT board: a 68040 core driven through the board's bus.
-struct Processor {
+public struct Processor {
     /// D0–D7, A0–A7 (A7 as the current stack pointer) and the status register.
-    struct Registers: Equatable, CustomStringConvertible {
-        var data: [UInt32]
-        var address: [UInt32]
-        var status: UInt16
+    public struct Registers: Equatable, CustomStringConvertible, Sendable {
+        public var data: [UInt32]
+        public var address: [UInt32]
+        public var status: UInt16
 
-        var description: String {
+        public var description: String {
             let hex = { (letter: String, values: [UInt32]) in
                 values.indices.map { "\(letter)\($0)=$" + String(values[$0], radix: 16, uppercase: true) }
             }

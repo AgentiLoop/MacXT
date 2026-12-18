@@ -2,6 +2,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 /// Opt-in probe of the supplied v66 ROM and NeXTSTEP 3.3 user.iso. The absolute
 /// printf addresses are diagnostic hooks for these assets, not emulator behavior.

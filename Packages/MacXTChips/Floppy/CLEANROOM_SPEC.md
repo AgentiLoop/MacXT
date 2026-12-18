@@ -247,7 +247,8 @@ transfer, the drive's index pulse, real head-settle/motor timing.
 Added when MacXTCore was reorganised. Before, this was state and code inside the
 application's board (`BoardRegisters` fields and the private `FloppyRegisters` of
 `BoardRegisterIO.swift`, MacXT HEAD c0e424b, specified in the application's
-`CLEANROOM_SPEC.md` 3.4.10, 3.5.2 and 3.5.3). Behaviour is unchanged; what is new is that it
+`CLEANROOM_SPEC.md` 3.4.10, 3.5.2 and 3.5.3, text now in MacXTMachine's `CLEANROOM_SPEC.md`
+under the same numbers). Behaviour is unchanged; what is new is that it
 is a type of this module with its own error. `Floppy` (Parts 2–5) is the controller of a
 machine that has a floppy drive; a machine built without one has this instead, and the ROM
 and the kernel find that out through it.

@@ -4,6 +4,7 @@
 import AppKit
 import GuestScreen
 import I860
+import MacXTMachine
 import N10Clock
 import StartupDisk
 import NeXTdimension
@@ -36,8 +37,6 @@ extension MachineType {
 }
 
 // Raw-string enums: their Codable form is the raw value.
-extension CPUModel: Codable {}
-extension MachineType: Codable {}
 extension EmulatorSession.Screen: Codable {}
 
 // MARK: - Setup records

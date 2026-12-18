@@ -1,0 +1,3 @@
+# Moved source
+
+The sources and tests of this package moved here from MacXTCore (`Packages/MacXTCore/Sources/MacXTCore/` and `Packages/MacXTCore/Tests/MacXTCoreTests/`, MacXT d81a4fd) when it was split into the machine and the app. Behaviour is unchanged. What changed: `public` on the machine's interface; `Codable` on `MachineType` and `CPUModel`, which the app used to add; `ScreenSize.swift` renamed `LargerScreen.swift`; and one new file, `MachineAccess.swift`, through which the app reads and sets what it used to reach on the bus. File names and hashes are in PROVENANCE.json. `CLEANROOM_SPEC.md` holds the machine half of the application's specification, moved from the repository's top-level `CLEANROOM_SPEC.md`. Original MIT copyright retained in LICENSE.

@@ -3,6 +3,7 @@ import Intel82077
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private struct FloppyRig {
     var bus: NeXTBus

@@ -1,7 +1,7 @@
 // Clean-room larger-screen (1920 x 1080) support for the 68040 boards: video memory sizing,
 // ROM display-description patch with CRC fix, early-globals move and kernel patches, written
-// from CLEANROOM_SPEC.md (3.9) only. Moved out of MacXTCore's ScreenSize.swift unchanged in
-// behavior; MacXTCore's NeXTBus calls it.
+// from MacXTMachine's CLEANROOM_SPEC.md (3.9) only. Moved out of the machine's ScreenSize.swift
+// unchanged in behavior; MacXTMachine's NeXTBus calls it (LargerScreen.swift).
 
 import Foundation
 

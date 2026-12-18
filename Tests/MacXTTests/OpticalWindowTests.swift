@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func blankROM() -> Data {
     var rom = [UInt8](repeating: 0, count: 128 * 1024)

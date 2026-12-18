@@ -2,6 +2,7 @@ import MC68HC68T1Clock
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func rtcByte(_ value: UInt8, rtc: inout RTCSerial) throws -> UInt8 {
     var result: UInt8 = 0

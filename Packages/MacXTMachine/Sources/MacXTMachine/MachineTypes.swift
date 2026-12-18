@@ -4,8 +4,8 @@
 import M68K
 
 /// The four NeXT boards MacXT builds, named as the menus show them.
-enum MachineType: String, CaseIterable, Identifiable {
-    var id: String { rawValue }
+public enum MachineType: String, CaseIterable, Identifiable, Codable, Sendable {
+    public var id: String { rawValue }
 
     case cube = "NeXTcube"
     case colorStation = "NeXTstation Color"
@@ -22,10 +22,10 @@ enum MachineType: String, CaseIterable, Identifiable {
         }
     }
 
-    var isColor: Bool { traits.color }
-    var isTurbo: Bool { traits.turbo }
+    public var isColor: Bool { traits.color }
+    public var isTurbo: Bool { traits.turbo }
 
-    init(color: Bool, turbo: Bool) {
+    public init(color: Bool, turbo: Bool) {
         switch (color, turbo) {
         case (false, false): self = .cube
         case (true, false): self = .colorStation
@@ -36,16 +36,21 @@ enum MachineType: String, CaseIterable, Identifiable {
 }
 
 /// A guest bus error: the 68040 turns it into an access-fault exception.
-struct NeXTBusError: M68KAccessFault, Equatable {
-    var address: UInt32
-    var write: Bool
+public struct NeXTBusError: M68KAccessFault, Equatable {
+    public var address: UInt32
+    public var write: Bool
 
-    var faultAddress: UInt32 { address }
-    var faultIsWrite: Bool { write }
+    public init(address: UInt32, write: Bool) {
+        self.address = address
+        self.write = write
+    }
+
+    public var faultAddress: UInt32 { address }
+    public var faultIsWrite: Bool { write }
 }
 
 /// Host-side conditions that refuse a machine or stop the emulation.
-enum MachineError: Error, Equatable, CustomStringConvertible {
+public enum MachineError: Error, Equatable, CustomStringConvertible {
     case invalidROM(Int)
     case needs68040
     case screenUnsupported
@@ -54,7 +59,7 @@ enum MachineError: Error, Equatable, CustomStringConvertible {
     case unmapped(UInt32, write: Bool)
     case readOnly(UInt32)
 
-    var description: String {
+    public var description: String {
         let at = { (address: UInt32) in "$" + hex8(address) }
         switch self {
         case .invalidROM(let size):

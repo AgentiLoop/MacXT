@@ -1,0 +1,66 @@
+# MacXTMachine
+
+The emulated NeXT machine itself: a 68040 (`../M68K`) on the bus of one of four boards, the
+board's registers and devices, device time, and the run loop. The MacXT app
+(`../MacXTCore`) builds a `NeXTMachine`, runs it and shows what it does; it does not reach
+inside.
+
+It came out of MacXTCore when that was split into the machine and the app. Before, both
+were one module.
+
+## One target, on purpose
+
+Everything an emulated instruction or a device access touches is compiled together, in one
+target with `-enforce-exclusivity=unchecked`:
+
+- The 68040 core is generic over its bus and is specialised for `NeXTBus` here.
+- The bus holds the board (about 1.4 KB of state) and passes it and main memory `inout`
+  to the per-instruction code. Across a module boundary those would be calls that cannot be
+  inlined, and run-time exclusivity checks on the machine's stored properties cost about 10%
+  of emulation speed.
+
+So a file that belongs on that path is added here, not to a new module. What can be a module
+of its own without being on the path already is one (the chips, the board's parts, the
+NeXTdimension, the guest patches, the PV disk).
+
+## What is in it
+
+| File | What it is |
+| --- | --- |
+| `NeXTMachine.swift` | The machine: processor and bus, input, media, the batched run loop with idle skipping, NeXTdimension sync, shutdown detection |
+| `MachineAccess.swift` | What the app reads and sets on a machine (the rest of its public interface) |
+| `NeXTBus.swift`, `BusMemory.swift` | What answers at each address; picture conversion |
+| `BusTiming.swift` | Device time for each instruction, and skipping quiet stretches |
+| `BoardRegisters.swift`, `BoardRegisterIO.swift` | The board's devices and glue state; byte decode of the register space |
+| `Processor.swift`, `MachineTypes.swift` | `CPUModel`, the 68040 wrapper; `MachineType`, the two error types |
+| `RAMPages.swift`, `HostRoutines.swift` | Page write counters for compiled code; guest loops run as host code |
+| `LargerScreen.swift`, `BoardClock.swift`, `SSDKernelPatch.swift` | The bus's entry points into GuestPatches (MacXTPlus) |
+
+## Public interface
+
+`NeXTMachine`, `MachineType`, `CPUModel`, `MachineError`, `NeXTBusError` and
+`Processor.Registers`. `NeXTBus`, the board and everything else are internal;
+`CLEANROOM_SPEC.md` 2.4 lists every public member. Tests use `@testable import MacXTMachine`.
+
+## Depends on
+
+`../M68K`; MacXTHost (EmulatorAudio, EmulatorMedia, GuestScreen); MacXTChips (Bt463RAMDAC,
+Intel82077, MB8795Ethernet, MC68HC68T1Clock, NCR53C90SCSI, SCSITargetKit); MacXTBoard (all ten
+modules); MacXTDimension (NeXTdimension); MacXTPlus (GuestPatches, PVBlock).
+
+Used by MacXTCore and by the app's tests (`Tests/MacXTTests`).
+
+## Documents
+
+`CLEANROOM_SPEC.md` is the machine half of the application's clean-room specification, moved
+here with the code, plus the public interface. Its first section says which parts have been
+superseded by module specifications and where the text is known to lag the code.
+`NOTICE.md` and `PROVENANCE.json` record where each file came from.
+
+## Tests
+
+`swift test` here runs 28 tests in `Tests/MacXTMachineTests` (conversions, write-function
+aliases, the event counter, the input queue, interrupt priority, device-time scheduling, the
+screen ROM checksum). Opt-in benchmarks are listed in `../../CORE_OPTIMIZATION.md`. Most of
+the machine's behaviour is tested through the bus by the app's tests: `swift test` at the top
+of the repository.

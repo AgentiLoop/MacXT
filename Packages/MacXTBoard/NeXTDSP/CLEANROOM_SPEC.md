@@ -10,7 +10,8 @@ describes observable behaviour, state and interfaces only. It contains no source
 
 Scope of evidence: `DSPBoard.swift` as it stood in MacXTCore (MacXT HEAD 0e5636b), its
 callers in `BoardRegisters.swift` and `BoardRegisterIO.swift` (same commit), the
-application's `CLEANROOM_SPEC.md` (3.7) and the application's `DSPBoardTests` and
+application's `CLEANROOM_SPEC.md` (3.7; that text is now in MacXTMachine's
+`CLEANROOM_SPEC.md`, same number) and the application's `DSPBoardTests` and
 `DSPHostPortTests`. Only the 68040 boards are covered: what the application's 3.7 says of a
 68030 board is no longer in the code and is not specified here.
 Manuals, and what is not in them:

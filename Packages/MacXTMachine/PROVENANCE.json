@@ -1,0 +1,75 @@
+{
+  "Sources/MacXTMachine/NeXTBus.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift (MacXT d81a4fd)",
+    "sha256": "e2af317cb7dbfd9363997bcdc84cd08fb01fb9b55b22f21cbbd7844ce4938d40",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/BoardRegisters.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift (MacXT d81a4fd)",
+    "sha256": "b160a7aa02a3745787f4b05fd0312d89df900cc58c571fd1aff6e74671f96ecb",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/BoardRegisterIO.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/BoardRegisterIO.swift (MacXT d81a4fd)",
+    "sha256": "d5db9b7a0ac6a0da6e6775b2b4828fa486e91d59fb3a9737469910f5eab56c04",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/BusTiming.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/BusTiming.swift (MacXT d81a4fd)",
+    "sha256": "04c02a0da7cf7a1cf3e8f229a2938e84666f1342edde14ed804ebdc94af6c99a",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/BusMemory.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/BusMemory.swift (MacXT d81a4fd)",
+    "sha256": "c89dd4ade458759e6730e768daa041730a7e772e4866f66f35e7f8b6db2fe639",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/Processor.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/Processor.swift (MacXT d81a4fd)",
+    "sha256": "bc397938429eb7f6d483bff3ac6823587552f06a49d7b317ba6caae3ff963de6",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/HostRoutines.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/HostRoutines.swift (MacXT d81a4fd)",
+    "sha256": "41ffe11a3046bfc8a82d3d1b97b40df1be077f79e071911a30dbcc07803b07d5",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/RAMPages.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/RAMPages.swift (MacXT d81a4fd)",
+    "sha256": "56c59b8e7ecd9d457cebaeca08d51c59ed32eb5cdb8a33d7d76063beef4e484b",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/NeXTMachine.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/NeXTMachine.swift (MacXT d81a4fd)",
+    "sha256": "133bbbcef0f88a6455f2655d53c20582c3551c8c0672462e03b3c843211c8d78",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/MachineTypes.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/MachineTypes.swift (MacXT d81a4fd)",
+    "sha256": "9568f1eb37910f0d0fdc9e78ace77e46b6adbd17afe66560f9ae39196c60e33e",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/BoardClock.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/BoardClock.swift (MacXT d81a4fd)",
+    "sha256": "f5ab5986b9132a6c597c3385a448d23f4331bc855fc26441ec321780caa98496",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/LargerScreen.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/ScreenSize.swift (MacXT d81a4fd)",
+    "sha256": "3f32ba354acf57a5643c34482b5ad34b842fdd9d7750992e73169b09bee9bc61",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/SSDKernelPatch.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/SSDKernelPatch.swift (MacXT d81a4fd)",
+    "sha256": "05829d01b6798db78be15a2bafe00eaa8260c89290470a9c9677ca9a7d55afd5",
+    "kind": "moved source"
+  },
+  "Sources/MacXTMachine/MachineAccess.swift": {
+    "source": "new with the split; replaces the app's direct use of NeXTMachine.bus and NeXTMachine.cpu",
+    "kind": "new"
+  },
+  "Tests/MacXTMachineTests": {
+    "source": "Packages/MacXTCore/Tests/MacXTCoreTests (MacXT d81a4fd): ColorConversionTests, CoreHotPathTests, DisplayConversionTests, EventCounterTests, InputQueueTests, InterruptPriorityTests, ROMChecksumTests, SchedulingTests; only the import changed",
+    "kind": "moved source"
+  }
+}

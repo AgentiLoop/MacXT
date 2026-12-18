@@ -9,7 +9,8 @@ describes observable behaviour, state and interfaces only. It contains no source
 
 Scope of evidence: `SCC.swift` as it stood in MacXTCore (MacXT HEAD 0e5636b), its tests, its
 callers in `BoardRegisters.swift` and `BoardRegisterIO.swift` (same commit), and the
-application's `CLEANROOM_SPEC.md` (3.6).
+application's `CLEANROOM_SPEC.md` (3.6; that text is now in MacXTMachine's
+`CLEANROOM_SPEC.md`, same number).
 Manuals: the chip is the `Z8530` module of MacXTChips, written from the Zilog Z8530 SCC
 Serial Communications Controller Technical Manual and specified in its own
 `CLEANROOM_SPEC.md`; this module adds nothing to the chip. The controller's address and its

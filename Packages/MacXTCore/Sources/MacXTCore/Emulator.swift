@@ -5,6 +5,7 @@
 import EmulatorAudio
 import EmulatorMedia
 import Foundation
+import MacXTMachine
 
 final class Emulator: @unchecked Sendable {
     enum Input: Sendable {
@@ -164,22 +165,22 @@ final class Emulator: @unchecked Sendable {
 
     init(machine: NeXTMachine, hideStartupVideo: Bool = false) {
         self.machine = machine
-        rate = Double(machine.bus.instructionsPerSecond)
-        slice = machine.bus.instructionsPerSecond / 1_000
-        machine.bus.soundSink = sound
+        rate = Double(machine.instructionsPerSecond)
+        slice = machine.instructionsPerSecond / 1_000
+        machine.soundSink = sound
 
-        let board = machine.bus.dimension?.board
+        let board = machine.dimension?.board
         hidesStartupPicture = hideStartupVideo && board == nil
         startupPicture = StartupPicture(waitingForKernel: hidesStartupPicture)
         boardPictureBytes = board.map { $0.rowPixels * $0.screen.height * 4 } ?? 0
         let blank = [UInt8](repeating: 0, count: boardPictureBytes)
-        pictureBytes = machine.bus.pictureBytes
+        pictureBytes = machine.pictureBytes
         let video = hidesStartupPicture
-            ? [UInt8](repeating: machine.bus.color ? 0 : 0xFF, count: pictureBytes)
-            : Array(machine.bus.video.prefix(pictureBytes))
-        shown = Shown(video: video, videoWrites: machine.bus.videoWrites, board: blank)
+            ? [UInt8](repeating: machine.color ? 0 : 0xFF, count: pictureBytes)
+            : Array(machine.video.prefix(pictureBytes))
+        shown = Shown(video: video, videoWrites: machine.videoWrites, board: blank)
         snapshot = Snapshot(video: shown.video, dimension: board == nil ? nil : blank,
-                            programCounter: machine.cpu.programCounter)
+                            programCounter: machine.programCounter)
     }
 
     // MARK: - From any thread
@@ -246,7 +247,7 @@ final class Emulator: @unchecked Sendable {
     private static var hostTime: Double { ProcessInfo.processInfo.systemUptime }
 
     private var pictureWrites: Int {
-        machine.bus.videoWrites + (machine.bus.dimension?.board.vramWrites ?? 0)
+        machine.videoWrites + (machine.dimension?.board.vramWrites ?? 0)
     }
 
     private func holdsMedium(_ drive: NeXTMachine.Drive) -> Bool {
@@ -263,7 +264,7 @@ final class Emulator: @unchecked Sendable {
         requests.media = []
         requests.reset = false
         return Turn(inputs: asked.inputs, media: asked.media, reset: asked.reset, paused: asked.paused,
-                    limited: machine.bus.soundOutputRunning)
+                    limited: machine.soundOutputRunning)
     }
 
     /// Waits, while paused or halted, to be told; a paused MacXT costs no CPU.
@@ -299,8 +300,8 @@ final class Emulator: @unchecked Sendable {
                 drawing.limit = longestDrawing
                 startupPicture = StartupPicture(waitingForKernel: hidesStartupPicture)
                 if hidesStartupPicture {
-                    shown.video = [UInt8](repeating: machine.bus.color ? 0 : 0xFF, count: pictureBytes)
-                    shown.videoWrites = machine.bus.videoWrites
+                    shown.video = [UInt8](repeating: machine.color ? 0 : 0xFF, count: pictureBytes)
+                    shown.videoWrites = machine.videoWrites
                     gate.lock()
                     snapshot.video = shown.video
                     snapshot.frame += 1
@@ -344,7 +345,7 @@ final class Emulator: @unchecked Sendable {
             }
 
             let restBefore = machine.restInstructions
-            let scsiBefore = machine.bus.scsiServices
+            let scsiBefore = machine.scsiServices
             while machine.instructions < end {
                 let before = machine.instructions
                 do {
@@ -359,8 +360,8 @@ final class Emulator: @unchecked Sendable {
                     failure = "CPU stopped"
                     break
                 }
-                startupPicture.observe(kernelRunning: machine.cpu.m68040.translationControlRegister & 0x8000 != 0,
-                                       videoWrites: machine.bus.videoWrites)
+                startupPicture.observe(kernelRunning: machine.translatesAddresses,
+                                       videoWrites: machine.videoWrites)
                 let writes = pictureWrites
                 if writes != drawing.seenWrites {
                     drawing.seenWrites = writes
@@ -387,7 +388,7 @@ final class Emulator: @unchecked Sendable {
                 loaded[drive] = holds
             }
 
-            if !turn.limited, machine.bus.scsiServices != scsiBefore {
+            if !turn.limited, machine.scsiServices != scsiBefore {
                 // Rest spent waiting on the disk is not slept: the disk is as fast as the host.
                 idleUntil = 0
             } else if !turn.limited {
@@ -407,13 +408,13 @@ final class Emulator: @unchecked Sendable {
         var boardEnabled = shown.boardEnabled
 
         if picture {
-            let writes = machine.bus.videoWrites
+            let writes = machine.videoWrites
             if !startupPicture.hidden, writes != shown.videoWrites {
                 shown.videoWrites = writes
                 let count = pictureBytes
                 let before = shown.video
                 // Read in place: taking the array would have the guest's next write copy all of it.
-                let fresh: [UInt8]? = machine.bus.video.withUnsafeBytes { memory in
+                let fresh: [UInt8]? = machine.video.withUnsafeBytes { memory in
                     let part = UnsafeRawBufferPointer(rebasing: memory.prefix(count))
                     let same = before.withUnsafeBytes { memcmp($0.baseAddress, part.baseAddress, part.count) == 0 }
                     return same ? nil : [UInt8](part)
@@ -423,7 +424,7 @@ final class Emulator: @unchecked Sendable {
                     video = fresh
                 }
             }
-            if let slot = machine.bus.dimension {
+            if let slot = machine.dimension {
                 boardEnabled = slot.board.displayEnabled
                 let boardWrites = slot.board.vramWrites
                 if boardWrites != shown.boardWrites {
@@ -446,9 +447,9 @@ final class Emulator: @unchecked Sendable {
         let boardChanged = boardPicture != nil || boardEnabled != shown.boardEnabled
         shown.boardEnabled = boardEnabled
         let instructions = machine.instructions
-        let programCounter = machine.cpu.programCounter
+        let programCounter = machine.programCounter
         let shuttingDown = machine.isShuttingDown
-        let clockRAM = machine.bus.clockRAM
+        let clockRAM = machine.clockRAM
         gate.lock()
         if let video {
             snapshot.video = video

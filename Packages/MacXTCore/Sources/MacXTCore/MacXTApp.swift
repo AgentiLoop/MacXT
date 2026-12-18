@@ -7,6 +7,7 @@ import GuestBrowserHost
 import GuestScreen
 import I860
 import Intel82077
+import MacXTMachine
 import MB8795Ethernet
 import LANBridge
 import MetalKit
@@ -125,23 +126,23 @@ private struct Probe {
 
     /// Runs the probe, prints its findings and answers the process's exit status.
     func run() -> Int32 {
-        print(String(format: "ROM loaded, CPU 68040, reset PC=$%08X", machine.cpu.programCounter))
+        print(String(format: "ROM loaded, CPU 68040, reset PC=$%08X", machine.programCounter))
         var trail = Trail()
         var done = 0
         do {
-            while done < limit, !machine.cpu.isStopped {
-                trail.note(machine.cpu.programCounter)
+            while done < limit, !machine.isStopped {
+                trail.note(machine.programCounter)
                 try machine.run(instructions: 1)
                 done += 1
             }
         } catch {
-            print(String(format: "Probe halted after %d instructions at PC=$%08X: ", done, machine.cpu.programCounter) + "\(error)")
+            print(String(format: "Probe halted after %d instructions at PC=$%08X: ", done, machine.programCounter) + "\(error)")
             describe(trail)
             return 2
         }
-        let stopped = machine.cpu.isStopped
+        let stopped = machine.isStopped
         let ending = stopped ? "CPU stopped (not proof of boot)" : "instruction limit reached (incomplete)"
-        print("Probe \(ending): " + String(format: "%d instructions, PC=$%08X", done, machine.cpu.programCounter)
+        print("Probe \(ending): " + String(format: "%d instructions, PC=$%08X", done, machine.programCounter)
               + ", stopped=\(stopped)")
         describe(trail)
         return stopped ? 0 : 3
@@ -149,7 +150,7 @@ private struct Probe {
 
     private func describe(_ trail: Trail) {
         let hex = { (value: UInt32) in String(format: "$%08X", value) }
-        let registers = machine.cpu.registerSnapshot
+        let registers = machine.registerSnapshot
         let row = { (letter: String, values: [UInt32]) in
             values.enumerated().map { "\(letter)\($0.offset)=" + hex($0.element) }.joined(separator: " ")
         }
@@ -202,7 +203,7 @@ struct MacXTApp: App {
         WindowGroup("MacXT") {
             EmulatorView()
         }
-        .defaultSize(width: CGFloat(NeXTBus.videoWidth), height: CGFloat(NeXTBus.videoHeight))
+        .defaultSize(width: CGFloat(ScreenSize.standard.width), height: CGFloat(ScreenSize.standard.height))
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands { MenuCommands() }
     }

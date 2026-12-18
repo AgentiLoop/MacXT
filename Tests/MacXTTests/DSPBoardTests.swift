@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 /// The board's side of the DSP, for the particulars no Motorola manual covers: what the
 /// SCR2 bits do, where the DSP's interrupts land, and what the board does to the DSP when

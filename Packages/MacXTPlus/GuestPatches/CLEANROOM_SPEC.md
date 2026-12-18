@@ -33,7 +33,7 @@ the machine's main memory, whose first byte is at guest physical address `ramBas
 | `NOTICE.md` | 3 | Where the code came from. | — |
 | `PROVENANCE.json` | 7 | `BoardClock.swift`'s origin and SHA-256. | — |
 | `Sources/GuestPatches/BoardClock.swift` | 59 | `BoardClock`: the board speed a running kernel reports. | Part 3 of this document. |
-| `Sources/GuestPatches/HDScreen.swift` | 280 | `HDScreen`: 1920 × 1080 on the CPU boards (video memory size, ROM display description, early globals, kernel patches). | MacXT `CLEANROOM_SPEC.md` 3.9 (the repository's top-level document). |
+| `Sources/GuestPatches/HDScreen.swift` | 280 | `HDScreen`: 1920 × 1080 on the CPU boards (video memory size, ROM display description, early globals, kernel patches). | MacXTMachine `CLEANROOM_SPEC.md` 3.9 (`Packages/MacXTMachine`). |
 | `Sources/GuestPatches/StringTableFix.swift` | 42 | `StringTableFix`: OPENSTEP 4.2's graphical boot panel. | Its source comments only; a section here is still to be written. |
 | `Sources/GuestPatches/PVKernel.swift` | 91 | `PVKernel`: a kernel file whose SCSI disk block strategy goes to the PV disk. | Its source comments only; still to be written. The device it drives is specified in `../PVBlock/CLEANROOM_SPEC.md`. |
 | `Sources/GuestPatches/SSDKernelPatch.swift` | 111 | `SSDKernelPatch`: the same change made to a loaded kernel in RAM. | Its source comments only; still to be written. |

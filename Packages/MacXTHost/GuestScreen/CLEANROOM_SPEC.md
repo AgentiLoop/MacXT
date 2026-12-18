@@ -9,15 +9,16 @@ describes observable behaviour, state and interfaces only. It contains no source
 Scope of evidence: `ScreenSize` as it stood in the `NeXTdimension` module (MacXT HEAD
 5aa9527, `Sources/NeXTdimension/ScreenSize.swift`, lines 4–13), that module's
 `CLEANROOM_SPEC.md` (2.1) and `CLEANROOM_II.md` (section 3 and test vector 29), and the
-MacXT application's `CLEANROOM_SPEC.md` (3.2, 3.9, 6.2, 6.3, 7, 8.2, 8.4). The type moved
+MacXT application's `CLEANROOM_SPEC.md` (3.2, 3.9, 6.2, 6.3, 7, 8.2, 8.4; its sections 3.2
+and 3.9 have since moved, numbers unchanged, to MacXTMachine's `CLEANROOM_SPEC.md`). The type moved
 here unchanged; only its module changed.
 
 Where the two sizes come from:
 
 | Size | Source |
 |---|---|
-| 1120 × 832 (`standard`) | No NeXT manual for the displays is held by the project. It is the size the NeXT boot ROMs store in their display description (`MOVE.L #1120,812(A0)`; MacXT `CLEANROOM_SPEC.md` 3.9.2), the turbo boards' display timing counts (horizontal $118 = 1120 / 4, vertical $340 = 832; NeXTTurboMemoryController `CLEANROOM_SPEC.md` 3.1) and the size the NeXTdimension's Window Server driver pushes (`PEA 832; PEA 1120`; NeXTdimension `CLEANROOM_SPEC.md` 3.11). |
-| 1920 × 1080 (`hd`) | Not NeXT's: MacXT's own larger screen. What it takes to make the guest use it is specified, marked **[compat]**, in MacXT `CLEANROOM_SPEC.md` 3.9 (CPU boards) and NeXTdimension `CLEANROOM_SPEC.md` 3.11 (the board). |
+| 1120 × 832 (`standard`) | No NeXT manual for the displays is held by the project. It is the size the NeXT boot ROMs store in their display description (`MOVE.L #1120,812(A0)`; MacXTMachine `CLEANROOM_SPEC.md` 3.9.2), the turbo boards' display timing counts (horizontal $118 = 1120 / 4, vertical $340 = 832; NeXTTurboMemoryController `CLEANROOM_SPEC.md` 3.1) and the size the NeXTdimension's Window Server driver pushes (`PEA 832; PEA 1120`; NeXTdimension `CLEANROOM_SPEC.md` 3.11). |
+| 1920 × 1080 (`hd`) | Not NeXT's: MacXT's own larger screen. What it takes to make the guest use it is specified, marked **[compat]**, in MacXTMachine `CLEANROOM_SPEC.md` 3.9 (CPU boards) and NeXTdimension `CLEANROOM_SPEC.md` 3.11 (the board). |
 
 ---
 

@@ -3,6 +3,7 @@ import MB8795Ethernet
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Expected behaviour of the non-Turbo MB8795 with no network attached.
 private func ethernetROM() -> Data {

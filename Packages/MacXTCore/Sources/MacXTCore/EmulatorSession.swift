@@ -13,6 +13,7 @@ import GuestScreen
 import I860
 import LANBridge
 import M68K
+import MacXTMachine
 import MB8795Ethernet
 import MC68HC68T1Clock
 import MetalKit
@@ -573,8 +574,8 @@ final class EmulatorSession: ObservableObject {
     private func finishStart(rom romURL: URL) {
         do {
             let machine = try build(rom: romURL)
-            built = Built(color: machine.bus.color, turbo: machine.bus.turbo, screen: machine.bus.screen,
-                          boardScreen: machine.bus.dimension?.board.screen ?? .standard)
+            built = Built(color: machine.color, turbo: machine.turbo, screen: machine.screen,
+                          boardScreen: machine.dimension?.board.screen ?? .standard)
             view?.screen = built.screen
             showing = Showing()
             heardEjections = [:]
@@ -626,40 +627,40 @@ final class EmulatorSession: ObservableObject {
                                       screen: board == nil ? screenSizeAtStart : .standard,
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true)
-        machine.bus.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
+        machine.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
         // A kept NVRAM comes first; the Boot menu still decides verbose or graphical, and the
         // Startup menu the boot drive only when it asks for the floppy or a CD-ROM (otherwise a
         // boot command the guest set is kept).
         let kept = nvramURL.flatMap { NVStore.load($0) }
-        if let kept { machine.bus.clockRAM = kept }
-        machine.bus.verboseBoot = verboseBoot
+        if let kept { machine.clockRAM = kept }
+        machine.verboseBoot = verboseBoot
         if !bootCommand.isEmpty {
-            machine.bus.bootCommand = bootCommand
+            machine.bootCommand = bootCommand
         } else if kept == nil || startup == .floppy || startup == .cd {
-            machine.bus.bootDrive = startup.bootDrive
+            machine.bootDrive = startup.bootDrive
         }
         nvramTarget = nvramURL
         savedNVRAM = kept ?? []
-        if let board = machine.bus.dimension { N10Clock.fit(board, model: i860Model) }
+        if let board = machine.dimension { N10Clock.fit(board, model: i860Model) }
         if let floppyURL {
             let disk = try SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked)
             try machine.insert(disk, in: .floppy)
             lightMedia[.floppy] = disk
         }
-        machine.bus.atcFrameCountsEnabled = atcSoundFix
+        machine.atcFrameCountsEnabled = atcSoundFix
         if compiledCode { machine.blocks = MC68040BlockCache() }
 
         if networkOn, let bridgeInterface {
             // Bridged: the guest is on the LAN with the address in its ROM; no gateway services.
             let romBytes = try Data(contentsOf: rom)
             let link = try BPFLink(interface: bridgeInterface, address: [UInt8](romBytes[8..<14]))
-            machine.bus.networkSpeed = networkSpeed
-            machine.bus.network = link
+            machine.networkSpeed = networkSpeed
+            machine.network = link
             bridge = link
         } else if networkOn {
             let gateway = UserNetwork()
-            machine.bus.networkSpeed = networkSpeed
-            machine.bus.network = gateway
+            machine.networkSpeed = networkSpeed
+            machine.network = gateway
             let facts = SystemInfoReport(machine: machine)
             gateway.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
             gateway.addService(port: SystemInfoReport.port) { SystemInfoService(report: facts) }

@@ -5,6 +5,7 @@ import SCSITargetKit
 import Testing
 import UserModeNetwork
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func bootNVRAM(_ rtc: inout RTCSerial) throws -> [UInt8] {
     rtc.resetInterface()

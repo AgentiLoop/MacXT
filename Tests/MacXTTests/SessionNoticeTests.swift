@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 /// A ROM whose program tells the clock chip to power the machine down, the way NeXTSTEP
 /// does at the end of a shutdown: chip enable, then command $B2 (write register $32) and

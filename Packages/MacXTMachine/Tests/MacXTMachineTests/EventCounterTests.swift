@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXTCore
+@testable import MacXTMachine
 
 private let counterBase: UInt32 = 0x0201_A000
 

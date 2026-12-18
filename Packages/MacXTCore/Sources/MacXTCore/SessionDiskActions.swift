@@ -4,6 +4,7 @@
 import AppKit
 import EmulatorMedia
 import Intel82077
+import MacXTMachine
 import SCSITargetKit
 
 /// Small AppKit helpers for alerts and panels.

@@ -2,6 +2,7 @@ import Foundation
 import NeXTSerial
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Floating-point and SCC DMA coverage for the supported CPU board.
 

@@ -6,6 +6,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // A NeXTdimension board with a bigger screen than NeXT's: its memory, and what is
 // changed in NeXT's software for it (ScreenSize.swift).

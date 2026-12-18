@@ -1,5 +1,6 @@
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test func floppySpecifyFramingAndCommandParameters() throws {
     for parameter: UInt8 in [0, 1, 3, 0x13, 0x80, 0xFF] {

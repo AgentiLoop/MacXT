@@ -122,23 +122,23 @@ private enum ProbeVerdict { case repeats, inconclusive, working }
 
 // MARK: - The machine
 
-final class NeXTMachine {
-    enum Drive: Sendable, Hashable, CaseIterable { case cdROM, floppy }
+public final class NeXTMachine {
+    public enum Drive: Sendable, Hashable, CaseIterable { case cdROM, floppy }
 
-    let model: CPUModel
+    public let model: CPUModel
     var bus: NeXTBus
     private(set) var cpu: Processor
 
-    private(set) var instructions = 0
-    private(set) var idleInstructions = 0
-    private(set) var restInstructions = 0
-    private(set) var isShuttingDown = false
+    public private(set) var instructions = 0
+    public private(set) var idleInstructions = 0
+    public private(set) var restInstructions = 0
+    public private(set) var isShuttingDown = false
     /// Whether batches run the guest loops `HostRoutines` knows as host code. The result
     /// is the same either way; off is the reference.
-    var runsHostRoutines = true
+    public var runsHostRoutines = true
     /// Compiled 68040 blocks (M68K `MC68040BlockCache`), when the JIT is on; nil interprets
     /// everything. The result is the same either way.
-    var blocks: MC68040BlockCache?
+    public var blocks: MC68040BlockCache?
     var ssdKernelPatch: SSDKernelPatch?
 
     private let cdROMID: Int?
@@ -161,7 +161,7 @@ final class NeXTMachine {
     private var boardNanoCarry = 0
     private var boardSkipped = 0
 
-    init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
+    public init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
          dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
         if model != .m68040 { throw MachineError.needs68040 }
@@ -176,7 +176,7 @@ final class NeXTMachine {
         try cpu.reset(memory: &bus)
     }
 
-    func reset() throws {
+    public func reset() throws {
         cpu = Processor(model)
         (instructions, kernelLookAt, kernelWatchUntil, priorLevel) = (0, 0, 0, 0)
         clockLookAt = 0
@@ -203,16 +203,16 @@ final class NeXTMachine {
 // MARK: Input
 
 extension NeXTMachine {
-    func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) {
+    public func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) {
         desk.append(.press(keycode, modifiers: modifiers, down: down))
     }
 
-    func mouseMove(dx: Int, dy: Int) {
+    public func mouseMove(dx: Int, dy: Int) {
         desk.driftX += dx
         desk.driftY += dy
     }
 
-    func mouseButton(left: Bool, down: Bool) {
+    public func mouseButton(left: Bool, down: Bool) {
         if left { desk.heldLeft = down } else { desk.heldRight = down }
         desk.append(.buttons(left: desk.heldLeft, right: desk.heldRight))
     }
@@ -244,13 +244,13 @@ extension NeXTMachine {
 // MARK: Media
 
 extension NeXTMachine {
-    func hasMedia(in drive: Drive) -> Bool? {
+    public func hasMedia(in drive: Drive) -> Bool? {
         if drive == .floppy { return bus.floppyHasMedia }
         guard let id = cdROMID else { return nil }
         return bus[scsiTarget: id]?.hasMedia
     }
 
-    func insert(_ media: Media?, in drive: Drive) throws {
+    public func insert(_ media: Media?, in drive: Drive) throws {
         guard drive == .cdROM else { return try bus.insertFloppy(media) }
         guard let id = cdROMID, var unit = bus[scsiTarget: id] else { return }
         switch media {
@@ -385,7 +385,7 @@ extension NeXTMachine {
         return length
     }
 
-    func run(instructions limit: Int, skippingIdle: Bool = false) throws {
+    public func run(instructions limit: Int, skippingIdle: Bool = false) throws {
         var left = Swift.max(0, limit)
         while left > 0 {
             try watchForKernel()

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func dspROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)

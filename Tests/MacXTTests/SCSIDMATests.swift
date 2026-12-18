@@ -3,6 +3,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private struct DMAHost {
     var bus: NeXTBus

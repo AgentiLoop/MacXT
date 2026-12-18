@@ -3,6 +3,7 @@ import Intel82077
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Expected behaviour with a drive connected.
 private func floppyROM() -> Data {

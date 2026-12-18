@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXTCore
+@testable import MacXTMachine
 
 private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> Int {
     let pending = status & mask

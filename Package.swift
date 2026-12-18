@@ -13,14 +13,16 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
     dependencies: [
-        .package(path: "Packages/MacXTCore")
+        .package(path: "Packages/MacXTCore"),
+        .package(path: "Packages/MacXTMachine")
     ],
     targets: [
         .executableTarget(name: "MacXT", dependencies: [
             .product(name: "MacXTCore", package: "MacXTCore")
         ], swiftSettings: releaseHardening),
         .testTarget(name: "MacXTTests", dependencies: [
-            .product(name: "MacXTCore", package: "MacXTCore")
+            .product(name: "MacXTCore", package: "MacXTCore"),
+            .product(name: "MacXTMachine", package: "MacXTMachine")
         ])
     ]
 )

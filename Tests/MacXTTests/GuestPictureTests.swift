@@ -4,6 +4,7 @@ import MetalKit
 import NeXTdimension
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // The window is given video memory as it lies and the GPU makes the colours. These tests
 // hold that to the conversions done on the CPU (`NeXTBus.rgba`, `DimensionBoard.rgba`),

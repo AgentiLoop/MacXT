@@ -3,6 +3,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_COLOR_EXPLORE"] != nil))
 func exploreColor() throws {

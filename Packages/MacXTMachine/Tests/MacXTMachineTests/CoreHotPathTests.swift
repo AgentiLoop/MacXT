@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MacXTCore
+@testable import MacXTMachine
 
 private func bus() throws -> NeXTBus {
     try NeXTBus(rom: Data(repeating: 0, count: 65_536))

@@ -3,6 +3,7 @@ import MC68HC68T1Clock
 import StartupDisk
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func nvram(_ rtc: inout RTCSerial) throws -> [UInt8] {
     rtc.resetInterface()

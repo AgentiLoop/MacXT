@@ -5,6 +5,7 @@ import SCSITargetKit
 import Testing
 import UserModeNetwork
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test func ssdKernelPatchRejectsUnknownKernel() {
     #expect(throws: (any Error).self) { _ = try SSDKernelPatch(kernel: Data(repeating: 0, count: 4096)) }

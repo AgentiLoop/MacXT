@@ -5,6 +5,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SOAK_HD"] != nil))
 func exploreIdleSoak() throws {

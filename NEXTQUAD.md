@@ -119,7 +119,7 @@ Boot ROM responsibilities:
 
 ## Plan
 
-1. **Read first:** MacXT `Packages/MacXTCore/Sources/MacXTCore/MachineTypes.swift`,
+1. **Read first:** MacXT `Packages/MacXTMachine/Sources/MacXTMachine/MachineTypes.swift`,
    `NeXTMachine.swift`, `NeXTBus.swift` and `CLEANROOM_SPEC.md`; Macxine
    `Sources/MacClassicCore/Quadra700.swift`. Learn how a machine type and ROM plug in.
 2. **Milestone 1: minimal NeXTquad boot ROM.** Starts the NeXT board, sets up the Mac

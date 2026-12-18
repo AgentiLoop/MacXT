@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test(arguments: ["68000", "68020", "68030", "68060", ""])
 func unsupportedCPUIdentifiersAreRejected(identifier: String) {

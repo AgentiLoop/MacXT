@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import GuestScreen
-@testable import MacXTCore
+@testable import MacXTMachine
 
 @Test func monochromeConversionMatchesEveryPackedByte() {
     for turbo in [false, true] {

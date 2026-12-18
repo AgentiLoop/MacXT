@@ -2,6 +2,7 @@ import MB8795Ethernet
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 import SystemInfoHost
 
 @Test(arguments: MachineType.allCases)

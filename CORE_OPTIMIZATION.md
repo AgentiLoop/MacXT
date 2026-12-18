@@ -72,11 +72,11 @@ Before this report, the baseline diff changed only `Sources/MacXT/BusMemory.swif
 
 This bounded pass does not inherit the earlier boot-matrix verification.
 
-Commit 168a943 batches alias word/long writes while preserving boundary fallback and byte counters (Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift:485–517,572–628).
+Commit 168a943 batches alias word/long writes while preserving boundary fallback and byte counters (Packages/MacXTMachine/Sources/MacXTMachine/NeXTBus.swift:485–517,572–628).
 
-Commit 8ae3390 replaces mouse ladder scans with a 49×49 lookup and coarse-record shortcut, preserving tie order (Packages/MacXTCore/Sources/MacXTCore/NeXTMachine.swift:27–53). The table holds 2,401 three-Int records and initializes lazily once.
+Commit 8ae3390 replaces mouse ladder scans with a 49×49 lookup and coarse-record shortcut, preserving tie order (Packages/MacXTMachine/Sources/MacXTMachine/NeXTMachine.swift:27–53). The table holds 2,401 three-Int records and initializes lazily once.
 
-Commit 00e4517 adds copy isolation, synthetic 68040 batched-versus-stepwise execution, and large signed mouse-distance tests (Packages/MacXTCore/Tests/MacXTCoreTests/CoreHotPathTests.swift:105–152).
+Commit 00e4517 adds copy isolation, synthetic 68040 batched-versus-stepwise execution, and large signed mouse-distance tests (Packages/MacXTMachine/Tests/MacXTMachineTests/CoreHotPathTests.swift:105–152).
 
 ### Release measurements
 
@@ -88,7 +88,7 @@ Mouse record selection: 0.052146750 seconds before, 0.002665917 seconds final; a
 
 These are microbenchmarks, not whole-emulator speedups. Mouse timing excludes lazy table initialization because correctness tests run first. Alias timing measures RAM, not video.
 
-Command: `MACXT_CORE_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --no-parallel`.
+Command: `MACXT_CORE_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --no-parallel`.
 
 Logs: /tmp/macxtcore-redesign-focused-before.log; /tmp/macxtcore-redesign-alias-after.log; /tmp/macxtcore-redesign-mouse-after.log; /tmp/macxtcore-redesign-final.log.
 
@@ -124,7 +124,7 @@ Board and Services measurements are individual runs, not statistical confidence 
 
 1. Board integer decode fast path: `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:318–324`. Commits `d905564`, `a79308f`.
 2. Chips inline SIMD16 register files: `Packages/MacXTChips/Serial/Sources/Z8530/SCC.swift:63–65`. Added copy/reset and loopback coverage. Commits `6429fc8`, `ad503be`.
-3. Core four-pixel lookup and tail: `Packages/MacXTCore/Sources/MacXTCore/BusMemory.swift:145–159`. Scalar packed-byte oracle for standard turbo/non-turbo scanout: `Packages/MacXTCore/Tests/MacXTCoreTests/DisplayConversionTests.swift:6–24`. Commits `6774b52`, `adb0e12`.
+3. Core four-pixel lookup and tail: `Packages/MacXTMachine/Sources/MacXTMachine/BusMemory.swift:145–159`. Scalar packed-byte oracle for standard turbo/non-turbo scanout: `Packages/MacXTMachine/Tests/MacXTMachineTests/DisplayConversionTests.swift:6–24`. Commits `6774b52`, `adb0e12`.
 4. Dimension pixel-consuming enabled/blanked benchmark: `Packages/MacXTDimension/NeXTdimension/Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift:47–58`. No production change retained. Commit `f94e29f`.
 5. Host single-page reads bypass assembly buffer: `Packages/MacXTHost/EmulatorMedia/Sources/EmulatorMedia/Media.swift:124–147`. Zero-based indexing and result ownership across writes: `Packages/MacXTHost/EmulatorMedia/Tests/EmulatorMediaTests/SolidStateTests.swift:60–76`. Commits `5087447`, `7e01661`.
 6. Services contiguous true-color copy and opaque alpha pass: `Packages/MacXTServices/GuestBrowserHost/Sources/GuestBrowserHost/WebFrameEncoder.swift:54–62`. Existing scalar oracle covers odd widths, depths, scroll offsets and varying alpha: `Packages/MacXTServices/GuestBrowserHost/Tests/GuestBrowserHostTests/WebFrameEncoderReferenceTests.swift:99–113`. Commit `0761035`.
@@ -143,10 +143,10 @@ No real-guest boot, end-to-end performance measurement, deployment, publication 
 
 Added an independent RGBA oracle that checks all 65,536 input words on both standard
 row layouts, including ignored low nibbles, opaque alpha, trailing input bytes and
-output copy independence (`Packages/MacXTCore/Tests/MacXTCoreTests/ColorConversionTests.swift:14–41`).
+output copy independence (`Packages/MacXTMachine/Tests/MacXTMachineTests/ColorConversionTests.swift:14–41`).
 The opt-in benchmark at lines 44–62 performs 100 conversions per sample, seven samples,
 and pins sampled-byte checksums to 14,994 (classic) and 15,351 (turbo).
-Run `MACXT_COLOR_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter colorConversionBenchmark`.
+Run `MACXT_COLOR_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter colorConversionBenchmark`.
 
 | Implementation | Classic median | Turbo median | Decision |
 | --- | ---: | ---: | --- |
@@ -256,12 +256,12 @@ Commits: f86ec99 (pure predicate), 9d43783 (oracle/benchmark). Logs:
 
 Added an ordered-rule oracle covering all pairs of interrupt bits, four masks,
 four SCR2 values and classic/turbo boards, plus 20,000 deterministic status/mask
-samples per board (`Packages/MacXTCore/Tests/MacXTCoreTests/InterruptPriorityTests.swift:5–43`).
+samples per board (`Packages/MacXTMachine/Tests/MacXTMachineTests/InterruptPriorityTests.swift:5–43`).
 The benchmark at lines 45–81 cycles masked, low-priority and mixed single-bit
 statuses for 1,048,576 decodes per sample, seven samples per case, with SCR2 NMI
 enable both off and on. Totals are checked against the oracle.
 
-Run `MACXT_INTERRUPT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter interruptPriorityBenchmark`.
+Run `MACXT_INTERRUPT_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter interruptPriorityBenchmark`.
 
 | Workload / SCR2 | Original median ms | Direct checks | Direct + inline hint | Restored original |
 | --- | ---: | ---: | ---: | ---: |
@@ -291,7 +291,7 @@ Tests/baseline commit: c5fc848. Local logs:
 
 When SCSI needs service every instruction, `BoardRegisters.outlook` now returns
 an immediate deadline without inspecting unrelated device deadlines
-(`Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift:373–378`). The normal
+(`Packages/MacXTMachine/Sources/MacXTMachine/BoardRegisters.swift:373–378`). The normal
 quiet-device path is unchanged. `BusTiming` still executes the normal tick and
 all due device work; no DMA bursts or guest instructions are skipped.
 
@@ -299,7 +299,7 @@ Regression coverage compares batched advancement with individual ticks, with and
 without an 8 KiB SCSI read, on classic/turbo boards. Checks
 include RAM, time, interrupts, SCSI service counts, DMA pointers, ESP registers,
 floppy polling and the transition back to quiet scheduling
-(`Packages/MacXTCore/Tests/MacXTCoreTests/SchedulingTests.swift`).
+(`Packages/MacXTMachine/Tests/MacXTMachineTests/SchedulingTests.swift`).
 
 Seven-sample Release medians for one million scheduling queries:
 
@@ -313,7 +313,7 @@ improvement is claimed. The benchmark varies board time synthetically and holds
 an active transfer pending; it measures query overhead, not disk throughput or
 whole-emulator CPU/power. No real-guest speed or power measurement was performed.
 
-Run `MACXT_SCHEDULING_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter scsiSchedulingBenchmark`.
+Run `MACXT_SCHEDULING_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter scsiSchedulingBenchmark`.
 
 Debug and Release Core suites passed (25 discovered tests, eight opt-in benchmarks
 skipped), as did the enabled benchmark, source analysis and Release MacXT build.
@@ -331,7 +331,7 @@ Logs: `/tmp/macxt-scheduling-{baseline,baseline-fixed,before,candidate-tests,aft
 remaining event on every delivery. Compaction occurs only after at least 1024
 consumed events and at least half of the array has been consumed. A full drain
 keeps capacity for reuse; reset releases it. Singleton queues use direct last-element
-removal (`Packages/MacXTCore/Sources/MacXTCore/NeXTMachine.swift:64–96`).
+removal (`Packages/MacXTMachine/Sources/MacXTMachine/NeXTMachine.swift:64–96`).
 This changes total backlog removal from quadratic to amortized linear work without
 changing guest record backpressure or event order. Retained allocation capacity can
 remain at the largest prior queue size until reset; this is not a memory-footprint win.
@@ -339,7 +339,7 @@ remain at the largest prior queue size until reset; this is not a memory-footpri
 Regression coverage mixes 4096 key/button events, appends while partly drained,
 checks unread-record backpressure/no overrun, refills after draining, and resets a
 partly consumed backlog with pending motion
-(`Packages/MacXTCore/Tests/MacXTCoreTests/InputQueueTests.swift:20–77`).
+(`Packages/MacXTMachine/Tests/MacXTMachineTests/InputQueueTests.swift:20–77`).
 
 Seven-sample Release medians for draining 32768 events, grouped by queue size:
 
@@ -359,7 +359,7 @@ benchmark alone. Timing includes machine stepping and KMS reads, excludes enqueu
 and machine initialization, and includes clock-call overhead per batch. This is a
 synthetic backlog, not evidence of normal typing latency or guest CPU/power gains.
 
-Run `MACXT_INPUT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter inputQueueBenchmark`.
+Run `MACXT_INPUT_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter inputQueueBenchmark`.
 
 Final Debug/Release Core suites passed (28 discovered tests, nine optional benchmarks
 skipped). Root integration was attempted with the existing input/motion test but
@@ -372,7 +372,8 @@ Logs: `/tmp/macxt-input-{baseline-tests,before,candidate-tests,after,confirm,sin
 ## Screen ROM checksum — cycle 14
 
 ROM checksum calculation uses a 256-entry UInt32 lookup table instead of eight
-bitwise steps per byte (`Packages/MacXTCore/Sources/MacXTCore/ScreenSize.swift:29–40`).
+bitwise steps per byte (then `ScreenSize.swift:29–40`; the code is now `ROMChecksum` in
+`Packages/MacXTPlus/GuestPatches/Sources/GuestPatches/HDScreen.swift`).
 The table adds 1024 bytes of element storage, excluding array overhead, initialized
 once. The polynomial, initial value, final complement and big-endian stamp remain
 unchanged. No new production dependency or unsafe memory access was added.
@@ -380,7 +381,7 @@ unchanged. No new production dependency or unsafe memory access was added.
 Regression tests compare the patched stamp with zlib CRC for three deterministic
 ROM payloads, both pixel formats and classic/turbo layouts. They also check the
 jump hook, unchanged surrounding bytes, original-array preservation and preservation
-of invalid input stamps (`Packages/MacXTCore/Tests/MacXTCoreTests/ROMChecksumTests.swift:30–57`).
+of invalid input stamps (`Packages/MacXTMachine/Tests/MacXTMachineTests/ROMChecksumTests.swift:30–57`).
 
 Seven-sample Release medians for 50 preparations of a synthetic 128-KiB color ROM:
 original 87.599084 ms; lookup table 29.067166 ms; isolated confirmation 29.020917 ms.
@@ -391,7 +392,7 @@ ran alone. Preparation includes description scanning, copying, patching and CRC;
 fixture generation and initial warm-up are excluded, including first table initialization.
 No whole-app startup, guest execution, CPU utilization or power gain is established.
 
-Run `MACXT_ROM_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter screenROMPreparationBenchmark`.
+Run `MACXT_ROM_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter screenROMPreparationBenchmark`.
 Core Debug/Release suites passed (30 discovered, ten optional benchmarks skipped);
 the enabled Release benchmark passed. Source analysis found no issues in both Swift
 files before the final checksum assertion was added. Root integration and real-guest
@@ -476,13 +477,13 @@ performance/power verification remain incomplete.
 ## Inline event-counter latch — cycle 17
 
 The four-byte event-counter latch now uses inline `SIMD4<UInt8>` rather than a
-copy-on-write array (`Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift:35`).
+copy-on-write array (`Packages/MacXTMachine/Sources/MacXTMachine/BoardRegisters.swift:35`).
 The indexed read/write logic is unchanged (`BoardRegisterIO.swift:150–155,217–219`).
 This removes the latch's separate array storage without changing other board latches.
 
 New coverage checks lane-0 latching, stable subsequent lanes, 20-bit wrapping,
 large elapsed values, mirrored addresses, writes/restart, copied-board isolation
-and reset preservation (`Packages/MacXTCore/Tests/MacXTCoreTests/EventCounterTests.swift:11–50`).
+and reset preservation (`Packages/MacXTMachine/Tests/MacXTMachineTests/EventCounterTests.swift:11–50`).
 The initial candidate test build exposed an array-only assertion; it was changed
 to indexed lane extraction before successful validation.
 
@@ -508,7 +509,7 @@ Release MacXT built; source analysis reported no issues in both changed Swift fi
 Full root suite, real-guest boot and end-to-end power/performance validation remain undone.
 
 Commits: 502e3ae baseline tests/benchmark; 9507b6c inline storage and assertion fix.
-Reproduce: `MACXT_COUNTER_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter eventCounterReadBenchmark`.
+Reproduce: `MACXT_COUNTER_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter eventCounterReadBenchmark`.
 Logs: `/tmp/macxt-counter-{baseline-debug,baseline,inline-debug,inline-debug-fixed,inline-release,inline-isolated,integration-debug,integration-release,app}.log`.
 No parity folders were supplied or matched in the checked .agent JSON; assumed none
 configured, so no mirroring performed. Running emulator, guest disks and untracked
@@ -517,13 +518,13 @@ ssd/ were untouched. Broader package redesign remains incomplete.
 ## Interrupt fast-path experiments — cycle 18
 
 No production change retained. Tested a zero-pending early return in
-`Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift:150–157`, then an explicit
+`Packages/MacXTMachine/Sources/MacXTMachine/BoardRegisters.swift:150–157`, then an explicit
 borrowing getter with the original rules. Neither demonstrated a useful gain.
 A mutating getter trial did not compile because the nonmutating bus property at
 `NeXTBus.swift:300` accesses it; that variant was abandoned without changing callers.
 A malformed intermediate borrowing edit was repaired before compilation.
 
-Existing benchmark (`Packages/MacXTCore/Tests/MacXTCoreTests/InterruptPriorityTests.swift:44–81`):
+Existing benchmark (`Packages/MacXTMachine/Tests/MacXTMachineTests/InterruptPriorityTests.swift:44–81`):
 1,048,576 status-update/decode iterations, 4096 warm-ups and seven samples per case.
 All timing runs below were isolated from other tests; medians in milliseconds:
 
@@ -549,7 +550,7 @@ the isolated interrupt benchmark passed, and source analysis found no issues.
 Git diff confirmed exact restoration before this report was added. No root-suite,
 app build or real-guest validation was rerun this cycle: runtime code is unchanged.
 
-Reproduce: `MACXT_INTERRUPT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter interruptPriorityBenchmark`.
+Reproduce: `MACXT_INTERRUPT_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter interruptPriorityBenchmark`.
 Logs: `/tmp/macxt-zero-irq-{baseline,oracle,candidate}.log`,
 `/tmp/macxt-inplace-irq-build.log`, `/tmp/macxt-borrow-irq-{oracle,benchmark}.log`,
 `/tmp/macxt-irq-restored-{debug,release,benchmark}.log`.
@@ -560,7 +561,7 @@ redesign, full root-suite execution and end-to-end CPU/power validation remain.
 ## Video-alias snapshot ownership — cycle 19
 
 Retained a Core-only change at
-`Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift:498–513`: combine two/four
+`Packages/MacXTMachine/Sources/MacXTMachine/NeXTBus.swift:498–513`: combine two/four
 video bytes into a scalar before requesting mutable array storage. Write the
 packed value only when at least one lane differs, preserving the changed-byte
 counter and leaving the existing boundary fallback and RAM path unchanged.
@@ -569,7 +570,7 @@ writes. A first trial using conditional array subscripts still detached in the
 Release benchmark; it was replaced by the separate scalar computation/store.
 
 The new opt-in benchmark is
-`Packages/MacXTCore/Tests/MacXTCoreTests/CoreHotPathTests.swift:188–215`.
+`Packages/MacXTMachine/Tests/MacXTMachineTests/CoreHotPathTests.swift:188–215`.
 Each of seven samples holds a fresh reference to the video array during each of
 1,024 no-op alias writes. It compares storage addresses while both arrays live,
 checks write counters and verifies the zero-filled result. Medians in ms:
@@ -594,7 +595,7 @@ memory-write-function tests passed, including guest execution and Metal offscree
 pixels (`Tests/MacXTTests/MemoryWriteFunctionTests.swift:38–135`). Source analysis
 of NeXTBus found no issues. Full root suite and real-guest validation were not run.
 
-Reproduce: `MACXT_ALIAS_SNAPSHOT_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter aliasSnapshotWriteBenchmark`.
+Reproduce: `MACXT_ALIAS_SNAPSHOT_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter aliasSnapshotWriteBenchmark`.
 Logs: `/tmp/macxt-c19-snapshot-baseline.log`, `/tmp/macxt-c19-final-{debug,release,benchmark,ram}.log`,
 `/tmp/macxt-c19-root-alias.log`. Commits: cc3f003 benchmark, 6bf283f runtime,
 bab3407 regression tests. No parity destinations supplied or found in checked
@@ -604,7 +605,7 @@ were untouched. Broader profiling, package work and end-to-end validation remain
 ## Changed-video alias measurement — cycle 20
 
 Added an opt-in benchmark at
-`Packages/MacXTCore/Tests/MacXTCoreTests/CoreHotPathTests.swift:255–291`
+`Packages/MacXTMachine/Tests/MacXTMachineTests/CoreHotPathTests.swift:255–291`
 (commit 8bd2365). Each sample performs 262,144 word or long alias writes:
 4,096 cells over 64 passes cycling through all four functions. Every byte changes.
 One warm-up is excluded, followed by seven measured samples. Counter deltas,
@@ -628,7 +629,7 @@ Root Release built and ran 396 tests, failing with two issues at
 Cause remains undiagnosed; no SSD behavior was changed. Full-root green status
 remains blocked. Real-guest and end-to-end CPU/power validation were not run.
 
-Reproduce: `MACXT_ALIAS_CHANGED_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter aliasChangedVideoBenchmark`.
+Reproduce: `MACXT_ALIAS_CHANGED_BENCHMARK=1 swift test --package-path Packages/MacXTMachine -c release -Xswiftc -enable-testing --filter aliasChangedVideoBenchmark`.
 Logs: `/tmp/macxt-c20-{baseline,buffer-trial,restored,debug,release,root-suite,ssd-isolated}.log`.
 No parity destinations supplied/found in checked .agent JSON; assumed none
 configured. Existing untracked ssd/ was not edited. Broader profiling/package
@@ -636,7 +637,7 @@ redesign and SSD-selection integration-failure diagnosis remain.
 
 ## Whole-emulator board-clock caching — cycle 21
 
-Baseline `2e55ac4`. `NeXTBus.reportBoardClock` (`Packages/MacXTCore/Sources/MacXTCore/BoardClock.swift:9`) scanned the first 32 MB of RAM twice with `memmem` every 1,000,000 instructions (`NeXTMachine.swift:352–356`). A `sample` of the release build showed ~376 of ~9,000 samples (about 4%) in that scan. The bus now remembers the `machine_slot[0]` offset in `boardClock`; while its clock bytes still read 50/66 the function returns early, and only a reboot that rewrites them (or the first lookup) rescans.
+Baseline `2e55ac4`. `NeXTBus.reportBoardClock` (`Packages/MacXTMachine/Sources/MacXTMachine/BoardClock.swift:9`) scanned the first 32 MB of RAM twice with `memmem` every 1,000,000 instructions (`NeXTMachine.swift:352–356`). A `sample` of the release build showed ~376 of ~9,000 samples (about 4%) in that scan. The bus now remembers the `machine_slot[0]` offset in `boardClock`; while its clock bytes still read 50/66 the function returns early, and only a reboot that rewrites them (or the first lookup) rescans.
 
 Whole-emulator windowless runs (NeXTSTEP 3.3 SSD image copy, `--clock 770000000 --instructions 5000000000`, run to the guest's 705,032,704-instruction idle stop):
 

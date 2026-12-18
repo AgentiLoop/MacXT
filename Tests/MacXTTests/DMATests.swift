@@ -2,6 +2,7 @@ import NeXTDMA
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // The twelve DMA channels at the addresses NetBSD's next68k/include/nextdmareg.h gives.
 private func dmaROM() -> Data {

@@ -15,11 +15,16 @@ MacXTBoard were never packages of their own and have no `EXTRACTION.json`). Each
 | [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
 | [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk, NVStore, LANBridge, PVBlock | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
 
-A seventh package, `MacXTCore`, is the machine and the app built from these: it depends on
-all six and on `../M68K` and `../I860` (the DSP56001, `../DSP`, reaches it through
-MacXTBoard's `NeXTDSP`). The MacXT executable (`../Package.swift`)
-depends only on `MacXTCore`. MacXTCore is being taken apart into the packages above and
-new machine modules; each move is recorded in the `NOTICE.md` of the module it went to.
+Two more packages are built from these six:
+
+| Package | What it holds | Depends on |
+| --- | --- | --- |
+| [`MacXTMachine`](MacXTMachine/README.md) | The emulated machine: the 68040 on its bus, the board, device time, the run loop. One module, `MacXTMachine`, on purpose (its README says why) | MacXTHost, MacXTChips, MacXTBoard, MacXTDimension, MacXTPlus, `../M68K` |
+| `MacXTCore` | The app around the machine: emulation thread, session and setup, window, menus and display, the windowless runner, disk tools. One module, `MacXTCore` | MacXTMachine, MacXTHost, MacXTChips, MacXTDimension, MacXTServices, MacXTPlus, `../M68K`, `../I860` |
+
+The MacXT executable (`../Package.swift`) depends only on `MacXTCore`; its tests also on
+`MacXTMachine`. The machine and the modules above that came out of MacXTCore each record the
+move in their `NOTICE.md`.
 
 ## Module dependencies
 
@@ -50,6 +55,9 @@ MacXTHost ◀── MacXTChips ◀── MacXTBoard ──▶ ../DSP
     │             │  └────── MacXTServices ◀──┐
     └─────────────┴───────── MacXTDimension ◀─┴── MacXTPlus ──▶ ../I860
                                   └──▶ ../I860
+
+all but MacXTServices ◀── MacXTMachine ──▶ ../M68K
+MacXTMachine and the rest ◀── MacXTCore ◀── the MacXT executable
 ```
 
 Parent packages depend only on packages to their left in this picture, so there are no
@@ -72,8 +80,9 @@ already matches). Then add it with `.package(path:)` where it is used.
 
 ## Tests
 
-`swift test` in a parent folder runs the tests of all of its modules. `swift test` at the
-top of the repository runs only the app's tests.
+`swift test` in a parent folder runs the tests of all of its modules; in `MacXTMachine` and
+`MacXTCore` it runs that package's own. `swift test` at the top of the repository runs only
+the app's tests (`Tests/MacXTTests`), which test the machine and the app together.
 
 ## `*_org` folders
 

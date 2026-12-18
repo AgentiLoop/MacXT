@@ -3,6 +3,7 @@ import Foundation
 import NeXTDMA
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Main memory's change tracking for compiled code: CPU stores advance their page's counter,
 // every other change (DMA, the `ram` property) advances the RAM epoch.

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import GuestScreen
-@testable import MacXTCore
+@testable import MacXTMachine
 
 private func colorVideo(turbo: Bool) -> [UInt8] {
     let count = BusMemory.pictureBytes(color: true, turbo: turbo, screen: .standard)

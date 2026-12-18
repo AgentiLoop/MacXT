@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Expected behaviour of the Intel 82077AA with no disk in the drive.
 private func floppyROM() -> Data {

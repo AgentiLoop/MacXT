@@ -2,6 +2,7 @@ import Foundation
 import PVBlock
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 private func pvImage(_ body: (URL) throws -> Void) throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-pv-\(UUID().uuidString).img")

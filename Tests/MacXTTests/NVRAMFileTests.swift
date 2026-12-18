@@ -2,6 +2,7 @@ import Foundation
 import NVStore
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 @Test func machineHandsOverItsClockRAM() throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040)

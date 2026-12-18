@@ -3,6 +3,7 @@
 
 import Foundation
 import GuestScreen
+import MacXTMachine
 import NeXTdimension
 import SystemInfoHost
 
@@ -14,24 +15,23 @@ struct SystemInfoReport: Sendable {
     let text: String
 
     init(machine: NeXTMachine) {
-        let bus = machine.bus
         var sheet = Sheet()
         sheet.add("MacXT System Info")
         sheet.add("by Todd Bruss")
         sheet.add("CPU", "Motorola 68040")
-        sheet.add("Board", MachineType(color: bus.color, turbo: bus.turbo).rawValue)
-        sheet.add("CPU timing", "\(NeXTBus.cpuFrequencyMHz(turbo: bus.turbo)) MHz equivalent")
+        sheet.add("Board", machine.machineType.rawValue)
+        sheet.add("CPU timing", "\(machine.cpuFrequencyMHz) MHz equivalent")
         sheet.add("Timing model", "4 clocks/instruction; not measured CPU MHz")
-        sheet.add("Instruction budget", "\(Double(bus.instructionsPerSecond) / 1_000_000) million/device second")
-        sheet.add("RAM", "\(bus.ram.count >> 20) MiB installed")
+        sheet.add("Instruction budget", "\(Double(machine.instructionsPerSecond) / 1_000_000) million/device second")
+        sheet.add("RAM", "\(machine.mainMemoryBytes >> 20) MiB installed")
         sheet.add("FPU", "68040 integrated FPU (emulated)")
         sheet.add("FPU speed", "no independent clock model")
-        sheet.add("Video RAM (CPU board)", "\(bus.video.count >> 10) KiB")
-        sheet.add("Screen (CPU board)", Self.size(bus.screen))
-        sheet.add("Screen colors (CPU board)", bus.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")
-        sheet.add("Network speed", "\(bus.networkSpeed) Mb/s (configured link)")
+        sheet.add("Video RAM (CPU board)", "\(machine.video.count >> 10) KiB")
+        sheet.add("Screen (CPU board)", Self.size(machine.screen))
+        sheet.add("Screen colors (CPU board)", machine.color ? "4,096 colors (12-bit)" : "4 grayscale shades (2-bit)")
+        sheet.add("Network speed", "\(machine.networkSpeed) Mb/s (configured link)")
         sheet.add("Device timing", "1 microsecond ticks")
-        if let dimension = bus.dimension {
+        if let dimension = machine.dimension {
             let board = dimension.board
             sheet.add("NeXTdimension", "Intel i860")
             sheet.add("NeXTdimension clock", "\(dimension.instructionsPerMicrosecond) MHz equivalent")

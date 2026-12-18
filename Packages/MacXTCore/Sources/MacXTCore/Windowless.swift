@@ -9,6 +9,7 @@ import I860
 import ImageIO
 import LANBridge
 import M68K
+import MacXTMachine
 import MC68HC68T1Clock
 import N10Clock
 import NVStore
@@ -141,9 +142,9 @@ struct Windowless {
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
                                       dimensionROM: board, dimensionScreen: screen, floppyDrive: true)
             if let disk = try file("--pv-disk") {
-                machine.bus.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
+                machine.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }
-            if let board = machine.bus.dimension {
+            if let board = machine.dimension {
                 N10Clock.fit(board, model: value("--i860")?.lowercased() == "xp" ? .n11 : .n10)
             }
             if let floppy = try file("--floppy") {
@@ -154,8 +155,8 @@ struct Windowless {
         } catch {
             throw Refusal(words: "Could not build the machine: \(error)")
         }
-        if let clock { machine.bus.clockSeconds = clock }
-        machine.bus.atcFrameCountsEnabled = !has("--no-atc-fix")
+        if let clock { machine.clockSeconds = clock }
+        machine.atcFrameCountsEnabled = !has("--no-atc-fix")
         if has("--nvram") {
             guard let path = value("--nvram"), !path.hasPrefix("--") else { throw Refusal(words: "--nvram requires a path") }
             nvram = URL(fileURLWithPath: path)
@@ -163,18 +164,18 @@ struct Windowless {
             nvram = nil
         }
         let kept = nvram.flatMap { NVStore.load($0) }
-        if let kept { machine.bus.clockRAM = kept }
+        if let kept { machine.clockRAM = kept }
         if let command = value("--boot-command") {
             if let problem = BootCommand.problem(command) { throw Refusal(words: "--boot-command: " + problem) }
-            machine.bus.bootCommand = command
+            machine.bootCommand = command
         } else if kept == nil || startup != .hd {
-            machine.bus.bootDrive = startup.bootDrive
+            machine.bootDrive = startup.bootDrive
         }
         if has("--bridge") {
             guard let interface = value("--bridge"), !interface.hasPrefix("--") else { throw Refusal(words: "--bridge requires an interface") }
             do {
                 let link = try BPFLink(interface: interface, address: [UInt8](try Data(contentsOf: rom)[8..<14]))
-                machine.bus.network = link
+                machine.network = link
                 bridge = link
             } catch {
                 throw Refusal(words: error.localizedDescription)
@@ -242,7 +243,7 @@ struct Windowless {
             for command in script {
                 switch command {
                 case let .wait(milliseconds):
-                    try advance(by: machine.bus.instructions(forMicroseconds: milliseconds * 1000))
+                    try advance(by: machine.instructions(forMicroseconds: milliseconds * 1000))
                 case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
                 case let .button(left, down): machine.mouseButton(left: left, down: down)
                 case let .key(code, modifiers, down): machine.key(code, modifiers: modifiers, down: down)
@@ -267,9 +268,9 @@ struct Windowless {
         }
         let done = machine.instructions
         print(String(format: "%d instructions (%.2f guest seconds) in %.2f host seconds, %.1f million a second; PC=$%08X",
-                     done, Double(done) / Double(machine.bus.instructionsPerSecond), seconds,
-                     Double(done) / max(seconds, 1e-9) / 1_000_000, machine.cpu.programCounter))
-        print(machine.cpu.registerSnapshot.description)
+                     done, Double(done) / Double(machine.instructionsPerSecond), seconds,
+                     Double(done) / max(seconds, 1e-9) / 1_000_000, machine.programCounter))
+        print(machine.registerSnapshot.description)
         if let blocks = machine.blocks {
             print(String(format: "JIT: %d blocks compiled, %d runs, %d instructions (%.1f%%), of which %d compiled (%.1f%%) and %d run by the interpreter from a block",
                          blocks.compiled, blocks.runs, blocks.instructions, Double(blocks.instructions) * 100 / Double(max(1, done)),
@@ -278,7 +279,7 @@ struct Windowless {
         }
         if let screenshot { write(to: screenshot) }
         if let nvram {
-            do { try NVStore.save(machine.bus.clockRAM, to: nvram) } catch { print("NVRAM not saved: \(error.localizedDescription)") }
+            do { try NVStore.save(machine.clockRAM, to: nvram) } catch { print("NVRAM not saved: \(error.localizedDescription)") }
         }
         if let bridge { print("Bridged to \(bridge.interface): \(bridge.counts.sent) frames sent, \(bridge.counts.received) received.") }
         bridge?.stop()
@@ -305,9 +306,9 @@ struct Windowless {
     /// The CPU board's screen to `path`; with a NeXTdimension board, the board's screen too,
     /// to the same name with "-dimension" before the extension.
     private func write(to path: String) {
-        let screen = machine.bus.screen
-        report(Self.writePNG(machine.bus.rgbaFrame(), width: screen.width, height: screen.height, to: path), path)
-        guard let slot = machine.bus.dimension else { return }
+        let screen = machine.screen
+        report(Self.writePNG(machine.rgbaFrame(), width: screen.width, height: screen.height, to: path), path)
+        guard let slot = machine.dimension else { return }
         let board = slot.board
         let bytes = board.rowPixels * board.screen.height * 4
         let vram = board.withVideoMemory { [UInt8]($0.prefix(bytes)) }

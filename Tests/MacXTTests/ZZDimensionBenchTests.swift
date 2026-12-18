@@ -4,6 +4,7 @@ import SCSITargetKit
 import Foundation
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 import I860
 
 /// MACXT_NDB_HD: disk copy. MACXT_NDB_MODE: cube | nd | turbo. MACXT_NDB_LIMIT millions, MACXT_NDB_STEP millions.

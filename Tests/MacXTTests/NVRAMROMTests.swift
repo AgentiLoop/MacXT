@@ -3,6 +3,7 @@ import PVBlock
 import SCSITargetKit
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // Opt-in v66 ROM diagnostic: external copyrighted assets are never bundled.
 // Optional HD/SSD inputs are copied; the originals are never opened writable.

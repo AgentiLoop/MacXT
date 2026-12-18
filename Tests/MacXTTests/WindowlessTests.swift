@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import Testing
 @testable import MacXTCore
+@testable import MacXTMachine
 
 // `--windowless` (Windowless.swift): options, scripts, the run and its PNG files.
 

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import zlib
-@testable import MacXTCore
+@testable import MacXTMachine
 
 private func romCRC(_ bytes: ArraySlice<UInt8>) -> [UInt8] {
     let value = UInt32(bytes.withUnsafeBytes {
