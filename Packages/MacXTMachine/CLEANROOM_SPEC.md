@@ -54,15 +54,15 @@ to date is open work):
    every processor but the 68040 (`MachineError.needs68040`).
 4. **Optical registers (3.5.2 step 6).** The text says they read 0. The code holds a
    `NeXTOpticalController` (MacXTBoard) and passes reads and writes to it.
-5. **Not in the text at all:** the write counters and epoch of main memory and
-   `codeVersion(at:)` for compiled code (`RAMPages.swift`, `NeXTBus`); compiled blocks
-   (`NeXTMachine.blocks`) and guest loops run as host code (`HostRoutines.swift`,
-   `runsHostRoutines`); the PV disk at $40000000 (the bus's side is specified in
-   `Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md`, 3.8); the transform applied to every disk
-   read (GuestPatches' `StringTableFix`, and the NeXTdimension driver's screen); the board
-   speed the kernel reports (`BoardClock.swift`; `Packages/MacXTPlus/GuestPatches/CLEANROOM_SPEC.md`,
-   Part 3); the SSD kernel patch hook (`ssdKernelPatch`); the boot command, boot drive and
-   clock-RAM accessors.
+5. **Written since, as new sections** (3.10 is the application's and stays in the top-level
+   document, so they begin at 3.11): the write counters and epoch of main memory and
+   `codeVersion(at:)` for compiled code (3.11); guest loops run as host code (3.12); the
+   transform applied to every disk read, the board speed the kernel reports, and the SSD
+   kernel patch hook (3.13).
+6. **Still not in the text:** compiled blocks (`NeXTMachine.blocks`; the cache is the `M68K`
+   package's, the machine only passes it to the processor); the PV disk at $40000000 (the
+   bus's side is specified in `Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md`, 3.8); the boot
+   command, boot drive and clock-RAM accessors (2.4 lists them).
 
 Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the sources state;
 register *behaviour* not documented there was fitted to what the NeXT ROMs, NeXTSTEP 3.3 and
@@ -84,19 +84,19 @@ host-side `MachineError` that stops the emulation.
 | `Package.swift` | 61 | Tools 6.0, macOS 14+. One target and library product `MacXTMachine`, built with `-enforce-exclusivity=unchecked`; test target `MacXTMachineTests`. Depends on `../M68K` and on modules of MacXTHost, MacXTChips, MacXTBoard (among them `NeXTBoardFacts`, `NeXTcube` and `NeXTstation`, from which it takes what differs between the boards), MacXTDimension and MacXTPlus. | — |
 | `README.md`, `LICENSE`, `NOTICE.md`, `PROVENANCE.json` | — | What the package is and why it is one target; MIT licence; where the sources came from, with their SHA-256. | — |
 | `Sources/MacXTMachine/Processor.swift` | 83 | `CPUModel` and `Processor`, a thin wrapper over the M68K library's `MC68040`. | 2.1 |
-| `Sources/MacXTMachine/MachineTypes.swift` | 95 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
-| `Sources/MacXTMachine/NeXTBus.swift` | 678 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
-| `Sources/MacXTMachine/BusMemory.swift` | 106 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
-| `Sources/MacXTMachine/BusTiming.swift` | 127 | Device time per instruction: SCSI bursts, microsecond ticks, optical ECC steps, Ethernet passes, quiet-time fast-forward. | 3.3 |
+| `Sources/MacXTMachine/MachineTypes.swift` | 97 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
+| `Sources/MacXTMachine/NeXTBus.swift` | 679 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
+| `Sources/MacXTMachine/BusMemory.swift` | 109 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
+| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, optical ECC steps, Ethernet passes, quiet-time fast-forward. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 443 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 337 | Byte read and write decode of the board register space. | 3.5 |
-| `Sources/MacXTMachine/NeXTMachine.swift` | 490 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
+| `Sources/MacXTMachine/NeXTMachine.swift` | 493 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
-| `Sources/MacXTMachine/LargerScreen.swift` | 29 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9 |
-| `Sources/MacXTMachine/BoardClock.swift` | 18 | `NeXTBus`'s entry point into GuestPatches' `BoardClock`. | GuestPatches `CLEANROOM_SPEC.md`, Part 3 |
-| `Sources/MacXTMachine/SSDKernelPatch.swift` | 12 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | Not yet specified (see GuestPatches `CLEANROOM_SPEC.md`, Part 1) |
-| `Sources/MacXTMachine/RAMPages.swift` | 27 | Write counters for main memory, one per 4 KB page, for code compiled from it. | Its source comments only (Status, item 5) |
-| `Sources/MacXTMachine/HostRoutines.swift` | 138 | Two guest loops run as host code. | Its source comments only (Status, item 5) |
+| `Sources/MacXTMachine/LargerScreen.swift` | 32 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9, 3.13 |
+| `Sources/MacXTMachine/BoardClock.swift` | 21 | `NeXTBus`'s entry point into GuestPatches' `BoardClock`. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 3 |
+| `Sources/MacXTMachine/SSDKernelPatch.swift` | 15 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | 3.13 (the patch itself: not yet specified, see GuestPatches `CLEANROOM_SPEC.md`, Part 1) |
+| `Sources/MacXTMachine/RAMPages.swift` | 30 | Write counters for main memory, one per 4 KB page, for code compiled from it. | 3.11 |
+| `Sources/MacXTMachine/HostRoutines.swift` | 142 | Two guest loops run as host code. | 3.12 |
 | `Tests/MacXTMachineTests/*.swift` | 9 files, 977 lines | Swift Testing; see Part 5. | — |
 
 ---
@@ -707,6 +707,132 @@ offset `at`; searching continues after the pattern. rowLongs = width / 16.
   pointer patterns with the non-turbo offset.
 - OPENSTEP pointer patterns (one byte, rowLongs): 7A 46 2D 45 FF F8 0C 46 01 39 66 06 7A 48
   2D 45 FF F8 (at 1 turbo / 13 non-turbo); 7E 46 3A 3C 01 39 BA 4A 66 02 7E 48 (1 / 11).
+
+### 3.11 Main memory's change counters (`RAMPages`, `NeXTBus.codeVersion`)
+
+MacXT's own: no hardware has them and no manual describes them. They exist for code compiled
+from guest memory (the `M68K` package's `MC68040BlockCache`), which must know that the page
+its instructions came from has not changed; the contract is `M68KBus.codeVersion(at:)` of
+that package ("a value that stays the same for as long as the 4 KB page holding the address
+is not written by anything").
+
+State:
+- One wrapping 32-bit counter for each 4 KiB page of main memory: (RAM bytes >> 12) + 1
+  counters, all 0 when the bus is made. They are held by an object (`RAMPages`), so every
+  copy of the bus shares them and they stay at one address for the life of the machine.
+- `ramEpoch`, a wrapping 32-bit number, 0 when the bus is made, kept by each copy of the bus.
+
+Rules:
+1. A store the processor makes into main memory (3.2.4: the byte, word and long paths, and a
+   write-function alias whose target is main memory), at RAM offset i and w bytes wide:
+   counter[i >> 12] += 1, then counter[(i + w − 1) >> 12] += 1. So a store inside one page
+   adds 2 to that page's counter and a store across a page boundary adds 1 to each of the
+   two.
+2. Reads, and stores to ROM, video memory or devices, change neither.
+3. Anything else that may change main memory advances `ramEpoch` by 1 and no counter:
+   - every mutable use of the bus's `ram` (the PV disk's transfers, the guest patches of
+     3.13 and 3.9.4, tests), once for each use, whatever it changes; reading `ram` does not;
+   - DMA: after every `tick` and every `advance` (3.2.5), if the DMA controller's count of
+     transfers that wrote memory (`memoryStores`, NeXTDMA) is not the one last seen.
+4. `codeVersion(at: A)`: A in main memory → `ramEpoch` × 2^32 + the counter of A's page; A in
+   the ROM (either place it answers, 3.2.3 step 1) → all 64 bits set, since the ROM never
+   changes; any other A → nil (video memory and devices are never compiled from).
+
+A consequence the rest of the machine keeps to: work done at intervals on main memory
+(3.13) reads it and takes the mutable `ram` only when there is something to change;
+otherwise every look would throw away all compiled code.
+
+Tests: `RAMPagesTests.swift` of the application's tests (5.2).
+
+### 3.12 Guest loops run as host code (`HostRoutines`)
+
+MacXT's own. The contract is the `M68K` package's `M68KHostRoutines`: a routine recognises
+its code by the instruction words in guest memory and leaves the processor, memory and the
+bus exactly as that many single steps would. What each instruction does to the registers and
+the condition codes is Motorola's (M68000 Family Programmer's Reference Manual, M68000PM/AD:
+MOVE, SUBQ, TST, SUBI, Bcc); which loops are replaced, and the conditions below, are MacXT's.
+`NeXTMachine.runsHostRoutines` (true at first) chooses whether batches (3.8.4) offer
+instructions to these routines; single steps never do. The result is the same either way.
+
+`claims(opcode)`: true for $36C0 and $22D8.
+
+In both routines "the routine does nothing" means it answers false and the processor
+executes the instruction itself. `limit` is the number of instructions the batch has left.
+Every memory access goes through the bus (translated, counted and seen by the devices as
+the instruction's own would be); before each access the bus is told how many of the batch's
+instructions are done (`runProgress`, 3.2.5).
+
+**The pixel loop** (OPENSTEP 4.2's Window Server, a run-length decoder; 65% of the processor's
+time while a window is dragged):
+
+    MOVE.W D0,(A3)+    36C0
+    SUBQ.W #1,A1       5349
+    TST.L  A1          4A89
+    BNE.B  loop        66F8
+
+1. The routine does nothing unless: limit ≥ 4; (PC AND $FFF) ≤ $FF8 (the four words on one
+   page); A3 is even; and the words at PC + 2, + 4, + 6 read as above (a read that fails
+   counts as different).
+2. v := the low word of D0. kept := SR AND $FFF0 (X and the system byte stay).
+3. While limit − done ≥ 4 and A3 is not one of the eight bytes of the loop ((A3 − PC) mod
+   2^32 ≥ 8): write the word v at A3; A3 += 2.
+   - If the bus then wants attention: PC := loop + 2, SR := kept with N and Z of v (MOVE's
+     flags), done += 1, and the routine ends (true).
+   - Else A1 −= 1 (all 32 bits), done += 4, SR := kept with N and Z of A1 (TST's flags). If
+     A1 = 0: PC := loop + 8 and the routine ends.
+4. A3, A1 and the count of instructions done are brought up to date however the routine
+   ends, also when the write fails: the error then leaves with the processor at the MOVE.W
+   of the pass that failed, as it was before it. Answer: done > 0.
+
+**The copy loop** (the unrolled long copy of `bcopy`; 40 copies of it in OPENSTEP 4.2's kernel
+and libraries, entered through a jump table into its eight moves):
+
+    MOVE.L (A0)+,(A1)+  ×8   22D8 …
+    SUBI.L #32,D0            0480 0000 0020
+    BGE.B  loop              6CE8
+
+1. The routine does nothing unless: limit ≥ 10; (PC AND $FFF) ≤ $FE8 (the twelve words on
+   one page); words 1–11 after PC read as above (a move other than the loop's first fails
+   this, the words after it being the loop's later ones); A0 and A1 are both multiples of 4.
+2. While limit − done ≥ 10 and the 32 bytes to be written do not touch the loop's 24 bytes
+   ((A1 − PC) mod 2^32 ≥ 24 and (PC − A1) mod 2^32 ≥ 32):
+   - For each of the eight moves m = 0…7: read the long at A0, write it at A1, A0 += 4,
+     A1 += 4, done += 1, condition codes N and Z of the long with V and C clear and X kept.
+     If the bus then wants attention the routine ends with PC := loop + 2m + 2. If the read
+     or the write fails, the error leaves with PC := loop + 2m and A0, A1 and the condition
+     codes as they were before that move.
+   - D0 := D0 − 32 with SUBI's flags (C and X = borrow, N, Z, V); done += 2. If N ≠ V the
+     branch is not taken: PC := loop + 24 and the routine ends. Else PC := loop.
+3. Answer: done > 0.
+
+Tests: `HostRoutineTests.swift` of the application's tests (5.2) runs both loops with and
+without the routines, for run lengths that end inside a pass, and compares everything.
+
+### 3.13 The bus's and the machine's entries into the guest patches
+
+The patches themselves are MacXTPlus's (`GuestPatches`, `PVBlock`) and are specified there or
+in 3.9; here is only when the machine calls them. All are **[compat]**: changes to NeXT's
+software in memory, never to a disk.
+
+1. **Every disk read.** When the bus is made it builds one transform and gives it to every
+   SCSI target (again whenever a target is put in, 3.2.6) and to the PV disk when one is
+   attached: `StringTableFix.apply` to the data read, then, if the machine has a
+   NeXTdimension with a screen other than NeXT's, `DimensionBoard.describingScreen`
+   (NeXTdimension `CLEANROOM_II.md` 4.10). The guest never sees the unchanged bytes.
+2. **The board speed the kernel reports** (`BoardClock.swift`). Every 1,000,000 instructions
+   the machine calls the bus's `reportBoardClock`: `BoardClock.change` with RAM read-only,
+   RAM base $04000000, the board's real speed from its facts, the speed MacXT runs (50 MHz,
+   66 on a turbo board; Status, item 1) and the slot of the last change; a change, if there is one, is stored byte by byte and its
+   slot remembered (GuestPatches `CLEANROOM_SPEC.md`, 3.3–3.4).
+3. **A larger screen** (`LargerScreen.swift`): 3.9. `HDScreen.Unsupported` becomes
+   `MachineError.screenUnsupported`.
+4. **The SSD kernel patch** (`SSDKernelPatch.swift`). `NeXTMachine.ssdKernelPatch` is nil
+   unless a test sets it (the app does not: its SSD converter writes a kernel file changed
+   by `PVKernel.patched` instead). While it is set and not installed, before every batch the machine
+   calls `installIfReady` with the PC, whether the processor is in supervisor state, main
+   memory and whether a PV disk is attached; an error from it halts the machine. Machine
+   reset calls its `reset()`. `init(kernel:)` here supplies the RAM base, $04000000. The
+   patch itself is `GuestPatches`' and has no specification yet (its Part 1).
 
 ---
 

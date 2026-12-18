@@ -1,7 +1,8 @@
 // The bus of a NeXT board, written from CLEANROOM_SPEC.md (3.1 and 3.2): what answers at
 // each address (ROM, main memory, video memory, the memory-write-function aliases, the
 // NextBus interface chip, a NeXTdimension board in slot 2, the board's own devices) and
-// the rule that keeps device time exact while the CPU runs ahead in batches.
+// the rule that keeps device time exact while the CPU runs ahead in batches. Main memory's
+// change counters for compiled code are 3.11; the transform of every disk read is 3.13.
 // Manual: NetBSD sys/arch/next68k/include/cpu.h (device register addresses); MC68040UM
 //   section 7 (bus operation).
 

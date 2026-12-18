@@ -32,13 +32,19 @@ Opt-in benchmark (release build, checksums must not change):
 | --- | --- | --- | --- |
 | Board memory traffic, 2,000 rounds | 14.96 ms | 14.78 ms | Bank masks inline (`SIMD4`), not an array |
 | 1920 × 1080 picture ×50 | 22.4 ms | 13.3 ms | Alpha raised a pixel word at a time (vectorized) |
-See `../README.md` for how the packages fit together and how to move a module.
 
-## Inline register banks (cycle 40)
+These readings, and the section below, are of the implementation before the Clean Room II
+rewrite (MacXT e60a9d9). The module was written again from `CLEANROOM_II.md` then: today's
+`Dimension.swift` keeps the bank sizes, the memory controller's registers and the data-path
+registers in plain arrays (`fitted`, `control`, `pathRegisters`) and sets the alpha bytes
+one at a time. The tests and the opt-in benchmarks named here still exist and pass; the
+timings have not been taken again.
 
-`NeXTdimension/Sources/NeXTdimension/Dimension.swift:49,88` stores the data-path
+## Inline register banks (cycle 40) — a record of the earlier implementation
+
+`NeXTdimension/Sources/NeXTdimension/Dimension.swift:49,88` (as it was then) stored the data-path
 registers in SIMD8 and memory-controller DMA registers in SIMD16, replacing two
-heap-backed arrays. Copies carry these registers inline rather than sharing array
+heap-backed arrays. Copies carried these registers inline rather than sharing array
 storage and detaching it on mutation. Register decoding, initial values, the DMA
 11/13 alias, interrupt derivation and public APIs are unchanged. This is a storage
 ownership change, not SIMD arithmetic. Dither, flash, RAMDAC and shared RAM/VRAM

@@ -1,5 +1,8 @@
 // Clean-room per-instruction device timing: SCSI bursts, microsecond ticks, optical ECC steps,
 // Ethernet passes and quiet-time fast-forward, written from CLEANROOM_SPEC.md (3.3) only.
+// Manual: none. A fixed number of clocks for every instruction and the order in which the
+//   devices are brought up to date are MacXT's own policy; each device's own timing is in its
+//   module's manual or specification (MacXTChips, MacXTBoard).
 
 import NeXTOpticalController
 

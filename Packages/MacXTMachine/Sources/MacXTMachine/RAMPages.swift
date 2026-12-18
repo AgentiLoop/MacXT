@@ -1,6 +1,9 @@
 // Write counters for main memory, for code compiled from it: a 4 KB page whose counter and
 // the RAM epoch are as they were when a block was checked against memory still holds the
 // same instructions, so the block's words need not be compared again.
+// From CLEANROOM_SPEC.md 3.11.
+// Manual: none; no hardware has these. The contract they serve is the M68K package's
+//   `M68KBus.codeVersion(at:)`.
 
 /// One wrapping counter per 4 KB page of main memory, at a fixed address that compiled code
 /// can read. Shared by copies of the bus that owns it.

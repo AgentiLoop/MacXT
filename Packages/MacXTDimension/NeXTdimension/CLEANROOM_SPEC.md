@@ -6,7 +6,9 @@ path, Bt463 RAMDAC wiring, Intel 28F010 flash EEPROM, NBIC slot registers, pictu
 extraction, screen-size support, the `Dimension` wrapper that runs the board's i860 in step
 with machine time, including idle-loop skipping, and (since the reorganisation of MacXTCore)
 the board as its host sees it: its host addresses, the pace kept between the two processors
-and the machines it cannot be fitted to (sections 3.14–3.16, `DimensionSlot.swift`).
+and the machines it cannot be fitted to (sections 3.14–3.16, `DimensionSlot.swift`); and the
+byte lanes between the board's memory and its i860 (section 3.17), which the `I860` package
+relies on and its manual does not describe.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
@@ -31,23 +33,27 @@ $FFFFFFFF.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `NeXTdimension` and test target `NeXTdimensionTests` of `Packages/MacXTDimension/Package.swift` (tools 6.0, macOS 14+). Depends on `I860` (package `I860`), `Bt463RAMDAC` (package `MacXTChips`), `GuestScreen` (package `MacXTHost`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTdimension/Dimension.swift` | 402 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
-| `Sources/NeXTdimension/DimensionExecution.swift` | 168 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
-| `Sources/NeXTdimension/DimensionStorage.swift` | 62 | Internal `DimensionStorage`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
+| `Sources/NeXTdimension/Dimension.swift` | 294 | `DimensionBoard` (conforms to `I860Bus`): state, the two memory blocks (zeroed 64 MiB main memory and video memory, shared by board copies), address decode, memory controller, data path, flash, NBIC, picture conversion. |
+| `Sources/NeXTdimension/DimensionExecution.swift` | 123 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
+| `Sources/NeXTdimension/DimensionStorage.swift` | 1 | A comment only: since the Clean Room II implementation the storage is `Dimension.swift`'s. |
 | `Sources/NeXTdimension/DimensionScreen.swift` | 72 | `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch (for `Data` and for bytes in memory). Was `ScreenSize.swift` (108 lines) until `ScreenSize` itself moved to the `GuestScreen` module of `MacXTHost`. |
 | `Sources/NeXTdimension/DimensionSlot.swift` | 111 | The board as its host sees it: `DimensionBoard`'s host address decode and host byte access, `DimensionUnfit`, `Dimension.fitted`, `DimensionPace` (3.14–3.16). Moved here from `NeXTBus.swift` and `NeXTMachine.swift` of `Packages/MacXTMachine` in the reorganisation of MacXTCore. |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
 | `Tests/NeXTdimensionTests/DimensionTests.swift` | 196 | Swift Testing; see Part 4. |
-| `Tests/NeXTdimensionTests/ScreenTests.swift` | 16 | Swift Testing; see Part 4. |
+| `Tests/NeXTdimensionTests/ScreenTests.swift` | 17 | Swift Testing; see Part 4. |
+| `Tests/NeXTdimensionTests/DitherTests.swift` | 79 | Swift Testing: the dither memory; see Part 4. |
+| `Tests/NeXTdimensionTests/RegisterBankTests.swift` | 127 | Swift Testing: data-path and memory-controller registers; see Part 4. |
+| `Tests/NeXTdimensionTests/LaneTests.swift` | 118 | Swift Testing: section 3.17; see Part 4. |
 | `Tests/NeXTdimensionTests/SlotTests.swift` | 151 | Swift Testing: sections 3.14–3.16; see Part 4. |
-| `Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift` | 53 | Swift Testing: memory traffic checksum, opt-in benchmark; see Part 4. |
+| `Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift` | 59 | Swift Testing: memory traffic checksum, opt-in benchmark; see Part 4. |
 
 From I860: protocol `I860Bus` — byte/word/long read and write, `readBootByte(at:)`,
 `interruptRequest` (INT pin), `needsAttention` (makes `I860.run` return after the cycle that
 set it). Class/struct `I860` members used: `init()`, `reset()`, `run(memory:instructions:)
--> Int` (executed count), `cycle(memory:)`, `isHalted`, `executed: UInt64`,
+-> Int` (executed count), `cycle(memory:)`, `stopped` (named `isHalted` before I860 9185b76), `executed: UInt64`,
 `hasSameState(as:)`, control-register subscript (`[.dirbase]`, `[.epsr]`); it is a value
-type (copied to snapshot state). From Bt463RAMDAC: `Bt463()`, `readByte(_ register: UInt32)
+type (copied to snapshot state). What the processor asks of the bus for each of its own
+addresses is section 3.17. From Bt463RAMDAC: `Bt463()`, `readByte(_ register: UInt32)
 -> UInt8`, `writeByte(_:register:)` with registers 0–3 = address low, address high,
 register, palette.
 
@@ -252,9 +258,10 @@ Output width × height × 4 bytes. For each row y: if enabled, copy width × 4 b
 memory at y × rowPixels(screen) × 4 (VRAM pixels are R, G, B, X); otherwise zeros. Then every
 alpha byte := 255. (Standard: of 1152 pixels per row the first 1120 are shown.)
 
-Performance: the alpha pass may OR each pixel, as a 32-bit word, with the word whose fourth
-byte is $FF; that vectorizes. The four bank masks are inline values (no array), read on
-every main-memory access.
+Performance (allowed, not required; the present implementation, written from
+`CLEANROOM_II.md`, does neither): the alpha pass may OR each pixel, as a 32-bit word, with
+the word whose fourth byte is $FF, which vectorizes; the four bank masks may be inline
+values rather than an array, being read on every main-memory access.
 
 ### 3.11 Screen-size patches **[compat]**
 
@@ -296,9 +303,9 @@ Return the instructions executed (idle ones excluded).
 2. If the kernel-screen flag is set and dirbase bit 7 (CS8) is clear: clear the flag;
    kernelRefusesScreen := not describeScreenToKernel().
 3. before := activity. left := count. Loop: if resetRequested: clear it, cpu.reset(), set the
-   kernel-screen flag again if screen ≠ standard. Stop if left = 0 or the CPU is halted. Else
+   kernel-screen flag again if screen ≠ standard. Stop if left = 0 or the CPU is stopped. Else
    left −= cpu.run(board, left) (it returns early on needsAttention).
-4. If activity changed or the CPU is halted: quiet calls := 0; return count − left.
+4. If activity changed or the CPU is stopped: quiet calls := 0; return count − left.
 5. quiet calls += 1; if fewer than quietNeeded (initially 2): return.
 6. Snapshot the CPU; for up to 64 single cycles: cycle; if activity changed, stop; if the CPU
    state equals the snapshot: idle := true, record activity and INT, quietNeeded := 2, return
@@ -391,6 +398,34 @@ kernel would draw to a screen of another size than the one shown. **[compat]**
 The machine turns `noSlot` into its `needsCube` and `screenRefused` into its
 `dimensionScreenUnsupported` (their texts are the machine's).
 
+### 3.17 Byte lanes between the i860 and the board **[compat]**
+
+In no Intel manual and no NeXT document the project holds: the board's wiring, known from
+what the board's ROM and NeXT's i860 kernel need in order to run. The `I860` package's
+sources mark their use of it "Not from the manual" and refer here (and to `CLEANROOM_II.md`
+4.13, which has the same table).
+
+The board's memory is bytes in the host's order (`longRead(at: B)` = the long whose most
+significant byte is byte B). The i860's eight data lanes are joined to it reversed within
+each aligned eight bytes: the processor's byte P is the board's byte P XOR 7. So, for the
+processor's physical address P:
+
+| Access | Board access |
+|---|---|
+| 8, 16, 32 bits of data with BE clear | byte at P XOR 7, word at P XOR 6, long at P XOR 4 |
+| the same with BE set | at P (the manual's complement of the low three bits, page 3-5, undone by the wiring) |
+| 64-bit operand | low word = long at P + 4, high word = long at P; BE not consulted |
+| 128-bit operand (`fld.q`, `fst.q`; `pfld.q` on the N11) | word k = long at P + 4 × (k XOR 1) |
+| `pst.d` with a partial pixel mask | operand byte i = byte at P + 7 − i |
+| instruction pair at P outside CS8 | instruction at P = long at P + 4; at P + 4 = long at P; BE not consulted |
+| page directory / page table entry at E | long at E XOR 4, read and (A bit) written back; BE not consulted |
+| N11 I/O port operand | as data of its width |
+| instruction pair in CS8 | `readBootByte(at: P + k)`, k = 0…7, byte k = bits 8k…8k + 7: flash cell (address AND $1FFFF), no reversal |
+
+Words and longs keep the board's byte order; only the address changes. A host that wants a
+little-endian i860 to find the long V at X writes V big-endian at X XOR 4, as NeXT's kernel
+loader does (hence 3.11's search of main memory as big-endian longs).
+
 ---
 
 ## Part 4 — Test files
@@ -405,6 +440,20 @@ The machine turns `noSlot` into its `needsCube` and `screenRefused` into its
 | `boardKeepsTimeWithTheHost` | 33 instructions/µs; retrace timing at 68/60 Hz; an idle branch loop is skipped until the INT pin changes, then the interrupt is taken. |
 | `boardPicture` | 1152-pixel rows, first 1120 shown, alpha forced 255; blanked picture black. |
 | `screenSizingAndResetBoundary` | hd: 8 MiB video, 1920-pixel rows; reset keeps memory and restores CS8; zero advance; first retrace at 1 ms. |
+
+`DitherTests.swift`, `RegisterBankTests.swift` and `LaneTests.swift`:
+
+| Test | Behaviour pinned |
+|---|---|
+| `ditherTransfersMatchByteModel` | Every offset 0–515 of the data path written and read at each width against a 512-byte model: whole accesses inside the dither memory are its big-endian bytes, others read 0; activity counts every access; no video writes. |
+| `ditherSnapshotKeepsIndependentBytes` | A copied board's dither memory is its own. |
+| `ditherTransferBenchmark` | Opt-in (`MACXT_ND_BENCHMARK=1`): timing of dither memory traffic. |
+| `dimensionRegisterBanksDecodeAndKeepCopies` | Data-path registers at $340–$35C with initial 0, 0, 0, $C, $C, $D, $D; the sixteen DMA registers with the $10B0/$10D0 alias; every other offset of both pages reads 0 (CSR0 2, slot ID $15 for slot 5); byte and word access rules; a copy keeps its registers and shares main memory; `resetRegisters` clears the controller, not the data path. |
+| `dimensionRegisterHolesAndIICRemainIndependent` | Writes between registers are dropped; the IIC busy count of ten reads is per copy. |
+| `dimensionRegisterBanksBenchmark` | Opt-in (`MACXT_ND_REGISTERS_BENCHMARK=1`): 8192 rounds of 23 register write/read pairs, checksum 404706005258240. |
+| `dataLanesAreReversedWithinEightBytes` | 3.17 with the real processor in CS8: byte, word and long loads and stores with BE clear, a 64-bit load and store. |
+| `instructionsLieInTheOtherHalfOfTheirEightBytes` | 3.17: code stored by the host at address XOR 4 runs once the ROM has left CS8. |
+| `pageTableEntriesLieInTheOtherHalfToo` | 3.17: a two-level translation through entries stored at address XOR 4; the A bit written back there. |
 
 `SlotTests.swift` (sections 3.14–3.16):
 

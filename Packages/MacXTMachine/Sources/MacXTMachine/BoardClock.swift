@@ -1,5 +1,8 @@
 // The speed the guest's kernel reports: NeXTBus's entry point into GuestPatches' BoardClock
-// (MacXTPlus).
+// (MacXTPlus). From CLEANROOM_SPEC.md 3.13 (when the machine asks) and
+// Packages/MacXTPlus/GuestPatches/CLEANROOM_SPEC.md Part 3 (what is changed).
+// Manual: none. It changes what NeXT's kernel has stored about its board, which is in no
+//   manual the project holds ([compat]).
 
 import GuestPatches
 

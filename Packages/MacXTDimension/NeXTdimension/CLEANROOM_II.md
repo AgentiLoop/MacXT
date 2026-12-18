@@ -31,7 +31,8 @@ host. On the card are up to 64 MiB of i860 main memory in four banks, 4 MiB of v
 the board ROM, a data-path chip (dither memory, display registers, an IIC bus for the video
 encoder), a Brooktree Bt463 RAMDAC, a memory controller whose CSR0 carries the i860's reset,
 boot-mode (CS8) and interrupt bits, and an NBIC chip that connects the card to the host's slot
-space and carries the card's interrupt to the host.
+space and carries the card's interrupt to the host. The card's memory is laid out in the
+host's byte order and the little-endian i860 reaches it through reversed byte lanes (4.13).
 
 The module has two layers:
 - `DimensionBoard` — the card's address map as both the i860 and the host see it. It
@@ -412,6 +413,53 @@ sum of what `run` returned. The instruction rate is read at each slice.
 wants the screen" flag re-armed for a non-standard screen, not asleep, quiet count 0. Memory,
 clock, beams, `idleInstructions`, `kernelRefusesScreen` and the idle threshold are kept.
 
+### 4.13 The byte lanes between the i860 and the board **[compat]**
+
+Nothing in this section is in Intel's manual, and no NeXT document for the board is held. It
+is the board's wiring, known from what makes the board's ROM and NeXT's i860 kernel run and
+from how the host loads that kernel. The `I860` package depends on it and marks each place
+"Not from the manual" (`MemoryAccess.swift`, `AddressTranslation.swift`,
+`InstructionFetch.swift`, `MemoryInstructions.swift`, `Bus.swift`); this section is what
+those notes refer to. The
+package's own statement of the same rules is its `Documentation/Clean-room-specification.md`,
+sections 7.2, 8.2, 8.5 and 8.6.
+
+The board's memory is one array of bytes in the host's order: `longRead(at: B)` is the long
+whose most significant byte is byte B, for the host and for the i860 alike (4.3). The i860's
+data bus is 64 bits wide, and the board joins its eight byte lanes to that memory in reverse
+order within each aligned eight bytes: **the byte the processor calls address P is the
+board's byte P XOR 7.** Everything below follows from that one fact and from the manual's own
+rules.
+
+| What the processor does at its physical address P | What the board is asked |
+|---|---|
+| loads or stores 8 bits, BE clear (little-endian, the state after reset) | the byte at P XOR 7 |
+| 16 bits, BE clear | the word at P XOR 6 |
+| 32 bits, BE clear | the long at P XOR 4 |
+| the same three with BE set | at P itself: the manual (page 3-5) complements the low three address bits in big-endian mode, and the wiring complements them again |
+| a 64-bit operand (P a multiple of 8) | low word: the long at P + 4; high word: the long at P |
+| a 128-bit operand (`fld.q`, `fst.q`, and `pfld.q` on the N11; P a multiple of 16) | word k, 0 the lowest: the long at P + 4 × (k XOR 1) |
+| `pst.d` storing only some of its eight bytes | operand byte i (0 the lowest) is the byte at P + 7 − i |
+| fetches the instruction pair at P (a multiple of 8) outside CS8 | the instruction at P is the long at P + 4, the instruction at P + 4 the long at P |
+| reads a page directory or page table entry at E, or writes it back with the A bit | the long at E XOR 4 |
+| N11 `ldio`/`stio` on port P | as a load or store of that width |
+| fetches in CS8 mode (the boot ROM, 4.7) | `readBootByte(at: P + k)` for k = 0…7, byte k being bits 8k…8k + 7 of the pair; the board answers flash cell (address AND $1FFFF): one cell per address, no reversal, since the 8-bit boot cycles use one lane |
+
+Rules that go with the table:
+- Words and longs are whole big-endian quantities of the board; only their address is
+  changed, their bytes are not swapped a second time.
+- 64- and 128-bit operands, instruction fetches and page table entries do not look at BE (the
+  manual: a fetch is not a load; the wide operands and the tables are the `I860` package's
+  rule, its sections 8.5 and 8.2).
+- The host's consequence: to put the long V where a little-endian i860 will find it at its
+  address X, the host writes V as a big-endian long at board address X XOR 4. NeXT's loader of
+  the board's kernel does this, which is why 4.10 finds the kernel's instructions as aligned
+  big-endian longs of main memory.
+
+Tested here by `LaneTests.swift` (vectors 57–59), with the board and the processor themselves;
+in the `I860` package by its `TestBus.load` and `writeLittleLong`, which store at address XOR
+4. A wrong lane would stop the board's ROM at its first load.
+
 ## 5. The board as its host sees it
 
 Until the reorganisation of MacXTCore this section only described what MacXT's bus and
@@ -536,7 +584,12 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 55 | ROM of zeros with reset code [st.c r0,dirbase = $38400000], screen hd, new pace: `catchUp(to: 100·k, 3, 25)` for k = 1…20 | one of them throws `screenRefused`; `kernelRefusesScreen` true; `syncedAt` < 2000. With the standard screen none throws, `syncedAt` 2000 |
 | 56 | 64 bytes of $4E with `48 78 03 40 48 78 04 60 42 A7 2F 02 2F 0A` at 20: `describingScreen(.hd, inDriver:)` on the bytes in place | bytes 20–27 become `48 78 04 38 48 78 07 80`; same as the `Data` form |
 
-Vectors 35–42 and 51–55 depend on the reference `I860` package's instruction timing.
+| 57 | reset code `orh $F800,r0,r1`; `ld.l 0(r1),r2`; `ld.l 4(r1),r3`; `ld.b 0(r1),r4`; `ld.b 7(r1),r5`; `ld.s 2(r1),r6`; `st.l r2,8(r1)`; `st.b r4,17(r1)`; `fld.d 0(r1),f2`; `fst.d f2,24(r1)`; `br` to itself; `nop`. Before running: `writeLong($10111213, $F8000000)`, `writeLong($14151617, $F8000004)` | r2 $14151617, r3 $10111213, r4 $17, r5 $10, r6 $1415; `longRead($F800000C)` $14151617, `longRead($F8000008)` 0; `readByte($F8000016)` $17, `readByte($F8000011)` 0; f2 $14151617, f3 $10111213; `longRead` $F8000018, $F800001C = $10111213, $14151617 |
+| 58 | reset code `orh $F800,r0,r1`; `or $1000,r1,r1`; `bri r1`; `st.c r0,dirbase`. Before running, `writeLong` of `orh $1234,r0,r5` at $F8001004, `or $5678,r5,r5` at $F8001000, `br` to itself at $F800100C, `nop` at $F8001008 | dirbase bit 7 clear; r5 $12345678; pc within $F8001000–$F800100F |
+| 59 | the reset code of 58. Before running, `writeLong` at (E XOR 4) of the entries: E = $F8002F80 := $F8003023, E = $F8003004 := $F8001023, E = $F8003040 := $F8004003; `writeLong($CAFEF00D, $F8004004)`; and at ($F8001000 + 4i) XOR 4 the words `orh $F800,r0,r6`; `or $2001,r6,r6`; `st.c r6,dirbase`; `nop`; `orh $F801,r0,r7`; `ld.l 0(r7),r8`; `br` to itself; `nop` | dirbase $F8002001; r8 $CAFEF00D; `longRead($F8003044)` $F8004023 (A set by the processor); `longRead($F8003040)` 0 |
+
+Vectors 35–42 and 51–55 depend on the reference `I860` package's instruction timing; 57–59 on
+its instruction set only (64 instructions are enough for each).
 
 ## 7. Not modelled
 

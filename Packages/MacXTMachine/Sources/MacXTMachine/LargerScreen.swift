@@ -1,4 +1,7 @@
-// Larger-screen support: NeXTBus's entry points into GuestPatches' HDScreen (MacXTPlus).
+// Larger-screen support: NeXTBus's entry points into GuestPatches' HDScreen (MacXTPlus),
+// from CLEANROOM_SPEC.md 3.9 and 3.13.
+// Manual: none. A screen larger than NeXT's own is MacXT's, made by changing the boot ROM's
+//   display description and NeXT's kernel in memory ([compat]).
 
 import Foundation
 import GuestPatches

@@ -1,6 +1,10 @@
 // Guest loops the 68040 runs as host code (M68K's `M68KHostRoutines`): each is recognised
 // by its exact instruction words in guest memory and leaves the processor, memory and the
-// bus's write counts as the instructions themselves would.
+// bus's write counts as the instructions themselves would. From CLEANROOM_SPEC.md 3.12.
+// Manual: M68000 Family Programmer's Reference Manual (M68000PM/AD), section 4: MOVE, SUBQ
+//   (to an address register: all 32 bits, no condition codes), TST, SUBI and Bcc (NE, GE), for
+//   what each instruction does to the registers and the condition codes. Which loops are
+//   replaced, and when, is MacXT's own.
 
 import M68K
 

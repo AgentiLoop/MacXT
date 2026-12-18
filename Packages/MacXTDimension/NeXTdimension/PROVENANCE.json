@@ -33,5 +33,8 @@
   },
   "Tests/NeXTdimensionTests/SlotTests.swift": {
     "kind": "new tests for the moved source"
+  },
+  "Tests/NeXTdimensionTests/LaneTests.swift": {
+    "kind": "new tests: the byte lanes between the board and its i860 (CLEANROOM_II.md 4.13)"
   }
 }
