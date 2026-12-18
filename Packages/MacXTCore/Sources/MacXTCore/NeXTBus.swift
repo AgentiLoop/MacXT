@@ -334,6 +334,15 @@ var verboseBoot: Bool {
     /// The CPU, before each instruction of a batch: how many of the batch's are done.
     @inline(__always) mutating func runProgress(_ executed: Int) { batchDone = executed }
 
+    /// For compiled code (M68K's `codeVersion`): RAM pages by the RAM epoch and the page's
+    /// write counter, ROM as never changing; nil for everything else.
+    @inline(__always) mutating func codeVersion(at address: UInt32) -> UInt64? {
+        if let index = mainMemory.index(of: address, width: 1) {
+            return UInt64(ramEpoch) << 32 | UInt64(ramPages[index >> RAMPages.shift])
+        }
+        return romIndex(address, width: 1) != nil ? .max : nil
+    }
+
     /// Any access to something other than ROM, RAM and video memory begins here. Inside a
     /// batch, device time is first brought up to the instruction making the access, which
     /// is then the batch's last: the access sees exactly what it would one step at a time.

@@ -57,6 +57,12 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   non-optional closures (an optional one was read through a thunk allocated per access).
   The random test also found an interpreter bug, fixed on its own: BFxxx Dn{Dm:w} with a
   negative offset in Dm trapped the host.
+- **Page versions instead of reading words again** (M68K `M68KBus.codeVersion`, NeXTBus:
+  RAM epoch and page counter, ROM constant). A block whose physical page has the version it
+  had when its words last matched memory runs without its words being fetched and compared.
+  Benchmark: same picture and end state; 11.62–11.65 s with `--jit` against 11.78 s without,
+  the first time compiled code is ahead. The random test now runs half its programs with
+  versions and has no aliased memory (9,000 programs over six seeds match).
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -67,9 +73,8 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Less work per block run (most of what is left in `MC68040BlockCache.run`): check a
-   block's words by page write counters instead of reading them through the bus, keep the
-   registers in the register block across blocks, and make the lookup cheaper. Then Bcc/DBcc
+2. Less work per block run: keep the registers in the register block across blocks instead
+   of copying them in and out each time, and make the lookup cheaper. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
