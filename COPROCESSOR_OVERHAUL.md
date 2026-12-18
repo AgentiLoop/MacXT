@@ -1,0 +1,151 @@
+# Coprocessor overhaul: DSP56001 and i860 (proposal, not started)
+
+Status: design only. Nothing here is implemented. Step 1 (profiling) is done; see "Step 1\nresult" below. Both packages stay clean-room (written from
+the Motorola and Intel manuals only), and so does everything proposed here.
+
+## The idea in one line
+
+**Compile against the event horizon.** Both coprocessors only ever see the outside world
+through a handful of doors (the DSP's host port, SSI and DMA; the i860's NeXTBus mailbox,
+INT pin and video blanks). The emulator always knows the earliest cycle at which any of
+those doors can change. So instead of checking for interrupts after every instruction, each
+core is given a *horizon* ("nothing outside you changes before cycle N") and runs compiled
+code at full host speed up to it. Exact timing is kept, because no event can arrive inside
+the window, and per-instruction bookkeeping disappears.
+
+On top of that sit two chip-specific tricks that a general JIT would not use.
+
+## DSP56001: "the whole program is the block"
+
+What the code shows today: `DSP56K.executeInstruction()` (DSP/Sources/DSP/DSP.swift:394)
+fetches, decodes and executes one word at a time. Every instruction also shifts the delayed
+register write (`delayedRegister`/`nextDelayedRegister`), runs the DO-loop end test
+(`loopFetch`), checks REP and trace, and adds up `instructionCycles`. `DSPBoard` drives it
+with `dsp.tick(clocks:)` once per microsecond (NeXTDSP/DSPBoard.swift:109).
+
+What NeXT DSP programs look like (from the manuals' model of the chip, not measured): small
+programs in 512 words of internal P memory (plus optional external RAM), uploaded once by
+the host and then run for a long time, almost all of it in DO/REP loops of MAC + parallel
+moves.
+
+The design:
+
+1. **Program epochs, not blocks.** Writes to P memory bump an epoch counter. While the
+   epoch holds, the whole of P memory is translated once into one native function per
+   entry point. A DO loop becomes a real ARM64 loop with LC in a host register; the system
+   stack push and pop of DO are not performed inside the loop and are written out only on
+   exit (or when the horizon is reached mid-loop). REP becomes a counted loop around one
+   instruction.
+2. **The accumulator is a host register.** A and B (56 bits) live sign-extended in two
+   64-bit ARM64 registers. The fractional MAC (24 x 24 signed, shifted left one, added to
+   56 bits) fits in 64 bits, so `MAC X0,Y0,A` is one `SMADDL` (signed 32 x 32 + 64) with an
+   operand pre-shifted at load. X0/X1/Y0/Y1 and R0–R7/N0–N7/M0–M7 are pinned too.
+3. **Lazy condition codes.** The CCR (L E U N Z V C) is costly and almost never read in an
+   inner loop. The compiler keeps "last ALU result + kind" and builds the CCR only where it
+   is read (Tcc, Jcc, Bcc conditions, MOVE from SR, block exit). Limiting (L) and the
+   scaling-mode rounding are applied only on moves out of A/B, as the manual defines them.
+4. **Parallel moves are a bundle.** Each instruction's ALU op and its one or two moves all
+   read the old register values. The compiler treats the word as one SSA bundle, so no
+   temporary copies are needed.
+5. **Static cycle counts.** `instructionCycles` is known when an instruction is decoded,
+   except for external wait states, which come from fixed bus configuration (BCR). Each
+   compiled region carries its cycle cost, so time stays exact with one add per region, and
+   a region that would cross the horizon is run instruction by instruction to the edge.
+6. **Modulo and bit-reverse addressing** (M registers) are specialised per program epoch:
+   linear (M=$FFFF) becomes a plain add, modulo becomes a compare-and-subtract, and
+   reverse-carry becomes `RBIT`-based. The interpreter today works out the mode on every
+   access (`stepped(pointer:modifier:current:by:)`, Addressing.swift:43).
+
+## i860: "erase the pipelines"
+
+What the code shows today: `Stepper.run` (I860/Sources/Execution.swift:29) already has a
+cached-line fast path (`quietLane`) and runs about 174 million instructions a second on an
+M4 (I860/README.md:134-136), against a 33 MHz real chip. The cost is in the general path:
+dual-instruction mode latches, KNF, the delay slot, and the FP pipelines, which are
+modelled as stages that shift every cycle (FloatingPointPipelines.swift).
+
+The i860 exposes its pipelines to software: a `pfadd` issued now delivers the result of the
+`pfadd` issued three adder stages ago. That is awkward for an interpreter and very good for
+a compiler, because the contents of each stage are known when the code is translated.
+
+1. **Pipeline erasure.** Within a compiled trace, each pipeline stage is a *name*, not
+   storage: the result that pops out at instruction i+3 is just the SSA value computed at
+   instruction i. The shifting disappears. Real pipeline state (adder 3, multiplier 3 or 2,
+   load 3, graphics 1) is written to the `I860` structure only at trace exits, traps and the
+   horizon, exactly as the interpreter would hold it, so the interpreter can always resume.
+2. **The whole FP file lives in NEON.** f0–f31 (32 x 32 bits, used as 16 doubles) fit in
+   eight 128-bit V registers, pinned for the whole trace. Dual-operation pfam/pfsm rows
+   (Table 6-2, already data in DualOperations.swift) become fused NEON sequences.
+3. **The graphics unit is SIMD.** `faddp`/`faddz` field-wise adds with MERGE, `fzchk` and
+   the pixel operations at PS 8/16/32 map to NEON lane-wise adds, `UMIN`/compares and
+   mask/shift merges, one or two host instructions each.
+4. **Dual-instruction mode as a compile-time property.** Whether a pair is dual-issued
+   depends only on D bits in the instruction stream and the entry mode, so traces are keyed
+   by (address, dual state, KNF). The core half and FP half are then just two instructions
+   in one bundle; the latch work in `finishCycle` vanishes from compiled code.
+5. **Loop lifting for the rendering kernels.** NeXTdimension's work is blits, fills and
+   PostScript rasterising into its frame buffer. A trace that is a recognisable copy or
+   fill loop over RAM (checked by the shape of its compiled IR, not by a guessed signature)
+   is replaced by `memmove`/`memset`-style host code for the iteration count, with the
+   registers and pipeline state written as if every iteration had run.
+6. **Run it on its own core (optional, phase 3).** The board talks to the 68040 only
+   through the NeXTBus slot. With a horizon given by the next host access to the slot, the
+   i860 could run on a second host thread between sync points instead of the current
+   catch-up every 32 host instructions (`DimensionPace.interval`, DimensionSlot.swift:68).
+   A deterministic mode (today's lockstep) stays the default for tests.
+
+## Shared pieces
+
+- **One back end.** M68K already has `ARM64Assembler` and `CodeArena` (MAP_JIT, W^X per
+  thread) from the 68040 JIT work (JIT.md). Both coprocessors would use them through a
+  small shared package so the DSP and I860 packages do not depend on M68K.
+- **Tier 0 without JIT.** Where MAP_JIT is unavailable (no `allow-jit` entitlement), each
+  core falls back to a pre-decoded threaded interpreter: words decoded once per epoch into
+  a table of (handler, operands), still running against the horizon. This alone should
+  remove the decode `switch` and most per-instruction checks.
+- **Proof by difference.** Every compiled region is checked against the existing
+  interpreter on random programs and on the existing fuzzers (I860 already has a noise fuzz,
+  I860/README.md), and the four headless boots (NeXTSTEP 3.3 and OPENSTEP 4.2, MegaPixel
+  and NeXTdimension) must end with the same screen text.
+
+## Order of work
+
+1. Profile a NeXTSTEP 3.3 boot on the NeXTdimension and a Music Kit / sound playback run,
+   and add a DSP benchmark like `I860_BENCH`. If neither core shows up, stop here.
+2. Horizon API in both cores (`run(until cycle:)`) driven by DSPBoard and Dimension.
+3. Tier 0 pre-decoded interpreters behind a flag; differential tests.
+4. DSP tier 1 (program epochs, SMADDL MAC, lazy CCR, native DO/REP).
+5. i860 tier 1 (pipeline erasure, NEON FP file, graphics SIMD), then loop lifting.
+6. Optional: i860 on its own thread.
+
+## Step 1 result (2026-12-18, Apple M4, release builds)
+
+* **Core benchmarks.** `DSP_BENCHMARK=1 swift test -c release --filter dspThroughputBenchmark`
+  (DSP): 352 million clocks a second, against the 50 or 66 MHz MacXT runs the DSP at
+  (DSPBoard.swift:35-45), so about 5 to 7 times real time. `I860_BENCH=1 swift test -c
+  release --filter benchmark` (I860): 192.9 million instructions a second, against the
+  board's 50 MHz XR, about 4 times real time.
+* **NeXTSTEP 3.3 boot with the NeXTdimension.** `MacXT --windowless --rom
+  roms/68040/Rev_2.5_v66.BIN --hd <copy of boot/nextstep33-hd.img> --no-cd-drive --clock
+  1800000000 --dimension roms/NeXTDimension/dimension_eeprom.bin --instructions 600000000`:
+  48 guest seconds in 12.21 host seconds (49.2 million 68040 instructions a second). A
+  25-second `sample` of it: 3,409 samples in `NeXTMachine.run`, of which 270 (7.9%) are
+  under `Dimension.advance` (the i860). No sample is in the DSP: it does no work in this
+  boot. The rest is the 68040 interpreter and the bus (`executeFast`, `fastOperand`,
+  `NeXTBus.readWord`, ...).
+* **Conclusion.** By the rule in step 1, stop here for now. A perfect i860 compiler could
+  save at most 7.9% of this boot (12.2 s to about 11.2 s), and a DSP compiler nothing. The
+  68040 JIT (JIT.md) is where the time is. Not measured yet: a run where the DSP works
+  (sound playback, Music Kit; the windowless mode has no sound) and i860-heavy drawing
+  after the boot (Workspace and PostScript on the board's screen); either could change
+  this.
+
+## Open questions
+
+- How much host time either core takes during a real boot: 7.9% (i860) and 0% (DSP) in
+  the NeXTSTEP 3.3 boot above; other workloads unmeasured.
+- Whether NeXT's DSP programs ever modify P memory inside a hot loop (would make epochs
+  churn): unknown; the epoch counter will show it.
+- How i860 traps raised inside a compiled trace restore the exact `fir` and pipeline
+  stages: the plan is to write state out at every instruction that can fault, but the cost
+  of that is not measured.
