@@ -408,6 +408,21 @@ struct EmulatorView: View {
         }
         .frame(minWidth: 560, minHeight: 416)
         .toolbar {
+            ToolbarItem {
+                if session.hasMachine {
+                    HStack(spacing: 6) {
+                        ForEach(EmulatorSession.DriveLight.allCases, id: \.self) { light in
+                            HStack(spacing: 2) {
+                                Circle()
+                                    .fill(session.litDrives.contains(light) ? Color.green : Color.secondary.opacity(0.3))
+                                    .frame(width: 7, height: 7)
+                                Text(light.rawValue).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .help("Drive activity: hard disk, CD-ROM and floppy disk")
+                }
+            }
             ToolbarItemGroup {
                 Group {
                     Button("Start") {
@@ -462,21 +477,6 @@ struct EmulatorView: View {
                 .disabled(session.checkingDisk)
             }
             ToolbarItem { Spacer() }
-            ToolbarItem {
-                if session.hasMachine {
-                    HStack(spacing: 6) {
-                        ForEach(EmulatorSession.DriveLight.allCases, id: \.self) { light in
-                            HStack(spacing: 2) {
-                                Circle()
-                                    .fill(session.litDrives.contains(light) ? Color.green : Color.secondary.opacity(0.3))
-                                    .frame(width: 7, height: 7)
-                                Text(light.rawValue).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .help("Drive activity: hard disk, CD-ROM and floppy disk")
-                }
-            }
             ToolbarItem {
                 if let notice = session.notice {
                     Group {
