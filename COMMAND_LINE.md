@@ -108,6 +108,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--nvram PATH` | Keep the NVRAM (the clock chip's 32 bytes: boot command, verbose switch and the rest the ROM's `p` command sets) in this file: read at Start, written when the machine is switched off, powers down or MacXT quits. Machine > NVRAM File. Without it every Start begins from MacXT's defaults. |
 | `--bridge IF` | Bridge the Ethernet onto this Mac interface (`en0`) through `/dev/bpf*` instead of the private network: the guest is on the LAN with its ROM's Ethernet address. Needs read and write access to `/dev/bpf*`; use a wired interface. The gateway services are not there while bridged. Machine > Network Connection. |
 | `--i860 xr` or `xp` | The NeXTdimension board's processor: Machine > i860, or the toolbar's machine menu > Custom > i860. XR is the default and runs at 50 MHz, XP at 66 MHz (the real board's XR ran at 33 MHz). Applies on the next Start. |
+| `--jit` | Run the 68040's common integer instructions as compiled AArch64 code (arm64 Macs; see "Running a machine without a window" and JIT.md). The machine behaves the same; it runs about 10% faster. Not remembered. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |

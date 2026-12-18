@@ -10,9 +10,10 @@ import EmulatorMedia
 import EmulatorMediaHost
 import GuestBrowserHost
 import I860
+import LANBridge
+import M68K
 import MB8795Ethernet
 import MC68HC68T1Clock
-import LANBridge
 import MetalKit
 import N10Clock
 import NVStore
@@ -20,8 +21,8 @@ import NeXTdimension
 import PostScriptPrinting
 import SCSITargetKit
 import StartupDisk
-import SystemInfoHost
 import SwiftUI
+import SystemInfoHost
 import UserModeNetwork
 
 @MainActor
@@ -136,6 +137,10 @@ final class EmulatorSession: ObservableObject {
     }
 
     @Published var atcSoundFix = true { didSet { remember() } }
+
+    /// `--jit`: the 68040 runs compiled blocks (M68K `MC68040BlockCache`, JIT.md). From the
+    /// command line only, not remembered; the result is the same as interpreting.
+    var compiledCode = false
 
     @Published var dimensionURL: URL? {
         didSet {
@@ -286,6 +291,7 @@ final class EmulatorSession: ObservableObject {
         floppyLocked = options.has("--floppy-locked")
         soundOn = !options.has("--no-sound")
         atcSoundFix = !options.has("--no-atc-fix")
+        compiledCode = options.has("--jit")
         networkOn = !options.has("--no-network")
         if let speed = options.number("--network-speed"), Ethernet.speeds.contains(speed) { networkSpeed = speed }
         switch options.value("--i860")?.lowercased() {
@@ -639,6 +645,7 @@ final class EmulatorSession: ObservableObject {
             lightMedia[.floppy] = disk
         }
         machine.bus.atcFrameCountsEnabled = atcSoundFix
+        if compiledCode { machine.blocks = MC68040BlockCache() }
 
         if networkOn, let bridgeInterface {
             // Bridged: the guest is on the LAN with the address in its ROM; no gateway services.

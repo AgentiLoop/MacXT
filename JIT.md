@@ -116,6 +116,15 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   whose first store hits a write-protected page with the MMU on (the 68040 holds that
   store back), against the interpreter. Benchmark: same picture and end state;
   10.44-10.49 s against 11.71-11.77 s interpreted, about 11% faster.
+- **In the app.** `--jit` works with a window too (`EmulatorSession`, from the command line
+  only, not remembered), and `Bundle/Entitlements.plist` carries
+  `com.apple.security.cs.allow-jit`, which the hardened runtime needs for the MAP_JIT
+  region: the app built by `Bundle/make-app.sh` (Developer ID, runtime) compiled 342,715
+  blocks on the benchmark with the same end state and picture as interpreting, and a copy
+  signed without the entitlement printed "JIT: not available on this host; interpreting"
+  and ran on interpreted. `make-app.sh`'s check against weakening entitlements is
+  unchanged (allow-jit is not one of them: it does not allow memory both writable and
+  executable at once).
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -134,5 +143,5 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
    subtract is the inverse of the 68K's; X is kept apart).
-4. `com.apple.security.cs.allow-jit` in `Bundle/Entitlements.plist` once the app runs
-   compiled code (not before: nothing in the app maps executable memory yet).
+4. A Machine menu switch for the compiler, remembered with the setup, once it has run
+   long enough in daily use.

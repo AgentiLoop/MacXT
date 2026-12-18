@@ -52,7 +52,9 @@ else
 fi
 codesign --verify --deep --strict "$app"
 # The app embeds no dylib and loads none at run time, so Library Validation stays on: nothing may ask
-# the kernel for a page of memory that is both writable and executable. Only an entitlement switched
+# the kernel for a page of memory that is both writable and executable, except the one MAP_JIT region
+# that --jit compiles 68040 code into (com.apple.security.cs.allow-jit: written with pthread write
+# protection switched per thread, never writable and executable at once). Only an entitlement switched
 # on weakens the runtime; the same keys written as false are the hardened default and pass.
 [[ "$(codesign -d --entitlements :- "$app" 2>/dev/null | tr -d ' \t\n' | grep -cE '<key>(com\.apple\.security\.cs\.)?(allow-unsigned-executable-memory|disable-library-validation|disable-executable-page-protection)</key><true/>')" == 0 ]] || {
     echo "The signature carries an entitlement that weakens the Hardened Runtime." >&2
