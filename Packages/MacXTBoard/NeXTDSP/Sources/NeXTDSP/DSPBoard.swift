@@ -93,11 +93,17 @@ public struct DSPBoard {
 
     // MARK: Time
 
-    @inlinable public func isActive(dmaReady: Bool) -> Bool {
+    /// Not inlined: put into the board's quiet-time getter (asked before every batch), the
+    /// DSP's state was copied to the stack at each use.
+    @inline(never) public var runsFree: Bool { mutating get {
         // A program parked on a wait for the host needs no time until the host comes,
         // so it no longer holds the 68040 to one-microsecond batches.
-        (dsp.isRunning && !dsp.parked) || (dsp.dmaPending && dmaReady)
-    }
+        dsp.isRunning && !dsp.parked
+    } }
+
+    @inline(never) public var waitsForDMA: Bool { mutating get { dsp.dmaPendingInPlace } }
+
+    public func isActive(dmaReady: Bool) -> Bool { var board = self; return board.runsFree || (board.waitsForDMA && dmaReady) }
 
     public mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
         dsp.tick(clocks: dspClocksPerMicrosecond)

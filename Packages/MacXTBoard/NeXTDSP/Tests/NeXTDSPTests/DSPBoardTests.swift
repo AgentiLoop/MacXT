@@ -199,7 +199,8 @@ func dmaFromTheDSPLaysWordsOutByBoardAndPacking(turbo: Bool, control: UInt8, exp
     try rig.armDMA(bytes: 3)
     rig.board.writeHostPort(0x22, address: hostPort)   // 24-bit DMA, TREQ: host to DSP
     rig.run(microseconds: 100)
-    #expect(!rig.dma.dspReady)
+    let dspReady = rig.dma.dspReady
+    #expect(!dspReady)
     rig.board.writeHostPort(0x00, address: hostPort)
     let answer = (5...7).map { rig.board.readHostPort(hostPort + UInt32($0)) }
     #expect(answer == [0, 0, 0x42])

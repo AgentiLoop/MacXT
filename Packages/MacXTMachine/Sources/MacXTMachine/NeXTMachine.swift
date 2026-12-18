@@ -154,6 +154,8 @@ public final class NeXTMachine {
 
     private var kernelLookAt = 0
     private var kernelWatchUntil = 0
+    /// How long the kernel search goes on after it last changed something.
+    private static let kernelSettleInstructions = 50_000_000
     private var clockLookAt = 0
     private var romSamples = 0
 
@@ -371,7 +373,11 @@ extension NeXTMachine {
         if liesInROM(cpu.programCounter), cpu.registerSnapshot.status & supervisorBit != 0 {
             kernelWatchUntil = instructions + 500_000_000
         }
-        if instructions < kernelWatchUntil { bus.extendKernelVideoMemory() }
+        // Once the kernel has been given the screen, the search is soon over: the kernel's
+        // description is set up early, and a reboot goes through the ROM, which starts it again.
+        if instructions < kernelWatchUntil, bus.extendKernelVideoMemory() {
+            kernelWatchUntil = Swift.min(kernelWatchUntil, instructions + Self.kernelSettleInstructions)
+        }
     }
 
     private func batchLength(_ remaining: Int, skipping: Bool) -> Int {

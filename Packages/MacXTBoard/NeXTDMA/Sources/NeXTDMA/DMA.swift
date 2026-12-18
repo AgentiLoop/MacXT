@@ -155,7 +155,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         soundOutstanding = true
         return start..<(start + count)
     }
-    public var dspReady: Bool { channels[6].enabled && channels[6].next < channels[6].limit }
+    public var dspReady: Bool { mutating get { channels[6].enabled && channels[6].next < channels[6].limit } }
     public mutating func dspByte(_ byte: UInt8, toMemory: Bool, ram: inout [UInt8], interrupts: inout UInt32) -> (byte: UInt8, blockEnd: Bool) {
         guard dspReady else { return (0, false) }
         guard let start = index(channels[6].next, count: 1, capacity: ram.count) else { channels[6].fault(); return (0, false) }
@@ -166,7 +166,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         if last { end(6, &interrupts) }
         return (result, last)
     }
-    public var sccTransmitReady: Bool { channels[5].enabled && !sccToMemory && channels[5].next < channels[5].limit }
+    public var sccTransmitReady: Bool { mutating get { channels[5].enabled && !sccToMemory && channels[5].next < channels[5].limit } }
     public mutating func sccTransmitByte(ram: [UInt8], interrupts: inout UInt32) -> UInt8? {
         guard sccTransmitReady else { return nil }
         guard let start = index(channels[5].next, count: 1, capacity: ram.count) else { channels[5].fault(); return nil }
@@ -336,9 +336,9 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         }
         return anyFilled
     }
-    public var scsiIdle: Bool {
+    public var scsiIdle: Bool { mutating get {
         !channels[0].enabled || (scsi.isEmpty && !scsi.ready && !channels[0].complete && channels[0].next != channels[0].limit && channels[0].next & 3 == 0 && channels[0].limit & 15 == 0)
-    }
+    } }
     public mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard channels[0].enabled && scsi.toMemory else { return }
         if turbo {

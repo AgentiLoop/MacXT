@@ -26,7 +26,8 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
     try board.writeByte(0, at: base)
     try board.writeByte(0x20, at: base + 1)
     try board.writeByte(0x90, at: base + 3)
-    #expect(!board.scsiQuiet)
+    let quiet = board.scsiQuiet
+    #expect(!quiet)
     return board
 }
 
@@ -48,7 +49,8 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
                 #expect(batched.clockSeconds == reference.clockSeconds)
                 #expect(batched.interruptStatus == reference.interruptStatus)
                 #expect(batched.scsiServices == reference.scsiServices)
-                #expect(batched.scsiQuiet == reference.scsiQuiet)
+                let (batchedQuiet, referenceQuiet) = (batched.scsiQuiet, reference.scsiQuiet)
+                #expect(batchedQuiet == referenceQuiet)
                 #expect(batched.bareFloppy.deadline == reference.bareFloppy.deadline)
                 #expect(batched.bareFloppy.pending == reference.bareFloppy.pending)
                 #expect(fast.quietInstructions(batched.outlook) == slow.quietInstructions(reference.outlook))

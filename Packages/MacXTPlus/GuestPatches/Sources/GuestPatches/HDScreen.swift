@@ -253,23 +253,36 @@ public enum HDScreen {
         return copy
     }
 
-    /// The loaded kernel's screen description, every occurrence in the low 2 MiB of `ram`.
-    public static func extendKernel(ram: inout [UInt8], width: Int, height: Int, color: Bool, turbo: Bool, videoBytes: Int) {
+    /// The loaded kernel's screen description, every occurrence in the low 2 MiB of `ram`
+    /// (or only in `ranges` of it: a match that crosses a range's edge is still found).
+    /// Answers whether anything in memory was changed (a patch already in place is not a change).
+    @discardableResult
+    public static func extendKernel(ram: inout [UInt8], width: Int, height: Int, color: Bool, turbo: Bool, videoBytes: Int,
+                                    ranges: [Range<Int>] = [0..<0x20_0000]) -> Bool {
         let layout = Layout(screen: Area(width: width, height: height), turbo: turbo)
         let edits = turbo
             ? KernelPatches.turbo(layout, color: color, videoBytes: videoBytes)
             : KernelPatches.classic(layout)
-        edits.forEach { apply($0, to: &ram) }
+        var changed = false
+        for edit in edits where apply(edit, to: &ram, within: ranges) { changed = true }
+        return changed
     }
 
-    private static func apply(_ patch: Patch, to ram: inout [UInt8]) {
+    private static func apply(_ patch: Patch, to ram: inout [UInt8], within ranges: [Range<Int>]) -> Bool {
+        var changed = false
         let window = min(ram.count, 0x20_0000)
-        var cursor = 0
-        while let hit = search(patch.pattern, in: ram, from: cursor, below: window) {
-            let at = hit + patch.skip
-            ram.replaceSubrange(at..<at + patch.replacement.count, with: patch.replacement)
-            cursor = hit + patch.pattern.count
+        let reach = patch.pattern.count - 1
+        for range in ranges {
+            var cursor = max(0, range.lowerBound - reach)
+            let end = min(window, range.upperBound + reach)
+            while cursor < end, let hit = search(patch.pattern, in: ram, from: cursor, below: end) {
+                let at = hit + patch.skip
+                if !ram[at..<at + patch.replacement.count].elementsEqual(patch.replacement) { changed = true }
+                ram.replaceSubrange(at..<at + patch.replacement.count, with: patch.replacement)
+                cursor = hit + patch.pattern.count
+            }
         }
+        return changed
     }
 
     private static func search(_ needle: [UInt8], in ram: [UInt8], from start: Int, below end: Int) -> Int? {

@@ -25,8 +25,24 @@ extension NeXTBus {
         HDScreen.movingEarlyGlobals(in: image, to: videoBytes)
     }
 
-    mutating func extendKernelVideoMemory() {
-        HDScreen.extendKernel(ram: &ram, width: screen.width, height: screen.height,
-                              color: color, turbo: turbo, videoBytes: video.count)
+    /// Answers whether the kernel's memory was changed.
+    @discardableResult
+    mutating func extendKernelVideoMemory() -> Bool {
+        let pages = min(ramBytes.count, 0x20_0000) >> RAMPages.shift
+        let counts = (0..<pages).map { ramPages[$0] }
+        var ranges = [0..<pages << RAMPages.shift]
+        if let seen = kernelScanned, seen.epoch == ramEpoch {
+            ranges = []
+            for page in 0..<pages where seen.counts[page] != counts[page] {
+                let span = page << RAMPages.shift..<(page + 1) << RAMPages.shift
+                if let last = ranges.last, last.upperBound == span.lowerBound { ranges[ranges.count - 1] = last.lowerBound..<span.upperBound }
+                else { ranges.append(span) }
+            }
+            if ranges.isEmpty { return false }
+        }
+        let changed = HDScreen.extendKernel(ram: &ram, width: screen.width, height: screen.height,
+                                            color: color, turbo: turbo, videoBytes: video.count, ranges: ranges)
+        kernelScanned = (ramEpoch, counts)
+        return changed
     }
 }

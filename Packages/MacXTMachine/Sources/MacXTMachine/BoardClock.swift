@@ -12,9 +12,14 @@ extension NeXTBus {
     /// is something to change, so asking again leaves compiled code as it is.
     mutating func reportBoardClock() {
         let running = Self.cpuFrequencyMHz(turbo: turbo)
+        // A search that found nothing finds nothing again until a page of the area changes.
+        let pages = min(ramBytes.count, 0x20_0000) >> RAMPages.shift
+        let counts = (0..<pages).map { ramPages[$0] }
+        if let seen = clockScanned, seen.epoch == ramEpoch, seen.counts == counts { return }
         guard let change = ram.withUnsafeBytes({
             BoardClock.change(in: $0, ramBase: Self.ramBase, board: facts.boardMHz, running: running, reported: boardClock)
-        }) else { return }
+        }) else { clockScanned = (ramEpoch, counts); return }
+        clockScanned = nil
         for offset in change.bytes { ram[offset] = change.megahertz }
         boardClock = change.slot
     }

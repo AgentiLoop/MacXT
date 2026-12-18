@@ -24,8 +24,8 @@ public final class PVBlockDevice {
     public let sectors: UInt32
     public let writable: Bool
     private var lba: UInt32 = 0
-    private var address: UInt32 = 0
-    private var length: UInt32 = 0
+    public private(set) var address: UInt32 = 0
+    public private(set) var length: UInt32 = 0
     public private(set) var status = Status.ok
     public private(set) var completed: UInt32 = 0
     public private(set) var readBytes: UInt64 = 0

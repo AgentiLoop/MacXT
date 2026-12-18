@@ -245,7 +245,7 @@ extension BoardRegisters {
         kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &interruptStatus)
     }
 
-    var sccDMAActive: Bool { scc.transmitRequest && dma.sccTransmitReady }
+    var sccDMAActive: Bool { mutating get { scc.transmitRequest && dma.sccTransmitReady } }
 
     mutating func sccMicrosecond(ram: [UInt8]) {
         guard let byte = dma.sccTransmitByte(ram: ram, interrupts: &interruptStatus) else { return }
@@ -257,7 +257,7 @@ extension BoardRegisters {
         set { dspBoard.atcFrameCounts = newValue }
     }
 
-    var dspActive: Bool { dspBoard.isActive(dmaReady: dma.dspReady) }
+    var dspActive: Bool { mutating get { dspBoard.runsFree || (dspBoard.waitsForDMA && dma.dspReady) } }
 
     mutating func dspMicrosecond(ram: inout [UInt8]) {
         dspBoard.microsecond(dma: &dma, ram: &ram, interrupts: &interruptStatus)
@@ -278,7 +278,7 @@ extension BoardRegisters {
         set { esp[target: id] = newValue }
     }
 
-    var scsiQuiet: Bool { esp.dmaIdle && dma.scsiIdle }
+    var scsiQuiet: Bool { mutating get { esp.dmaIdle && dma.scsiIdle } }
 
     mutating func scsiIO(ram: inout [UInt8]) throws {
         scsiServices &+= 1
@@ -348,6 +348,10 @@ extension BoardRegisters {
 extension BoardRegisters {
     /// No array: this runs before every quiet stretch, and allocating here cost the
     /// emulation loop measurably.
+    ///
+    /// The devices' getters asked from here are `mutating`, so that they are reached in place:
+    /// handed `self.dspBoard` (1 KB) or `self.dma` by value, the compiler copied them to the
+    /// stack first, at every call (a quarter of all samples in a boot).
     private var quietMicroseconds: Int {
         mutating get {
             let now = microseconds

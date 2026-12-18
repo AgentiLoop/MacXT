@@ -267,12 +267,12 @@ struct Windowless {
         case let .halted(reason): print("Halted: \(reason)")
         }
         let done = machine.instructions
-        print(String(format: "%d instructions (%.2f guest seconds) in %.2f host seconds, %.1f million a second; PC=$%08X",
+        print(String(format: "%ld instructions (%.2f guest seconds) in %.2f host seconds, %.1f million a second; PC=$%08X",
                      done, Double(done) / Double(machine.instructionsPerSecond), seconds,
                      Double(done) / max(seconds, 1e-9) / 1_000_000, machine.programCounter))
         print(machine.registerSnapshot.description)
         if let blocks = machine.blocks {
-            print(String(format: "JIT: %d blocks compiled, %d runs, %d instructions (%.1f%%), of which %d compiled (%.1f%%) and %d run by the interpreter from a block",
+            print(String(format: "JIT: %ld blocks compiled, %ld runs, %ld instructions (%.1f%%), of which %ld compiled (%.1f%%) and %ld run by the interpreter from a block",
                          blocks.compiled, blocks.runs, blocks.instructions, Double(blocks.instructions) * 100 / Double(max(1, done)),
                          blocks.instructions - blocks.interpreted,
                          Double(blocks.instructions - blocks.interpreted) * 100 / Double(max(1, done)), blocks.interpreted))

@@ -26,5 +26,12 @@ final class RAMPages: @unchecked Sendable {
         counts[(index + width - 1) >> Self.shift] &+= 1
     }
 
+    /// A store of `count` bytes from RAM offset `index`, by something that wrote through
+    /// `ramBytes` and knows what it touched: every page it covers.
+    func wrote(from index: Int, count: Int) {
+        guard count > 0 else { return }
+        for page in index >> Self.shift...(index + count - 1) >> Self.shift { counts[page] &+= 1 }
+    }
+
     subscript(page: Int) -> UInt32 { counts[page] }
 }

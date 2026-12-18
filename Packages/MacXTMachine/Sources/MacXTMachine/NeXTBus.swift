@@ -86,6 +86,11 @@ struct NeXTBus: M68KBus {
     /// Advances whenever RAM may have changed other than by a CPU store.
     private(set) var ramEpoch: UInt32 = 0
     let ramPages: RAMPages
+    /// The RAM epoch and the page counters of the kernel's low 2 MiB when the screen patches
+    /// last searched it: only pages stored to since need searching again.
+    var kernelScanned: (epoch: UInt32, counts: [UInt32])?
+    /// The same for the board-speed search (BoardClock.swift): the last one that found no kernel.
+    var clockScanned: (epoch: UInt32, counts: [UInt32])?
     /// `DMAController.memoryStores` when last looked at.
     private var dmaStoresSeen = 0
     /// Offset in RAM of `machine_slot[0]`, once its clock has been rewritten.
@@ -653,8 +658,14 @@ var verboseBoot: Bool {
         let pvOffset = address &- PVBlockDevice.base
         if pvOffset < PVBlockDevice.registerBytes, pvOffset % 4 == 0, let pvBlock {
             try enterDeviceSpace()
-            pvBlock.writeRegister(value, at: pvOffset, ram: &ram, ramBase: Self.ramBase)
-            if pvOffset == 36, value == 1, pvBlock.completed > 0 { memoryWrites &+= 1 }
+            // Through `ramBytes`, not `ram`: a read into memory marks the pages it filled
+            // rather than advancing the RAM epoch, which every compiled block and the kernel
+            // patches' search would then have to answer with a full pass over memory.
+            pvBlock.writeRegister(value, at: pvOffset, ram: &ramBytes, ramBase: Self.ramBase)
+            if pvOffset == 36, value == 1, pvBlock.completed > 0 {
+                ramPages.wrote(from: Int(pvBlock.address &- Self.ramBase), count: Int(pvBlock.completed))
+                memoryWrites &+= 1
+            }
             return
         }
         if try setDeviceLong(value, at: BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)) { return }
