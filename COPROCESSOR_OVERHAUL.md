@@ -179,6 +179,13 @@ a compiler, because the contents of each stage are known when the code is transl
   native, Swift player and interpreter on random compiled-subset loops, sweep MAC overflow
   across the native/Swift boundary, and check waiting loops stay interpreted. Found on the
   way: concurrent tests installing code at once overwrote each other's (hence the lock).
+- **DSP ring buffers in compiled loops** (DSP): modulo pointers (Mn = 1...$7FFF) stepping
+  by (Rn)+ or (Rn)- wrap in native code with an add, a compare and a conditional select
+  against ring bounds passed in per entry. Code is keyed by loop body and the set of ring
+  pointers, so linear pointers pay nothing. Entry requires each ring pointer to start
+  inside its ring and the ring to be on-chip; reverse-carry and (Rn)+Nn on a ring stay
+  interpreted. `compiledLoopsWalkRingBuffersAsTheInterpreter` runs a FIR shape over rings
+  of sizes 2, 5, 12, 16 and 100.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
