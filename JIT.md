@@ -96,6 +96,15 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   bus whose page counters start again at 0, while the cache lives on. `codeVersion` now
   says a value must never come back for other contents while the same cache is in use
   (NeXTBus's never do: one cache per machine), and the test bus adds an epoch of its own.
+- **Calls, returns, LEA and shifts.** BSR, JSR and JMP through (An), (d16,An), (xxx).W/.L
+  and (d16,PC), RTS, LEA with those operands, and LSL/LSR/ASR #1-8 on a data register.
+  Calls and returns end the block; RTS and JSR/JMP (An) leave it at a target worked out
+  when it runs. A push whose store faults leaves A7 as it was. Every shift and LEA alone,
+  a call/return test with the stack in RAM, on a device and in a bus-error window, and
+  12,000 random programs over eight seeds (which now draw these too) match the
+  interpreter. (LEA's pattern also matches EXTB.L, which is LEA's mode 0: caught by the
+  opcode coverage test.) Benchmark: same picture and end state; 56.5% compiled (was
+  54.8%); 10.76–10.78 s, no faster than before: these instructions mostly end blocks.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -106,9 +115,10 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. The rest of what is still interpreted most: DBF/block moves, RTS/BSR/JSR, shifts on
-   registers, BTST, MOVEM, LEA/PEA, results to memory (ADD Dn,<ea>, ANDI to memory),
-   indexed operands. Then less work per block run (register copy, lookup) and chaining. Then Bcc/DBcc
+2. Less work per block run (register copy in and out, lookup) and chaining a block's exit
+   straight into the next block: blocks average about 4 instructions, so the cost of
+   entering and leaving one now limits the speed-up more than what is compiled. Then
+   BTST, MOVEM, PEA, results to memory and indexed operands. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
