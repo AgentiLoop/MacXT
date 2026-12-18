@@ -512,7 +512,7 @@ Activates the app on appear.
 - App `MetalDisplay` = EmulatorDisplay's renderer created at 1120 × 832; `upload(pixels,
   screen:)` passes the screen's width and height. `upload(video:color:turbo:screen:)` hands
   over CPU-board video memory as it lies: format `rgb444` (colour) or `gray2`, rows
-  `NeXTMachine.rowPixels(turbo:screen:)` pixels apart; the picture must equal
+  `NeXTMachine.rowPixels(color:turbo:screen:)` pixels apart; the picture must equal
   the machine's `rgba` conversion (MacXTMachine 3.2.7) of the same bytes. `upload(board:enabled:screen:)` hands over the
   NeXTdimension's shown video memory as `rgbx`, rows `DimensionBoard.rowPixels(screen)` × 4
   bytes apart; a blanked display is uploaded as the black RGBA picture `DimensionBoard.rgba`

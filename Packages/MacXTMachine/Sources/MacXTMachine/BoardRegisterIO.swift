@@ -8,10 +8,12 @@ import MB8795Ethernet
 import MC68HC68T1Clock
 import NCR53C90SCSI
 import NeXTADB
+import NeXTBoardFacts
 import NeXTHardclock
 import NeXTPrinterInterface
 import NeXTSerial
 import NeXTTurboMemoryController
+import NeXTstation
 
 /// Byte-wide access to the board's device registers.
 enum BoardRegisterIO {
@@ -87,7 +89,12 @@ private enum Port {
         else if Self.within(a, 0x0201_2000, 0x2000), a & 0x1F <= 0x16 { self = .opticalWindow }
         else if turbo, ADB.contains(a) { self = .adb }
         else if turbo, let r = TMC.register(a) { self = .tmc(r) }
-        else if let c = Self.colorSlot(a, color: color, turbo: turbo) { self = c < 4 ? .ramdac(UInt32(c)) : .colorVideo(c - 4) }
+        else if color, let register = StationBoard.colorRegister(at: a, turbo: turbo) {
+            switch register {
+            case .dac(let r): self = .ramdac(r)
+            case .videoByte(let i): self = .colorVideo(i)
+            }
+        }
         else if Self.within(a, 0x0200_E000, 0x1000) { self = .kms }
         else if SerialPorts.contains(a) { self = .scc }
         else if Self.within(a, 0x0201_0000, 4) { self = .brightness(lane) }
@@ -109,20 +116,6 @@ private enum Port {
         return d >= 0x1_4100 && d <= 0x1_4108 ? d - 0x1_4100 : nil
     }
 
-    /// 0–3 RAMDAC, 4–6 colour video bytes.
-    private static func colorSlot(_ a: UInt32, color: Bool, turbo: Bool) -> Int? {
-        guard color else { return nil }
-        if turbo { return within(a, 0x0201_C000, 0x2000) ? Int(a & 3) : nil }
-        guard within(a, 0x0201_8000, 0x2000) else { return nil }
-        let d = (a - 0x0200_0000) & 0x1_E1FF
-        if (0x1_8100...0x1_8103).contains(d) { return Int(a & 3) }
-        switch d {
-        case 0x1_8180: return 4
-        case 0x1_8190: return 5
-        case 0x1_8198: return 6
-        default: return nil
-        }
-    }
 }
 
 // MARK: - Reads
@@ -175,7 +168,7 @@ private extension Port {
         case .interruptStatus(let s):
             return UInt8(truncatingIfNeeded: b.interruptStatus >> s)
         case .irqMask(let s):
-            let visible = b.turbo ? b.irqMask & ~BoardRegisters.turboMaskZeroBits : b.irqMask
+            let visible = b.irqMask & ~b.facts.forcedMaskBits
             return UInt8(truncatingIfNeeded: visible >> s)
         case .scr2(let i):
             return b.systemControl2[i]
@@ -239,8 +232,7 @@ private extension Port {
         case .interruptStatus(let s):
             b.interruptStatus = Self.merge(v, into: b.interruptStatus, at: s)
         case .irqMask(let s):
-            let forced = b.turbo ? BoardRegisters.turboMaskZeroBits : 0
-            b.irqMask = Self.merge(v, into: b.irqMask, at: s) | forced
+            b.irqMask = Self.merge(v, into: b.irqMask, at: s) | b.facts.forcedMaskBits
         case .scr2(let lane):
             try SystemControl2.write(v, lane: lane, &b)
         case .scr1, .slotID:
@@ -307,14 +299,11 @@ private enum SystemControl2 {
 // MARK: - Floppy controller block
 
 private enum FloppyRegisters {
-    private static func identity(_ r: UInt32, turbo: Bool, color: Bool) -> UInt8? {
-        switch (r, turbo, color) {
-        case (3, true, true): 0x03
-        case (3, true, false): 0x00
-        case (3, false, _): 0x03
-        case (6, true, true): 0xC0
-        case (6, true, false): 0xF0
-        case (6, false, _): 0x41
+    /// Registers 3 and 6 read the board's identity, not the controller.
+    private static func identity(_ r: UInt32, _ facts: BoardFacts) -> UInt8? {
+        switch r {
+        case 3: facts.floppyRegister3
+        case 6: facts.floppyRegister6
         default: nil
         }
     }
@@ -322,7 +311,7 @@ private enum FloppyRegisters {
     /// With a drive the controller is `Floppy`; with none, `DrivelessFloppy` (both Intel82077).
     /// What the drive-less one does not model stops the machine as an unmapped access.
     static func read(_ r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
-        if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
+        if let id = identity(r, b.facts) { return id }
         // Through optional chaining the drive is changed in place; a copy written back
         // would duplicate its buffers on every access.
         if b.floppy != nil { return b.floppy?.read(r, interrupts: &b.interruptStatus) ?? 0 }

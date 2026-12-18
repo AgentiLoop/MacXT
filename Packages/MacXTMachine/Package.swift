@@ -29,6 +29,7 @@ let package = Package(
             .product(name: "NCR53C90SCSI", package: "MacXTChips"),
             .product(name: "SCSITargetKit", package: "MacXTChips"),
             .product(name: "NeXTADB", package: "MacXTBoard"),
+            .product(name: "NeXTBoardFacts", package: "MacXTBoard"),
             .product(name: "NeXTDMA", package: "MacXTBoard"),
             .product(name: "NeXTDSP", package: "MacXTBoard"),
             .product(name: "NeXTHardclock", package: "MacXTBoard"),
@@ -38,6 +39,8 @@ let package = Package(
             .product(name: "NeXTPrinterInterface", package: "MacXTBoard"),
             .product(name: "NeXTSerial", package: "MacXTBoard"),
             .product(name: "NeXTTurboMemoryController", package: "MacXTBoard"),
+            .product(name: "NeXTcube", package: "MacXTBoard"),
+            .product(name: "NeXTstation", package: "MacXTBoard"),
             .product(name: "NeXTdimension", package: "MacXTDimension"),
             .product(name: "GuestPatches", package: "MacXTPlus"),
             .product(name: "PVBlock", package: "MacXTPlus")
@@ -49,7 +52,10 @@ let package = Package(
             "MacXTMachine",
             .product(name: "GuestScreen", package: "MacXTHost"),
             .product(name: "Intel82077", package: "MacXTChips"),
-            .product(name: "SCSITargetKit", package: "MacXTChips")
+            .product(name: "SCSITargetKit", package: "MacXTChips"),
+            .product(name: "NeXTBoardFacts", package: "MacXTBoard"),
+            .product(name: "NeXTcube", package: "MacXTBoard"),
+            .product(name: "NeXTstation", package: "MacXTBoard")
         ])
     ]
 )

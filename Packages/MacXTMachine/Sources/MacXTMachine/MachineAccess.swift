@@ -52,8 +52,8 @@ public extension NeXTMachine {
     func rgbaFrame() -> [UInt8] { bus.rgbaFrame() }
 
     /// Pixels from one row of the CPU board's video memory to the next.
-    static func rowPixels(turbo: Bool, screen: ScreenSize) -> Int {
-        BusMemory.rowPixels(turbo: turbo, screen: screen)
+    static func rowPixels(color: Bool, turbo: Bool, screen: ScreenSize) -> Int {
+        BusMemory.rowPixels(color: color, turbo: turbo, screen: screen)
     }
 
     /// The NeXTdimension board in slot 2, if the machine has one.

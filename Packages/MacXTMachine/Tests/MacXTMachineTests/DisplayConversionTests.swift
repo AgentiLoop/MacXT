@@ -6,7 +6,7 @@ import GuestScreen
 @Test func monochromeConversionMatchesEveryPackedByte() {
     for turbo in [false, true] {
         let screen = ScreenSize.standard
-        let pitch = BusMemory.rowPixels(turbo: turbo, screen: screen)
+        let pitch = BusMemory.rowPixels(color: false, turbo: turbo, screen: screen)
         let video = (0..<BusMemory.pictureBytes(color: false, turbo: turbo, screen: screen)).map { UInt8(truncatingIfNeeded: $0) }
         let actual = BusMemory.rgba(video: video, turbo: turbo, screen: screen)
         var expected = [UInt8]()

@@ -1,8 +1,11 @@
 // Clean-room stateless bus helpers: undecoded window, BMAP mirror fold, absent device space,
-// memory-write functions and video-to-RGBA conversion, written from CLEANROOM_SPEC.md (3.2.2) only.
+// memory-write functions and the way to the boards' video-to-RGBA conversions, written from
+// CLEANROOM_SPEC.md (3.2.2, 3.2.7) only.
 
 import GuestScreen
 import NeXTInterfaceChip
+import NeXTcube
+import NeXTstation
 
 /// Address arithmetic and picture conversion the bus uses, free of any bus state.
 enum BusMemory {
@@ -26,11 +29,13 @@ enum BusMemory {
 
     // MARK: NextBus (the slot register decode is NeXTInterfaceChip's `slotRegister(at:)`)
 
-    /// Whether nothing answers at a device address (bus error) on this board.
+    /// Whether nothing answers at a device address (bus error) on this board. Beyond the
+    /// device registers every board has: a board without NextBus slots has nothing; a board
+    /// with slots but without the interface chip in board space has only NextBus space.
     @inline(__always)
-    static func absent(_ device: UInt32, color: Bool, turbo: Bool) -> Bool {
-        guard color || turbo, !neverAbsent.contains(device) else { return false }
-        return color || InterfaceChip.slotRegister(at: device) == nil
+    static func absent(_ device: UInt32, slots: Bool, chipInBoardSpace: Bool) -> Bool {
+        guard !(slots && chipInBoardSpace), !neverAbsent.contains(device) else { return false }
+        return !slots || InterfaceChip.slotRegister(at: device) == nil
     }
 
     // MARK: Memory write functions (non-turbo monochrome boards)
@@ -73,19 +78,19 @@ enum BusMemory {
         return pixelTable[low] | pixelTable[high] << 4
     }
 
-    // MARK: Picture
+    // MARK: Picture (the formats are the boards': NeXTcube's `CubeBoard`, NeXTstation's `StationBoard`)
 
     /// Pixels from the start of one row of video memory to the start of the next.
-    static func rowPixels(turbo: Bool, screen: ScreenSize) -> Int {
-        screen == .standard && !turbo ? NeXTBus.colorVideoStride : screen.width
+    static func rowPixels(color: Bool, turbo: Bool, screen: ScreenSize) -> Int {
+        screen == .standard ? MachineType(color: color, turbo: turbo).facts.standardRowPixels : screen.width
     }
 
     /// Bytes from the start of video memory to the end of the last pixel on the screen.
     static func pictureBytes(color: Bool, turbo: Bool, screen: ScreenSize) -> Int {
-        let width = screen.width, height = screen.height
-        let pitch = rowPixels(turbo: turbo, screen: screen)
-        let last = height > 0 ? (height - 1) * pitch + width : 0
-        return color ? last * 2 : (last + 3) / 4
+        let pitch = rowPixels(color: color, turbo: turbo, screen: screen)
+        return color
+            ? StationBoard.pictureBytes(rowPixels: pitch, width: screen.width, height: screen.height)
+            : CubeBoard.pictureBytes(rowPixels: pitch, width: screen.width, height: screen.height)
     }
 
     /// Video memory as RGBA, alpha 255. Colour: 12-bit RGB in big-endian 16-bit pixels.
@@ -93,60 +98,9 @@ enum BusMemory {
     /// `pictureBytes` of `video` are read.
     static func rgba(video: [UInt8], color: Bool = false, turbo: Bool = false,
                      screen: ScreenSize = .standard) -> [UInt8] {
-        let width = screen.width, height = screen.height
-        let pitch = rowPixels(turbo: turbo, screen: screen)
-        precondition(video.count >= pictureBytes(color: color, turbo: turbo, screen: screen),
-                     "video memory is smaller than the screen")
-        let count = width * height
-        return [UInt8](unsafeUninitializedCapacity: count * 4) { bytes, made in
-            guard let out = bytes.baseAddress else { return }
-            let pixels = UnsafeMutableRawPointer(out).bindMemory(to: UInt32.self, capacity: count)
-            video.withUnsafeBufferPointer { source in
-                guard let first = source.baseAddress else { return }
-                let plot = color ? colorRow : grayRow
-                for row in 0..<height {
-                    plot(first, row * pitch, pixels + row * width, width)
-                }
-            }
-            made = count * 4
-        }
-    }
-
-    /// One RGBA pixel as it lies in memory (little-endian host).
-    @inline(__always)
-    private static func opaque(_ red: UInt32, _ green: UInt32, _ blue: UInt32) -> UInt32 {
-        0xFF00_0000 | blue << 16 | green << 8 | red
-    }
-
-    private static let grays: [UInt32] = (0..<4).map { level in
-        let shade = UInt32(255 - level * 85)
-        return opaque(shade, shade, shade)
-    }
-
-    /// `first` counts pixels from the start of video memory.
-    private static func colorRow(_ video: UnsafePointer<UInt8>, _ first: Int, _ out: UnsafeMutablePointer<UInt32>, _ width: Int) {
-        var source = video + first * 2
-        for x in 0..<width {
-            let high = UInt32(source[0]), low = UInt32(source[1])
-            out[x] = opaque((high >> 4) * 17, (high & 15) * 17, (low >> 4) * 17)
-            source += 2
-        }
-    }
-
-    private static let grayQuads: [SIMD4<UInt32>] = (0..<256).map { byte in
-        SIMD4(grays[byte >> 6], grays[byte >> 4 & 3], grays[byte >> 2 & 3], grays[byte & 3])
-    }
-
-    private static func grayRow(_ video: UnsafePointer<UInt8>, _ first: Int, _ out: UnsafeMutablePointer<UInt32>, _ width: Int) {
-        let source = video + first / 4
-        grayQuads.withUnsafeBufferPointer { palette in
-            for group in 0..<(width >> 2) {
-                UnsafeMutableRawPointer(out + group * 4).storeBytes(of: palette[Int(source[group])], as: SIMD4<UInt32>.self)
-            }
-        }
-        for x in (width & ~3)..<width {
-            out[x] = grays[Int(source[x >> 2] >> UInt8(6 - (x & 3) * 2) & 3)]
-        }
+        let pitch = rowPixels(color: color, turbo: turbo, screen: screen)
+        return color
+            ? StationBoard.rgba(video: video, rowPixels: pitch, width: screen.width, height: screen.height)
+            : CubeBoard.rgba(video: video, rowPixels: pitch, width: screen.width, height: screen.height)
     }
 }
-

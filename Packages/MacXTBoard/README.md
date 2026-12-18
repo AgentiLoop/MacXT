@@ -1,13 +1,15 @@
 # MacXTBoard
 
-NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC, the NextBus interface chip, and
-the board's glue around its serial controller and its DSP.
+NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC, the NextBus interface chip, the
+board's glue around its serial controller and its DSP, and the facts of the four CPU boards
+themselves (`NeXTcube`, `NeXTstation`).
 
 One Swift package with one target and one library product per module. Every module keeps
 its own folder with its sources, tests and documents (`CLEANROOM_SPEC.md`, `NOTICE.md`,
 `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`); module names and `import` lines are
-the same as when each was a package of its own. `NeXTInterfaceChip`, `NeXTSerial` and
-`NeXTDSP` came out of MacXTCore when it was reorganised and were never packages of their
+the same as when each was a package of its own. `NeXTInterfaceChip`, `NeXTSerial`,
+`NeXTDSP`, `NeXTBoardFacts`, `NeXTcube` and `NeXTstation` came out of the machine when
+MacXTCore was reorganised and were never packages of their
 own: they have no `EXTRACTION.json` or `CLEANROOM_II.md`, and their `CLEANROOM_SPEC.md`
 says which of their behaviour comes from a manufacturer's manual and which does not.
 
@@ -25,6 +27,9 @@ says which of their behaviour comes from a manufacturer's manual and which does 
 | `NeXTInterfaceChip` | `NeXTInterfaceChip/` | `InterfaceChip`: the CPU board's NextBus interface chip (control and ID registers at $02020000, slot registers at $F0FFFFE8) and the NextBus address decode | — | — |
 | `NeXTSerial` | `NeXTSerial/` | `SerialPorts`: the board's glue around the Z8530 (port order, clock-select byte, interrupt bit) | — | `Z8530` (MacXTChips) |
 | `NeXTDSP` | `NeXTDSP/` | `DSPBoard`: the board's side of the DSP56001 (host port, SCR2 bits, memory switch, DMA bytes, CPU interrupt routing) | `NeXTDMA` | `DSP` (external, `../DSP`), `EmulatorAudio` (MacXTHost) |
+| `NeXTBoardFacts` | `NeXTBoardFacts/` | `BoardFacts`: the value that says what differs between the CPU boards; a machine reads one when it is made | — | — |
+| `NeXTcube` | `NeXTcube/` | `CubeBoard`: the facts of the NeXTcube and NeXTcube Turbo (memory, video address, NextBus, SCR1, identity bytes…) and their 2-bit gray picture | `NeXTBoardFacts` | — |
+| `NeXTstation` | `NeXTstation/` | `StationBoard`: the facts of the NeXTstation Color and NeXTstation Turbo Color, where their colour registers answer, and their 12-bit colour picture | `NeXTBoardFacts` | — |
 
 Package dependencies: `MacXTChips`, `MacXTHost`, `../../../DSP`.
 

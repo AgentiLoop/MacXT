@@ -36,6 +36,17 @@ NeXTdimension, the guest patches, the PV disk).
 | `RAMPages.swift`, `HostRoutines.swift` | Page write counters for compiled code; guest loops run as host code |
 | `LargerScreen.swift`, `BoardClock.swift`, `SSDKernelPatch.swift` | The bus's entry points into GuestPatches (MacXTPlus) |
 
+## The four boards
+
+What differs between the NeXTcube, NeXTcube Turbo, NeXTstation Color and NeXTstation Turbo
+Color is not written here: `MachineType.facts` takes it from MacXTBoard's `NeXTcube` and
+`NeXTstation` modules as one `BoardFacts` value (memory, video address and window, SCR1,
+the SCR2 reset value, the floppy identity bytes, the retrace source, whether there are
+NextBus slots, and so on). The bus and the board registers read it once when they are made.
+The colour register decode and the two picture conversions are those modules' too. What
+stays here is what is on the path of the guest's drawing: the memory-write functions of the
+NeXTcube.
+
 ## Public interface
 
 `NeXTMachine`, `MachineType`, `CPUModel`, `MachineError`, `NeXTBusError` and
@@ -45,8 +56,8 @@ NeXTdimension, the guest patches, the PV disk).
 ## Depends on
 
 `../M68K`; MacXTHost (EmulatorAudio, EmulatorMedia, GuestScreen); MacXTChips (Bt463RAMDAC,
-Intel82077, MB8795Ethernet, MC68HC68T1Clock, NCR53C90SCSI, SCSITargetKit); MacXTBoard (all ten
-modules); MacXTDimension (NeXTdimension); MacXTPlus (GuestPatches, PVBlock).
+Intel82077, MB8795Ethernet, MC68HC68T1Clock, NCR53C90SCSI, SCSITargetKit); MacXTBoard (all
+thirteen modules); MacXTDimension (NeXTdimension); MacXTPlus (GuestPatches, PVBlock).
 
 Used by MacXTCore and by the app's tests (`Tests/MacXTTests`).
 
@@ -59,8 +70,8 @@ superseded by module specifications and where the text is known to lag the code.
 
 ## Tests
 
-`swift test` here runs 28 tests in `Tests/MacXTMachineTests` (conversions, write-function
+`swift test` here runs 34 tests in `Tests/MacXTMachineTests` (conversions, write-function
 aliases, the event counter, the input queue, interrupt priority, device-time scheduling, the
-screen ROM checksum). Opt-in benchmarks are listed in `../../CORE_OPTIMIZATION.md`. Most of
+screen ROM checksum, and each board's facts as the guest finds them on the bus). Opt-in benchmarks are listed in `../../CORE_OPTIMIZATION.md`. Most of
 the machine's behaviour is tested through the bus by the app's tests: `swift test` at the top
 of the repository.

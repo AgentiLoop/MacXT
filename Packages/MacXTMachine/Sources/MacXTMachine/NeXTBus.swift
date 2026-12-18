@@ -12,6 +12,7 @@ import GuestPatches
 import GuestScreen
 import M68K
 import MB8795Ethernet
+import NeXTBoardFacts
 import NeXTInterfaceChip
 import NeXTdimension
 import PVBlock
@@ -121,6 +122,10 @@ struct NeXTBus: M68KBus {
     private let videoMask: UInt32
     /// Non-turbo monochrome boards combine writes through aliases of RAM and video memory.
     private let blendsWrites: Bool
+    /// Whether NextBus slot space answers on this board, and the interface chip's registers
+    /// in board space.
+    private let hasSlots: Bool
+    private let chipInBoardSpace: Bool
     /// 68040 boards show the device space a second time, a megabyte up.
     private let foldsMirror: Bool
 
@@ -139,14 +144,15 @@ struct NeXTBus: M68KBus {
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
          dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
-        let turbo = requested || machine.isTurbo
-        let color = machine.isColor
+        // What this board has and where: the board's own module says (NeXTcube, NeXTstation).
+        let facts = MachineType(color: machine.isColor, turbo: requested || machine.isTurbo).facts
+        let (color, turbo) = (facts.color, facts.turbo)
         guard rom.count == 0x1_0000 || rom.count == 0x2_0000 else { throw MachineError.invalidROM(rom.count) }
         guard model == .m68040 else { throw MachineError.needs68040 }
 
         var targets = scsiTargets
         if let dimensionROM {
-            guard !color, model == .m68040 else { throw MachineError.needsCube }
+            guard facts.hasNextBusSlots, model == .m68040 else { throw MachineError.needsCube }
             dimension = NeXTdimension.Dimension(rom: dimensionROM, screen: dimensionScreen)
         }
         // The Window Server's driver learns the board's screen as it comes off the disk.
@@ -164,13 +170,12 @@ struct NeXTBus: M68KBus {
         }
         for id in targets.keys { targets[id]?.transformRead = readTransform }
 
-        let megabyte = 1 << 20
         let image = [UInt8](rom) + [UInt8](repeating: 0, count: 0x2_0000 - rom.count)
-        ramBytes = [UInt8](repeating: 0, count: (turbo ? 128 : color ? 32 : 64) * megabyte)
+        ramBytes = [UInt8](repeating: 0, count: facts.mainMemoryBytes)
         ramPages = RAMPages(bytes: ramBytes.count)
         if screen == .standard {
             self.rom = image
-            video = [UInt8](repeating: 0, count: color ? 2 * megabyte : megabyte / 4)
+            video = [UInt8](repeating: 0, count: facts.videoMemoryBytes)
         } else {
             guard model == .m68040 else { throw MachineError.screenUnsupported }
             self.rom = try Self.describingScreen(screen, rom: image, turbo: turbo, color: color)
@@ -182,14 +187,10 @@ struct NeXTBus: M68KBus {
         self.screen = screen
         mainMemory = Span(first: Self.ramBase, bytes: UInt32(ramBytes.count))
         videoMask = UInt32(video.count - 1)
-        if turbo {
-            videoWindow = Span(first: 0x0C00_0000, bytes: 0x0100_0000)
-        } else if color {
-            videoWindow = Span(first: 0x2C00_0000, bytes: 0x0100_0000)
-        } else {
-            videoWindow = Span(first: Self.videoBase, bytes: UInt32(video.count))
-        }
-        blendsWrites = !turbo && !color
+        videoWindow = Span(first: facts.videoAddress, bytes: facts.videoWindowBytes ?? UInt32(video.count))
+        blendsWrites = facts.blendsWrites
+        hasSlots = facts.hasNextBusSlots
+        chipInBoardSpace = facts.chipInBoardSpace
         foldsMirror = model == .m68040
         timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo))
         board = BoardRegisters(color: color, turbo: turbo, screen: screen, rom: self.rom,
@@ -320,6 +321,9 @@ var verboseBoot: Bool {
         deviceTimeExact = true
     }
 
+    /// The board's facts, as read when it was made.
+    var facts: BoardFacts { board.facts }
+
     // MARK: - Interrupts
 
     var interruptLevel: Int { board.interruptLevel }
@@ -389,7 +393,7 @@ var verboseBoot: Bool {
     // MARK: - Picture
 
     /// Pixels from one row of video memory to the next.
-    var rowPixels: Int { BusMemory.rowPixels(turbo: turbo, screen: screen) }
+    var rowPixels: Int { BusMemory.rowPixels(color: color, turbo: turbo, screen: screen) }
 
     /// Bytes of video memory, from its start, that hold the picture on the screen.
     var pictureBytes: Int { min(video.count, BusMemory.pictureBytes(color: color, turbo: turbo, screen: screen)) }
@@ -467,7 +471,7 @@ var verboseBoot: Bool {
         if let byte = try board.readByteIfMapped(at: device) { return byte }
 
         let nobody = NeXTBusError(address: address, write: false)
-        if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
+        if BusMemory.absent(device, slots: hasSlots, chipInBoardSpace: chipInBoardSpace) { throw nobody }
         if InterfaceChip.holds(device) {
             guard let byte = chip.boardByte(device & 0xFFFF) else { throw nobody }
             return byte
@@ -588,7 +592,7 @@ var verboseBoot: Bool {
         if try board.writeByteIfMapped(value, at: device) { return }
 
         let nobody = NeXTBusError(address: address, write: true)
-        if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
+        if BusMemory.absent(device, slots: hasSlots, chipInBoardSpace: chipInBoardSpace) { throw nobody }
         if InterfaceChip.holds(device) {
             guard chip.setBoardByte(value, device & 0xFFFF) else { throw nobody }
             return

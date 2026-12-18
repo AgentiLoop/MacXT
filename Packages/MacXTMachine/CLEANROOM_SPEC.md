@@ -32,6 +32,9 @@ specification governs and the text here is kept as the record it was written fro
 | The floppy controller without a drive in 3.4.10, 3.5.2 (step 2) and 3.5.3 (step 2) | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 6 (`DrivelessFloppy`) |
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
+| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the forced mask bits, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
+| Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
+| The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
 
 Known differences between Parts 3–4 and the code as it is now, found while moving it (each
 checked against the source; the list is not claimed to be complete, and bringing Part 3 up
@@ -77,15 +80,15 @@ host-side `MachineError` that stops the emulation.
 
 | File | Lines | Responsibility | Specified in |
 |---|---|---|---|
-| `Package.swift` | 55 | Tools 6.0, macOS 14+. One target and library product `MacXTMachine`, built with `-enforce-exclusivity=unchecked`; test target `MacXTMachineTests`. Depends on `../M68K` and on modules of MacXTHost, MacXTChips, MacXTBoard, MacXTDimension and MacXTPlus. | — |
+| `Package.swift` | 61 | Tools 6.0, macOS 14+. One target and library product `MacXTMachine`, built with `-enforce-exclusivity=unchecked`; test target `MacXTMachineTests`. Depends on `../M68K` and on modules of MacXTHost, MacXTChips, MacXTBoard (among them `NeXTBoardFacts`, `NeXTcube` and `NeXTstation`, from which it takes what differs between the boards), MacXTDimension and MacXTPlus. | — |
 | `README.md`, `LICENSE`, `NOTICE.md`, `PROVENANCE.json` | — | What the package is and why it is one target; MIT licence; where the sources came from, with their SHA-256. | — |
 | `Sources/MacXTMachine/Processor.swift` | 83 | `CPUModel` and `Processor`, a thin wrapper over the M68K library's `MC68040`. | 2.1 |
-| `Sources/MacXTMachine/MachineTypes.swift` | 87 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
-| `Sources/MacXTMachine/NeXTBus.swift` | 678 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
-| `Sources/MacXTMachine/BusMemory.swift` | 152 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, video → RGBA. | 3.2.2 |
+| `Sources/MacXTMachine/MachineTypes.swift` | 95 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
+| `Sources/MacXTMachine/NeXTBus.swift` | 682 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
+| `Sources/MacXTMachine/BusMemory.swift` | 106 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
 | `Sources/MacXTMachine/BusTiming.swift` | 127 | Device time per instruction: SCSI bursts, microsecond ticks, optical ECC steps, Ethernet passes, quiet-time fast-forward. | 3.3 |
-| `Sources/MacXTMachine/BoardRegisters.swift` | 440 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
-| `Sources/MacXTMachine/BoardRegisterIO.swift` | 348 | Byte read and write decode of the board register space. | 3.5 |
+| `Sources/MacXTMachine/BoardRegisters.swift` | 443 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
+| `Sources/MacXTMachine/BoardRegisterIO.swift` | 337 | Byte read and write decode of the board register space. | 3.5 |
 | `Sources/MacXTMachine/NeXTMachine.swift` | 494 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
 | `Sources/MacXTMachine/LargerScreen.swift` | 29 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9 |
@@ -93,7 +96,7 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/SSDKernelPatch.swift` | 12 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | Not yet specified (see GuestPatches `CLEANROOM_SPEC.md`, Part 1) |
 | `Sources/MacXTMachine/RAMPages.swift` | 27 | Write counters for main memory, one per 4 KB page, for code compiled from it. | Its source comments only (Status, item 5) |
 | `Sources/MacXTMachine/HostRoutines.swift` | 138 | Two guest loops run as host code. | Its source comments only (Status, item 5) |
-| `Tests/MacXTMachineTests/*.swift` | 8 files, 847 lines | Swift Testing; see Part 5. | — |
+| `Tests/MacXTMachineTests/*.swift` | 9 files, 977 lines | Swift Testing; see Part 5. | — |
 
 ---
 
@@ -186,7 +189,7 @@ the same place they read.
 | `pictureBytes: Int` | How many bytes of `video`, from its start, hold the picture on the screen. |
 | `videoWrites: Int` | The bus's count of writes that changed video memory. |
 | `func rgbaFrame() -> [UInt8]` | The picture as RGBA (3.2.2). |
-| `static func rowPixels(turbo: Bool, screen: ScreenSize) -> Int` | Pixels from one row of CPU-board video memory to the next: 1152 for the standard screen on a non-turbo board, else the screen's width. |
+| `static func rowPixels(color: Bool, turbo: Bool, screen: ScreenSize) -> Int` | Pixels from one row of CPU-board video memory to the next: on the standard screen the board's `standardRowPixels` (1152 on a non-turbo board, 1120 on a turbo one), else the screen's width. |
 | `dimension: Dimension?` | The NeXTdimension board in slot 2, or nil. The object is the bus's own, not a copy. |
 | `soundSink: SoundBuffer?` (get/set), `soundOutputRunning: Bool` | The keyboard/mouse/sound chip's sink and whether sound output is active. |
 | `atcFrameCountsEnabled: Bool` (get/set) | The ATC sound filter on the DSP's DMA path. |
@@ -329,7 +332,7 @@ key(keycode, modifiers, down) → KMS; mouse(dx, dy, left, right) → KMS;
 `quietInstructionCount()`; `memoryWrites`, `videoWrites`.
 
 #### 3.2.7 Picture (`rgbaFrame`, `rgba(video:color:turbo:screen:)`, `pictureBytes`)
-Output width × height × 4, alpha 255. Row pitch in pixels (`BusMemory.rowPixels(turbo:screen:)`,
+Output width × height × 4, alpha 255. Row pitch in pixels (`BusMemory.rowPixels(color:turbo:screen:)`,
 `NeXTBus.rowPixels`): 1152 for a standard non-turbo screen, else the screen width. `pictureBytes` = bytes from the start of video memory to the
 end of the last pixel shown: with last = (height − 1) × pitch + width pixels, colour last × 2,
 monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byte past it.
@@ -721,6 +724,7 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 | `InputQueueTests.swift` | `queuedInputPreservesOrderAndBackpressure`, `queuedInputResetDiscardsPartiallyConsumedBacklog`; opt-in benchmark | The input queue of 3.8.2. |
 | `InterruptPriorityTests.swift` | `interruptPriorityMatchesOrderedRules`; opt-in benchmark | The CPU level for every interrupt status against the ordered rules of 3.4. |
 | `ROMChecksumTests.swift` | `screenROMChecksumMatchesIndependentCRC`; opt-in benchmark | The ROM checksum after the screen patch (3.9.2) against zlib's CRC-32. |
+| `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the forced mask bits, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
 | `SchedulingTests.swift` | `scheduledSCSIAdvanceMatchesIndividualTicks`; opt-in benchmark | `BusTiming.advance` equals the same number of single ticks, with and without a SCSI transfer, on both kinds of board (3.3). |
 
 ### 5.2 The application's tests

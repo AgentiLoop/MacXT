@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTstation/StationBoard.swift": {
+    "source": "the colour boards' values, the colour register decode (BoardRegisterIO's colorSlot) and the 12-bit colour conversion (BusMemory.colorRow) from Packages/MacXTMachine/Sources/MacXTMachine/{NeXTBus,BusMemory,BoardRegisters,BoardRegisterIO}.swift (MacXT 7e4732b)",
+    "sha256": {
+      "NeXTBus.swift": "e2af317cb7dbfd9363997bcdc84cd08fb01fb9b55b22f21cbbd7844ce4938d40",
+      "BusMemory.swift": "c89dd4ade458759e6730e768daa041730a7e772e4866f66f35e7f8b6db2fe639",
+      "BoardRegisters.swift": "b160a7aa02a3745787f4b05fd0312d89df900cc58c571fd1aff6e74671f96ecb",
+      "BoardRegisterIO.swift": "d5db9b7a0ac6a0da6e6775b2b4828fa486e91d59fb3a9737469910f5eab56c04"
+    },
+    "kind": "moved facts and code"
+  }
+}

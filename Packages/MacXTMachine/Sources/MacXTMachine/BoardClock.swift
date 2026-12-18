@@ -10,7 +10,7 @@ extension NeXTBus {
     mutating func reportBoardClock() {
         let running = Self.cpuFrequencyMHz(turbo: turbo)
         guard let change = ram.withUnsafeBytes({
-            BoardClock.change(in: $0, ramBase: Self.ramBase, board: turbo ? 33 : 25, running: running, reported: boardClock)
+            BoardClock.change(in: $0, ramBase: Self.ramBase, board: facts.boardMHz, running: running, reported: boardClock)
         }) else { return }
         for offset in change.bytes { ram[offset] = change.megahertz }
         boardClock = change.slot

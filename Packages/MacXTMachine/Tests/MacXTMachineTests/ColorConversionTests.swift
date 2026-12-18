@@ -16,7 +16,7 @@ private func colorVideo(turbo: Bool) -> [UInt8] {
         let video = colorVideo(turbo: turbo)
         let preserved = video
         let pixels = BusMemory.rgba(video: video, color: true, turbo: turbo)
-        let pitch = BusMemory.rowPixels(turbo: turbo, screen: .standard)
+        let pitch = BusMemory.rowPixels(color: true, turbo: turbo, screen: .standard)
         var expected = [UInt8]()
         expected.reserveCapacity(pixels.count)
         var seen = Set<UInt16>()

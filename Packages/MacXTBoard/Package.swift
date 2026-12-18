@@ -1,6 +1,7 @@
 // swift-tools-version: 6.0
 // MacXTBoard: NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC, the NextBus
-// interface chip, and the board's glue around its serial controller and its DSP.
+// interface chip, the board's glue around its serial controller and its DSP, and the facts
+// of the four CPU boards themselves (NeXTcube, NeXTstation).
 // Each module keeps its own folder (sources, tests, CLEANROOM_SPEC.md, NOTICE.md, LICENSE,
 // provenance) and stays a separate target and library product, so it can be moved to another
 // parent or split back out by moving its folder and its entries here. See README.md.
@@ -19,7 +20,10 @@ let package = Package(
         .library(name: "NeXTTurboMemoryController", targets: ["NeXTTurboMemoryController"]),
         .library(name: "NeXTInterfaceChip", targets: ["NeXTInterfaceChip"]),
         .library(name: "NeXTSerial", targets: ["NeXTSerial"]),
-        .library(name: "NeXTDSP", targets: ["NeXTDSP"])
+        .library(name: "NeXTDSP", targets: ["NeXTDSP"]),
+        .library(name: "NeXTBoardFacts", targets: ["NeXTBoardFacts"]),
+        .library(name: "NeXTcube", targets: ["NeXTcube"]),
+        .library(name: "NeXTstation", targets: ["NeXTstation"])
     ],
     dependencies: [
         .package(path: "../MacXTChips"),
@@ -46,6 +50,12 @@ let package = Package(
         .target(name: "NeXTSerial", dependencies: [.product(name: "Z8530", package: "MacXTChips")], path: "NeXTSerial/Sources/NeXTSerial"),
         .testTarget(name: "NeXTSerialTests", dependencies: ["NeXTSerial"], path: "NeXTSerial/Tests/NeXTSerialTests"),
         .target(name: "NeXTDSP", dependencies: [.product(name: "DSP", package: "DSP"), .product(name: "EmulatorAudio", package: "MacXTHost"), "NeXTDMA"], path: "NeXTDSP/Sources/NeXTDSP"),
-        .testTarget(name: "NeXTDSPTests", dependencies: ["NeXTDSP", "NeXTDMA", .product(name: "DSP", package: "DSP")], path: "NeXTDSP/Tests/NeXTDSPTests")
+        .testTarget(name: "NeXTDSPTests", dependencies: ["NeXTDSP", "NeXTDMA", .product(name: "DSP", package: "DSP")], path: "NeXTDSP/Tests/NeXTDSPTests"),
+        .target(name: "NeXTBoardFacts", dependencies: [], path: "NeXTBoardFacts/Sources/NeXTBoardFacts"),
+        .testTarget(name: "NeXTBoardFactsTests", dependencies: ["NeXTBoardFacts"], path: "NeXTBoardFacts/Tests/NeXTBoardFactsTests"),
+        .target(name: "NeXTcube", dependencies: ["NeXTBoardFacts"], path: "NeXTcube/Sources/NeXTcube"),
+        .testTarget(name: "NeXTcubeTests", dependencies: ["NeXTcube", "NeXTBoardFacts"], path: "NeXTcube/Tests/NeXTcubeTests"),
+        .target(name: "NeXTstation", dependencies: ["NeXTBoardFacts"], path: "NeXTstation/Sources/NeXTstation"),
+        .testTarget(name: "NeXTstationTests", dependencies: ["NeXTstation", "NeXTBoardFacts"], path: "NeXTstation/Tests/NeXTstationTests")
     ]
 )

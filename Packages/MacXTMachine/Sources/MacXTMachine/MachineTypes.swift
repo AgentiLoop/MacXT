@@ -2,6 +2,9 @@
 // written from CLEANROOM_SPEC.md (2.2) only.
 
 import M68K
+import NeXTBoardFacts
+import NeXTcube
+import NeXTstation
 
 /// The four NeXT boards MacXT builds, named as the menus show them.
 public enum MachineType: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -24,6 +27,11 @@ public enum MachineType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     public var isColor: Bool { traits.color }
     public var isTurbo: Bool { traits.turbo }
+
+    /// What this board has and where, from the board's own module (NeXTcube, NeXTstation).
+    var facts: BoardFacts {
+        isColor ? StationBoard.facts(turbo: isTurbo) : CubeBoard.facts(turbo: isTurbo)
+    }
 
     public init(color: Bool, turbo: Bool) {
         switch (color, turbo) {

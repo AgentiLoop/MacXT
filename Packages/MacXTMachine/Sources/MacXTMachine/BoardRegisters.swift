@@ -12,6 +12,7 @@ import MB8795Ethernet
 import MC68HC68T1Clock
 import NCR53C90SCSI
 import NeXTADB
+import NeXTBoardFacts
 import NeXTDMA
 import NeXTDSP
 import NeXTHardclock
@@ -25,9 +26,11 @@ import SCSITargetKit
 /// The I/O side of a NeXT motherboard: every device behind the $02xxxxxx window plus the
 /// glue state (interrupt registers, SCR1/SCR2, BMAP) that ties them to the CPU.
 struct BoardRegisters {
-    // Board identity
+    // Board identity: the two flags the decode asks on every access, and the board's other
+    // facts (NeXTcube, NeXTstation), read here once.
     let color: Bool
     let turbo: Bool
+    let facts: BoardFacts
 
     // Plain latches
     var bmap = Self.zeros(64)
@@ -74,16 +77,16 @@ struct BoardRegisters {
     }
 
     static let retraceIRQ: UInt32 = Bit.colorRetrace
-    static let turboMaskZeroBits: UInt32 = 0xC22E_7600
 
     init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
          rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         (self.color, self.turbo) = (color, turbo)
+        facts = MachineType(color: color, turbo: turbo).facts
         dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.cpuFrequencyMHz(turbo: turbo))
         floppy = floppyDrive ? Floppy() : nil
         dma.turbo = turbo
         ethernet.turbo = turbo
-        kms.revision = turbo ? 1 : 0
+        kms.revision = facts.kmsRevision
         var discarded: UInt32 = 0
         ethernet.reset(interrupts: &discarded)
         tmc = TMC(station: color, color: color)
@@ -133,16 +136,11 @@ private struct LevelRule {
 // MARK: - Identity and interrupts
 
 extension BoardRegisters {
-    fileprivate var scr2AtReset: [UInt8] { turbo ? [0, 0, 0x10, 0x80] : [0, 0, 0, 0] }
-
-    var systemControl1: UInt32 {
-        switch (turbo, color) {
-        case (true, true): 0xF000_4000
-        case (true, false): 0x0000_4000
-        case (false, true): 0x0001_3052
-        case (false, false): 0x0001_2052
-        }
+    fileprivate var scr2AtReset: [UInt8] {
+        (0..<4).map { UInt8(truncatingIfNeeded: facts.scr2Reset >> (24 - 8 * $0)) }
     }
+
+    var systemControl1: UInt32 { facts.systemControl1 }
 
     var interruptLevel: Int {
         let pending = interruptStatus & irqMask
@@ -403,11 +401,16 @@ extension BoardRegisters {
     }
 
     private mutating func retrace() {
-        if turbo { return tmc.videoRetrace(interrupts: &interruptStatus) }
-        if !color { return dma.videoRetrace(interrupts: &interruptStatus) }
-        guard colorVideo[0] & 0x02 != 0 else { return }
-        interruptStatus |= Bit.colorRetrace
-        colorVideo[0] &= 0xFD
+        switch facts.retraceSource {
+        case .memoryController:
+            tmc.videoRetrace(interrupts: &interruptStatus)
+        case .videoDMA:
+            dma.videoRetrace(interrupts: &interruptStatus)
+        case .colorVideo:
+            guard colorVideo[0] & 0x02 != 0 else { return }
+            interruptStatus |= Bit.colorRetrace
+            colorVideo[0] &= 0xFD
+        }
     }
 }
 
