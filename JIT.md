@@ -81,6 +81,21 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   still end it after the instruction. Benchmark: same picture and end state; 11.74–11.80 s
   against 11.85 s interpreted. Block runs fell only from 68.9 to 68.1 million: few hot loops
   in this boot close on their block's first instruction.
+- **More operands, ALU, TST, CLR, immediates, NOP.** Counting, on the benchmark with
+  `--jit`, which instructions still went to the interpreter put CLR.L to memory (23
+  million), the NOP/RTS group (21 million), ANDI.L (14 million), MOVE.L from
+  immediate/absolute/indexed sources (10 million) and OR/CMP/TST from memory at the top.
+  Now compiled: any source of (An), (An)+, -(An), (d16,An), (xxx).W, (xxx).L, (d16,PC) and
+  #data for MOVE/MOVEA, ADD/SUB/CMP/AND/OR `<ea>,Dn`, ADDA/SUBA/CMPA, TST; (xxx).W/(xxx).L
+  destinations for MOVE; CLR of memory (no read, as on the 68040); ORI/ANDI/SUBI/ADDI/
+  EORI/CMPI #data,Dn; NOP. 12,000 random programs over eight seeds, drawing from every
+  compiled opcode with random extension words, match the interpreter. Benchmark: same
+  picture and end state; 54.8% compiled (329 million instructions in 76.7 million runs);
+  10.71–10.72 s against 11.82–11.93 s interpreted, about 10% faster.
+  The random test had been able to pass a block a stale version: every trial makes a new
+  bus whose page counters start again at 0, while the cache lives on. `codeVersion` now
+  says a value must never come back for other contents while the same cache is in use
+  (NeXTBus's never do: one cache per machine), and the test bus adds an epoch of its own.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -91,9 +106,9 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Less work per block run (the registers copied in and out each time, the lookup), and
-   chaining a block's exit straight to the next block. Then memory operands for CMP, TST,
-   ADD, SUB, AND, OR and CLR, so blocks get longer. Then Bcc/DBcc
+2. The rest of what is still interpreted most: DBF/block moves, RTS/BSR/JSR, shifts on
+   registers, BTST, MOVEM, LEA/PEA, results to memory (ADD Dn,<ea>, ANDI to memory),
+   indexed operands. Then less work per block run (register copy, lookup) and chaining. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
