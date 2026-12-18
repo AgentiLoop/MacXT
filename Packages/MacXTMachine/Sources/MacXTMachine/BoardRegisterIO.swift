@@ -270,7 +270,7 @@ private enum SystemControl2 {
             b.systemControl2[1] = v
             b.updateDSPInterrupt()
         case 2:
-            b.systemControl2[2] = try clockRTC(v, prior: b.systemControl2[2], &b.rtc)
+            b.systemControl2[2] = try clockRTC(v, before: b.systemControl2[2], &b.rtc)
         case 3:
             b.dspBoard.memoryEnable(scr2Byte3: v)
             b.systemControl2[3] = v
@@ -282,14 +282,14 @@ private enum SystemControl2 {
 
     /// Bit 0 enables the serial interface, a falling bit 1 clocks one bit out of bit 2 and
     /// the reply back into it. Returns what the lane then holds.
-    private static func clockRTC(_ v: UInt8, prior: UInt8, _ rtc: inout RTCSerial) throws -> UInt8 {
+    private static func clockRTC(_ v: UInt8, before: UInt8, _ rtc: inout RTCSerial) throws -> UInt8 {
         let enabled = v & 1 != 0
         guard enabled else {
             rtc.resetInterface()
             return v
         }
-        if prior & 1 == 0 { rtc.startInterface() }
-        let clockFell = prior & 2 != 0 && v & 2 == 0
+        if before & 1 == 0 { rtc.startInterface() }
+        let clockFell = before & 2 != 0 && v & 2 == 0
         guard clockFell else { return v }
         let reply = try rtc.exchange(v & 4 != 0)
         return reply ? v | 4 : v & 0xFB

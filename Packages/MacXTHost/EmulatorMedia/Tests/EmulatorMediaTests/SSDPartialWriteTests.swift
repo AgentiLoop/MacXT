@@ -41,8 +41,8 @@ import EmulatorMedia
     try #require(getrlimit(RLIMIT_FSIZE, &saved) == 0)
     var limited = saved
     limited.rlim_cur = rlim_t(boundary)
-    let priorSignal = signal(SIGXFSZ, SIG_IGN)
-    defer { signal(SIGXFSZ, priorSignal) }
+    let savedSignal = signal(SIGXFSZ, SIG_IGN)
+    defer { signal(SIGXFSZ, savedSignal) }
     try #require(setrlimit(RLIMIT_FSIZE, &limited) == 0)
     defer { setrlimit(RLIMIT_FSIZE, &saved) }
     let succeeded = media.write(bytes, at: start)

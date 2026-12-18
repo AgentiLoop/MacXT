@@ -102,11 +102,11 @@ struct SessionDisplayWatch {
     }
 
     private func reportMetalTrouble(_ current: DrawingStages) {
-        guard let prior = history.last?.stages else { return }
-        if current.givenUp != prior.givenUp {
+        guard let earlier = history.last?.stages else { return }
+        if current.givenUp != earlier.givenUp {
             DiagnosticLog.shared.write("Display: \(current.givenUp) frame(s) not reported finished within a second; drawing goes on without them")
         }
-        if current.errors != prior.errors {
+        if current.errors != earlier.errors {
             DiagnosticLog.shared.write("Display: Metal reported \(current.errors) frame(s) finished with an error, the last: \(current.lastError ?? "none")")
         }
     }

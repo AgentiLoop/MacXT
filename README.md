@@ -129,7 +129,7 @@ guest before quitting or switching disks. SSD startup remains experimental.
   [the user guide](USERGUIDE.md#startup-disk).
 - **i860 clock.** The NeXTdimension's i860 XR runs at 50 MHz and the XP at 66 MHz (both ran
   at 33 MHz before).
-- **MacXTPlus.** What MacXT has that Previous does not lives in its own package,
+- **MacXTPlus.** MacXT's own additions (guest printing, the web browser's Mac side, System Info, the guest patches, the startup disk and more) live in their own package,
   [`Packages/MacXTPlus`](Packages/MacXTPlus/README.md).
 - **Boot command.** Boot > Boot Command… (`--boot-command`) sets what the ROM boots, kernel
   arguments included: `sd -s` starts NeXTSTEP single-user. At most 11 characters.

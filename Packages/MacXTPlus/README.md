@@ -1,6 +1,6 @@
 # MacXTPlus
 
-What MacXT has that Previous does not, kept apart from the machine (MacXTMachine), the app
+MacXT's own additions to the machine, kept apart from the machine (MacXTMachine), the app
 (MacXTCore) and the device packages. One Swift package with one target and one library product per
 module; each module has its own folder with `Sources/`, `Tests/`, a `CLEANROOM_SPEC.md`,
 `NOTICE.md`, `LICENSE` and `PROVENANCE.json`. Almost nothing here comes from a

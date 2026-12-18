@@ -13,7 +13,7 @@ MacXTBoard were never packages of their own and have no `EXTRACTION.json`). Each
 | [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTOpticalController, NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController, NeXTInterfaceChip, NeXTSerial, NeXTDSP, NeXTBoardFacts, NeXTcube, NeXTstation | MacXTChips, MacXTHost, `../DSP` |
 | [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, MacXTHost, `../I860` |
 | [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
-| [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk, NVStore, LANBridge, PVBlock | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
+| [`MacXTPlus`](MacXTPlus/README.md) | MacXT's own additions to the machine | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk, NVStore, LANBridge, PVBlock | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
 
 Two more packages are built from these six:
 

@@ -1,5 +1,5 @@
 // swift-tools-version: 6.0
-// MacXTPlus: what MacXT has that Previous does not — guest PostScript printing, the guest
+// MacXTPlus: MacXT's own additions — guest PostScript printing, the guest
 // WebBrowser's Mac side, System Info, the guest patches (1920 x 1080 ROM and kernel, the
 // graphical-boot string table fix, the PV SSD kernel, the board speed the kernel reports), the
 // PV disk itself (PVBlock), the i860 XR/XP clock (N10Clock) and

@@ -98,9 +98,9 @@ public struct DimensionBoard: I860Bus {
         interruptRequest = csr0 & (csr0 << 1) & 0x4A8 != 0
     }
     private mutating func retrace(set: UInt32, clear: UInt32) {
-        let prior = csr0
-        control[0] = (prior | set) & ~clear
-        if watched && prior != csr0 {
+        let before = csr0
+        control[0] = (before | set) & ~clear
+        if watched && before != csr0 {
             activity &+= 1
             watched = false
         }

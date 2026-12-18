@@ -123,7 +123,7 @@ public final class SoundBuffer: @unchecked Sendable {
         if amount < frames {
             let silence = frames - amount
             if playing { gap = silence <= Self.longestGap ? silence : nil }
-            else if let prior = gap { gap = prior + silence <= Self.longestGap ? prior + silence : nil }
+            else if let held = gap { gap = held + silence <= Self.longestGap ? held + silence : nil }
             playing = false
         }
     }

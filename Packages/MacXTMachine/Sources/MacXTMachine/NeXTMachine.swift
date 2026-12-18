@@ -149,7 +149,7 @@ public final class NeXTMachine {
 
     private var desk = InputDesk()
     private var idle = IdleGovernor()
-    private var priorLevel = 0
+    private var lastLevel = 0
     private var forceSingle = false
 
     private var kernelLookAt = 0
@@ -183,7 +183,7 @@ public final class NeXTMachine {
 
     public func reset() throws {
         cpu = Processor(model)
-        (instructions, kernelLookAt, kernelWatchUntil, priorLevel) = (0, 0, 0, 0)
+        (instructions, kernelLookAt, kernelWatchUntil, lastLevel) = (0, 0, 0, 0)
         kernelChangedAt = nil
         clockLookAt = 0
         romSamples = 0
@@ -347,10 +347,10 @@ extension NeXTMachine {
 
 extension NeXTMachine {
     private func raise(_ level: Int) throws {
-        if level != 0, !(level == 7 && priorLevel == 7) {
+        if level != 0, !(level == 7 && lastLevel == 7) {
             _ = try cpu.interrupt(level: level, memory: &bus)
         }
-        priorLevel = level
+        lastLevel = level
     }
 
     private func watchForKernel() throws {

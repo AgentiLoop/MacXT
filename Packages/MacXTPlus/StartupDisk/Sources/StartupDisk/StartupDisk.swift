@@ -1,5 +1,5 @@
 // The volume a machine starts from: the hard disk, the PV SSD through its patched bootstrap,
-// a CD-ROM image (.iso), or the floppy disk. Previous has no such choice; MacXT's own.
+// a CD-ROM image (.iso), or the floppy disk. MacXT's own.
 //
 // The ROM reads its boot device from NVRAM bytes 18 and 19 ("sd" from the cold-start RAM,
 // MacXTChips/Clock CLEANROOM_SPEC.md 3.2). Only those two letters are changed: "fd" for the
