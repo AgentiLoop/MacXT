@@ -1,6 +1,10 @@
 // The PV SSD kernel: a supported NeXTSTEP 3.3 or OPENSTEP 4.2 kernel whose sd block strategy
 // (bdevsw slot 6) goes to the PV disk. Used by the SSD converter (a bootstrap disk with this
 // kernel) and by SSDKernelPatch (the same driver put into a loaded kernel in RAM).
+// From this module's CLEANROOM_SPEC.md, Part 7.
+// Manual: none for the patch, which is MacXT's own ([compat]). The file layout is NeXT's
+//   <mach-o/loader.h> and <mach-o/nlist.h>; struct buf and the block device switch are BSD's
+//   <sys/buf.h> and <sys/conf.h>; the device the driver talks to is ../PVBlock/CLEANROOM_SPEC.md.
 
 import CryptoKit
 import Foundation
@@ -14,7 +18,7 @@ public enum PVKernel {
 
     // Native m68k code compiled from Guest/PVBlock/root.c. Kernel addresses are
     // relocated below; no NeXT kernel bytes are distributed with the application.
-    private static let strategy = Data(base64Encoded:
+    static let strategy = Data(base64Encoded:
         "TlYAAEjnPiAkbgAIJioAFCoqACAgKgAk0IAoAAaEAAABQCVDAChKuQAAAS5mHEh4AEAvPEAAAABh/////8YjwAAAAS5QT2cAAMogeQAAAS4gEAyATVhCRGYAALhKqgAkbQAAsOjDBclmAACoIBICgAQAABB8ELyAZwAAmEqDZ3YvBS85AAAAAGH/////diQAUE9nfujCBclmeAKAAAAf/yI8AAAgAJKAtoFkAiIDIHkAAAEuIUQAGCFCABwhQQAgcAIIKgAAAANnAnABIUAAJCB5AAABLiAoAChmNiAoACyygGYuloHagSABfAnsqNiAJUMAKGaKMCoAAgJAAQFmHCB5AAABLnwDIUYAJCAoAChnCjV8AAUAHHwEjZIvCmH////+4EzuBHz/6E5eTnU=")!
 
     public static func patched(_ original: Data) throws -> Data {

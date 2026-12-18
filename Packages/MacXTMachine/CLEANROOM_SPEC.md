@@ -94,7 +94,7 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
 | `Sources/MacXTMachine/LargerScreen.swift` | 32 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9, 3.13 |
 | `Sources/MacXTMachine/BoardClock.swift` | 21 | `NeXTBus`'s entry point into GuestPatches' `BoardClock`. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 3 |
-| `Sources/MacXTMachine/SSDKernelPatch.swift` | 15 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | 3.13 (the patch itself: not yet specified, see GuestPatches `CLEANROOM_SPEC.md`, Part 1) |
+| `Sources/MacXTMachine/SSDKernelPatch.swift` | 15 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 8 |
 | `Sources/MacXTMachine/RAMPages.swift` | 30 | Write counters for main memory, one per 4 KB page, for code compiled from it. | 3.11 |
 | `Sources/MacXTMachine/HostRoutines.swift` | 142 | Two guest loops run as host code. | 3.12 |
 | `Tests/MacXTMachineTests/*.swift` | 9 files, 977 lines | Swift Testing; see Part 5. | — |
@@ -816,7 +816,7 @@ software in memory, never to a disk.
 
 1. **Every disk read.** When the bus is made it builds one transform and gives it to every
    SCSI target (again whenever a target is put in, 3.2.6) and to the PV disk when one is
-   attached: `StringTableFix.apply` to the data read, then, if the machine has a
+   attached: `StringTableFix.apply` (GuestPatches `CLEANROOM_SPEC.md`, Part 6) to the data read, then, if the machine has a
    NeXTdimension with a screen other than NeXT's, `DimensionBoard.describingScreen`
    (NeXTdimension `CLEANROOM_II.md` 4.10). The guest never sees the unchanged bytes.
 2. **The board speed the kernel reports** (`BoardClock.swift`). Every 1,000,000 instructions
@@ -832,7 +832,7 @@ software in memory, never to a disk.
    calls `installIfReady` with the PC, whether the processor is in supervisor state, main
    memory and whether a PV disk is attached; an error from it halts the machine. Machine
    reset calls its `reset()`. `init(kernel:)` here supplies the RAM base, $04000000. The
-   patch itself is `GuestPatches`' and has no specification yet (its Part 1).
+   patch itself is `GuestPatches`' (its `CLEANROOM_SPEC.md`, Part 8).
 
 ---
 

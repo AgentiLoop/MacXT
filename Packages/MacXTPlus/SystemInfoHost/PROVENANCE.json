@@ -1,0 +1,16 @@
+{
+  "Sources/SystemInfoHost/SystemInfoServices.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/SystemInfo.swift (the commit before MacXT 55733d0)",
+    "sha256": "6375cf52afb4d09fb112e074610249d8bdeebbdd530df024e141cf1819a0f326",
+    "kind": "moved source",
+    "selection": "SystemInfoService and SystemInfoClipboardService; SystemInfoReport stayed in MacXTCore"
+  },
+  "Sources/SystemInfoHost/ClipboardRequest.swift": {
+    "source": "written for this module (MacXT bdd09cd)",
+    "kind": "new source"
+  },
+  "Tests/SystemInfoHostTests/SystemInfoHostTests.swift": {
+    "source": "written for this module (MacXT 55733d0, bdd09cd)",
+    "kind": "new tests"
+  }
+}

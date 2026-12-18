@@ -172,6 +172,11 @@ not about the machine:
 
 
 ### 3.10 System information services
+The two services are the module `SystemInfoHost` of MacXTPlus since the reorganisation, and
+`Packages/MacXTPlus/SystemInfoHost/CLEANROOM_SPEC.md` governs them: in particular the
+requests of port 3335, which have since gained `COPY <n>` with a report from the guest and
+are not as the last item below has them. The report's text (`SystemInfoReport`) is still
+specified here.
 - Ports: report 3334, clipboard 3335 (gateway TCP, registered by the application).
 - `SystemInfoReport(machine:)` text, one line each, ending with LF:
   "MacXT System Info"; "by Todd Bruss"; "CPU: Motorola 68040"; "Board: <machine type name>";

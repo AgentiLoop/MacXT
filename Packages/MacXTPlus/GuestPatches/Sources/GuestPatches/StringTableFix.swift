@@ -3,6 +3,10 @@
 // SIGBUS, so fbshow dies on Bootstrap.strings and the graphical boot panel never appears.
 // As that code comes off a disk it is changed to value = NXCopyStringBuffer(key), which is what
 // NEXTSTEP 3.3 gives such a line. Only the bytes read into the guest change; disks are untouched.
+// From this module's CLEANROOM_SPEC.md, Part 6.
+// Manual: none; the fix is MacXT's own ([compat]). The instructions are encoded as in the
+//   M68000 Family Programmer's Reference Manual (BSR, MOVE, ADDQ); where they lie is a fact of
+//   OPENSTEP 4.2's System.framework.
 
 import Foundation
 

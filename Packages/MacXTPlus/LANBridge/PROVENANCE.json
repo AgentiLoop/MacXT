@@ -1,0 +1,10 @@
+{
+  "Sources/LANBridge/BPFLink.swift": {
+    "source": "written for this module (MacXT b8e75bd)",
+    "kind": "new source"
+  },
+  "Tests/LANBridgeTests/LANBridgeTests.swift": {
+    "source": "written for this module (MacXT b8e75bd)",
+    "kind": "new tests"
+  }
+}

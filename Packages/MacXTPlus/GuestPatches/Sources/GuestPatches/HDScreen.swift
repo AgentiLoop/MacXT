@@ -2,6 +2,8 @@
 // ROM display-description patch with CRC fix, early-globals move and kernel patches, written
 // from MacXTMachine's CLEANROOM_SPEC.md (3.9) only. Moved out of the machine's ScreenSize.swift
 // unchanged in behavior; MacXTMachine's NeXTBus calls it (LargerScreen.swift).
+// Manual: none; a screen larger than NeXT's is MacXT's own ([compat]). The patterns searched
+//   for are facts of NeXT's ROMs and kernels (MacXTMachine CLEANROOM_SPEC.md 3.9.2-3.9.4).
 
 import Foundation
 

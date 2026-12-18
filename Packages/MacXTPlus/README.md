@@ -2,10 +2,13 @@
 
 What MacXT has that Previous does not, kept apart from the machine (MacXTMachine), the app
 (MacXTCore) and the device packages. One Swift package with one target and one library product per
-module; each module has its own folder with `Sources/` and `Tests/`. `GuestPatches` and
-`PVBlock` also have a `CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE` and `PROVENANCE.json`:
-nothing in them comes from a manufacturer's manual, so the specification is their
-documentation (`GuestPatches`' is partial and says what is still to be written).
+module; each module has its own folder with `Sources/`, `Tests/`, a `CLEANROOM_SPEC.md`,
+`NOTICE.md`, `LICENSE` and `PROVENANCE.json`. Almost nothing here comes from a
+manufacturer's manual, so each module's specification is its documentation: it says what
+the module does, names the few outside documents it rests on (Intel's i860 manual for
+`N10Clock`, Apple's `bpf(4)` for `LANBridge`, the clock chip and NeXT's file formats where
+they are used) and marks MacXT's own choices `[compat]`. Every source file's first lines
+name its specification section.
 
 | Module | What it is | Used in (MacXTMachine: `NeXTBus`, `NeXTMachine`; MacXTCore: the rest) |
 | --- | --- | --- |

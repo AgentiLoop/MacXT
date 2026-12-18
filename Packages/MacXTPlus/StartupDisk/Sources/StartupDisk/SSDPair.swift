@@ -1,5 +1,7 @@
 // The PV SSD and its patched bootstrap, made together by the SSD converter as ssd.img and
 // bootstrap.img in one folder. SSD startup needs both; this says what is wrong with a pair.
+// From this module's CLEANROOM_SPEC.md, 2.3 and 3.3.
+// Manual: none; the SSD and its bootstrap are MacXT's own.
 
 import Foundation
 

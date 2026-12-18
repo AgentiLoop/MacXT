@@ -1,3 +1,7 @@
+// The PV disk's block strategy put into a kernel already loaded in main memory.
+// From this module's CLEANROOM_SPEC.md, Part 8.
+// Manual: none; MacXT's own ([compat]). The kernel file is read as Part 7 reads it
+//   (<mach-o/loader.h>, <mach-o/nlist.h>).
 import Foundation
 
 /// Opt-in experiment: redirect only the sd *block* strategy (bdevsw slot 6) to the PV driver,

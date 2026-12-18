@@ -3,6 +3,8 @@
 //   "COPY\n"            copy the host's report
 //   "COPY <n>\n<bytes>" copy a guest report of exactly n bytes (1...maximumReport)
 // Bytes may arrive in any number of pieces; anything else is rejected.
+// From this module's CLEANROOM_SPEC.md, 2.3 and 3.2, which defines the protocol.
+// Manual: none; the service and its requests are MacXT's own.
 
 import Foundation
 

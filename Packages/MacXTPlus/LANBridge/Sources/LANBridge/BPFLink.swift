@@ -11,6 +11,11 @@
 // access to it (Wireshark's ChmodBPF arranges that), or this fails with a message saying so.
 // Wi-Fi access points normally drop frames from an address that has not joined them, so a
 // wired (or Thunderbolt/USB Ethernet) interface is the one to bridge.
+//
+// From this module's CLEANROOM_SPEC.md, Part 3.
+// Manual: Apple's bpf(4) and <net/bpf.h> (the device, its requests, struct bpf_hdr and the
+//   filter's instructions), <sys/ioccom.h> (request numbers), getifaddrs(3); IEEE 802.3 for
+//   the destination address and its group bit. Nothing here is NeXT's.
 
 import Darwin
 import Foundation

@@ -3,6 +3,9 @@
 // runs. Without a file MacXT starts every machine from its defaults; with one, what the
 // guest itself changed (at the ROM's NeXT> prompt, say) is there at the next Start.
 // The file is the 32 bytes as the chip holds them, checksum included, nothing else.
+// From this module's CLEANROOM_SPEC.md, Part 3.
+// Manual: Motorola MC68HC68T1 data sheet for the chip's 32 bytes of RAM; the ROM's checksum
+//   over them is in no manual held (Packages/MacXTChips/Clock/CLEANROOM_SPEC.md 3.2, [compat]).
 
 import Foundation
 

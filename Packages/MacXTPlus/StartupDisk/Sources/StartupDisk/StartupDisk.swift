@@ -7,6 +7,8 @@
 // first SCSI disk, so a CD-ROM startup puts the CD-ROM drive at SCSI ID 0 and the hard disk
 // after it. The Rev 2.5 v66 ROM does not start from a CD-ROM (device type 5, "no SCSI disk");
 // see DEVELOPMENT_DETAILS.md.
+// From this module's CLEANROOM_SPEC.md, 2.1 and 3.1.
+// Manual: none held for NeXT's ROM; what it does with these bytes is as measured ([compat]).
 
 import Foundation
 

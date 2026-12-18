@@ -1,6 +1,8 @@
 // Clean-room guest services on gateway ports 3334/3335: system report, clipboard copy,
-// and uptime, written from the application's CLEANROOM_SPEC.md (3.10, repository root) only. The report itself is built by
-// MacXTCore (SystemInfoReport) from the running machine; these services only send text.
+// and uptime. First written from the application's CLEANROOM_SPEC.md (3.10, repository root);
+// now specified in this module's CLEANROOM_SPEC.md (2.1, 2.2, 3.1, 3.3). The report itself is
+// built by MacXTCore (SystemInfoReport) from the running machine; these services only send text.
+// Manual: none; the services and their protocol are MacXT's own.
 
 import AppKit
 import Foundation

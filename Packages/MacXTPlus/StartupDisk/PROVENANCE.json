@@ -1,0 +1,18 @@
+{
+  "Sources/StartupDisk/StartupDisk.swift": {
+    "source": "written for this module (MacXT 7d06fb4)",
+    "kind": "new source"
+  },
+  "Sources/StartupDisk/SSDPair.swift": {
+    "source": "written for this module (MacXT 7d06fb4)",
+    "kind": "new source"
+  },
+  "Sources/StartupDisk/BootCommand.swift": {
+    "source": "written for this module (MacXT 7d74ddb)",
+    "kind": "new source"
+  },
+  "Tests/StartupDiskTests/StartupDiskTests.swift": {
+    "source": "written for this module (MacXT 7d06fb4, 7d74ddb)",
+    "kind": "new tests"
+  }
+}

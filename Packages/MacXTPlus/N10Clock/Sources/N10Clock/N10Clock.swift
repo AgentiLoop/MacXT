@@ -2,6 +2,8 @@
 // the XR at 50 MHz and the XP (N11) at 66 MHz, as it runs the 68040 boards at 50 and 66 MHz.
 // Manual: Intel i860 Microprocessor Programmer's Reference Manual (240329-003), Appendix C:
 // one cycle per instruction or aligned pair, so a clock of N MHz is N instructions a microsecond.
+// The two speeds are MacXT's own ([compat]); specified in this module's CLEANROOM_SPEC.md,
+// Parts 2 and 3.
 
 import I860
 import NeXTdimension
