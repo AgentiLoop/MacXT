@@ -140,6 +140,19 @@ a compiler, because the contents of each stage are known when the code is transl
   after the boot (Workspace and PostScript on the board's screen); either could change
   this.
 
+## Progress
+
+- **DSP Score** (DSP 6341a95): decoder and Score share `Cue`; the Score plays runs of
+  parallel-move words in one loop; `ScoreTests` compares both ways on random programs.
+- **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
+  with no DMA armed the DSP falls behind the board clock and catches up in one slice when
+  anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
+  The horizon doubles from 1 to 64 microseconds while the DSP's CPU interrupt lines stay
+  put and drops to 1 when they move. A catch-up runs the owed microseconds exactly as
+  single ones (`DSPBoard.catchUp`, checked by `catchingUpMatchesSingleMicroseconds`), so
+  only the CPU's view of the interrupt lines can be late, by at most the horizon. A DSP
+  working alone no longer holds the 68040 to one-microsecond batches.
+
 ## Open questions
 
 - How much host time either core takes during a real boot: 7.9% (i860) and 0% (DSP) in

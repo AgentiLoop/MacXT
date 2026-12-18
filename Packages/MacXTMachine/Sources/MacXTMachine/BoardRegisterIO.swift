@@ -126,6 +126,7 @@ private extension Port {
         case .floppy(let r):
             return try FloppyRegisters.read(r, at: a, &b)
         case .dspHost:
+            b.syncDSP()
             defer { b.updateDSPInterrupt() }
             return b.dspBoard.readHostPort(a)
         case .printer(let r):
@@ -196,6 +197,7 @@ private extension Port {
         case .floppy(let r):
             try FloppyRegisters.write(v, to: r, at: a, &b)
         case .dspHost:
+            b.syncDSP()
             b.dspBoard.writeHostPort(v, address: a)
             b.updateDSPInterrupt()
         case .printer(let r):
@@ -263,6 +265,7 @@ private enum SystemControl2 {
             guard v & 0x04 == 0 else { throw BoardRegisters.UnsupportedControl.remoteInterrupt }
             let softBits = UInt32((b.systemControl2[0] ^ v) & 0x03)
             b.interruptStatus = b.interruptStatus & ~softBits | UInt32(v) & softBits
+            b.syncDSP()
             b.dspBoard.writeControl(v)
             b.systemControl2[0] = v
             b.updateDSPInterrupt()
@@ -272,6 +275,7 @@ private enum SystemControl2 {
         case 2:
             b.systemControl2[2] = try clockRTC(v, before: b.systemControl2[2], &b.rtc)
         case 3:
+            b.syncDSP()
             b.dspBoard.memoryEnable(scr2Byte3: v)
             b.systemControl2[3] = v
             b.updateDSPInterrupt()

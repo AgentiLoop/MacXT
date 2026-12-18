@@ -206,3 +206,42 @@ func dmaFromTheDSPLaysWordsOutByBoardAndPacking(turbo: Bool, control: UInt8, exp
     #expect(answer == [0, 0, 0x42])
     #expect(Array(rig.ram[0x100..<0x103]) == [0x00, 0x00, 0x21])
 }
+
+/// The machine lets a DSP with no DMA armed fall behind and catch up later (BoardRegisters,
+/// "an adaptive horizon"). That is only sound if a catch-up of n microseconds leaves the DSP
+/// exactly where n single microseconds do, at every point: mid-computation, parked, woken.
+@Test func catchingUpMatchesSingleMicroseconds() {
+    catchUpMatches(counter)
+    catchUpMatches(echo)
+}
+
+// Counts in R0 for ever, never parking: every clock shows.
+private let counter: [UInt32] = [
+    0x205800,           // move (r0)+
+    0x0C0000,           // jmp $0
+]
+
+private func catchUpMatches(_ program: [UInt32]) {
+    var stepped = Rig()
+    load(program, into: &stepped.board)
+    var caught = stepped
+    for (slice, word) in [(1, UInt32(0x21)), (7, 0x7FFFFF), (13, 0x123456), (64, 0x000001)] {
+        stepped.run(microseconds: slice)
+        caught.board.catchUp(microseconds: slice)
+        #expect(caught.board.dsp.registerBank == stepped.board.dsp.registerBank)
+        #expect(caught.board.dsp.programCounter == stepped.board.dsp.programCounter)
+        #expect(caught.board.dsp.parked == stepped.board.dsp.parked)
+        #expect(caught.board.isActive(dmaReady: false) == stepped.board.isActive(dmaReady: false))
+        for (i, shift) in [16, 8, 0].enumerated() {
+            let byte = UInt8(truncatingIfNeeded: word >> UInt32(shift))
+            stepped.board.writeHostPort(byte, address: hostPort + 5 + UInt32(i))
+            caught.board.writeHostPort(byte, address: hostPort + 5 + UInt32(i))
+        }
+    }
+    stepped.run(microseconds: 10)
+    caught.board.catchUp(microseconds: 10)
+    guard program == echo else { return }
+    let reply = (5...7).map { stepped.board.readHostPort(hostPort + UInt32($0)) }
+    #expect(reply == (5...7).map { caught.board.readHostPort(hostPort + UInt32($0)) })
+    #expect(reply == [0, 0, 0x42])   // the first word, $21, doubled; the rest wait for the host
+}

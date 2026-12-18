@@ -121,6 +121,15 @@ public struct DSPBoard {
         }
     }
 
+    /// Runs `count` owed microseconds with no DMA armed: what `count` calls of `microsecond`
+    /// would do then (their DMA loop moves nothing), back to back.
+    public mutating func catchUp(microseconds count: Int) {
+        for _ in 0..<count {
+            guard dsp.isRunning, !dsp.parked else { return }
+            dsp.tick(clocks: dspClocksPerMicrosecond)
+        }
+    }
+
     /// How one DSP word maps onto memory bytes for the current transfer.
     private struct DMALink {
         let unpackedOnTurbo: Bool

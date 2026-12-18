@@ -66,6 +66,10 @@ struct BoardRegisters {
     var adb = ADB()
     var ramdac = Bt463()
     var dspBoard: DSPBoard
+    /// The board microsecond the DSP has run up to; it may fall behind (`syncDSP`).
+    var dspSyncedAt: UInt64 = 0
+    /// How many microseconds the DSP may fall behind while it keeps to itself.
+    var dspHorizon = 1
 
     // Floppy: the controller with its drive, or the controller alone when there is none.
     var floppy: Floppy?
@@ -257,11 +261,50 @@ extension BoardRegisters {
         set { dspBoard.atcFrameCounts = newValue }
     }
 
-    var dspActive: Bool { mutating get { dspBoard.runsFree || (dspBoard.waitsForDMA && dma.dspReady) } }
+    // MARK: DSP time: an adaptive horizon
+    //
+    // With a DMA channel armed for it, the DSP moves bytes to and from RAM every microsecond
+    // and runs in step with the board. Otherwise only the host port and its two interrupt
+    // lines can see it, so it is allowed to fall behind the board clock by up to `dspHorizon`
+    // microseconds and catch up in one go when anything looks: a host port access, SCR2, a
+    // reset, a channel being armed, or the horizon running out. The catch-up runs the owed
+    // microseconds exactly as they would have run, so the DSP ends in the same state; only
+    // the CPU sees its interrupt lines up to a horizon later. The horizon doubles while
+    // those lines stay put and falls back to one microsecond the moment they move, so a DSP
+    // talking to the host keeps step and a DSP computing on its own runs in long slices
+    // without holding the 68040 to one-microsecond batches.
+
+    static let dspHorizonLimit = 64
+
+    /// Needs every microsecond as it comes: bytes can move between it and RAM.
+    var dspActive: Bool { mutating get { dma.dspReady && (dspBoard.runsFree || dspBoard.waitsForDMA) } }
+
+    /// Running with no DMA armed, so free to fall behind.
+    var dspRunsAlone: Bool { mutating get { dspBoard.runsFree && !dma.dspReady } }
+
+    /// The horizon has run out.
+    var dspDue: Bool { mutating get { dspRunsAlone && microseconds >= dspSyncedAt + UInt64(dspHorizon) } }
 
     mutating func dspMicrosecond(ram: inout [UInt8]) {
+        syncDSP(through: microseconds - 1)
         dspBoard.microsecond(dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        dspSyncedAt = microseconds
         updateDSPInterrupt()
+    }
+
+    /// Brings the DSP up to the board clock before anything looks at it.
+    mutating func syncDSP() { syncDSP(through: microseconds) }
+
+    private mutating func syncDSP(through time: UInt64) {
+        guard time > dspSyncedAt else { return }
+        let owed = Int(time - dspSyncedAt)
+        dspSyncedAt = time
+        guard dspBoard.runsFree else { return }
+        let before = interruptStatus & (Bit.dsp3 | Bit.dsp4)
+        dspBoard.catchUp(microseconds: owed)
+        updateDSPInterrupt()
+        let moved = interruptStatus & (Bit.dsp3 | Bit.dsp4) != before
+        dspHorizon = moved ? 1 : min(dspHorizon * 2, Self.dspHorizonLimit)
     }
 
     var clockSeconds: Int {
@@ -358,6 +401,7 @@ extension BoardRegisters {
             var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
             if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
             if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
+            if dspRunsAlone { soonest = min(soonest, max(now + 1, dspSyncedAt + UInt64(dspHorizon))) }
             if let due = bareFloppy.deadline { soonest = min(soonest, due) }
             if let due = floppy?.deadline { soonest = min(soonest, due) }
             if let due = hardclock.deadline { soonest = min(soonest, due) }
@@ -442,6 +486,7 @@ extension BoardRegisters {
         ethernet.reset(interrupts: &interruptStatus)
         twistedPair = false
         irqMask = 0
+        syncDSP()
         dspBoard.reset(scr2Byte3: systemControl2[3])
     }
 }
