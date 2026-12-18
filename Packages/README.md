@@ -1,6 +1,6 @@
 # MacXT's internal packages
 
-The device models and host services are 30 Swift modules in six parent packages. Each
+The device models and host services are 31 Swift modules in six parent packages. Each
 module has its own folder inside its parent, with its sources, tests and documents
 (`CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`; the
 MacXTPlus modules and `GuestScreen` were never packages of their own and have no
@@ -13,7 +13,7 @@ MacXTPlus modules and `GuestScreen` were never packages of their own and have no
 | [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTOpticalController, NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController | MacXTChips, MacXTHost |
 | [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, MacXTHost, `../I860` |
 | [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
-| [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk, NVStore, LANBridge | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
+| [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk, NVStore, LANBridge, PVBlock | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
 
 A seventh package, `MacXTCore`, is the machine and the app built from these: it depends on
 all six and on `../M68K`, `../I860` and `../DSP`. The MacXT executable (`../Package.swift`)

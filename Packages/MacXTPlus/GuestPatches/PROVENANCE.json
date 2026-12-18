@@ -1,0 +1,7 @@
+{
+  "Sources/GuestPatches/BoardClock.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/BoardClock.swift (MacXT 3f04bd6)",
+    "sha256": "d0a563958395f7fccf72fdd5d33e084636874230ad3abb406141b81339781f3f",
+    "kind": "moved source, made a function over main memory"
+  }
+}

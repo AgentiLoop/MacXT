@@ -1,4 +1,5 @@
 import Foundation
+import PVBlock
 import Testing
 @testable import MacXTCore
 
@@ -44,43 +45,35 @@ private func pvImage(_ body: (URL) throws -> Void) throws {
     }
 }
 
-@Test func pvBlockRejectsInvalidTransfersWithoutChangingDiskOrRAM() throws {
+// What comes off the PV disk passes through the guest patches as SCSI reads do: here the
+// graphical-boot string table fix (GuestPatches' StringTableFix). The image keeps its bytes.
+@Test func pvBlockReadsThroughTheBusGetTheGuestPatches() throws {
     try pvImage { url in
-        let disk = try PVBlockDevice(url: url)
-        var ram = [UInt8](repeating: 0xA5, count: 65536)
-        for (lba, address, count) in [(UInt32.max, UInt32(0x04000000), UInt32(512)),
-                                     (255, 0x04000000, 1024), (0, 0x03FFFFFF, 512),
-                                     (0, 0x04010000, 512), (0, UInt32.max, 512),
-                                     (0, 0x04000000, 0), (0, 0x04000000, 513),
-                                     (0, 0x04000000, 66048)] {
-            disk.writeRegister(lba, at: 24, ram: &ram, ramBase: 0x04000000)
-            disk.writeRegister(address, at: 28, ram: &ram, ramBase: 0x04000000)
-            disk.writeRegister(count, at: 32, ram: &ram, ramBase: 0x04000000)
-            for command: UInt32 in [1, 2] {
-                disk.writeRegister(command, at: 36, ram: &ram, ramBase: 0x04000000)
-                #expect(disk.status == .invalidRange && disk.completed == 0)
-            }
-        }
-        disk.writeRegister(99, at: 36, ram: &ram, ramBase: 0x04000000)
-        #expect(disk.status == .invalidCommand)
-        #expect(ram.allSatisfy { $0 == 0xA5 })
-        #expect(try Data(contentsOf: url) == Data(repeating: 0, count: 131072))
-        #expect(throws: (any Error).self) { try PVBlockDevice(url: url) }
-    }
-}
-
-@Test func pvBlockReadOnlyAndImageValidation() throws {
-    try pvImage { url in
-        do {
-            let disk = try PVBlockDevice(url: url, writable: false)
-            var ram = [UInt8](repeating: 0, count: 512)
-            disk.writeRegister(2, at: 36, ram: &ram, ramBase: 0x04000000)
-            #expect(disk.status == .readOnly)
-            #expect(disk.readRegister(20) == 0)
-            #expect(throws: (any Error).self) { try PVBlockDevice(url: url) }
-        }
-        try Data(repeating: 0, count: 513).write(to: url)
-        #expect(throws: (any Error).self) { try PVBlockDevice(url: url) }
-        #expect(throws: (any Error).self) { try PVBlockDevice(url: URL(fileURLWithPath: "/dev/null")) }
+        let faulty: [UInt8] = [0x60, 0x10, 0x2F, 0x2E, 0xFF, 0xFC, 0x2F, 0x2E, 0xFF, 0xF8,
+                               0x61, 0xFF, 0x00, 0x02, 0x24, 0xC4, 0x50, 0x4F, 0x72, 0x3B]
+        let fixed: [UInt8] = [0x60, 0x10, 0x2F, 0x2E, 0xFF, 0xFC, 0x61, 0xFF, 0xFF, 0xFF, 0x0A, 0xA6,
+                              0x2D, 0x40, 0xFF, 0xF8, 0x58, 0x4F, 0x72, 0x3B]
+        var image = Data(repeating: 0, count: 131072)
+        image.replaceSubrange(1000..<1020, with: faulty)
+        try image.write(to: url)
+        var bus = try NeXTBus(rom: Data(repeating: 0, count: 65536))
+        bus.pvBlock = try PVBlockDevice(url: url)
+        let base = PVBlockDevice.base
+        try bus.writeLong(1, at: base + 24)
+        try bus.writeLong(NeXTBus.ramBase + 0x2000, at: base + 28)
+        try bus.writeLong(1024, at: base + 32)
+        try bus.writeLong(1, at: base + 36)
+        #expect(bus.pvBlock?.status == .ok && bus.pvBlock?.completed == 1024)
+        #expect(Array(bus.ram[0x2000 + 488..<0x2000 + 508]) == fixed)
+        #expect(bus.ram[0x2000..<0x2000 + 488].allSatisfy { $0 == 0 } && bus.ram[0x2000 + 508..<0x2400].allSatisfy { $0 == 0 })
+        // A device put in place of another gets the patches too.
+        bus.pvBlock = nil
+        bus.pvBlock = try PVBlockDevice(url: url)
+        try bus.writeLong(1, at: base + 24)
+        try bus.writeLong(NeXTBus.ramBase + 0x4000, at: base + 28)
+        try bus.writeLong(512, at: base + 32)
+        try bus.writeLong(1, at: base + 36)
+        #expect(Array(bus.ram[0x4000 + 488..<0x4000 + 508]) == fixed)
+        #expect(try Data(contentsOf: url) == image)
     }
 }

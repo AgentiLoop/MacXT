@@ -216,14 +216,16 @@ Disk writes now borrow immutable RAM bytes; only disk reads request mutable byte
 This avoids triggering a whole-array copy when another owner retains guest RAM.
 The shared completion loop preserves partial-transfer accounting and EINTR retries;
 range validation, permissions and flush behavior are unchanged
-(`Packages/MacXTCore/Sources/MacXTCore/PVBlockDevice.swift:97–139`).
+(then `Packages/MacXTCore/Sources/MacXTCore/PVBlockDevice.swift:97–139`; the file is now
+`Packages/MacXTPlus/PVBlock/Sources/PVBlock/PVBlockDevice.swift`).
 
 Regression coverage checks 512/4096/65536-byte transfers, unaligned RAM offsets,
 untouched boundary bytes, disk contents, retained snapshots, read-only rejection,
 invalid ranges/commands and partial reads after truncating a disposable image
-(`Packages/MacXTCore/Tests/MacXTCoreTests/PVTransferTests.swift:21–89`).
+(`Packages/MacXTPlus/PVBlock/Tests/PVBlockTests/PVTransferTests.swift:21–89`).
 
-Run `MACXT_PV_WRITE_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter pvSharedRAMWriteBenchmark`.
+Run `MACXT_PV_WRITE_BENCHMARK=1 swift test --package-path Packages/MacXTPlus -c release -Xswiftc -enable-testing --filter pvSharedRAMWriteBenchmark`
+(the test moved to MacXTPlus with the device; the numbers below were taken in MacXTCore).
 Seven samples each perform 100 warmed-cache 64-KiB writes from 8-MiB RAM. The shared
 case retains a snapshot across each write; the unique case does not. Each case checks
 checksum 63700 and disk contents; the benchmark checks total written bytes.

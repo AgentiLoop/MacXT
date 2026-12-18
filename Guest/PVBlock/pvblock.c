@@ -1,6 +1,7 @@
 /* MacXT PV block driver for NeXTSTEP 3.3/m68k. MIT; see ../../LICENSE.
  * Secondary whole-image device only: no partitions, boot, swap or unload.
- * Build with the native 3.3 Developer tools. ABI is defined in README.md.
+ * Build with the native 3.3 Developer tools. The ABI is defined in
+ * Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md (Part 3).
  */
 #import <kernserv/kern_server_types.h>
 #import <kernserv/prototypes.h>

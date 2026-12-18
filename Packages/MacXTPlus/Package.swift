@@ -1,7 +1,8 @@
 // swift-tools-version: 6.0
 // MacXTPlus: what MacXT has that Previous does not — guest PostScript printing, the guest
 // WebBrowser's Mac side, System Info, the guest patches (1920 x 1080 ROM and kernel, the
-// graphical-boot string table fix, the PV SSD kernel), the i860 XR/XP clock (N10Clock) and
+// graphical-boot string table fix, the PV SSD kernel, the board speed the kernel reports), the
+// PV disk itself (PVBlock), the i860 XR/XP clock (N10Clock) and
 // the startup disk choice: HD, SSD via its bootstrap, CD-ROM image or floppy (StartupDisk),
 // NVRAM kept in a file (NVStore) and Ethernet bridged onto a Mac interface (LANBridge).
 // Each module keeps its own folder and stays a separate target and library product, so it
@@ -19,7 +20,8 @@ let package = Package(
         .library(name: "N10Clock", targets: ["N10Clock"]),
         .library(name: "StartupDisk", targets: ["StartupDisk"]),
         .library(name: "NVStore", targets: ["NVStore"]),
-        .library(name: "LANBridge", targets: ["LANBridge"])
+        .library(name: "LANBridge", targets: ["LANBridge"]),
+        .library(name: "PVBlock", targets: ["PVBlock"])
     ],
     dependencies: [
         .package(path: "../MacXTServices"),
@@ -43,6 +45,8 @@ let package = Package(
         .target(name: "NVStore", path: "NVStore/Sources/NVStore"),
         .testTarget(name: "NVStoreTests", dependencies: ["NVStore"], path: "NVStore/Tests/NVStoreTests"),
         .target(name: "LANBridge", dependencies: [.product(name: "MB8795Ethernet", package: "MacXTChips")], path: "LANBridge/Sources/LANBridge"),
-        .testTarget(name: "LANBridgeTests", dependencies: ["LANBridge"], path: "LANBridge/Tests/LANBridgeTests")
+        .testTarget(name: "LANBridgeTests", dependencies: ["LANBridge"], path: "LANBridge/Tests/LANBridgeTests"),
+        .target(name: "PVBlock", path: "PVBlock/Sources/PVBlock"),
+        .testTarget(name: "PVBlockTests", dependencies: ["PVBlock"], path: "PVBlock/Tests/PVBlockTests")
     ]
 )

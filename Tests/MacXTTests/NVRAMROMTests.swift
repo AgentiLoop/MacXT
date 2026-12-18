@@ -1,4 +1,5 @@
 import Foundation
+import PVBlock
 import SCSITargetKit
 import Testing
 @testable import MacXTCore

@@ -20,6 +20,7 @@ import N10Clock
 import NVStore
 import NeXTdimension
 import PostScriptPrinting
+import PVBlock
 import SCSITargetKit
 import StartupDisk
 import SwiftUI

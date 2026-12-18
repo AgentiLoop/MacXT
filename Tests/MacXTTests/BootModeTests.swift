@@ -1,5 +1,6 @@
 import Foundation
 import MC68HC68T1Clock
+import PVBlock
 import SCSITargetKit
 import Testing
 import UserModeNetwork

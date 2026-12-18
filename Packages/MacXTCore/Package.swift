@@ -42,6 +42,7 @@ let package = Package(
             .product(name: "StartupDisk", package: "MacXTPlus"),
             .product(name: "NVStore", package: "MacXTPlus"),
             .product(name: "LANBridge", package: "MacXTPlus"),
+            .product(name: "PVBlock", package: "MacXTPlus"),
             .product(name: "NeXTHardclock", package: "MacXTBoard"),
             .product(name: "NeXTADB", package: "MacXTBoard"),
             .product(name: "NeXTPrinterInterface", package: "MacXTBoard"),

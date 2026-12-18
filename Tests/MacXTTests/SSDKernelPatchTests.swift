@@ -1,5 +1,6 @@
 import Foundation
 import GuestPatches
+import PVBlock
 import SCSITargetKit
 import Testing
 import UserModeNetwork

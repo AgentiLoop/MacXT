@@ -1,32 +1,45 @@
+// MacXT's paravirtual disk: a disk image the guest reads and writes through a block of 32-bit
+// registers, one of them a doorbell, with no SCSI in between. Written from this module's
+// CLEANROOM_SPEC.md (Part 3).
+// Manual: none. The device is MacXT's own and no NeXT machine had it; its register map,
+//   commands and status codes ("MacXT PV block ABI 1") are defined in CLEANROOM_SPEC.md 3.2-3.6.
+//   The guest's side of the ABI is Guest/PVBlock/pvblock.c and root.c.
+
 import Darwin
 import Foundation
 
 /// MacXT PV block ABI 1. All registers are aligned big-endian 32-bit words.
 /// The doorbell completes synchronously; DMA addresses are guest physical RAM only.
-final class PVBlockDevice {
-    static let base: UInt32 = 0x4000_0000
-    static let registerBytes: UInt32 = 64
-    static let magic: UInt32 = 0x4D58_4244 // MXBD
-    static let maximumTransfer: UInt32 = 65536
+public final class PVBlockDevice {
+    /// Where the machine puts the registers in the guest's address space.
+    @inlinable public static var base: UInt32 { 0x4000_0000 }
+    @inlinable public static var registerBytes: UInt32 { 64 }
+    public static let magic: UInt32 = 0x4D58_4244 // MXBD
+    public static let maximumTransfer: UInt32 = 65536
 
-    enum Failure: Error { case invalidImage, inUse, system(Int32) }
-    enum Status: UInt32 { case ok, invalidCommand, invalidRange, ioError, readOnly }
+    public enum Failure: Error { case invalidImage, inUse, system(Int32) }
+    public enum Status: UInt32 { case ok, invalidCommand, invalidRange, ioError, readOnly }
 
     private let fd: Int32
-    let sectors: UInt32
-    let writable: Bool
+    public let sectors: UInt32
+    public let writable: Bool
     private var lba: UInt32 = 0
     private var address: UInt32 = 0
     private var length: UInt32 = 0
-    private(set) var status = Status.ok
-    private(set) var completed: UInt32 = 0
-    private(set) var readBytes: UInt64 = 0
-    private(set) var writeBytes: UInt64 = 0
-    private(set) var flushes: UInt64 = 0
+    public private(set) var status = Status.ok
+    public private(set) var completed: UInt32 = 0
+    public private(set) var readBytes: UInt64 = 0
+    public private(set) var writeBytes: UInt64 = 0
+    public private(set) var flushes: UInt64 = 0
+
+    /// Given the bytes of every read where they lie in guest memory, once they are there and
+    /// before the guest sees them: the machine's guest patches for what comes off a disk.
+    /// Only the bytes read into the guest may change; the image is not written.
+    public var transformRead: ((UnsafeMutableRawBufferPointer) -> Void)?
 
     /// `locking: false` only for sharing one image with a SCSI target that already holds
     /// the lock (runtime SSD patch: raw devices use SCSI, the block device uses PV).
-    init(url: URL, writable: Bool = true, locking: Bool = true) throws {
+    public init(url: URL, writable: Bool = true, locking: Bool = true) throws {
         let descriptor = open(url.path, (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW)
         guard descriptor >= 0 else { throw Failure.system(errno) }
         var accepted = false
@@ -48,7 +61,7 @@ final class PVBlockDevice {
 
     deinit { close(fd) }
 
-    func readRegister(_ offset: UInt32) -> UInt32 {
+    public func readRegister(_ offset: UInt32) -> UInt32 {
         switch offset {
         case 0: return Self.magic
         case 4: return 1
@@ -68,7 +81,7 @@ final class PVBlockDevice {
         }
     }
 
-    func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32) {
+    public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32) {
         switch offset {
         case 24: lba = value
         case 28: address = value
@@ -78,7 +91,7 @@ final class PVBlockDevice {
         }
     }
 
-    func reset() {
+    public func reset() {
         lba = 0
         address = 0
         length = 0
@@ -118,6 +131,9 @@ final class PVBlockDevice {
             ram.withUnsafeMutableBytes { memory in
                 transfer { done in
                     pread(fd, memory.baseAddress!.advanced(by: index + done), count - done, diskOffset + off_t(done))
+                }
+                if completed > 0, let transformRead {
+                    transformRead(UnsafeMutableRawBufferPointer(rebasing: memory[index..<index + Int(completed)]))
                 }
             }
         } else {

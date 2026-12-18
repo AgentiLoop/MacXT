@@ -1,6 +1,7 @@
 import GuestScreen
 import I860
 import NeXTdimension
+import PVBlock
 import SCSITargetKit
 import Foundation
 import Testing

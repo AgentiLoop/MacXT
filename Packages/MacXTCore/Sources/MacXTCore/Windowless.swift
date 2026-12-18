@@ -13,6 +13,7 @@ import MC68HC68T1Clock
 import N10Clock
 import NVStore
 import NeXTdimension
+import PVBlock
 import SCSITargetKit
 import StartupDisk
 

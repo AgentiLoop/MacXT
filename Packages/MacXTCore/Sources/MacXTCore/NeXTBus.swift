@@ -13,6 +13,7 @@ import GuestScreen
 import M68K
 import MB8795Ethernet
 import NeXTdimension
+import PVBlock
 import SCSITargetKit
 
 struct NeXTBus: M68KBus {
@@ -139,7 +140,11 @@ struct NeXTBus: M68KBus {
     private var dmaStoresSeen = 0
     /// Offset in RAM of `machine_slot[0]`, once its clock has been rewritten.
     var boardClock: Int?
-    var pvBlock: PVBlockDevice?
+    /// The PV disk, if the machine has one. Its reads pass through the same guest patches as
+    /// SCSI reads do.
+    var pvBlock: PVBlockDevice? {
+        didSet { pvBlock?.transformRead = pvReadTransform }
+    }
     var video: [UInt8]
 
     /// The board in slot 2, if the machine has one.
@@ -178,6 +183,8 @@ struct NeXTBus: M68KBus {
     private var resetOwed = false
     /// Applied to every disk read before the guest sees it (StringTableFix, NeXTdimension screen).
     private let readTransform: (inout Data) -> Void
+    /// The same for the PV disk, whose reads are already in main memory.
+    private let pvReadTransform: (UnsafeMutableRawBufferPointer) -> Void
 
     // MARK: - Construction
 
@@ -199,6 +206,13 @@ struct NeXTBus: M68KBus {
         readTransform = { data in
             StringTableFix.apply(to: &data)
             if let boardScreen { DimensionBoard.describingScreen(boardScreen, inDriver: &data) }
+        }
+        pvReadTransform = { bytes in
+            StringTableFix.apply(to: bytes)
+            guard let boardScreen else { return }
+            var data = Data(bytes)
+            DimensionBoard.describingScreen(boardScreen, inDriver: &data)
+            bytes.copyBytes(from: data)
         }
         for id in targets.keys { targets[id]?.transformRead = readTransform }
 
@@ -691,17 +705,7 @@ var verboseBoot: Bool {
         if pvOffset < PVBlockDevice.registerBytes, pvOffset % 4 == 0, let pvBlock {
             try enterDeviceSpace()
             pvBlock.writeRegister(value, at: pvOffset, ram: &ram, ramBase: Self.ramBase)
-            if pvOffset == 36, value == 1, pvBlock.completed > 0 {
-                let start = Int(pvBlock.readRegister(28) - Self.ramBase)
-                let end = start + Int(pvBlock.completed)
-                ram.withUnsafeMutableBytes { _ = StringTableFix.apply(to: UnsafeMutableRawBufferPointer(rebasing: $0[start..<end])) }
-                if let screen = dimension?.board.screen, screen != .standard {
-                    var data = Data(ram[start..<end])
-                    DimensionBoard.describingScreen(screen, inDriver: &data)
-                    ram.replaceSubrange(start..<end, with: data)
-                }
-                memoryWrites &+= 1
-            }
+            if pvOffset == 36, value == 1, pvBlock.completed > 0 { memoryWrites &+= 1 }
             return
         }
         if try setDeviceLong(value, at: BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)) { return }

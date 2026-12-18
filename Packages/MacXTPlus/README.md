@@ -2,14 +2,18 @@
 
 What MacXT has that Previous does not, kept apart from the emulation core (MacXTCore) and
 the device packages. One Swift package with one target and one library product per
-module; each module has its own folder with `Sources/` and `Tests/`.
+module; each module has its own folder with `Sources/` and `Tests/`. `GuestPatches` and
+`PVBlock` also have a `CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE` and `PROVENANCE.json`:
+nothing in them comes from a manufacturer's manual, so the specification is their
+documentation (`GuestPatches`' is partial and says what is still to be written).
 
 | Module | What it is | Used by MacXTCore in |
 | --- | --- | --- |
 | `PostScriptPrinting` | LPD (515) and JetDirect (9100) print services on the guest's network that pass PostScript to a Mac print queue (moved from MacXTServices) | `EmulatorSession.build` |
 | `GuestBrowserHost` | Mac side of the guest's WebBrowser: off-screen WebKit, gateway port 3333 (moved from MacXTServices) | `EmulatorSession.build`, `MacXTApp` |
 | `SystemInfoHost` | System Info's gateway services: the report on port 3334, COPY/TIME on 3335. They send text; MacXTCore's `SystemInfoReport` builds it from the machine | `EmulatorSession.build` |
-| `GuestPatches` | Patches to what the guest loads: `HDScreen` (1920 × 1080: ROM display description with CRC fix, early-globals move, kernel video-memory patches), `StringTableFix` (OPENSTEP 4.2's graphical boot panel), `PVKernel` and `SSDKernelPatch` (the PV SSD's disk strategy in the bootstrap's kernel, or in a loaded kernel) | `NeXTBus` (ScreenSize.swift, disk reads), `SSDConverter`, `SSDKernelPatch.swift` |
+| `GuestPatches` | Patches to what the guest loads: `HDScreen` (1920 × 1080: ROM display description with CRC fix, early-globals move, kernel video-memory patches), `StringTableFix` (OPENSTEP 4.2's graphical boot panel), `PVKernel` and `SSDKernelPatch` (the PV SSD's disk strategy in the bootstrap's kernel, or in a loaded kernel), `BoardClock` (the 50 or 66 MHz MacXT runs, reported by the kernel in place of the real board's 25 or 33) | `NeXTBus` (ScreenSize.swift, BoardClock.swift, disk reads), `SSDConverter`, `SSDKernelPatch.swift` |
+| `PVBlock` | `PVBlockDevice`: the PV disk, a disk image the guest reads and writes through registers at $40000000 with no SCSI in between (MacXT PV block ABI 1, defined in its `CLEANROOM_SPEC.md`; guest drivers in `Guest/PVBlock`). `transformRead` lets the machine apply its guest patches to what is read | `NeXTBus`, `EmulatorSession.build` (`--pv-disk`, SSD startup), `Windowless` |
 | `N10Clock` | The NeXTdimension's i860 clock: XR (N10) 50 MHz, XP (N11) 66 MHz, the board's instructions a microsecond | `EmulatorSession.build`, `Windowless`, the i860 menus |
 | `StartupDisk` | The startup disk: HD, SSD (PV root via its patched bootstrap), CD-ROM image or floppy. Sets the ROM's boot drive in NVRAM (`sd`/`fd`) and the SCSI IDs; `BootCommand` checks a whole boot command with kernel arguments (`sd -s`, at most 11 characters: NVRAM bytes 18-29); `SSDPair` checks an SSD and its bootstrap | `EmulatorSession`, `Windowless`, the Startup menu |
 
@@ -59,12 +63,13 @@ So nothing new was needed; the rule is kept as it is.
 Verbose or graphical boot stays where it is stored, in the NVRAM of the clock chip
 (`RTCSerial.verboseBoot`, MacXTChips); `RTCSerial.bootDrive` sits next to it.
 
-Package dependencies: `MacXTServices` (UserModeNetwork), `MacXTDimension` (NeXTdimension)
-and `../../../I860`. Used only by MacXTCore and the MacXT app's tests.
+Package dependencies: `MacXTServices` (UserModeNetwork), `MacXTChips` (MB8795Ethernet, for
+LANBridge), `MacXTDimension` (NeXTdimension) and `../../../I860`. Used only by MacXTCore and the MacXT app's tests.
 
 ## Tests
 
 `swift test` in this folder runs every module's tests; `swift test --filter <Module>Tests`
 runs one module's. The root tests (`Tests/MacXTTests`) still cover these through MacXTCore:
 ScreenSize, StringTableFix, SSDKernelPatch, SSDConverter, SystemInfo, StartupDiskSession,
-SolidStateDisk and the i860 boot matrix.
+SolidStateDisk, PVBlock (the registers on the bus and the guest patches on PV reads) and the
+i860 boot matrix.
