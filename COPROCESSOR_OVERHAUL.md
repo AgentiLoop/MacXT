@@ -158,6 +158,13 @@ a compiler, because the contents of each stage are known when the code is transl
   bits (loop flag, trace, scaling, mask) are read unsettled (`srModes`). All raw SR access
   is confined to those accessors, and `registerBank` seen from outside is always settled.
   `LazyFlagsTests` pins MOVEC from SR right after an operation.
+- **DSP loop phrases** (DSP, Score.swift "Phrases"): a DO loop whose body is in on-chip P
+  memory and made only of single-word parallel moves is checked against memory once when
+  the loop reaches its first word, then played iteration after iteration from its notes,
+  the loop-end test only on the last word. Sound because such a body cannot touch SR, LA,
+  LC, the stack or on-chip P memory. The phrase is the unit the compiler will turn into one
+  native loop. The random tests had been generating REP where they meant DO (0x0600A0 is
+  REP #, DO # is 0x060080); they now generate both, and `scorePlaysLoopPhrasesExactlyAsTheInterpreter` covers phrases.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
