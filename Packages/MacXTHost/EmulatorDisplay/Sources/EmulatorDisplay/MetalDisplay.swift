@@ -52,6 +52,11 @@ public final class FrameGate: @unchecked Sendable {
         result.lastError = totals.lastError
         return result
     }
+    /// No frame committed to the GPU is still unfinished.
+    public var isIdle: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return outstanding == 0
+    }
     public func isOpen(now: Double) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard now >= closedUntil else { return false }
@@ -109,6 +114,14 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     private var format = PictureFormat.rgbx
     private var counters = DrawingStages()
     private let gate = FrameGate()
+    /// The bytes and layout of what `picture` holds, kept (the array is shared, not copied) so
+    /// that the next upload of the same layout can replace only the lines that differ.
+    private var shownBytes: [UInt8] = []
+    private var shownLayout: PictureLayout?
+    private struct PictureLayout: Equatable {
+        let format: PictureFormat
+        let width: Int, height: Int, rowBytes: Int
+    }
 
     private static let shaders = """
     #include <metal_stdlib>
@@ -178,27 +191,62 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     public func upload(_ bytes: [UInt8], format: PictureFormat, width: Int, height: Int, rowBytes: Int) {
         guard width > 0, height > 0, rowBytes > 0, width <= Int(UInt32.max), height <= Int(UInt32.max) else { return }
         let row = format.rowBytes(width: width)
-        guard bytes.count >= row, rowBytes >= row, height - 1 <= (bytes.count - row) / rowBytes,
-              let replacement = Self.texture(device: device, bytes: row, height: height) else { return }
-        // One copy for the whole picture: Metal steps through the source by `rowBytes`,
+        guard bytes.count >= row, rowBytes >= row, height - 1 <= (bytes.count - row) / rowBytes else { return }
+        let layout = PictureLayout(format: format, width: width, height: height, rowBytes: rowBytes)
+        // The same layout as the picture held, and no frame still being drawn from it (the
+        // gate says so): the texture is kept and only the lines that changed are replaced.
+        // Otherwise a new texture is made and filled whole, as the previous picture may
+        // still be read by the GPU.
+        let texture: any MTLTexture
+        var lines = 0..<height
+        if layout == shownLayout, shownBytes.count == bytes.count, gate.isIdle {
+            texture = picture
+            lines = Self.changedLines(shownBytes, bytes, row: row, rowBytes: rowBytes, height: height)
+        } else {
+            guard let fresh = Self.texture(device: device, bytes: row, height: height) else { return }
+            texture = fresh
+        }
+        // One copy for the lines to replace: Metal steps through the source by `rowBytes`,
         // taking `row` bytes from each line. When the last line is shorter than `rowBytes`
         // (no padding after it), that line is copied on its own so nothing past the end is read.
-        bytes.withUnsafeBytes { source in
-            let whole = bytes.count / rowBytes >= height ? height : height - 1
-            if whole > 0 {
-                replacement.replace(region: MTLRegionMake2D(0, 0, row, whole), mipmapLevel: 0,
-                                    withBytes: source.baseAddress!, bytesPerRow: rowBytes)
-            }
-            if whole < height {
-                replacement.replace(region: MTLRegionMake2D(0, whole, row, 1), mipmapLevel: 0,
+        if !lines.isEmpty {
+            bytes.withUnsafeBytes { source in
+                let whole = bytes.count / rowBytes >= height ? height : height - 1
+                let stepped = lines.lowerBound..<min(lines.upperBound, whole)
+                if !stepped.isEmpty {
+                    texture.replace(region: MTLRegionMake2D(0, stepped.lowerBound, row, stepped.count), mipmapLevel: 0,
+                                    withBytes: source.baseAddress!.advanced(by: stepped.lowerBound * rowBytes), bytesPerRow: rowBytes)
+                }
+                if lines.upperBound > whole {
+                    texture.replace(region: MTLRegionMake2D(0, whole, row, 1), mipmapLevel: 0,
                                     withBytes: source.baseAddress!.advanced(by: whole * rowBytes), bytesPerRow: row)
+                }
             }
         }
-        picture = replacement
+        picture = texture
         pictureWidth = width
         pictureHeight = height
         self.format = format
+        shownBytes = bytes
+        shownLayout = layout
         hasUnshownPicture = true
+    }
+    /// The lines, from the first to the last, in which `new` differs from `old` (two pictures
+    /// of the same layout and length); empty when they are the same.
+    public static func changedLines(_ old: [UInt8], _ new: [UInt8], row: Int, rowBytes: Int, height: Int) -> Range<Int> {
+        old.withUnsafeBytes { before in
+            new.withUnsafeBytes { after in
+                func same(_ line: Int) -> Bool {
+                    memcmp(before.baseAddress! + line * rowBytes, after.baseAddress! + line * rowBytes, row) == 0
+                }
+                var first = 0
+                while first < height, same(first) { first += 1 }
+                if first == height { return 0..<0 }
+                var last = height - 1
+                while last > first, same(last) { last -= 1 }
+                return first..<last + 1
+            }
+        }
     }
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { hasUnshownPicture = true }
     private func encode(pass: MTLRenderPassDescriptor, width: Int, height: Int) throws -> any MTLCommandBuffer {

@@ -111,3 +111,52 @@ import EmulatorDisplay
     renderer.upload(Array(padded.dropLast(4)), format: .rgbx, width: 1, height: 3, rowBytes: 8)
     #expect(try renderer.renderOffscreen(width: 1, height: 3) == expected)
 }
+
+/// An upload of a picture of the layout the renderer already holds replaces only the lines
+/// that changed; the result must be what a renderer given that picture alone shows.
+@MainActor @Test func rendererReplacesOnlyTheLinesThatChanged() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let width = 5, height = 9
+    for (format, rowBytes, tail) in [(PictureFormat.rgbx, 24, true), (.rgbx, 20, false), (.rgb444, 14, true), (.gray2, 2, false), (.gray2, 5, true)] {
+        let row = format.rowBytes(width: width)
+        // `tail`: the last line is followed by its padding; otherwise the memory stops with its pixels.
+        let size = rowBytes * (height - 1) + (tail ? rowBytes : row)
+        var seed: UInt32 = 12345
+        func noise() -> UInt8 { seed = seed &* 1_664_525 &+ 1_013_904_223; return UInt8(truncatingIfNeeded: seed >> 24) }
+        let first = (0..<size).map { _ in noise() }
+        func shown(_ bytes: [UInt8]) throws -> [UInt8] {
+            let alone = try MetalDisplay(device: device, width: 1, height: 1)
+            alone.upload(bytes, format: format, width: width, height: height, rowBytes: rowBytes)
+            return try alone.renderOffscreen(width: width, height: height)
+        }
+        let renderer = try MetalDisplay(device: device, width: 1, height: 1)
+        renderer.upload(first, format: format, width: width, height: height, rowBytes: rowBytes)
+        #expect(try renderer.renderOffscreen(width: width, height: height) == shown(first))
+        var current = first
+        // Changes in the first line, the last, a band between them, one line, none, and then
+        // everywhere; the same picture twice; and padding changed alone (not shown).
+        let changes: [[Int]] = [[0], [height - 1], [3, 4, 5], [6], [], Array(0..<height), []]
+        for lines in changes {
+            var next = current
+            for line in lines {
+                for byte in 0..<row { next[line * rowBytes + byte] = noise() }
+            }
+            renderer.upload(next, format: format, width: width, height: height, rowBytes: rowBytes)
+            #expect(try renderer.renderOffscreen(width: width, height: height) == shown(next))
+            current = next
+        }
+        if rowBytes > row {
+            var padded = current
+            padded[row] ^= 0xFF
+            renderer.upload(padded, format: format, width: width, height: height, rowBytes: rowBytes)
+            #expect(try renderer.renderOffscreen(width: width, height: height) == shown(current))
+        }
+        // The lines found are the first and last that differ.
+        let more = current.map { $0 ^ 0 }
+        #expect(MetalDisplay.changedLines(current, more, row: row, rowBytes: rowBytes, height: height).isEmpty)
+        var two = current
+        two[2 * rowBytes] ^= 1
+        two[7 * rowBytes + row - 1] ^= 1
+        #expect(MetalDisplay.changedLines(current, two, row: row, rowBytes: rowBytes, height: height) == 2..<8)
+    }
+}
