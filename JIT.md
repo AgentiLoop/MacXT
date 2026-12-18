@@ -125,6 +125,17 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   and ran on interpreted. `make-app.sh`'s check against weakening entitlements is
   unchanged (allow-jit is not one of them: it does not allow memory both writable and
   executable at once).
+- **32-bit branches, bit operations, LINK/UNLK, ASL, TST An.** From a new count of what
+  the interpreter still ran under `--jit`: BSR.L (7.0 million), BTST #n,D0 (6.1 million),
+  LINK and UNLK A6 (5.6 million each) and ASL.L #8 (4.6 million) were near the top. Now
+  compiled: Bcc/BSR with 32-bit displacements; BTST/BCHG/BCLR/BSET on Dn with the bit
+  number immediate or in a register; LINK.W and UNLK (A7 too); ASL #1-8 on Dn (V when the
+  sign changed at some step); TST.W/.L An. Every register-only opcode alone (6,993 now),
+  every branch, a LINK/UNLK test with the stack in RAM, on a device and in a bus-error
+  window, and 12,000 random programs over eight seeds match the interpreter. Benchmark:
+  same picture and end state; 63.8% compiled (was 56.5%); 9.90-10.24 s against
+  12.05-12.48 s interpreted in the same session. A 1.5-billion-instruction run (120 guest
+  seconds) also ends identically with and without `--jit`.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -135,8 +146,9 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Longer blocks rather than chaining: BTST, MOVEM, PEA, results to memory (ADD Dn,<ea>,
-   ANDI to memory) and indexed operands, so fewer blocks end early. Chaining only pays
+2. Longer blocks rather than chaining: indexed operands ((d8,An,Xn): MOVE.B 4.7 million),
+   MOVEM (MOVEM.L to -(A7) and from (d16,A6)), PEA, MOVEC/MOVE SR left alone, results to
+   memory (ADD Dn,<ea>, ANDI to memory), so fewer blocks end early. Chaining only pays
    once the next block is known at compile time (a direct link patched in the code), not
    looked up again from Swift. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
