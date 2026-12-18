@@ -6,6 +6,7 @@
 import Bt463RAMDAC
 import EmulatorAudio
 import EmulatorMedia
+import GuestScreen
 import Intel82077
 import MB8795Ethernet
 import MC68HC68T1Clock
@@ -17,7 +18,6 @@ import NeXTKMS
 import NeXTOpticalController
 import NeXTPrinterInterface
 import NeXTTurboMemoryController
-import NeXTdimension
 import SCSITargetKit
 
 /// The I/O side of a NeXT motherboard: every device behind the $02xxxxxx window plus the

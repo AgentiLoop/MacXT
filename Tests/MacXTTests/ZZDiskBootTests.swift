@@ -1,6 +1,6 @@
 import EmulatorMedia // TEMP
 import N10Clock
-import NeXTdimension
+import GuestScreen
 import SCSITargetKit
 import UserModeNetwork
 // Opt-in exploration: boots a copy of a hard disk and says what

@@ -1,5 +1,5 @@
 import Foundation
-import NeXTdimension
+import GuestScreen
 import SCSITargetKit
 import Testing
 import UserModeNetwork

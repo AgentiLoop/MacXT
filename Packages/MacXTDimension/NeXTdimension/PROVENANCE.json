@@ -17,8 +17,9 @@
     "removed": "Duplicate of MacXT's Bt463.swift; replaced by the shared Bt463RAMDAC package (Packages/Bt463RAMDAC).",
     "kind": "removed duplicate"
   },
-  "Sources/NeXTdimension/ScreenSize.swift": {
+  "Sources/NeXTdimension/DimensionScreen.swift": {
     "source": "Sources/MacXT/ScreenSize.swift",
-    "sha256": "95e11aadf64b65d9575cec95f2ccd706aa68927eaf0f2a7ed6dfdf4215b6e798"
+    "sha256": "95e11aadf64b65d9575cec95f2ccd706aa68927eaf0f2a7ed6dfdf4215b6e798",
+    "renamed": "Was Sources/NeXTdimension/ScreenSize.swift; the ScreenSize struct moved to Packages/MacXTHost/GuestScreen and the DimensionBoard extension stayed here."
   }
 }

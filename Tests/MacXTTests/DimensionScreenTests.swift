@@ -1,3 +1,4 @@
+import GuestScreen
 import I860
 import NeXTdimension
 import SCSITargetKit

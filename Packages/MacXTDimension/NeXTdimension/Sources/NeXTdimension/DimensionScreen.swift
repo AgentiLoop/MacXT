@@ -1,16 +1,10 @@
-// Screen geometry and guest patches from CLEANROOM_II.md, sections 4.1 and 4.9–4.10.
+// The board's screen geometry and guest patches from CLEANROOM_II.md, sections 4.1 and 4.9–4.10.
+// Manual: none held for the NeXTdimension. The standard geometry (1152-pixel rows of which
+//   1120 are shown, 4 MiB of video memory) is in CLEANROOM_II.md section 2 and 4.1; the kernel
+//   and Window Server driver patches for other sizes are MacXT's own, not NeXT's
+//   (CLEANROOM_SPEC.md 3.11, [compat]). `ScreenSize` itself is GuestScreen's (MacXTHost).
 import Foundation
-
-public struct ScreenSize: Hashable, Codable, Sendable {
-    public let width: Int
-    public let height: Int
-    public init(width: Int, height: Int) { self.width = width; self.height = height }
-    public static let standard = Self(width: 1120, height: 832)
-    public static let hd = Self(width: 1920, height: 1080)
-    public static let all: [Self] = [.standard, .hd]
-    public var name: String { "\(width) × \(height)" }
-    public var option: String { "\(width)x\(height)" }
-}
+import GuestScreen
 
 public extension DimensionBoard {
     static let videoRowPixels = 1152

@@ -2,6 +2,7 @@
 // user-defaults store and machine menu views, written from CLEANROOM_SPEC.md (Part 7) only.
 
 import AppKit
+import GuestScreen
 import I860
 import N10Clock
 import StartupDisk

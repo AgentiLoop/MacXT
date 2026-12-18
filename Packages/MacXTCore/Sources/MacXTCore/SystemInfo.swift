@@ -2,6 +2,7 @@
 // (3.10) only. The gateway services that send it are in MacXTPlus/SystemInfoHost.
 
 import Foundation
+import GuestScreen
 import NeXTdimension
 import SystemInfoHost
 

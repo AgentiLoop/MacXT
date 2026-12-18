@@ -4,6 +4,7 @@
 import EmulatorMedia
 import Foundation
 import GuestPatches
+import GuestScreen
 import M68K
 import NeXTdimension
 import SCSITargetKit

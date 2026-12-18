@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import NeXTdimension
+import GuestScreen
 @testable import MacXTCore
 
 private func colorVideo(turbo: Bool) -> [UInt8] {

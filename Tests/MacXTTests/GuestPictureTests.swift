@@ -1,4 +1,5 @@
 import Foundation
+import GuestScreen
 import MetalKit
 import NeXTdimension
 import Testing

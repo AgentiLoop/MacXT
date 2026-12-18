@@ -19,6 +19,7 @@ let package = Package(
     targets: [
         .target(name: "MacXTCore", dependencies: [
             .product(name: "EmulatorDisplay", package: "MacXTHost"),
+            .product(name: "GuestScreen", package: "MacXTHost"),
             .product(name: "NeXTKMS", package: "MacXTBoard"),
             .product(name: "Z8530", package: "MacXTChips"),
             .product(name: "EmulatorAudio", package: "MacXTHost"),

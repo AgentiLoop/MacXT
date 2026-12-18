@@ -1,6 +1,6 @@
 // TEMP exploration: boot as the app does (Emulator loop, network) with the tools floppy.
 import EmulatorMedia
-import NeXTdimension
+import GuestScreen
 import SCSITargetKit
 import UserModeNetwork
 import Foundation

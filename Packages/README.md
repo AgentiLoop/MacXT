@@ -1,22 +1,24 @@
 # MacXT's internal packages
 
-The device models and host services are 25 Swift modules in six parent packages. Each
+The device models and host services are 30 Swift modules in six parent packages. Each
 module has its own folder inside its parent, with its sources, tests and documents
-(`CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`). Each is
-still its own target and library product, under the same name as before, so `import`
-lines did not change.
+(`CLEANROOM_SPEC.md`, `NOTICE.md`, `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`; the
+MacXTPlus modules and `GuestScreen` were never packages of their own and have no
+`EXTRACTION.json`). Each is its own target and library product.
 
 | Package | What it holds | Modules | Depends on |
 | --- | --- | --- | --- |
-| [`MacXTHost`](MacXTHost/README.md) | Mac-side display, sound and disk images | EmulatorDisplay, EmulatorAudio, EmulatorMedia, EmulatorMediaHost | — |
-| [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC | MacXTHost |
-| [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController | MacXTChips, MacXTHost |
-| [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, `../I860` |
+| [`MacXTHost`](MacXTHost/README.md) | Mac-side display, sound and disk images; the guest screen size | EmulatorDisplay, EmulatorAudio, EmulatorMedia, EmulatorMediaHost, GuestScreen | — |
+| [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | OpticalECC, Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC | MacXTHost |
+| [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTOpticalController, NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController | MacXTChips, MacXTHost |
+| [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, MacXTHost, `../I860` |
 | [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
-| [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk | MacXTServices, MacXTDimension, `../I860` |
+| [`MacXTPlus`](MacXTPlus/README.md) | What MacXT has that Previous does not | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N10Clock, StartupDisk, NVStore, LANBridge | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
 
-The MacXT app (`../Package.swift`) depends on all six and on `../M68K`, `../I860` and
-`../DSP`.
+A seventh package, `MacXTCore`, is the machine and the app built from these: it depends on
+all six and on `../M68K`, `../I860` and `../DSP`. The MacXT executable (`../Package.swift`)
+depends only on `MacXTCore`. MacXTCore is being taken apart into the packages above and
+new machine modules; each move is recorded in the `NOTICE.md` of the module it went to.
 
 ## Module dependencies
 
@@ -28,20 +30,22 @@ Only these modules depend on other modules; the rest depend on none.
 | Intel82077 | EmulatorMedia |
 | SCSITargetKit | EmulatorMedia |
 | NCR53C90SCSI | SCSITargetKit |
+| NeXTOpticalController | OpticalECC |
 | NeXTKMS | EmulatorAudio |
-| NeXTDMA | Intel82077, MB8795Ethernet, NeXTKMS |
-| NeXTdimension | I860 (external), Bt463RAMDAC |
+| NeXTDMA | Intel82077, MB8795Ethernet, NeXTKMS, NeXTOpticalController |
+| NeXTdimension | I860 (external), Bt463RAMDAC, GuestScreen |
 | UserModeNetwork | MB8795Ethernet |
 | GuestBrowserHost | UserModeNetwork |
 | PostScriptPrinting | UserModeNetwork |
 | SystemInfoHost | UserModeNetwork |
 | N10Clock | I860 (external), NeXTdimension |
+| LANBridge | MB8795Ethernet |
 
 ```
 MacXTHost ◀── MacXTChips ◀── MacXTBoard
-                  ▲  ▲
-                  │  └────── MacXTServices ◀──┐
-                  └───────── MacXTDimension ◀─┴── MacXTPlus ──▶ ../I860
+    ▲             ▲  ▲
+    │             │  └────── MacXTServices ◀──┐
+    └─────────────┴───────── MacXTDimension ◀─┴── MacXTPlus ──▶ ../I860
                                   └──▶ ../I860
 ```
 

@@ -2,6 +2,7 @@
 // and mouse-capture handling, written from CLEANROOM_SPEC.md (8.4, 8.5) only.
 
 import EmulatorDisplay
+import GuestScreen
 import MetalKit
 import NeXTdimension
 import SwiftUI

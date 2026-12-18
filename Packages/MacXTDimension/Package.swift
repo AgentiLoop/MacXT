@@ -13,10 +13,11 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../../I860"),
-        .package(path: "../MacXTChips")
+        .package(path: "../MacXTChips"),
+        .package(path: "../MacXTHost")
     ],
     targets: [
-        .target(name: "NeXTdimension", dependencies: [.product(name: "I860", package: "I860"), .product(name: "Bt463RAMDAC", package: "MacXTChips")], path: "NeXTdimension/Sources/NeXTdimension"),
-        .testTarget(name: "NeXTdimensionTests", dependencies: ["NeXTdimension"], path: "NeXTdimension/Tests/NeXTdimensionTests")
+        .target(name: "NeXTdimension", dependencies: [.product(name: "I860", package: "I860"), .product(name: "Bt463RAMDAC", package: "MacXTChips"), .product(name: "GuestScreen", package: "MacXTHost")], path: "NeXTdimension/Sources/NeXTdimension"),
+        .testTarget(name: "NeXTdimensionTests", dependencies: ["NeXTdimension", .product(name: "GuestScreen", package: "MacXTHost")], path: "NeXTdimension/Tests/NeXTdimensionTests")
     ]
 )

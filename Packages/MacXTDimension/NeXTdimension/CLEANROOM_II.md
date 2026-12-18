@@ -17,8 +17,9 @@
 3. The test vectors in section 6 are the acceptance test. Package tests, a differential run
    against the checkpoint build and the five headless boots must all agree.
 4. Items marked **[compat]** are emulator policy, not documented hardware. Reproduce them.
-5. The i860 processor is the external package `I860` (`../../../I860`) and the colour RAMDAC
-   is `Bt463RAMDAC` from `MacXTChips`. Use them as they are; this document specifies only the
+5. The i860 processor is the external package `I860` (`../../../I860`), the colour RAMDAC
+   is `Bt463RAMDAC` from `MacXTChips` and the screen size type is `ScreenSize` from
+   `GuestScreen` (`MacXTHost`). Use them as they are; this document specifies only the
    board around them.
 
 ## 2. What the device is
@@ -48,8 +49,10 @@ Server driver.
 ```swift
 import Bt463RAMDAC
 import Foundation
+import GuestScreen
 import I860
 
+// Declared in GuestScreen (MacXTHost) since the reorganisation, shown here for reference:
 public struct ScreenSize: Hashable, Codable, Sendable {
     public let width: Int
     public let height: Int

@@ -1,4 +1,5 @@
 import Foundation
+import GuestScreen
 import Testing
 import NeXTdimension
 

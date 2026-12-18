@@ -4,6 +4,7 @@
 import CoreGraphics
 import EmulatorMedia
 import Foundation
+import GuestScreen
 import I860
 import ImageIO
 import LANBridge

@@ -2,6 +2,7 @@
 // Manual: Intel i860 Microprocessor Programmer's Reference Manual (240329-003), Appendix C (one
 //   cycle per instruction or aligned pair).
 import Foundation
+import GuestScreen
 import I860
 
 public final class Dimension: @unchecked Sendable {

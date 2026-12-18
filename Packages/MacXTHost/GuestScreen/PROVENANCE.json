@@ -1,0 +1,7 @@
+{
+  "Sources/GuestScreen/ScreenSize.swift": {
+    "source": "Packages/MacXTDimension/NeXTdimension/Sources/NeXTdimension/ScreenSize.swift (MacXT 5aa9527), lines 4-13",
+    "sha256": "fc1286ba2d08051519cbf08d8d6cd45faff9680d57aed0a46c68a8df7704ba72",
+    "kind": "moved declaration"
+  }
+}

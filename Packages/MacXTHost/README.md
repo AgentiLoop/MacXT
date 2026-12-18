@@ -1,6 +1,7 @@
 # MacXTHost
 
-Mac-side services the emulator uses: display, sound, disk images.
+Mac-side services the emulator uses: display, sound, disk images, and the guest screen size
+the display and the boards share.
 
 One Swift package with one target and one library product per module. Every module keeps
 its own folder with its sources, tests and documents (`CLEANROOM_SPEC.md`, `NOTICE.md`,
@@ -15,10 +16,14 @@ the same as when each was a package of its own.
 | `EmulatorAudio` | `EmulatorAudio/` | Host sound queue and player; ATC Sound Fix filter | — | — |
 | `EmulatorMedia` | `EmulatorMedia/` | `Media` block store for every drive; `DiskImageTools` | — | — |
 | `EmulatorMediaHost` | `EmulatorMedia/` | Finding and ejecting discs in the Mac's own optical drives | `EmulatorMedia` | — |
+| `GuestScreen` | `GuestScreen/` | `ScreenSize`: the guest's screen in pixels (1120 × 832, or MacXT's 1920 × 1080), for the boards and the display alike | — | — |
 
 Package dependencies: none.
 
-Used by other packages: `Intel82077` (MacXTChips), `NeXTKMS` (MacXTBoard), `SCSITargetKit` (MacXTChips). The MacXT app uses every module.
+Used by other packages: `Intel82077` (MacXTChips), `NeXTKMS` (MacXTBoard), `SCSITargetKit` (MacXTChips), `NeXTdimension` (MacXTDimension, for `GuestScreen`). The MacXT app uses every module.
+
+`GuestScreen` came out of `NeXTdimension` when MacXTCore was reorganised; it has no
+`EXTRACTION.json` because it was never a package of its own.
 
 ## Tests
 

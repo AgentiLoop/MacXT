@@ -1,7 +1,7 @@
 import I860
 import Intel82077
 import MB8795Ethernet
-import NeXTdimension
+import GuestScreen
 import Foundation
 import Testing
 @testable import MacXTCore

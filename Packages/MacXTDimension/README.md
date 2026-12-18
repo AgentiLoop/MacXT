@@ -11,9 +11,9 @@ the same as when each was a package of its own.
 
 | Module | Folder | What it is | Depends on, in MacXTDimension | Depends on, other packages |
 | --- | --- | --- | --- | --- |
-| `NeXTdimension` | `NeXTdimension/` | NeXTdimension board: memory map, memory controller, RAMDAC wiring, EEPROM, NBIC | — | `I860` (I860 — external, `../I860`), `Bt463RAMDAC` (MacXTChips) |
+| `NeXTdimension` | `NeXTdimension/` | NeXTdimension board: memory map, memory controller, RAMDAC wiring, EEPROM, NBIC | — | `I860` (I860 — external, `../I860`), `Bt463RAMDAC` (MacXTChips), `GuestScreen` (MacXTHost) |
 
-Package dependencies: `I860`, `MacXTChips`.
+Package dependencies: `I860`, `MacXTChips`, `MacXTHost`.
 
 Used by other packages: only the MacXT app. The MacXT app uses every module.
 

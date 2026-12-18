@@ -9,6 +9,7 @@ import EmulatorAudio
 import EmulatorMedia
 import Foundation
 import GuestPatches
+import GuestScreen
 import M68K
 import MB8795Ethernet
 import NeXTdimension

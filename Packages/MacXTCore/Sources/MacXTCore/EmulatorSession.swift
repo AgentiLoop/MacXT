@@ -9,6 +9,7 @@ import EmulatorDisplay
 import EmulatorMedia
 import EmulatorMediaHost
 import GuestBrowserHost
+import GuestScreen
 import I860
 import LANBridge
 import M68K

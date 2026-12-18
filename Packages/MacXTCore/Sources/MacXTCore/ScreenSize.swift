@@ -2,6 +2,7 @@
 
 import Foundation
 import GuestPatches
+import GuestScreen
 import NeXTdimension
 
 extension NeXTBus {

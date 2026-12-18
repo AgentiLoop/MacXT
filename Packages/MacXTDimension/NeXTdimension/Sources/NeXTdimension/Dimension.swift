@@ -4,6 +4,7 @@
 //   the project holds (CLEANROOM_II.md).
 import Bt463RAMDAC
 import Foundation
+import GuestScreen
 import I860
 
 private final class BoardMemory {

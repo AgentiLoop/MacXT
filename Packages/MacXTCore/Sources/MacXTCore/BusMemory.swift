@@ -1,7 +1,7 @@
 // Clean-room stateless bus helpers: undecoded window, BMAP mirror fold, NextBus slot decode,
 // memory-write functions and video-to-RGBA conversion, written from CLEANROOM_SPEC.md (3.2.2) only.
 
-import NeXTdimension
+import GuestScreen
 
 /// Address arithmetic and picture conversion the bus uses, free of any bus state.
 enum BusMemory {

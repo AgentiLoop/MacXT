@@ -1,4 +1,4 @@
-import NeXTdimension
+import GuestScreen
 import Foundation
 import Testing
 import zlib

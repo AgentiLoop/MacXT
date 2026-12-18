@@ -27,12 +27,12 @@ $FFFFFFFF.
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTdimension` and test target `NeXTdimensionTests` of `Packages/MacXTDimension/Package.swift` (tools 6.0, macOS 14+). Depends on `I860` (package `I860`), `Bt463RAMDAC` (package `MacXTChips`). |
+| `Package.swift` | — | No manifest of its own: target and library product `NeXTdimension` and test target `NeXTdimensionTests` of `Packages/MacXTDimension/Package.swift` (tools 6.0, macOS 14+). Depends on `I860` (package `I860`), `Bt463RAMDAC` (package `MacXTChips`), `GuestScreen` (package `MacXTHost`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/NeXTdimension/Dimension.swift` | 402 | `DimensionBoard` (conforms to `I860Bus`): state, address decode, fast and slow access paths, memory controller, data path, flash, NBIC, picture entry point. |
 | `Sources/NeXTdimension/DimensionExecution.swift` | 168 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
 | `Sources/NeXTdimension/DimensionStorage.swift` | 62 | Internal `DimensionStorage`: zeroed 64 MiB main memory and video memory blocks, shared by board copies; RGBA conversion. |
-| `Sources/NeXTdimension/ScreenSize.swift` | 108 | `ScreenSize`; `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. |
+| `Sources/NeXTdimension/DimensionScreen.swift` | 65 | `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch. Was `ScreenSize.swift` (108 lines) until `ScreenSize` itself moved to the `GuestScreen` module of `MacXTHost`. |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
 | `Tests/NeXTdimensionTests/DimensionTests.swift` | 196 | Swift Testing; see Part 4. |
 | `Tests/NeXTdimensionTests/ScreenTests.swift` | 16 | Swift Testing; see Part 4. |
@@ -52,6 +52,8 @@ register, palette.
 ## Part 2 — Public interface (must match exactly)
 
 ### 2.1 `public struct ScreenSize: Hashable, Codable, Sendable`
+No longer declared here: since the reorganisation it is `GuestScreen`'s (`Packages/MacXTHost/GuestScreen`,
+with its own `CLEANROOM_SPEC.md`), which this module imports. Unchanged:
 `init(width:height:)`; `let width, height: Int`; `static let standard` (1120 × 832), `static
 let hd` (1920 × 1080), `static let all = [standard, hd]`; `name` = "W × H" (U+00D7 with
 spaces); `option` = "WxH".
