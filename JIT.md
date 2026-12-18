@@ -179,6 +179,18 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   million (NeXTSTEP). What is left, largest first: the copy loops the interpreter runs in
   bulk (DBF with MOVE.L (Ay)+,(Ax)+ / Dy,(Ax)+), MOVEC, MOVE from/to SR, MOVES, bit fields,
   DIVL, ADDX, RTE, and compiled instructions standing alone between interpreted ones.
+- **Coverage 99% on both systems** (M68K fee3fa6, f265100 and the commit after them).
+  Copy-loop instructions start blocks again (their loops stay in compiled code); blocks of
+  one instruction; blocks stop exactly at the run's limit, so they run in short batches
+  too; MOVE to/from SR, ORI/ANDI/EORI to SR and MOVEC reads compiled; and an instruction a
+  block does not compile, after one it does, is run through the interpreter's own
+  `execute` from the block, which then ends (counted apart: "run by the interpreter from a
+  block"). Of the instructions the CPU executes (idle skipping and host routines execute
+  none) on the boot checks: NeXTSTEP 3.3, 448.6 million compiled, 3.2 million through the
+  interpreter from a block, 1.2 million interpreted one at a time: 99.0% compiled;
+  OPENSTEP 4.2, 888.2 million, 4.7 million, 1.1 million: 99.3%. Both end with the same
+  registers, PC and screenshot as without `--jit`. Not compiled: MOVES, bit fields, FPU,
+  DIVx, ADDX/SUBX, MOVEC writes, RTE and the like.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
