@@ -43,6 +43,23 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   compiled, 28.8 million runs, 84.4 million instructions (14.1%). No faster yet (11.9 s
   against 11.8 s): the blocks are short (2.9 instructions on average), and each run copies
   the registers in and out and fetches its words again. `Tests/M68KTests/MC68040BlockRunTests.swift`.
+- **MOVE/MOVEA with memory operands** ((An), (An)+, -(An), (d16,An), any size, either side).
+  Loads and stores go through helpers into the run's own bus, translation included, with the
+  bus told before each access which instruction of the run is making it. A faulting access
+  ends the block before its instruction and is thrown from the run loop as the interpreter's
+  would be (a store translation fault the 68040 holds back is left to the interpreter); a
+  device access or a store into the block's own code ends the block after the instruction.
+  Tested against the interpreter on 7,500 random programs (five seeds) over a bus with a
+  bus-error window and a device window that logs every access with its instruction, the
+  programs storing into themselves. Benchmark: same registers, PC and picture; 27.1% of
+  instructions compiled (162.4 million in 53.5 million runs); 11.84 s with and without
+  `--jit`. That took a 64K-slot table (16K recompiled 625,000 blocks) and helpers stored as
+  non-optional closures (an optional one was read through a thunk allocated per access).
+  The random test also found an interpreter bug, fixed on its own: BFxxx Dn{Dm:w} with a
+  negative offset in Dm trapped the host.
+- **Known limit:** a store into a running block's later instructions through another address
+  of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
+  as with the 68040's own instruction cache.
 
 ## Next
 
@@ -50,8 +67,11 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Memory operands ((An), (An)+, -(An), d16(An)) through load/store helpers, and Bcc/DBcc
-   ending or looping a block, so blocks cover the loops that matter.
+2. Less work per block run (most of what is left in `MC68040BlockCache.run`): check a
+   block's words by page write counters instead of reading them through the bus, keep the
+   registers in the register block across blocks, and make the lookup cheaper. Then Bcc/DBcc
+   ending or looping a block, and memory operands for the other instructions (CMP, TST,
+   ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
    subtract is the inverse of the 68K's; X is kept apart).
 4. `com.apple.security.cs.allow-jit` in `Bundle/Entitlements.plist` once the app runs
