@@ -12,6 +12,7 @@ import GuestPatches
 import GuestScreen
 import M68K
 import MB8795Ethernet
+import NeXTInterfaceChip
 import NeXTdimension
 import PVBlock
 import SCSITargetKit
@@ -63,59 +64,6 @@ struct NeXTBus: M68KBus {
 
         @inline(__always) static func put(_ value: UInt32, in bytes: inout [UInt8], at index: Int) {
             bytes.withUnsafeMutableBytes { $0.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt32.self) }
-        }
-    }
-
-    /// The NextBus interface chip of the CPU board: a control long and an ID long in board
-    /// space, and the slot registers at the top of slot 0.
-    private struct InterfaceChip {
-        static let boardSpace = Span(first: 0x0202_0000, bytes: 0x1_0000)
-
-        var control: UInt32 = 0
-        var identity: UInt32 = 0
-        var irqMask: UInt8 = 0
-
-        /// Byte `lane` (0 = most significant) of a long.
-        private static func lane(_ lane: UInt32, of long: UInt32) -> UInt8 {
-            UInt8(truncatingIfNeeded: long >> ((3 - lane) * 8))
-        }
-
-        private static func setLane(_ lane: UInt32, of long: inout UInt32, to value: UInt8) {
-            let shift = (3 - lane) * 8
-            long = long & ~(0xFF << shift) | UInt32(value) << shift
-        }
-
-        /// A byte of board space; nil where nothing answers.
-        func boardByte(_ offset: UInt32) -> UInt8? {
-            offset < 4 ? Self.lane(offset, of: control) : nil
-        }
-
-        /// Answers whether anything took the byte.
-        mutating func setBoardByte(_ value: UInt8, _ offset: UInt32) -> Bool {
-            switch offset {
-            case 0..<4: Self.setLane(offset, of: &control, to: value)
-            case 4..<8: Self.setLane(offset - 4, of: &identity, to: value)
-            default: return false
-            }
-            return true
-        }
-
-        /// A slot register: the interrupt status always reads clear.
-        func slotByte(_ register: Int) -> UInt8 {
-            switch register {
-            case 12: irqMask
-            case 16...28 where register % 4 == 0: Self.lane(UInt32(register / 4) - 4, of: identity)
-            default: 0
-            }
-        }
-
-        mutating func setSlotByte(_ value: UInt8, _ register: Int) -> Bool {
-            switch register {
-            case 12: irqMask = value
-            case 13, 14, 15: break
-            default: return false
-            }
-            return true
         }
     }
 
@@ -520,11 +468,11 @@ var verboseBoot: Bool {
 
         let nobody = NeXTBusError(address: address, write: false)
         if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
-        if InterfaceChip.boardSpace.holds(device) {
+        if InterfaceChip.holds(device) {
             guard let byte = chip.boardByte(device & 0xFFFF) else { throw nobody }
             return byte
         }
-        if let slotSpace = BusMemory.nextBusRegister(at: device) {
+        if let slotSpace = InterfaceChip.slotRegister(at: device) {
             guard let register = slotSpace else { throw nobody }
             return chip.slotByte(register)
         }
@@ -641,11 +589,11 @@ var verboseBoot: Bool {
 
         let nobody = NeXTBusError(address: address, write: true)
         if BusMemory.absent(device, color: color, turbo: turbo) { throw nobody }
-        if InterfaceChip.boardSpace.holds(device) {
+        if InterfaceChip.holds(device) {
             guard chip.setBoardByte(value, device & 0xFFFF) else { throw nobody }
             return
         }
-        if let slotSpace = BusMemory.nextBusRegister(at: device) {
+        if let slotSpace = InterfaceChip.slotRegister(at: device) {
             guard let register = slotSpace, chip.setSlotByte(value, register) else { throw nobody }
             return
         }

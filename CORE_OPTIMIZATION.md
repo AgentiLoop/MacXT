@@ -434,12 +434,13 @@ Successful control writes earlier mirrored the chip interrupt twice: once in the
 control branch's defer and again after the switch. Data writes now mirror within
 their own branch; control writes retain the defer, including on errors. Clock-select
 accesses remain independent of the interrupt mirror
-(`Packages/MacXTCore/Sources/MacXTCore/SCC.swift:52–64`).
+(then `Packages/MacXTCore/Sources/MacXTCore/SCC.swift:52–64`; the file is now
+`Packages/MacXTBoard/NeXTSerial/Sources/NeXTSerial/SerialPorts.swift`).
 
 New regressions cover both channels, master-enable transitions with a pending source,
 transmit clearing, register-8 sends, reset, unrelated interrupt bits, failed writes
 with deliberately stale board status, and clock-select access
-(`Packages/MacXTCore/Tests/MacXTCoreTests/SCCRoutingTests.swift:14–63`).
+(now `Packages/MacXTBoard/NeXTSerial/Tests/NeXTSerialTests/SerialRoutingTests.swift`).
 
 Seven-sample Release medians for one million pairs of WR9 register writes (four
 control-port byte writes per pair), after 10,000 warm-up pairs:
@@ -465,7 +466,8 @@ is only the movement of one mirror call. Full root suite and real-guest boot wer
 run; the unrelated DiskFirstAidTests.swift:83 warning remains.
 
 Commits: 0e040db coverage/benchmark; 6def7df production change.
-Run `MACXT_SCC_ROUTING_BENCHMARK=1 swift test --package-path Packages/MacXTCore -c release -Xswiftc -enable-testing --filter serialControlRoutingBenchmark`.
+Run `MACXT_SCC_ROUTING_BENCHMARK=1 swift test --package-path Packages/MacXTBoard -c release --filter serialControlRoutingBenchmark`
+(the test moved to MacXTBoard with the glue; the numbers above were taken in MacXTCore).
 Logs: `/tmp/macxt-scc-routing-{debug-baseline,baseline,candidate,fixed,confirm,debug,release,integration-debug,integration-release,app}.log`.
 No parity destinations were supplied or matched in the checked .agent JSON; assumed
 none configured, so no mirroring was performed. Broader package redesign and end-to-end

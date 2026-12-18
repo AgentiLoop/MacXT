@@ -13,10 +13,12 @@ import MC68HC68T1Clock
 import NCR53C90SCSI
 import NeXTADB
 import NeXTDMA
+import NeXTDSP
 import NeXTHardclock
 import NeXTKMS
 import NeXTOpticalController
 import NeXTPrinterInterface
+import NeXTSerial
 import NeXTTurboMemoryController
 import SCSITargetKit
 
@@ -52,7 +54,7 @@ struct BoardRegisters {
     var hardclock = Hardclock()
     var rtc: RTCSerial
     var kms = KMS()
-    var scc = SCC()
+    var scc = SerialPorts()
     var dma = DMAController()
     var esp: ESP
     var ethernet = Ethernet()
@@ -83,7 +85,7 @@ struct BoardRegisters {
     init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
          rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         (self.color, self.turbo) = (color, turbo)
-        dspBoard = DSPBoard(turbo: turbo)
+        dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.cpuFrequencyMHz(turbo: turbo))
         floppy = floppyDrive ? Floppy() : nil
         dma.turbo = turbo
         ethernet.turbo = turbo

@@ -1,7 +1,8 @@
-// Clean-room stateless bus helpers: undecoded window, BMAP mirror fold, NextBus slot decode,
+// Clean-room stateless bus helpers: undecoded window, BMAP mirror fold, absent device space,
 // memory-write functions and video-to-RGBA conversion, written from CLEANROOM_SPEC.md (3.2.2) only.
 
 import GuestScreen
+import NeXTInterfaceChip
 
 /// Address arithmetic and picture conversion the bus uses, free of any bus state.
 enum BusMemory {
@@ -23,23 +24,13 @@ enum BusMemory {
         mirrorsDeviceSpace && mirroredDevices.contains(address) ? address &- 0x0010_0000 : address
     }
 
-    // MARK: NextBus
-
-    /// nil: not NextBus space. `.some(nil)`: NextBus space without a register (bus error).
-    /// `.some(r)`: slot register r.
-    @inline(__always)
-    static func nextBusRegister(at address: UInt32) -> Int?? {
-        let slotSpace = address >= 0xF000_0000 || (0x2000_0000...0x7FFF_FFFF).contains(address)
-        guard slotSpace else { return nil }
-        let isRegister = address >> 24 == 0xF0 && address & 0x00FF_FFFF >= 0x00FF_FFE8
-        return .some(isRegister ? Int(address & 0x1F) : nil)
-    }
+    // MARK: NextBus (the slot register decode is NeXTInterfaceChip's `slotRegister(at:)`)
 
     /// Whether nothing answers at a device address (bus error) on this board.
     @inline(__always)
     static func absent(_ device: UInt32, color: Bool, turbo: Bool) -> Bool {
         guard color || turbo, !neverAbsent.contains(device) else { return false }
-        return color || nextBusRegister(at: device) == nil
+        return color || InterfaceChip.slotRegister(at: device) == nil
     }
 
     // MARK: Memory write functions (non-turbo monochrome boards)

@@ -1,19 +1,22 @@
-// Clean-room NeXT board glue for the Z8530 serial controller: address decode, clock byte
-// and interrupt routing, written from CLEANROOM_SPEC.md (3.6) only.
-// Manual: Zilog Z8530 SCC Technical Manual; NetBSD
-//   sys/arch/next68k/include/cpu.h (SCC address and interrupt bit).
+// NeXT board glue for the Z8530 serial controller: address decode, clock byte and interrupt
+// routing. Written from this module's CLEANROOM_SPEC.md (Part 3).
+// Manual: Zilog Z8530 SCC Serial Communications Controller Technical Manual (the chip itself
+//   is the Z8530 module of MacXTChips); NetBSD sys/arch/next68k/include/cpu.h (NEXT_P_SCC, the
+//   controller's address, and NEXT_I_SCC, its interrupt bit). The order of the four chip ports
+//   and the clock-select byte beside them are in no manual the project holds
+//   (CLEANROOM_SPEC.md 3.1-3.3, [compat]).
 
 import Z8530
 
 /// The NeXT board's view of its Z8530: where the chip sits in the register space, the
 /// clock-select byte beside it, and the interrupt status bit that mirrors its request line.
-struct SCC {
-    typealias Unsupported = Z8530.SCC.Unsupported
+public struct SerialPorts {
+    public typealias Unsupported = Z8530.SCC.Unsupported
 
     /// Interrupt status bit of the serial controller.
-    static let interrupt: UInt32 = 0x0002_0000
+    public static let interrupt: UInt32 = 0x0002_0000
 
-    /// What a byte offset within the SCC window reaches.
+    /// What a byte offset within the window reaches.
     private enum Port {
         case control(channel: Int)
         case data(channel: Int)
@@ -31,16 +34,18 @@ struct SCC {
         }
     }
 
-    static func contains(_ address: UInt32) -> Bool {
-        (0x0201_8000...0x0201_9FFF).contains(address) && address & 0x1FF < 8
+    @inlinable public static func contains(_ address: UInt32) -> Bool {
+        address &- 0x0201_8000 < 0x2000 && address & 0x1FF < 8
     }
 
-    private var chip = Z8530.SCC()
+    @usableFromInline var chip = Z8530.SCC()
     private var clockSelect: UInt8 = 0
 
-    var transmitRequest: Bool { chip.transmitRequest }
+    public init() {}
 
-    mutating func readByte(at address: UInt32, interrupts: inout UInt32) -> UInt8 {
+    @inlinable public var transmitRequest: Bool { chip.transmitRequest }
+
+    public mutating func readByte(at address: UInt32, interrupts: inout UInt32) -> UInt8 {
         let value: UInt8
         switch Port(address) {
         case .clockSelect: return clockSelect
@@ -51,7 +56,7 @@ struct SCC {
         return value
     }
 
-    mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32) throws {
+    public mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32) throws {
         switch Port(address) {
         case .clockSelect:
             clockSelect = value
@@ -66,12 +71,12 @@ struct SCC {
     }
 
     /// A byte that SCC DMA moved from memory into the transmitter.
-    mutating func transmitRequested(_ value: UInt8, interrupts: inout UInt32) {
+    public mutating func transmitRequested(_ value: UInt8, interrupts: inout UInt32) {
         chip.transmitRequested(value)
         mirrorRequest(into: &interrupts)
     }
 
-    mutating func reset(interrupts: inout UInt32) {
+    public mutating func reset(interrupts: inout UInt32) {
         chip.reset()          // a hardware reset: registers it does not define keep their values
         clockSelect = 0
         mirrorRequest(into: &interrupts)

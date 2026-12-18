@@ -1,0 +1,7 @@
+{
+  "Sources/NeXTDSP/DSPBoard.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/DSPBoard.swift (MacXT 0e5636b)",
+    "sha256": "a9e8e7aee63598f336390ec037a1125ca13e026a1d6014a54cab9a5d191d24f7",
+    "kind": "moved source"
+  }
+}

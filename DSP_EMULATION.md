@@ -21,7 +21,8 @@ MacXT emulates the Motorola DSP56001 of the NeXT boards.
   1 loads the program the way the bootstrap ROM does (the data sheet's Appendix A)
   without executing the ROM. Not modelled: the SSI and SCI beyond their registers, port
   A timing, WAIT and STOP (they run on as NOP), and the trace mode's pipeline flush.
-- **The board's side** is `Sources/MacXT/DSPBoard.swift`, with `BoardRegisters.swift`
+- **The board's side** is `Packages/MacXTBoard/NeXTDSP/Sources/NeXTDSP/DSPBoard.swift`
+  (specified in that module's `CLEANROOM_SPEC.md`), with MacXTCore's `BoardRegisters.swift`
   decoding the addresses and `DMA.swift` the channel: the host port's eight byte
   registers at `$02008000` (NetBSD `next68k/include/cpu.h`, `NEXT_P_DSP`); reset,
   start, mode and the memory switch through SCR2; the host request and TXD interrupts
@@ -146,9 +147,10 @@ is recorded through the SSI.
 - DSP56001 Advance Information data sheet, Motorola 1991 — Appendix A, the bootstrap
   mode and ROM, and Appendices C and D, the data ROM contents.
 
-The board's side (`DSPBoard.swift`) was written for MacXT from the sources its header
-names; the particulars no documentation specifies (above) were learned from what
-NeXTSTEP writes and then relies on, each pinned by a test. See [NOTICE](NOTICE).
+The board's side (`DSPBoard.swift`, the `NeXTDSP` module of MacXTBoard) was written for
+MacXT from the sources its header names; the particulars no documentation specifies
+(above) were learned from what NeXTSTEP writes and then relies on, each pinned by a test
+and set down in `Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md`. See [NOTICE](NOTICE).
 
 The ATC Sound Fix (`ATCFrameCounts.swift`) is by Todd Bruss, written from NeXT's
 decoder source (SoundKit `atd_dsp`, in Apple's Darwin 0.1 release) and from the sound

@@ -1,4 +1,5 @@
 import Foundation
+import NeXTSerial
 import Testing
 @testable import MacXTCore
 
@@ -64,7 +65,7 @@ private let sccDMAInterrupt: UInt32 = 0x0020_0000
     var bus = try NeXTBus(rom: cubeROM(), model: .m68040)
     for (control, value): (UInt32, UInt8) in [(sccControlA, 0x80), (sccControlA, 0xE0), (sccControlA - 1, 0xC0)] {
         try bus.writeByte(1, at: control)
-        #expect(throws: SCC.Unsupported.self) { try bus.writeByte(value, at: control) }
+        #expect(throws: SerialPorts.Unsupported.self) { try bus.writeByte(value, at: control) }
     }
 }
 

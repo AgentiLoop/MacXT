@@ -13,19 +13,16 @@ let package = Package(
         .package(path: "../MacXTServices"),
         .package(path: "../MacXTPlus"),
         .package(path: "../../../M68K"),
-        .package(path: "../../../I860"),
-        .package(path: "../../../DSP")
+        .package(path: "../../../I860")
     ],
     targets: [
         .target(name: "MacXTCore", dependencies: [
             .product(name: "EmulatorDisplay", package: "MacXTHost"),
             .product(name: "GuestScreen", package: "MacXTHost"),
             .product(name: "NeXTKMS", package: "MacXTBoard"),
-            .product(name: "Z8530", package: "MacXTChips"),
             .product(name: "EmulatorAudio", package: "MacXTHost"),
             .product(name: "M68K", package: "M68K"),
             .product(name: "I860", package: "I860"),
-            .product(name: "DSP", package: "DSP"),
             .product(name: "MC68HC68T1Clock", package: "MacXTChips"),
             .product(name: "EmulatorMedia", package: "MacXTHost"),
             .product(name: "EmulatorMediaHost", package: "MacXTHost"),
@@ -50,6 +47,9 @@ let package = Package(
             .product(name: "Bt463RAMDAC", package: "MacXTChips"),
             .product(name: "NeXTOpticalController", package: "MacXTBoard"),
             .product(name: "NeXTDMA", package: "MacXTBoard"),
+            .product(name: "NeXTInterfaceChip", package: "MacXTBoard"),
+            .product(name: "NeXTSerial", package: "MacXTBoard"),
+            .product(name: "NeXTDSP", package: "MacXTBoard"),
             .product(name: "NeXTdimension", package: "MacXTDimension")
         ],
         // The emulation loop touches the machine's stored properties every instruction;

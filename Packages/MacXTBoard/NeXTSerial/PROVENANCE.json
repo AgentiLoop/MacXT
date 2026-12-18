@@ -1,0 +1,12 @@
+{
+  "Sources/NeXTSerial/SerialPorts.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/SCC.swift (MacXT 0e5636b)",
+    "sha256": "5cd86c197e2c233e60391dcdb62e073c4e0db7857c51cd713a706467932d66eb",
+    "kind": "moved source, type renamed from SCC"
+  },
+  "Tests/NeXTSerialTests/SerialRoutingTests.swift": {
+    "source": "Packages/MacXTCore/Tests/MacXTCoreTests/SCCRoutingTests.swift (MacXT 0e5636b)",
+    "sha256": "86036eb5858e9da7f9e821ce5b4d2632a01a6aa32c4dbfbe8c04543537f51cc9",
+    "kind": "moved source"
+  }
+}

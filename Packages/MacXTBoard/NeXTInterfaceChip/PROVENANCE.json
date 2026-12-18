@@ -1,0 +1,10 @@
+{
+  "Sources/NeXTInterfaceChip/InterfaceChip.swift": {
+    "source": "Packages/MacXTCore/Sources/MacXTCore/NeXTBus.swift lines 69-120 (private struct InterfaceChip) and Packages/MacXTCore/Sources/MacXTCore/BusMemory.swift lines 28-36 (nextBusRegister), MacXT 0e5636b",
+    "sha256": {
+      "NeXTBus.swift": "a05ebf91e4fd6c4f5577c8006aa974c0d6fcaed10468e635a4547602f159bc28",
+      "BusMemory.swift": "cac12d63fcb2907e118cc5c1c54f4225214bba325e5afc8aa9f67f70512c713c"
+    },
+    "kind": "moved declarations"
+  }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import NeXTSerial
 import Testing
 @testable import MacXTCore
 
@@ -94,7 +95,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try writeRegister(&bus, controlA, 9, 0xC0) // hardware reset
     #expect(try readRegister(&bus, controlA, 1) == 0x06)
     #expect(try readRegister(&bus, controlA, 12) == 0x33) // time constant survives
-    #expect(throws: SCC.Unsupported.self) { try writeRegister(&bus, controlA, 1, 0x80) }
+    #expect(throws: SerialPorts.Unsupported.self) { try writeRegister(&bus, controlA, 1, 0x80) }
 }
 
 // Zilog Z8030/Z8530 Technical Manual (September 1986), §3.2.5 and §7.1.10.
@@ -120,7 +121,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try bus.writeByte(0x71, at: dataA)
     #expect(try readRegister(&bus, controlA, 0) & 1 == 0)
     #expect(try readRegister(&bus, controlA, 3) == 0)
-    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SerialPorts.interrupt == 0)
 }
 
 // §3.2.5: a channel reset affects only the selected channel. RR3 reports both.
@@ -134,16 +135,16 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(try readRegister(&bus, controlA, 3) == 0x12)
     try writeRegister(&bus, control, 9, control == controlA ? 0x88 : 0x48)
     #expect(try readRegister(&bus, controlA, 3) == (control == controlA ? 0x02 : 0x10))
-    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SerialPorts.interrupt != 0)
 }
 
 @Test func sccHardwareResetClearsRegisterPointerAndPreservesOtherInterrupts() throws {
-    var scc = SCC()
+    var scc = SerialPorts()
     var interrupts: UInt32 = .max
     try scc.writeByte(12, at: controlA, interrupts: &interrupts)
     scc.reset(interrupts: &interrupts)
     #expect(scc.readByte(at: controlA, interrupts: &interrupts) == 0x44)
-    #expect(interrupts == UInt32.max & ~SCC.interrupt)
+    #expect(interrupts == UInt32.max & ~SerialPorts.interrupt)
     #expect(!scc.transmitRequest)
 }
 
@@ -153,11 +154,11 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try writeRegister(&bus, controlA, 9, 0xDC)
     try writeRegister(&bus, controlA, 1, 0x02)
     try bus.writeByte(0x41, at: dataA)
-    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt != 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SerialPorts.interrupt != 0)
     #expect(try readRegister(&bus, controlB, 2) == 0x10)
     bus.resetDevices()
     try writeRegister(&bus, controlA, 1, 0x02)
     try bus.writeByte(0x42, at: dataA)
-    #expect(try bus.longRead(at: 0x0200_7000) & SCC.interrupt == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) & SerialPorts.interrupt == 0)
     #expect(try readRegister(&bus, controlB, 2) == 0x08)
 }

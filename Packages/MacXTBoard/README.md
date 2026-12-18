@@ -1,24 +1,32 @@
 # MacXTBoard
 
-NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC.
+NeXT's own board logic: DMA, KMS, ADB, timers, printer, TMC, the NextBus interface chip, and
+the board's glue around its serial controller and its DSP.
 
 One Swift package with one target and one library product per module. Every module keeps
 its own folder with its sources, tests and documents (`CLEANROOM_SPEC.md`, `NOTICE.md`,
 `LICENSE`, `PROVENANCE.json`, `EXTRACTION.json`); module names and `import` lines are
-the same as when each was a package of its own.
+the same as when each was a package of its own. `NeXTInterfaceChip`, `NeXTSerial` and
+`NeXTDSP` came out of MacXTCore when it was reorganised and were never packages of their
+own: they have no `EXTRACTION.json` or `CLEANROOM_II.md`, and their `CLEANROOM_SPEC.md`
+says which of their behaviour comes from a manufacturer's manual and which does not.
 
 ## Modules and what they depend on
 
 | Module | Folder | What it is | Depends on, in MacXTBoard | Depends on, other packages |
 | --- | --- | --- | --- | --- |
-| `NeXTDMA` | `NeXTDMA/` | NeXT integrated DMA controller (MB610313): channel registers and transfers | `NeXTKMS` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
+| `NeXTOpticalController` | `NeXTOpticalController/` | Optical storage processor registers and its ECC transfers (no drive) | — | `OpticalECC` (MacXTChips) |
+| `NeXTDMA` | `NeXTDMA/` | NeXT integrated DMA controller (MB610313): channel registers and transfers | `NeXTKMS`, `NeXTOpticalController` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
 | `NeXTKMS` | `NeXTKMS/` | Keyboard/mouse/sound (KMS) interface, sound output timing, volume | — | `EmulatorAudio` (MacXTHost) |
 | `NeXTADB` | `NeXTADB/` | ADB controller registers of the turbo boards (no devices) | — | — |
 | `NeXTHardclock` | `NeXTHardclock/` | 16-bit microsecond periodic timer (hardclock) | — | — |
 | `NeXTPrinterInterface` | `NeXTPrinterInterface/` | NeXT Laser Printer interface registers (no printer) | — | — |
 | `NeXTTurboMemoryController` | `NeXTTurboMemoryController/` | Turbo memory controller (TMC) register bank | — | — |
+| `NeXTInterfaceChip` | `NeXTInterfaceChip/` | `InterfaceChip`: the CPU board's NextBus interface chip (control and ID registers at $02020000, slot registers at $F0FFFFE8) and the NextBus address decode | — | — |
+| `NeXTSerial` | `NeXTSerial/` | `SerialPorts`: the board's glue around the Z8530 (port order, clock-select byte, interrupt bit) | — | `Z8530` (MacXTChips) |
+| `NeXTDSP` | `NeXTDSP/` | `DSPBoard`: the board's side of the DSP56001 (host port, SCR2 bits, memory switch, DMA bytes, CPU interrupt routing) | `NeXTDMA` | `DSP` (external, `../DSP`), `EmulatorAudio` (MacXTHost) |
 
-Package dependencies: `MacXTChips`, `MacXTHost`.
+Package dependencies: `MacXTChips`, `MacXTHost`, `../../../DSP`.
 
 Used by other packages: only the MacXT app. The MacXT app uses every module.
 

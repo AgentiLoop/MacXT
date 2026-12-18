@@ -9,6 +9,7 @@ import NCR53C90SCSI
 import NeXTADB
 import NeXTHardclock
 import NeXTPrinterInterface
+import NeXTSerial
 import NeXTTurboMemoryController
 
 /// Byte-wide access to the board's device registers.
@@ -87,7 +88,7 @@ private enum Port {
         else if turbo, let r = TMC.register(a) { self = .tmc(r) }
         else if let c = Self.colorSlot(a, color: color, turbo: turbo) { self = c < 4 ? .ramdac(UInt32(c)) : .colorVideo(c - 4) }
         else if Self.within(a, 0x0200_E000, 0x1000) { self = .kms }
-        else if SCC.contains(a) { self = .scc }
+        else if SerialPorts.contains(a) { self = .scc }
         else if Self.within(a, 0x0201_0000, 4) { self = .brightness(lane) }
         else if Self.within(a, 0x0200_6010, 5) { self = .memoryTiming(Int(a - 0x0200_6010)) }
         else if Self.within(a, 0x0200_7000, 4) { self = .interruptStatus(Self.shift(a)) }

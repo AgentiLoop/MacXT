@@ -25,7 +25,7 @@ tablet, debugger and recording.
 | NBIC / ADB toggles | Yes | No toggles; ADB on Turbo only | BoardRegisterIO.swift:80 |
 | SCSI chip 53C90 / 53C90A | Selectable | Both in the package, picked by board | NCR53C90SCSI init(is53C90A:) |
 | RTC MC68HC68T1 / MCCS1850 | Both | **MC68HC68T1 only** (no MCCS1850 found) | MC68HC68T1Clock/RTCSerial.swift:52 |
-| DSP56001 | none / accurate / emu, memory expansion | Emulated (DSP package), external-memory switch | DSPBoard.swift:9-71 |
+| DSP56001 | none / accurate / emu, memory expansion | Emulated (DSP package), external-memory switch | MacXTBoard NeXTDSP/DSPBoard.swift |
 | Custom MAC address | bUseCustomMac | Not found | grep: no hits |
 | Boot device / POT test options | ROM, SCSI, Ethernet, MO, floppy + tests | Not found as settings | grep: no hits |
 
