@@ -55,8 +55,7 @@ func boardBootMatrix(board: MachineType) throws {
 
 /// Opt-in NeXTdimension boot. MACXT_BOOT_DIMENSION_HD is a completed installation;
 /// MACXT_BOOT_DIMENSION supplies the EEPROM and MACXT_BOOT_ROM supplies the cube ROM.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BOOT_DIMENSION_HD"] != nil),
-      .serialized)
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BOOT_DIMENSION_HD"] != nil))
 func dimensionBoot() throws {
     let input = ProcessInfo.processInfo.environment
     let source = URL(fileURLWithPath: try #require(input["MACXT_BOOT_DIMENSION_HD"]))

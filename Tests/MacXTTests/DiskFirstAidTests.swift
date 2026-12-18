@@ -81,7 +81,7 @@ private func aidImage(state: UInt8) -> Data {
     try aidImage(state: 1).write(to: image)
     do {
         let media = try Media(url: image, writable: true)
-        try withExtendedLifetime(media) {
+        withExtendedLifetime(media) {
             #expect(throws: (any Error).self) { try DiskFirstAid.prepare(image) }
             #expect(throws: (any Error).self) { try Media(url: image, writable: true) }
         }
