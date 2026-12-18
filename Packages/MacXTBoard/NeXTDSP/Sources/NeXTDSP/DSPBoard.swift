@@ -6,6 +6,9 @@
 //   NEXT_I_DSP_4, NEXT_P_DSP_CSR). What the SCR2 and BMAP bits do, the sense of the memory
 //   switch, the DMA byte layout and MacXT's clock scaling are in none of them
 //   (CLEANROOM_SPEC.md 3.2-3.6, [compat]).
+// The DSP is not on the sound output path (that is the KMS sound-out DMA); it is a general
+// signal processor the guest loads programs into, for Music Kit, array processing or
+// serial-port hardware (DSP_EMULATION.md).
 
 import DSP
 import EmulatorAudio

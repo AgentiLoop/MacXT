@@ -4,6 +4,14 @@
 
 MacXT emulates the Motorola DSP56001 of the NeXT boards.
 
+The DSP is not the sound output. Sound out on these machines goes through the board's
+sound-out DMA (`soundOutMicrosecond` in `BoardRegisters.swift`), with no part for the DSP.
+The DSP56001 is a general-purpose signal processor that runs programs the host loads
+through its host port: on NeXT machines that meant Music Kit synthesis and sound
+processing, array processing (FFTs, filters, vector arithmetic) and hardware on its serial
+port. A normal NeXTSTEP session leaves it idle; a profile of a NeXTSTEP 3.3 boot shows no
+time in it (`COPROCESSOR_OVERHAUL.md`, "Step 1 result").
+
 - **The processor** is the [DSP](https://github.com/AgentiLoop/DSP) package
   (MIT), written from Motorola's
   documentation of the chip — the DSP56000/DSP56001 User's Manual (1990), the DSP56000
