@@ -145,6 +145,13 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   extension words are partly random and so partly full format, match on eight seeds.
   Benchmark: same picture and end state; 65.9% compiled (was 63.8%); 9.65-9.68 s against
   11.90-12.00 s interpreted.
+- **Results to memory and PEA.** OR/SUB/EOR/AND/ADD Dn,<ea> and ADDQ/SUBQ #n,<ea> on
+  (An), (An)+, -(An), (d16,An), (d8,An,Xn), (xxx).W and (xxx).L: address and update, read,
+  result, write, then the address register and the condition codes (computed before the
+  write, set only after it, so a faulting write leaves CCR as it was). PEA with every
+  control mode. The random test (which draws them), the MMU test with a held-back store
+  (now also for ADDQ.L #1,(A0)) and all 281 M68K tests pass. Benchmark: same picture and
+  end state; 66.8% compiled; 9.62-9.65 s against 11.87-11.91 s interpreted.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -155,8 +162,8 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Longer blocks rather than chaining: MOVEM (MOVEM.L to -(A7) and from (d16,A6)), PEA,
-   results to memory (ADD Dn,<ea>, ANDI to memory), so fewer blocks end early. Chaining only pays
+2. Longer blocks rather than chaining: MOVEM (MOVEM.L to -(A7) and from (d16,A6)),
+   immediates to memory (ANDI/ORI/CMPI #,<ea>), bit operations on memory, Scc. Chaining only pays
    once the next block is known at compile time (a direct link patched in the code), not
    looked up again from Swift. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
