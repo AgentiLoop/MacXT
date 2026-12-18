@@ -148,6 +148,9 @@ a compiler, because the contents of each stage are known when the code is transl
   re-decoded when the word in memory changes (no write hooks). X:Y: dual moves are taken
   apart once into `MoveUnit.DualMove`, which the interpreter uses too, so there is one
   decoder. `scoreDecodesAgainWhenProgramMemoryChanges` covers self-modifying programs.
+- **DSP decoded memory moves** (DSP 43df512, d999111): X: / Y: and class I moves are also
+  taken apart once (`MoveUnit.SingleMove`, `ClassOneMove`), shared with the interpreter.
+  `MoveFieldTests` pins their space and input-register fields, which no earlier test did.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
