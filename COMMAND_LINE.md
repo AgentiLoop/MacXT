@@ -108,7 +108,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--nvram PATH` | Keep the NVRAM (the clock chip's 32 bytes: boot command, verbose switch and the rest the ROM's `p` command sets) in this file: read at Start, written when the machine is switched off, powers down or MacXT quits. Machine > NVRAM File. Without it every Start begins from MacXT's defaults. |
 | `--bridge IF` | Bridge the Ethernet onto this Mac interface (`en0`) through `/dev/bpf*` instead of the private network: the guest is on the LAN with its ROM's Ethernet address. Needs read and write access to `/dev/bpf*`; use a wired interface. The gateway services are not there while bridged. Machine > Network Connection. |
 | `--i860 xr` or `xp` | The NeXTdimension board's processor: Machine > i860, or the toolbar's machine menu > Custom > i860. XR is the default and runs at 50 MHz, XP at 66 MHz (the real board's XR ran at 33 MHz). Applies on the next Start. |
-| `--jit` | Run the 68040's common integer instructions as compiled AArch64 code (arm64 Macs; see "Running a machine without a window" and JIT.md). The machine behaves the same; it runs about 15-20% faster. Not remembered. |
+| `--jit` | Run the 68040's common integer instructions as compiled AArch64 code (arm64 Macs only; see "Running a machine without a window" and JIT.md). The machine behaves the same: the same picture and registers as interpreting, on every boot checked. NeXTSTEP 3.3 and OPENSTEP 4.2 started about 1.7 times as fast (see "The JIT" below). Not remembered; each run needs it. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
@@ -433,7 +433,7 @@ MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
 | `--script PATH` | Run the commands in this file (below), then stop, or go on to `--instructions` if it is given. At least one of the two is required. |
 | `--screenshot PATH` | Write the screen to this PNG file when the run ends. |
 | `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
-| `--jit` | Run runs of the 68040's common integer instructions (moves, arithmetic and logic, tests, branches; memory operands included) as compiled AArch64 code (M68K `MC68040BlockCache`; arm64 Macs only). The result is the same, picture for picture; at the end it prints how many blocks were compiled and what share of instructions they ran. Experimental; about 15-20% faster than interpreting on a NeXTSTEP 3.3 start. |
+| `--jit` | Run runs of the 68040's common integer instructions (moves, arithmetic and logic, tests, branches, calls and returns, MOVEM, shifts, bit operations; memory operands included) as compiled AArch64 code (M68K `MC68040BlockCache`; arm64 Macs only). The result is the same, picture for picture; at the end it prints how many blocks were compiled and what share of instructions they ran. See "The JIT" below. |
 | `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
 | `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--startup` (not `ssd`), `--boot-command`, `--nvram`, `--bridge`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
 
@@ -468,6 +468,33 @@ It prints how the run ended, the instructions run in guest and host time, the
 registers, and each picture it wrote. Exit status: 0 when the budget or the script
 ran out or the guest switched the machine off, 1 for an option, script or file error,
 2 when the machine halted.
+
+### The JIT
+
+`--jit` compiles runs of the 68040's integer instructions to AArch64 code the first time they
+run and reuses them. It is on the command line only (windowed or windowless), not a menu
+item, and not remembered. On an Intel Mac, or where the host gives no memory that can be
+both written and executed, it prints "JIT: not available on this host; interpreting" and
+runs as before. The signed app carries the `allow-jit` entitlement this needs.
+
+What was measured, on one Apple silicon Mac, a NeXTstation Turbo Color with the Rev 3.3 v74
+ROM and a fixed `--clock`: the host seconds to run the guest up to its Workspace, one run of
+each (the machine was not otherwise idle, so read them to about a second):
+
+| Guest and disk | Interpreting | `--jit` |
+| --- | ---: | ---: |
+| NeXTSTEP 3.3, hard disk (48 guest seconds) | 17.8 s | 10.4 s |
+| NeXTSTEP 3.3, SSD (48 guest seconds) | 17.3 s | 10.2 s |
+| OPENSTEP 4.2, hard disk (88 guest seconds) | 31.1 s | 18.4 s |
+| OPENSTEP 4.2, SSD (56 guest seconds) | 19.4 s | 11.6 s |
+
+On those boots compiled code ran 87 to 92% of the instructions counted (the rest is idle
+time the machine skips and loops it runs as host code, with a few instructions left to the
+interpreter; JIT.md measured 99% of the instructions the CPU itself executed on the Rev 2.5
+boots). Every one of them ended with the same picture as interpreting, and the registers were
+compared as well on the OPENSTEP 4.2 SSD boot at 1120 × 832 and at 1920 × 1080. Not compiled: MOVES, bit fields, the
+FPU, divides, ADDX/SUBX, writes to the control registers and RTE, which the interpreter
+still runs. JIT.md has the history and what each step measured.
 
 ## Running a ROM without a window
 

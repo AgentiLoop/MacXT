@@ -25,7 +25,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.8</div>
+<div class="eyebrow">For MacXT 0.1.9</div>
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
@@ -254,6 +254,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--dimension PATH</code></td><td>NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. A 68040 NeXTcube or NeXTcube Turbo only.</td></tr>
 <tr><td><code>--screen 1920x1080</code></td><td>A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With <code>--dimension</code> it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832.</td></tr>
 <tr><td><code>--network-speed N</code></td><td>The speed of the Ethernet link in megabits a second: <code>10</code> (the real boards', and the default), <code>100</code>, <code>1000</code> or <code>2500</code>.</td></tr>
+<tr><td><code>--jit</code></td><td>Run the 68040 as compiled code on an Apple silicon Mac: about 1.7 times as fast on the starts measured, with the same picture and registers. Not remembered; give it each time.</td></tr>
 <tr><td><code>--no-network</code></td><td>Leave the Ethernet connector empty.</td></tr>
 <tr><td><code>--no-sound</code></td><td>Do not play the guest's sound.</td></tr>
 <tr><td><code>--no-atc-fix</code></td><td>Turn off <strong>Machine &gt; ATC Sound Fix</strong>, so ATC sounds with a zero frame count play silence, as NeXT's own decoder plays them.</td></tr>

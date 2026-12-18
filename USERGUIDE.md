@@ -341,6 +341,7 @@ once:
 | `--nvram PATH` | **Machine > NVRAM File**: keep the NVRAM in this file between runs. |
 | `--bridge IF` | **Machine > Network Connection**: bridge the Ethernet onto a Mac interface. |
 | `--network-speed 100`, `1000` or `2500` | **Machine > Network Speed**. |
+| `--jit` | Run the 68040 as compiled code on an Apple silicon Mac: about 1.7 times as fast on the starts measured. Not remembered. See [COMMAND_LINE.md](COMMAND_LINE.md#the-jit). |
 | `--no-network`, `--no-sound`, `--no-atc-fix` | **Machine > Network**, **Sound** and **ATC Sound Fix** off. |
 
 A window opened with options has what they say and nothing else, and does not change
