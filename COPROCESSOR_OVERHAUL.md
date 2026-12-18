@@ -165,6 +165,20 @@ a compiler, because the contents of each stage are known when the code is transl
   LC, the stack or on-chip P memory. The phrase is the unit the compiler will turn into one
   native loop. The random tests had been generating REP where they meant DO (0x0600A0 is
   REP #, DO # is 0x060080); they now generate both, and `scorePlaysLoopPhrasesExactlyAsTheInterpreter` covers phrases.
+- **DSP phrase compiler** (DSP, PhraseCompiler.swift): phrases whose words are X:Y: loads
+  into X0/X1/Y0/Y1 through (Rn), (Rn)+, (Rn)- or (Rn)+Nn, with MPY/MAC (no rounding) or no
+  operation, become one native AArch64 loop. X0-Y1 sit in host registers as 24 bits at the
+  top of 32, A and B as 56 bits at the top of 64, so MAC is SMULL plus ADDS/SUBS (ASR #7)
+  and the host V flag is the DSP's 56-bit overflow; the loop hands back last V and any V,
+  all that `PendingFlags` needs. Native code runs whole iterations only, never the last,
+  and only when no interrupt can be requested, no address register write is pending, every
+  pointer is linear and every address of the run is on-chip (checked in Swift per entry);
+  the Swift phrase player finishes from the same state. One-word loops whose pointers do
+  not move are left alone (they may be waits the interpreter parks on). The arena is shared
+  by all processors, locked, 64 MB, never reused while the process lives. Tests compare
+  native, Swift player and interpreter on random compiled-subset loops, sweep MAC overflow
+  across the native/Swift boundary, and check waiting loops stay interpreted. Found on the
+  way: concurrent tests installing code at once overwrote each other's (hence the lock).
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
