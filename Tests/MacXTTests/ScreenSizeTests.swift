@@ -401,6 +401,54 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     #expect(long(machine.bus.ram, 0x97FC8) == 0x0020_0000)
 }
 
+/// A guest that restarts goes back through the ROM, which starts the kernel search again
+/// after it had ended: no `reset()` of the machine is involved.
+@Test func kernelSearchStartsAgainWhenTheGuestRestartsThroughTheROM() throws {
+    // The ROM spends about 2.8 million instructions at its start (the search is begun
+    // there), then jumps to a program in RAM that does nothing.
+    var rom = screenROM()
+    let start: [UInt8] = [
+        0x20, 0x3C, 0x00, 0x15, 0x5C, 0xC0,   // MOVE.L #1,400,000,D0
+        0x53, 0x80, 0x66, 0xFC,               // SUBQ.L #1,D0; BNE.S back
+        0x4E, 0xF9, 0x04, 0x00, 0x10, 0x00,   // JMP $04001000
+    ]
+    rom.replaceSubrange(0x1E..<0x1E + start.count, with: start)
+    rom.replaceSubrange(26..<30, with: checksum(rom))
+    let machine = try NeXTMachine(rom: Data(rom), model: .m68040, machine: .colorStationTurbo, screen: .hd)
+    let color: [UInt8] = [0x2A, 0x3C, 0x00, 0x20, 0x00, 0x00, 0x9A, 0xA9, 0x00, 0x48]
+    let idle: [UInt8] = [0x60, 0xFE]                                 // BRA.S to itself
+    let restart: [UInt8] = [0x4E, 0xF9, 0x01, 0x00, 0x00, 0x1E]      // JMP to the ROM's start
+    machine.bus.ram.replaceSubrange(0x1000..<0x1002, with: idle)
+
+    // The first kernel is adjusted, as it is loaded after the ROM has run.
+    try machine.run(instructions: 4_000_000, skippingIdle: true)
+    machine.bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
+    try machine.run(instructions: 2_000_000, skippingIdle: true)
+    #expect(long(machine.bus.ram, 0x97FC8) == 8 << 20)
+
+    // Each change keeps it going: loads 32 million instructions apart, 64 after the first, are
+    // all adjusted.
+    for _ in 0..<2 {
+        try machine.run(instructions: 30_000_000, skippingIdle: true)
+        machine.bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
+        try machine.run(instructions: 2_000_000, skippingIdle: true)
+        #expect(long(machine.bus.ram, 0x97FC8) == 8 << 20)
+    }
+
+    // The search ends a while after it last changed something.
+    try machine.run(instructions: 100_000_000, skippingIdle: true)
+    machine.bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
+    try machine.run(instructions: 3_000_000, skippingIdle: true)
+    #expect(long(machine.bus.ram, 0x97FC8) == 0x0020_0000)
+
+    // The guest restarts: the ROM runs again, and the next kernel is adjusted.
+    machine.bus.ram.replaceSubrange(0x1000..<0x1000 + restart.count, with: restart)
+    try machine.run(instructions: 5_000_000, skippingIdle: true)
+    machine.bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
+    try machine.run(instructions: 2_000_000, skippingIdle: true)
+    #expect(long(machine.bus.ram, 0x97FC8) == 8 << 20)
+}
+
 @Test func screenSizesHaveTheirMenuAndOptionNames() {
     #expect(ScreenSize.all == [.standard, .hd])
     #expect(ScreenSize.all.map(\.name) == ["1120 × 832", "1920 × 1080"])

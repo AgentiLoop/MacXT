@@ -83,6 +83,13 @@ struct NeXTBus: M68KBus {
         _modify { ramEpoch &+= 1; yield &ramBytes }
     }
     private(set) var ramBytes: [UInt8]
+    /// Main memory for a guest patch that says whether it changed anything: the RAM epoch,
+    /// which makes every compiled block check its words again, advances only if it did.
+    mutating func patchRAM(_ body: (inout [UInt8]) -> Bool) -> Bool {
+        let changed = body(&ramBytes)
+        if changed { ramEpoch &+= 1 }
+        return changed
+    }
     /// Advances whenever RAM may have changed other than by a CPU store.
     private(set) var ramEpoch: UInt32 = 0
     let ramPages: RAMPages
@@ -263,10 +270,14 @@ var verboseBoot: Bool {
         noteDMAStores()
     }
 
-    /// DMA wrote RAM since the last look: that is a change the page counters did not see.
+    /// DMA wrote RAM since the last look: that is a change the page counters did not see. It
+    /// advances the counters of the pages it reached (the span from its first to its last
+    /// store), so that only blocks and searches over those pages have to look again.
     @inline(__always) private mutating func noteDMAStores() {
         let stores = board.dma.memoryStores
-        if stores != dmaStoresSeen { dmaStoresSeen = stores; ramEpoch &+= 1 }
+        guard stores != dmaStoresSeen else { return }
+        dmaStoresSeen = stores
+        if let span = board.dma.takeStoredSpan() { ramPages.wrote(from: span.lowerBound, count: span.count) } else { ramEpoch &+= 1 }
     }
 
     /// Instructions that may pass before a device needs more than its clock moved on.

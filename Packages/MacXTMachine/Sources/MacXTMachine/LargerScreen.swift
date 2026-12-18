@@ -40,8 +40,11 @@ extension NeXTBus {
             }
             if ranges.isEmpty { return false }
         }
-        let changed = HDScreen.extendKernel(ram: &ram, width: screen.width, height: screen.height,
-                                            color: color, turbo: turbo, videoBytes: video.count, ranges: ranges)
+        let (width, height, color, turbo, videoBytes) = (screen.width, screen.height, color, turbo, video.count)
+        let changed = patchRAM {
+            HDScreen.extendKernel(ram: &$0, width: width, height: height, color: color, turbo: turbo,
+                                  videoBytes: videoBytes, ranges: ranges)
+        }
         kernelScanned = (ramEpoch, counts)
         return changed
     }

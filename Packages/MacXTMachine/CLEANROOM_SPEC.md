@@ -817,12 +817,24 @@ Rules:
    adds 2 to that page's counter and a store across a page boundary adds 1 to each of the
    two.
 2. Reads, and stores to ROM, video memory or devices, change neither.
-3. Anything else that may change main memory advances `ramEpoch` by 1 and no counter:
-   - every mutable use of the bus's `ram` (the PV disk's transfers, the guest patches of
-     3.13 and 3.9.4, tests), once for each use, whatever it changes; reading `ram` does not;
-   - DMA: after every `tick` and every `advance` (3.2.5), if the DMA controller's count of
-     transfers that wrote memory (`memoryStores`, NeXTDMA) is not the one last seen.
-4. `codeVersion(at: A)`: A in main memory → `ramEpoch` × 2^32 + the counter of A's page; A in
+3. DMA: after every `tick` and every `advance` (3.2.5), if the DMA controller's count of
+   transfers that wrote memory (`memoryStores`, NeXTDMA) is not the one last seen, the
+   controller is asked for the span of RAM offsets its stores reached since it was last asked
+   (the least offset to the greatest end; it forgets them). Each page of that span has its
+   counter advanced by 1 (a span reaching several pages advances each once). A count that
+   changed with no span leaves nothing to go by: `ramEpoch` advances instead (rule 5).
+4. The PV disk's transfers into memory write through the bytes of main memory directly and
+   advance, as a store does, the counter of each page the transfer filled (`address` to
+   `address + completed`, once the command completes).
+5. Anything else that may change main memory advances `ramEpoch` by 1 and no counter:
+   - every mutable use of the bus's `ram` (the guest patches of 3.13 and 3.9.4 that are not
+     given to `patchRAM`, tests), once for each use, whatever it changes; reading `ram`
+     does not;
+   - `patchRAM`, which hands the bytes of main memory to a patch that answers whether it
+     changed anything: `ramEpoch` advances once if it did and not at all if it did not (the
+     kernel's screen patches and the board-speed patch ask at intervals, and most asks
+     change nothing).
+6. `codeVersion(at: A)`: A in main memory → `ramEpoch` × 2^32 + the counter of A's page; A in
    the ROM (either place it answers, 3.2.3 step 1) → all 64 bits set, since the ROM never
    changes; any other A → nil (video memory and devices are never compiled from).
 

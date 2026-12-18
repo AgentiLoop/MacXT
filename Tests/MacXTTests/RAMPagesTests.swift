@@ -68,7 +68,7 @@ private func counts(_ bus: NeXTBus, _ pages: Range<Int>) -> [UInt32] { pages.map
     #expect(ram[0x11] == 0xAB)
 }
 
-@Test func floppyDMAIntoMemoryAdvancesTheEpoch() throws {
+@Test func floppyDMAIntoMemoryAdvancesThePagesItReached() throws {
     var bus = try NeXTBus(rom: pagesROM(), model: .m68040, floppyDrive: true)
     var image = Data(repeating: 0x5A, count: 1_474_560)
     image[0] = 0xA5
@@ -88,6 +88,10 @@ private func counts(_ bus: NeXTBus, _ pages: Range<Int>) -> [UInt32] { pages.map
     try send([0x46, 0, 0, 0, 1, 2, 1, 0x1B, 0xFF])
     try bus.advance(instructions: NeXTBus.instructions(forMicroseconds: 300_000))
     #expect(bus.ram[0x2000] == 0xA5 && bus.ram[0x2001] == 0x5A)
-    #expect(bus.ramEpoch != epoch)
-    #expect(counts(bus, 0..<8) == before)
+    // The page it wrote ($2000) has a new counter, the others are as they were, and the
+    // RAM epoch, which every compiled block would have to answer, is unchanged.
+    let after = counts(bus, 0..<8)
+    #expect(after[2] != before[2])
+    #expect(after.enumerated().allSatisfy { $0.offset == 2 || $0.element == before[$0.offset] })
+    #expect(bus.ramEpoch == epoch)
 }

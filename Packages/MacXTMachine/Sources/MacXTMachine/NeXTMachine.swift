@@ -154,6 +154,8 @@ public final class NeXTMachine {
 
     private var kernelLookAt = 0
     private var kernelWatchUntil = 0
+    /// When the screen patches last changed memory in this watch; nil until they have.
+    private var kernelChangedAt: Int?
     /// How long the kernel search goes on after it last changed something.
     private static let kernelSettleInstructions = 50_000_000
     private var clockLookAt = 0
@@ -182,6 +184,7 @@ public final class NeXTMachine {
     public func reset() throws {
         cpu = Processor(model)
         (instructions, kernelLookAt, kernelWatchUntil, priorLevel) = (0, 0, 0, 0)
+        kernelChangedAt = nil
         clockLookAt = 0
         romSamples = 0
         bus.useCPUClock(inROM: true)
@@ -372,11 +375,13 @@ extension NeXTMachine {
         kernelLookAt = instructions + 1_000_000
         if liesInROM(cpu.programCounter), cpu.registerSnapshot.status & supervisorBit != 0 {
             kernelWatchUntil = instructions + 500_000_000
+            kernelChangedAt = nil
         }
         // Once the kernel has been given the screen, the search is soon over: the kernel's
         // description is set up early, and a reboot goes through the ROM, which starts it again.
-        if instructions < kernelWatchUntil, bus.extendKernelVideoMemory() {
-            kernelWatchUntil = Swift.min(kernelWatchUntil, instructions + Self.kernelSettleInstructions)
+        if instructions < kernelWatchUntil, kernelChangedAt.map({ instructions < $0 + Self.kernelSettleInstructions }) ?? true,
+           bus.extendKernelVideoMemory() {
+            kernelChangedAt = instructions
         }
     }
 
