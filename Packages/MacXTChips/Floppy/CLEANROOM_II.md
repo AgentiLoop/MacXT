@@ -351,3 +351,95 @@ READ TRACK, deleted-data commands, DUMPREG, VERSION, LOCK, write precompensation
 threshold and the other CONFIGURE fields, PIO (non-DMA) data transfer, terminal count, the
 index pulse, head-settle and motor spin-up time, CRC errors, multi-track continuation onto the
 other head, gap lengths and data length (DTL).
+
+## 8. Addendum: the controller with no drive (`DrivelessFloppy`)
+
+Not part of the checkpoint this document was taken from: `DrivelessFloppy` joined the module
+from the application (MacXT c0e424b) when MacXTCore was reorganised. Sections 1–7 are
+unchanged by it. An implementer of `DrivelessFloppy` works from this section alone, under the
+rules of section 1; its test vectors are the acceptance test.
+
+**What it is.** A machine built without a floppy drive still has the 82077 on its board. The
+boot ROM and the kernel probe it: they read its status registers and the board's byte, release
+its reset, wait for the polling interrupt a controller raises after a reset, and may send it
+SPECIFY, PERPENDICULAR MODE and CONFIGURE. Nothing else is modelled. From the Intel 82077AA
+data sheet (290410-001): the register numbers, DOR bit 2 (reset, active low), DSR bit 7
+(software reset), main status bit $80 (RQM), SRA bit $80 (interrupt pending), the parameter
+counts of the three commands and CONFIGURE's POLL bit. Everything else here is **[compat]**.
+
+**Interface (fixed).**
+
+```swift
+public struct DrivelessFloppy {
+    public enum Unsupported: Error, Equatable, CustomStringConvertible {
+        case register(UInt32)   // "Unimplemented floppy register N with no drive"
+        case command(UInt8)     // "Unimplemented floppy command $XX with no drive"
+        case pretrack(UInt8)    // "Unimplemented floppy write precompensation track N"
+    }
+    public static let interrupt: UInt32 = 0x80
+    public static let pollDelay: UInt64 = 1_000_000
+    public internal(set) var deadline: UInt64? { get }
+    public private(set) var pending: Bool { get }
+    public init()
+    public mutating func read(_ offset: UInt32, interrupts: inout UInt32) throws -> UInt8
+    public mutating func write(_ value: UInt8, to offset: UInt32, now: UInt64, interrupts: inout UInt32) throws
+    public mutating func event(now: UInt64, interrupts: inout UInt32)
+    public mutating func reset(interrupts: inout UInt32)
+}
+```
+
+**State.** Main status (0 at first), the output register (0), `pending` (false), `deadline`
+(nil), and at most one command being received. Only bit $80 of `interrupts` is ever changed;
+"take the interrupt" means `pending` := false and that bit cleared.
+
+**Reads.** 0 → $82 if pending else $02. 1 → $C0. 2 → output AND $0F. 4 → main status.
+5 → 0, and main status := $80 and the interrupt is taken. 7 → 0. 8 → $04. Any other offset
+throws `register(offset)`.
+
+**Writes.**
+- 2: output := value. Only if bit 2 changed: abandon; then, bit 2 set → `deadline` := now +
+  1,000,000 and main status := (status AND NOT $40) OR $80; bit 2 clear → `deadline` := nil.
+- 4: only if bit 7 is set: abandon; main status := (status AND NOT $40) OR $80; `deadline` :=
+  now + 1,000,000.
+- 5: a command byte (below); unless it throws, main status |= $80.
+- 7: ignored. 8: bit $20 → `reset`; other bits ignored.
+- Any other offset throws `register(offset)`.
+
+**Command bytes**, tried in this order: the one awaited parameter of PERPENDICULAR MODE
+(dropped); one of the two awaited parameters of SPECIFY (dropped); the next of CONFIGURE's
+three parameters, where a third that is not 0 throws `pretrack(value)` without being taken, and
+where, once the third is taken, bit $10 of the second sets `deadline` := nil; otherwise a new
+command: $03 SPECIFY, $12 PERPENDICULAR MODE, $13 CONFIGURE, anything else throws
+`command(value)`.
+
+**Abandon** = no command is being received any more; take the interrupt. **`reset`** =
+abandon; output := 0; `deadline` := nil (main status kept). **`event(now)`**: if `deadline`
+is set and now ≥ it: `deadline` := nil; main status := (status AND $F0) OR $80; `pending` :=
+true; bit $80 set.
+
+**How MacXT uses it.** As section 5 for `Floppy`, on a board without one: the same address
+decode, offsets 3 and 6 answered by the board on reads, `now` from the board's microsecond
+count, `deadline` folded into the board's next event, `event` called once it is reached,
+`reset` on a board reset. `Unsupported` stops the machine as an unmapped access.
+
+**Test vectors** (each starts from `init()`, `interrupts` = 0; R(n) reads offset n, W(n, v, t)
+writes v to offset n at time t):
+
+| # | Steps | Expected |
+|---|---|---|
+| D1 | R(0), R(1), R(2), R(4), R(5), R(7), R(8); then R(4) | $02, $C0, 0, 0, 0, 0, $04; then $80 |
+| D2 | R(3); R(6); W(0, $FF, 0); W(3, 0, 0) | each throws `register` of that offset |
+| D3 | W(2, $0C, 500); `deadline`; R(2); R(4) | 1 000 500; $0C; $80 |
+| D4 | after D3: event(1 000 499); event(1 000 500); R(0); R(4) | nothing; `pending`, bit $80, `deadline` nil; $82; $80 |
+| D5 | after D4: R(5); R(0) | 0, interrupt taken; $02 |
+| D6 | W(2, 4, 0); W(2, 4, 10); W(2, 0, 20) | `deadline` 1 000 000; unchanged; nil |
+| D7 | W(2, 4, 0); event(1 000 000); W(4, $7F, 5); W(4, $80, 1 000 200) | still pending after $7F; then taken, `deadline` 2 000 200 |
+| D8 | W(5, $03), W(5, $AF), W(5, $02), W(5, $12), W(5, $80); W(5, $08) | all accepted, main status $80; the last throws `command($08)` |
+| D9 | W(2, 4, 0); W(5, $13), W(5, 0), W(5, $57); `deadline`; W(5, 0); `deadline` | 1 000 000; nil |
+| D10 | as D9 with $47 for $57 | `deadline` stays 1 000 000 |
+| D11 | W(5, $13), W(5, 0), W(5, $10), W(5, 1); W(5, 0); W(5, 0) | throws `pretrack(1)`; accepted; throws `command(0)` |
+| D12 | W(5, $13), W(5, 0); then one of W(2, 4, 0), W(4, $80, 0), W(8, $20, 0), `reset`; W(5, 0) | throws `command(0)` each time |
+| D13 | W(2, $1C, 0); event(1 000 000); W(8, $E0, 5); R(0), R(2), R(4) | interrupt taken, `deadline` nil; $02, 0, $80 |
+
+**Not modelled.** Every other command, any result phase, SENSE INTERRUPT STATUS (reading the
+FIFO takes the interrupt instead), DIO, and every field of the three commands but POLL.

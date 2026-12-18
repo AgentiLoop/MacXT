@@ -1,8 +1,9 @@
-// Clean-room byte read/write decode of the NeXT board register space, including the
-// drive-less floppy controller subset, written from CLEANROOM_SPEC.md (3.5) only.
-// Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses); Intel 82077AA
-//   data sheet for the drive-less floppy controller subset.
+// Clean-room byte read/write decode of the NeXT board register space, written from
+// CLEANROOM_SPEC.md (3.5) only. The floppy controller with no drive, once in this file, is
+// Intel82077's `DrivelessFloppy` (MacXTChips).
+// Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses).
 
+import Intel82077
 import MB8795Ethernet
 import MC68HC68T1Clock
 import NCR53C90SCSI
@@ -318,101 +319,30 @@ private enum FloppyRegisters {
         }
     }
 
+    /// With a drive the controller is `Floppy`; with none, `DrivelessFloppy` (both Intel82077).
+    /// What the drive-less one does not model stops the machine as an unmapped access.
     static func read(_ r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
+        if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
         // Through optional chaining the drive is changed in place; a copy written back
         // would duplicate its buffers on every access.
-        if b.floppy != nil {
-            if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
-            return b.floppy?.read(r, interrupts: &b.interruptStatus) ?? 0
-        }
-        if r == 8 { return 0x04 }
-        if let id = identity(r, turbo: b.turbo, color: b.color) { return id }
-        switch r {
-        case 0: return b.fdcInterrupt ? 0x82 : 0x02
-        case 1: return 0xC0
-        case 2: return b.fdcDOR & 0x0F
-        case 4: return b.fdcStatus
-        case 5:
-            b.fdcStatus = 0x80
-            lowerInterrupt(&b)
-            return 0
-        case 7: return 0
-        default: throw MachineError.unmapped(a, write: false)
+        if b.floppy != nil { return b.floppy?.read(r, interrupts: &b.interruptStatus) ?? 0 }
+        do {
+            return try b.bareFloppy.read(r, interrupts: &b.interruptStatus)
+        } catch is DrivelessFloppy.Unsupported {
+            throw MachineError.unmapped(a, write: false)
         }
     }
 
     static func write(_ v: UInt8, to r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws {
+        let now = b.microseconds
         if b.floppy != nil {
-            let now = b.microseconds
             try b.floppy?.write(v, to: r, now: now, interrupts: &b.interruptStatus)
             return
         }
-        if r == 8 {
-            if v & 0x20 != 0 { b.resetFloppy() }
-            return
-        }
-        switch r {
-        case 5:
-            try fifo(v, at: a, &b)
-            b.fdcStatus |= 0x80
-        case 7:
-            break
-        case 4 where v & 0x80 != 0:
-            abandonCommand(&b)
-            b.fdcStatus = b.fdcStatus & 0xBF | 0x80
-            b.fdcPollDeadline = b.microseconds + 1_000_000
-        case 4:
-            break
-        case 2:
-            let resetEdge = (b.fdcDOR ^ v) & 0x04 != 0
-            b.fdcDOR = v
-            guard resetEdge else { return }
-            abandonCommand(&b)
-            let running = v & 0x04 != 0
-            b.fdcPollDeadline = running ? b.microseconds + 1_000_000 : nil
-            if running { b.fdcStatus = b.fdcStatus & 0xBF | 0x80 }
-        default:
+        do {
+            try b.bareFloppy.write(v, to: r, now: now, interrupts: &b.interruptStatus)
+        } catch is DrivelessFloppy.Unsupported {
             throw MachineError.unmapped(a, write: true)
         }
-    }
-
-    private static func fifo(_ v: UInt8, at a: UInt32, _ b: inout BoardRegisters) throws {
-        if b.fdcPerpendicular {
-            b.fdcPerpendicular = false
-            return
-        }
-        if b.fdcSpecifyRemaining > 0 {
-            b.fdcSpecifyRemaining -= 1
-            return
-        }
-        if var collected = b.fdcConfig {
-            if collected.count == 2, v != 0 { throw MachineError.unmapped(a, write: true) }
-            collected.append(v)
-            guard collected.count == 3 else {
-                b.fdcConfig = collected
-                return
-            }
-            if collected[1] & 0x10 != 0 { b.fdcPollDeadline = nil }
-            b.fdcConfig = nil
-            return
-        }
-        switch v {
-        case 0x03: b.fdcSpecifyRemaining = 2
-        case 0x12: b.fdcPerpendicular = true
-        case 0x13: b.fdcConfig = []
-        default: throw MachineError.unmapped(a, write: true)
-        }
-    }
-
-    private static func abandonCommand(_ b: inout BoardRegisters) {
-        b.fdcConfig = nil
-        b.fdcSpecifyRemaining = 0
-        b.fdcPerpendicular = false
-        lowerInterrupt(&b)
-    }
-
-    private static func lowerInterrupt(_ b: inout BoardRegisters) {
-        b.fdcInterrupt = false
-        b.interruptStatus &= ~0x80
     }
 }

@@ -13,7 +13,7 @@ the same as when each was a package of its own.
 | --- | --- | --- | --- | --- |
 | `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
 | `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
-| `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller with one image-backed drive | — | `EmulatorMedia` (MacXTHost) |
+| `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller: `Floppy` with one image-backed drive, `DrivelessFloppy` for a board with no drive | — | `EmulatorMedia` (MacXTHost) |
 | `NCR53C90SCSI` | `SCSI/` | NCR 53C90/53C90A SCSI controller (ESP) and board SCSI DMA bytes | `SCSITargetKit` | — |
 | `SCSITargetKit` | `Storage/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
 | `MB8795Ethernet` | `Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |

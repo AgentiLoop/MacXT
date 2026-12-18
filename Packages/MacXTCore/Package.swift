@@ -55,6 +55,6 @@ let package = Package(
         // The emulation loop touches the machine's stored properties every instruction;
         // run-time exclusivity checks there cost about 10% of emulation speed.
         swiftSettings: [.unsafeFlags(["-enforce-exclusivity=unchecked"])]),
-        .testTarget(name: "MacXTCoreTests", dependencies: ["MacXTCore"])
+        .testTarget(name: "MacXTCoreTests", dependencies: ["MacXTCore", .product(name: "Intel82077", package: "MacXTChips")])
     ]
 )

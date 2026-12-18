@@ -64,15 +64,9 @@ struct BoardRegisters {
     var ramdac = Bt463()
     var dspBoard: DSPBoard
 
-    // Floppy: a real drive, or the bare controller state used when there is none.
+    // Floppy: the controller with its drive, or the controller alone when there is none.
     var floppy: Floppy?
-    var fdcStatus: UInt8 = 0
-    var fdcDOR: UInt8 = 0
-    var fdcInterrupt = false
-    var fdcPollDeadline: UInt64?
-    var fdcConfig: [UInt8]?
-    var fdcSpecifyRemaining = 0
-    var fdcPerpendicular = false
+    var bareFloppy = DrivelessFloppy()
 
     enum UnsupportedControl: Error, CustomStringConvertible {
         case remoteInterrupt
@@ -106,7 +100,6 @@ struct BoardRegisters {
 // MARK: - Constants
 
 private enum Bit {
-    static let floppy: UInt32 = 0x80
     static let dsp3: UInt32 = 0x40
     static let dsp4: UInt32 = 0x4000
     static let colorRetrace: UInt32 = 0x2000
@@ -363,7 +356,7 @@ extension BoardRegisters {
             var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
             if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
             if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
-            if let due = fdcPollDeadline { soonest = min(soonest, due) }
+            if let due = bareFloppy.deadline { soonest = min(soonest, due) }
             if let due = floppy?.deadline { soonest = min(soonest, due) }
             if let due = hardclock.deadline { soonest = min(soonest, due) }
             if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
@@ -402,7 +395,9 @@ extension BoardRegisters {
             nextRetrace += Timing.retracePeriod
             retrace()
         }
-        if let due = fdcPollDeadline, microseconds >= due { firePoll() }
+        if let due = bareFloppy.deadline, microseconds >= due {
+            bareFloppy.event(now: microseconds, interrupts: &interruptStatus)
+        }
         esp.advanceMicrosecond(interrupts: &interruptStatus)
         hardclock.advance(now: microseconds, interrupts: &interruptStatus)
     }
@@ -414,31 +409,14 @@ extension BoardRegisters {
         interruptStatus |= Bit.colorRetrace
         colorVideo[0] &= 0xFD
     }
-
-    private mutating func firePoll() {
-        fdcPollDeadline = nil
-        fdcStatus = fdcStatus & 0xF0 | 0x80
-        fdcInterrupt = true
-        interruptStatus |= Bit.floppy
-    }
 }
 
 // MARK: - Reset
 
 extension BoardRegisters {
-    mutating func resetFloppy() {
-        floppy?.reset(interrupts: &interruptStatus)
-        fdcDOR = 0
-        fdcConfig = nil
-        fdcSpecifyRemaining = 0
-        fdcPerpendicular = false
-        fdcPollDeadline = nil
-        fdcInterrupt = false
-        interruptStatus &= ~Bit.floppy
-    }
-
     mutating func reset() {
-        resetFloppy()
+        floppy?.reset(interrupts: &interruptStatus)
+        bareFloppy.reset(interrupts: &interruptStatus)
         (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), Self.zeros(4))
         optical.reset(interrupts: &interruptStatus)
         hardclock.reset()
