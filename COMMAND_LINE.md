@@ -108,7 +108,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--nvram PATH` | Keep the NVRAM (the clock chip's 32 bytes: boot command, verbose switch and the rest the ROM's `p` command sets) in this file: read at Start, written when the machine is switched off, powers down or MacXT quits. Machine > NVRAM File. Without it every Start begins from MacXT's defaults. |
 | `--bridge IF` | Bridge the Ethernet onto this Mac interface (`en0`) through `/dev/bpf*` instead of the private network: the guest is on the LAN with its ROM's Ethernet address. Needs read and write access to `/dev/bpf*`; use a wired interface. The gateway services are not there while bridged. Machine > Network Connection. |
 | `--i860 xr` or `xp` | The NeXTdimension board's processor: Machine > i860, or the toolbar's machine menu > Custom > i860. XR is the default and runs at 50 MHz, XP at 66 MHz (the real board's XR ran at 33 MHz). Applies on the next Start. |
-| `--jit` | Run the 68040's common integer instructions as compiled AArch64 code (arm64 Macs only; see "Running a machine without a window" and JIT.md). The machine behaves the same: the same picture and registers as interpreting, on every boot checked. NeXTSTEP 3.3 and OPENSTEP 4.2 started about 1.7 times as fast (see "The JIT" below). Not remembered; each run needs it. |
+| `--jit` | Run the 68040's common integer instructions as compiled AArch64 code (arm64 Macs only; see "Running a machine without a window" and JIT.md). The machine behaves the same: the same picture and registers as interpreting, on every boot checked. NeXTSTEP 3.3 and OPENSTEP 4.2 started about 1.7 times as fast (see "The JIT" below). The window's **Boot > Compiled 68040 Code (JIT)** is the same switch: kept with the machine, applies on the next Start. A window opened with options has only what they say, so it needs `--jit` itself. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
@@ -471,11 +471,16 @@ ran out or the guest switched the machine off, 1 for an option, script or file e
 
 ### The JIT
 
-`--jit` compiles runs of the 68040's integer instructions to AArch64 code the first time they
-run and reuses them. It is on the command line only (windowed or windowless), not a menu
-item, and not remembered. On an Intel Mac, or where the host gives no memory that can be
-both written and executed, it prints "JIT: not available on this host; interpreting" and
-runs as before. The signed app carries the `allow-jit` entitlement this needs.
+The JIT compiles runs of the 68040's integer instructions to AArch64 code the first time they
+run and reuses them. In the app it is **Boot > Compiled 68040 Code (JIT)**: off until you
+tick it, kept with the machine (and with machines you save), and applied at the next Start
+like the rest of the Boot menu. On the command line it is `--jit`, windowed or windowless; a
+window opened with options has only what they say, so it does not read the saved setting.
+
+It needs an Apple silicon Mac. On an Intel Mac the menu item is off, and where the host gives
+no memory that can be both written and executed `--jit` prints "JIT: not available on this
+host; interpreting" and runs as before. The signed app carries the `allow-jit` entitlement
+this needs.
 
 What was measured, on one Apple silicon Mac, a NeXTstation Turbo Color with the Rev 3.3 v74
 ROM and a fixed `--clock`: the host seconds to run the guest up to its Workspace, one run of

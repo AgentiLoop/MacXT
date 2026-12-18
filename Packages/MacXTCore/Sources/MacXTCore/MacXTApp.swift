@@ -295,6 +295,9 @@ struct MenuCommands: Commands {
             .pickerStyle(.inline)
             .disabled(session == nil)
             Divider()
+            Toggle("Compiled 68040 Code (JIT)", isOn: setting(\.compiledCode, idle: false))
+                .disabled(session == nil || !EmulatorSession.compiledCodeAvailable)
+            Divider()
             Button("Boot Command" + ((session?.bootCommand).map { $0.isEmpty ? "…" : ": " + $0 + "…" } ?? "…")) {
                 session?.chooseBootCommand()
             }

@@ -312,7 +312,7 @@ system reads it from the disk, in memory only: the disk image itself is never ch
 
 **Sound** and **Show Display** act on the machine that runs.
 **Screen Size**, **CD-ROM Drive**, **Network**, **Network Speed**, **ATC Sound Fix** and
-**Boot > Verbose** or **Graphical** are for the next machine started: press Start again
+**Boot > Verbose** or **Graphical** and **Boot > Compiled 68040 Code (JIT)** are for the next machine started: press Start again
 for them, Reset is not enough.
 
 ## The command line
@@ -341,7 +341,7 @@ once:
 | `--nvram PATH` | **Machine > NVRAM File**: keep the NVRAM in this file between runs. |
 | `--bridge IF` | **Machine > Network Connection**: bridge the Ethernet onto a Mac interface. |
 | `--network-speed 100`, `1000` or `2500` | **Machine > Network Speed**. |
-| `--jit` | Run the 68040 as compiled code on an Apple silicon Mac: about 1.7 times as fast on the starts measured. Not remembered. See [COMMAND_LINE.md](COMMAND_LINE.md#the-jit). |
+| `--jit` | **Boot > Compiled 68040 Code (JIT)**: run the 68040 as compiled code on an Apple silicon Mac, about 1.7 times as fast on the starts measured. See [COMMAND_LINE.md](COMMAND_LINE.md#the-jit). |
 | `--no-network`, `--no-sound`, `--no-atc-fix` | **Machine > Network**, **Sound** and **ATC Sound Fix** off. |
 
 A window opened with options has what they say and nothing else, and does not change

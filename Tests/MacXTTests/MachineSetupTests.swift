@@ -44,6 +44,7 @@ private let noOptions = ["MacXT"]
         first.networkOn = false
         first.soundOn = false
         first.atcSoundFix = false
+        first.compiledCode = true
         first.networkSpeed = 1000
         first.i860Model = .n11
         first.screen = .main
@@ -55,6 +56,7 @@ private let noOptions = ["MacXT"]
         #expect(second.url(in: .cdROM)?.lastPathComponent == "user.iso" && second.floppyLocked)
         #expect(!second.cdDrive && !second.networkOn && !second.soundOn && second.screen == .main)
         #expect(!second.atcSoundFix && second.networkSpeed == 1000 && second.i860Model == .n11)
+        #expect(second.compiledCode && second.setup.jit == true)
         // The hard disk is written in place: nothing runs before Start.
         #expect(!second.hasMachine && !second.running)
 
@@ -199,6 +201,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         session.networkOn = enabled
         session.soundOn = enabled
         session.atcSoundFix = enabled
+        session.compiledCode = enabled
         session.networkSpeed = 2500
         session.i860Model = enabled ? .n11 : .n10
         session.screen = .dimension
@@ -208,7 +211,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
                                     cdDrive: enabled, network: enabled,
                                     sound: enabled, display: .dimension,
                                     atcSoundFix: enabled ? nil : false, networkSpeed: 2500,
-                                    n11: enabled ? true : nil)
+                                    n11: enabled ? true : nil, jit: enabled ? true : nil)
         session.save(named: "All settings")
         #expect(store.machines == [SavedMachine(name: "All settings", setup: expected)])
         // Leave a different configuration selected, with all drives empty.
@@ -224,7 +227,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         #expect(reopened.floppyLocked == enabled && reopened.cdDrive == enabled)
         #expect(reopened.screenSizeChoice == .hd && reopened.screen == .dimension)
         #expect(reopened.networkOn == enabled)
-        #expect(reopened.soundOn == enabled && reopened.atcSoundFix == enabled)
+        #expect(reopened.soundOn == enabled && reopened.atcSoundFix == enabled && reopened.compiledCode == enabled)
         #expect(reopened.networkSpeed == 2500)
         #expect(reopened.i860Model == (enabled ? .n11 : .n10))
         #expect(reopened.setup == expected && store.last == saved)
@@ -293,6 +296,8 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         #expect(!scripted.remembers)
         #expect(scripted.machine == .cube && scripted.romURL == nil && scripted.soundOn && !scripted.networkOn)
         #expect(scripted.atcSoundFix)
+        #expect(!scripted.compiledCode)
+        #expect(EmulatorSession(store: store, arguments: ["MacXT", "--jit"]).compiledCode)
         #expect(!EmulatorSession(store: store, arguments: ["MacXT", "--no-atc-fix"]).atcSoundFix)
         #expect(scripted.networkSpeed == 10)
         #expect(EmulatorSession(store: store, arguments: ["MacXT", "--network-speed", "2500"]).networkSpeed == 2500)
@@ -355,6 +360,8 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         store.defaults.set(older, forKey: "LastMachine")
         #expect(store.last?.setup.machine == .cubeTurbo)
         #expect(EmulatorSession(store: store, arguments: noOptions).atcSoundFix)
+        // ... and one saved before Boot > Compiled 68040 Code reads back with it off.
+        #expect(!EmulatorSession(store: store, arguments: noOptions).compiledCode)
         #expect(EmulatorSession(store: store, arguments: noOptions).networkSpeed == 10)
     }
 }

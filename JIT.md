@@ -210,5 +210,6 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
    subtract is the inverse of the 68K's; X is kept apart).
-4. A Machine menu switch for the compiler, remembered with the setup, once it has run
-   long enough in daily use.
+4. ~~A menu switch for the compiler, remembered with the setup.~~ Done: Boot > Compiled 68040
+   Code (JIT), saved with the machine (`MachineSetup.jit`), off by default, applied at the next
+   Start; off on a Mac that is not Apple silicon.

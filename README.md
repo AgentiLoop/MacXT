@@ -119,9 +119,9 @@ guest before quitting or switching disks. SSD startup remains experimental.
   OPENSTEP 4.2. It is kept in the machine's NVRAM and applies at the next Start. The
   Super Charger setting is gone: it got in the way of the graphical boot. See
   [the user guide](USERGUIDE.md#verbose-or-graphical-boot).
-- **JIT (`--jit`).** On Apple silicon Macs, MacXT can run the 68040's integer instructions as
-  compiled AArch64 code. It is a command-line option, not remembered, and the machine behaves
-  the same: the same picture and registers as interpreting on every boot checked. NeXTSTEP 3.3
+- **JIT.** On Apple silicon Macs, MacXT can run the 68040's integer instructions as
+  compiled AArch64 code: **Boot > Compiled 68040 Code (JIT)**, kept with the machine and applied
+  at the next Start (or `--jit` on the command line). The machine behaves the same: the same picture and registers as interpreting on every boot checked. NeXTSTEP 3.3
   and OPENSTEP 4.2 started about 1.7 times as fast with it (OPENSTEP 4.2 from the SSD:
   11.6 s of Mac time against 19.4 s). See [COMMAND_LINE.md](COMMAND_LINE.md#the-jit)
   for the figures and how they were taken, and [JIT.md](JIT.md) for what is compiled.

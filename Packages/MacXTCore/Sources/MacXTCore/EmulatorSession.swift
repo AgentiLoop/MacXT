@@ -141,9 +141,19 @@ final class EmulatorSession: ObservableObject {
 
     @Published var atcSoundFix = true { didSet { remember() } }
 
-    /// `--jit`: the 68040 runs compiled blocks (M68K `MC68040BlockCache`, JIT.md). From the
-    /// command line only, not remembered; the result is the same as interpreting.
-    var compiledCode = false
+    /// Boot > Compiled 68040 Code (JIT), or `--jit`: the 68040 runs compiled blocks (M68K
+    /// `MC68040BlockCache`, JIT.md); the result is the same as interpreting. Applies at the
+    /// next Start and is kept with the machine. Off by default.
+    @Published var compiledCode = false { didSet { remember() } }
+
+    /// Whether this Mac can run compiled code at all (Apple silicon only).
+    static let compiledCodeAvailable: Bool = {
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
+    }()
 
     @Published var dimensionURL: URL? {
         didSet {
@@ -329,7 +339,8 @@ final class EmulatorSession: ObservableObject {
                          verboseBoot: verboseBoot ? nil : false,
                          startup: startup == .cd || startup == .floppy ? startup : nil,
                          nvram: nvramURL?.path, bridge: bridgeInterface,
-                         bootCommand: bootCommand.isEmpty ? nil : bootCommand)
+                         bootCommand: bootCommand.isEmpty ? nil : bootCommand,
+                         jit: compiledCode ? true : nil)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -358,6 +369,7 @@ final class EmulatorSession: ObservableObject {
             bridgeInterface = newValue.bridge
             bootCommand = newValue.bootCommand.flatMap { BootCommand.problem($0) == nil ? $0 : nil } ?? ""
             i860Model = newValue.n11 == true ? .n11 : .n10
+            compiledCode = newValue.jit == true
             restoring = false
             if validateSSDPairForSaving() { remember() }
         }
@@ -648,7 +660,7 @@ final class EmulatorSession: ObservableObject {
             lightMedia[.floppy] = disk
         }
         machine.atcFrameCountsEnabled = atcSoundFix
-        if compiledCode { machine.blocks = MC68040BlockCache() }
+        if compiledCode, Self.compiledCodeAvailable { machine.blocks = MC68040BlockCache() }
 
         if networkOn, let bridgeInterface {
             // Bridged: the guest is on the LAN with the address in its ROM; no gateway services.
