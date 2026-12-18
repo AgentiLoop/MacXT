@@ -45,6 +45,13 @@ public struct DSPBoard {
         dmaBytesPerMicrosecond = 8 * clockMHz / 25
     }
 
+    /// The DSP's fast paths (the Score and its phrase compiler). Same results either way, so
+    /// turned off only to compare against the interpreter.
+    public mutating func setFastPaths(score: Bool, phraseCompiler: Bool) {
+        dsp.scoreEnabled = score
+        dsp.phraseCompilerEnabled = phraseCompiler
+    }
+
     // MARK: Guest-visible registers
 
     @inlinable public static func hostRegister(_ address: UInt32) -> Int { Int(address & 7) }

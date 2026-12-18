@@ -208,6 +208,44 @@ a compiler, because the contents of each stage are known when the code is transl
   single ones (`DSPBoard.catchUp`, checked by `catchingUpMatchesSingleMicroseconds`), so
   only the CPU's view of the interrupt lines can be late, by at most the horizon. A DSP
   working alone no longer holds the 68040 to one-microsecond batches.
+- **DSP compiled loops in the machine** (MacXT, DSPCompiledLoopTests.swift): the first test in
+  which the phrase compiler runs inside the emulated machine rather than on a bare processor.
+  Through the bus, the host bootstraps a program over the host port, sends 32 X and 32 Y words
+  by programmed I/O, and the DSP runs a nested `DO #10 { DO #4095 { MAC } }` and
+  `DO #200 { REP #255 MAC }` with X:Y: loads over two 32-word rings, then sends A1, A0, B1, B0
+  back. Nothing looks at the DSP while it computes (about 3.7 ms of guest time), so the horizon
+  climbs to 64 microseconds. Checked: the four words are the sums worked out in Swift; native
+  code ran 88,068 words; with the phrase compiler off and with the Score off (interpreter alone)
+  the words, the register bank and the microsecond at which the CPU sees the host interrupt are
+  the same; a host polling the ISR every step sees the reply first, and the interrupt line shows
+  it at most a horizon later (6 microseconds in this run). Test hooks only:
+  `DSPBoard.setFastPaths(score:phraseCompiler:)`, and `NeXTBus.dspBoard`, `dspHorizon`,
+  `setDSPFastPaths`.
+- **allow-jit** (2026-12-18): `Bundle/Entitlements.plist` already carries
+  `com.apple.security.cs.allow-jit` (true), and `Bundle/make-app.sh` signs the app with it
+  when it signs with a Developer ID and the hardened runtime. An ad-hoc signed build gets no
+  entitlements and no hardened runtime, where MAP_JIT needs none. The DSP's code arena is a
+  MAP_JIT region like the 68040 JIT's (PhraseCompiler.swift), so the shipped app covers both;
+  signing was not changed.
+- **i860 host-side horizon: studied, not built** (2026-12-18). Today `DimensionPace`
+  (DimensionSlot.swift) catches the board up to the host's instruction count at most every 32
+  host instructions when stepping and between batches capped at 512 (more while the i860
+  idles, up to its next retrace), and `NeXTMachine.catchUpBoard` then copies the board's
+  interrupt request to the slot line. A horizon that let the board fall further behind (or run
+  ahead) is not provably the same run, for three reasons found in the code. (1)
+  `Dimension.advance(nanoseconds:)` is not split-invariant: each `run(instructions:)` call
+  counts a quiet run, after enough of them executes up to 64 extra `cycle()`s outside the budget
+  to look for a sleep loop, and on waking from sleep keeps at most 2,700 instructions of the
+  budget (DimensionExecution.swift `run`), so one catch-up of 2n nanoseconds and two of n leave
+  different boards. (2) The board's interrupt to the CPU (`ndIRQ`) is known only after the i860
+  has run; merging catch-ups would show it later, which changes the 68040's run. (3) Host
+  accesses to the board's memory and registers go straight to `dimension.board` without a
+  catch-up (NeXTBus `hostByte`, `readWord`, `longRead`, writes), so they see the board as of
+  the last catch-up; moving catch-ups moves what they see. Only the idle cap, which exists
+  already, is safe by construction. Making (1) hold would be a change inside the board's
+  scheduler with its own proof, and (3) would need the slot accesses to bring the board
+  forward to the exact instruction, as `enterDeviceSpace` does for the board's own devices:
+  both change today's timing, so neither is an equivalence.
 
 ## Where it stands (2026-12-18)
 
@@ -217,14 +255,22 @@ DO-loop phrases, and the AArch64 compiler for DO and REP over the signal-process
 interpreted: reverse-carry addressing, (Rn)+Nn on a ring, the other parallel-move formats
 inside compiled loops, rounding or limiting with scaling on, and anything off-chip.
 
+DSP in the machine: `dspCompiledLoopsRunInTheMachineAsTheInterpreter` runs DO and REP MAC loops
+through the bus and checks the native code, the Swift player and the interpreter agree, words,
+registers and interrupt timing, with the 64-microsecond horizon reached.
+Checked with the DSP and I860 sources as they stood on 2026-12-18: the full MacXT suite (410
+tests) passes, and headless NeXTSTEP 3.3 boots (Rev 2.5 v66 ROM, `--clock 1800000000`) reach the
+Workspace, 1,125 million instructions in 11.0 host seconds without the board and 600 million in
+14.0 with the NeXTdimension (both screens at the Workspace).
+
 i860: not started. Read for it: the run loop (Execution.swift) already has a quiet lane over
 pre-classified cached lines, the pipelines are small value types (FloatingPointPipelines.swift)
 and the graphics unit is already lane-wise SWAR (GraphicsInstructions.swift `laneSum`), so the
 cheap parts of the plan are done in another form. What is left is the native trace compiler
 (pipeline erasure, FP file in NEON, graphics in NEON, loop lifting) and the second thread.
 Each needs IEEE rounding modes, fsr result status and precise traps in native code, which is
-a project of its own; a host-side horizon would need the 68040 batches to know the time of a
-board access inside a batch, which they do not.
+a project of its own. A host-side horizon was studied and not built: it cannot be proved to give
+the same run (Progress, "i860 host-side horizon").
 
 ## Open questions
 

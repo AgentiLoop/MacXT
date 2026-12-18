@@ -14,6 +14,7 @@ import GuestScreen
 import M68K
 import MB8795Ethernet
 import NeXTBoardFacts
+import NeXTDSP
 import NeXTInterfaceChip
 import NeXTdimension
 import PVBlock
@@ -347,6 +348,15 @@ var verboseBoot: Bool {
     var interruptLevel: Int { board.interruptLevel }
     var scsiServices: Int { board.scsiServices }
     mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
+
+    // MARK: - The DSP, for tests
+
+    var dspBoard: DSPBoard { board.dspBoard }
+    /// How many microseconds the DSP may now fall behind the board clock.
+    var dspHorizon: Int { board.dspHorizon }
+    mutating func setDSPFastPaths(score: Bool, phraseCompiler: Bool) {
+        board.dspBoard.setFastPaths(score: score, phraseCompiler: phraseCompiler)
+    }
 
     /// The slot's interrupt line follows the NeXTdimension board's request.
     mutating func syncSlotInterrupt() {
