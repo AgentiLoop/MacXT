@@ -186,6 +186,16 @@ a compiler, because the contents of each stage are known when the code is transl
   inside its ring and the ring to be on-chip; reverse-carry and (Rn)+Nn on a ring stay
   interpreted. `compiledLoopsWalkRingBuffersAsTheInterpreter` runs a FIR shape over rings
   of sizes 2, 5, 12, 16 and 100.
+- **DSP compiled stores, A/B moves, rounding** (DSP c9c9619): compiled loops now take X:Y:
+  stores, A or B as the move register (stores through the limiter, which latches L; loads
+  sign-extended with A0 cleared) and MPYR/MACR (convergent rounding at bit 23, the
+  rounding add's V folded into V). Limiting and rounding depend on the scaling mode, so such
+  bodies run natively only with scaling off. A body whose last multiply's accumulator is
+  loaded at or after that multiply is refused (its flags would be lost). Found and fixed:
+  native stores wrote through a read-only pointer into X/Y RAM still shared with copies of
+  the processor (copy-on-write), changing the copies; `compiledStoresLeaveCopiesAlone`
+  pins it. `compiledEdgesMatchTheInterpreter` covers rounding ties, rounding overflow and
+  the refused shape, which random data rarely reaches.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
