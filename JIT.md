@@ -63,6 +63,17 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   Benchmark: same picture and end state; 11.62–11.65 s with `--jit` against 11.78 s without,
   the first time compiled code is ahead. The random test now runs half its programs with
   versions and has no aliased memory (9,000 programs over six seeds match).
+- **Bcc, BRA and DBcc** (byte and word displacements; not BSR or 32-bit ones). The 68K
+  condition codes are put in the host's NZCV (C inverted) so each condition is one host
+  branch; a branch taken leaves the block at its target, one not taken goes on in it, and
+  BRA ends it. Blocks do not start on the copy-loop instructions the interpreter's block
+  move runs in bulk (`MOVE.L (Ay)+,(Ax)+`, `MOVE.L Dy,(Ax)+`, DBF): starting there made
+  every iteration a block run and cost 0.2 s. Every branch alone against the interpreter
+  on random condition codes, and the random run test with branches inside its programs
+  (6,000 more programs over four seeds), match. Benchmark: same picture and end state;
+  35.5% compiled (212.8 million instructions in 68.9 million runs); 11.89–11.91 s, about
+  what interpreting takes (11.78–11.96 s measured on this machine). Blocks still average
+  3.1 instructions and every loop iteration is a block run of its own.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -73,8 +84,10 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Less work per block run: keep the registers in the register block across blocks instead
-   of copying them in and out each time, and make the lookup cheaper. Then Bcc/DBcc
+2. Loops inside a block: a branch back to the block's own start goes on in compiled code
+   (counting instructions against the run's limit, and leaving on a device access or a
+   store into the block) instead of ending the block. Then less work per block run (the
+   registers copied in and out each time, the lookup). Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
