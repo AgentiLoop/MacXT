@@ -4,8 +4,8 @@
 
 import M68K
 
-/// The processor families a saved setup may name. Only the 68040 can be chosen today; the
-/// older names stay decodable so setups written by earlier versions still load.
+/// The processor of a machine. Only the 68040 exists: no other name makes a model, so a
+/// setup that names another does not decode (CLEANROOM_SPEC.md 2.1).
 public enum CPUModel: String, Identifiable, Codable, Sendable {
     //case m68000 = "68000"
     //case m68020 = "68020"

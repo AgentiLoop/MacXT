@@ -18,8 +18,15 @@ control and one new file, `MachineAccess.swift`.
   Clean Room I specification**, moved here from the repository's top-level
   `CLEANROOM_SPEC.md` with their section numbers unchanged, so that the source files' headers
   ("written from CLEANROOM_SPEC.md (3.4)") and other documents' references still name the
-  right sections. Their scope of evidence is the application's: the sources at MacXT HEAD
-  4bc92e2, re-verified at 1f53b49. They have **not** been re-derived from the code since.
+  right sections. Their scope of evidence was the application's: the sources at MacXT HEAD
+  4bc92e2, re-verified at 1f53b49.
+- **These sections have since been written again from the code** (MacXT d6eb5a7), because
+  the code had moved away from them: 2.1, 3.1, 3.2.1, 3.2.3 (step 5 on), 3.2.4 (step 5),
+  3.2.5, 3.3, 3.4.1, 3.4.2, 3.4.6, 3.4.8–3.4.10, 3.5, 3.8.1 and 3.8.4 (and the 68030 text
+  and the DSP's clock in 3.7). `ClockAndBatchTests.swift` pins the clock and the
+  device-access rule. The rest of Parts 2–4
+  has not been re-derived; where a later check found it differing from the code, the
+  difference is in the list below.
 
 Where a piece of the machine has since become a module with a specification of its own, that
 specification governs and the text here is kept as the record it was written from:
@@ -37,23 +44,22 @@ specification governs and the text here is kept as the record it was written fro
 | Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
 | The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
 
-Known differences between Parts 3–4 and the code as it is now, found while moving it (each
-checked against the source; the list is not claimed to be complete, and bringing Part 3 up
-to date is open work):
+What was found to differ when the code was moved, and what became of it:
 
-1. **The clock (3.1).** The text gives the board clock as 25 MHz, 33 on turbo boards. The
-   code runs 50 MHz, 66 on turbo boards (`NeXTBus.cpuFrequencyMHz`), and runs a non-turbo
-   board at 25 MHz while its boot ROM executes (`romCPUFrequencyMHz`, `useCPUClock(inROM:)`,
-   sampled by the machine every 1,000,000 instructions).
-2. **Device access inside a batch (3.2.3 step 5, 3.2.5, 3.8.4).** The text has a device
-   access throw `DeviceTimeStale` so that the machine re-runs the instruction alone. There is
-   no such error now: the bus brings device time up to the instruction making the access and
-   the batch ends after it (`runProgress`, `enterDeviceSpace`; `catchUp` does not pass that
-   time twice).
-3. **68030 boards.** The text describes 68030 variants in several places. The code refuses
-   every processor but the 68040 (`MachineError.needs68040`).
-4. **Optical registers (3.5.2 step 6).** The text says they read 0. The code holds a
-   `NeXTOpticalController` (MacXTBoard) and passes reads and writes to it.
+1. **The clock.** The text gave the board clock as 25 MHz, 33 on turbo boards. The code runs
+   50 MHz, 66 on turbo boards, and a board that is not a turbo at 25 MHz while its boot ROM
+   executes. Now 3.1, 3.2.1 and 3.8.4 step 1.
+2. **Device access inside a batch.** The text had a device access throw `DeviceTimeStale` so
+   that the machine ran the instruction again alone. There is no such error: the bus brings
+   device time up to the instruction making the access, and the batch ends after it. Now
+   3.2.3 step 5, 3.2.5 and 3.8.4.
+3. **68030 boards.** The text described 68030 variants in several places. The code builds
+   68040 boards only and refuses every other processor (`MachineError.needs68040`;
+   `CPUModel` has the one case). The variants are gone from 2.1, 3.2, 3.4, 3.5 and 3.7
+   (3.7 is otherwise still the record NeXTDSP's specification was written from).
+4. **Optical registers.** The text said they read 0. The board holds an `OpticalController`
+   (`Packages/MacXTBoard/NeXTOpticalController`) and passes reads, writes, reset and its
+   error-correction steps to it. Now 3.3, 3.4.1, 3.4.10 and 3.5.
 5. **Written since, as new sections** (3.10 is the application's and stays in the top-level
    document, so they begin at 3.11): the write counters and epoch of main memory and
    `codeVersion(at:)` for compiled code (3.11); guest loops run as host code (3.12); the
@@ -97,21 +103,26 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/SSDKernelPatch.swift` | 15 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 8 |
 | `Sources/MacXTMachine/RAMPages.swift` | 30 | Write counters for main memory, one per 4 KB page, for code compiled from it. | 3.11 |
 | `Sources/MacXTMachine/HostRoutines.swift` | 142 | Two guest loops run as host code. | 3.12 |
-| `Tests/MacXTMachineTests/*.swift` | 9 files, 977 lines | Swift Testing; see Part 5. | — |
+| `Tests/MacXTMachineTests/*.swift` | 10 files, 1097 lines | Swift Testing; see Part 5. | — |
 
 ---
 
 ## Part 2 — Types and interfaces (Part A; module-internal, names must match for the tests)
 
 ### 2.1 `Processor.swift`
-- `enum CPUModel: String, CaseIterable, Identifiable` — cases m68000 "68000", m68020
-  "68020", m68030 "68030", m68040 "68040" (kept so saved setups decode); `allCases` =
-  [m68040] only; `id` = raw value.
-- `struct Processor` — `var m68040: MC68040`; `init(_ model:)` (precondition: 68040,
-  message "MacXT supports only the 68040."); `programCounter`; `registerSnapshot` = (D0–D7,
-  A0–A7, SR); `isStopped`; `reset(memory:)`, `step(memory:) -> UInt32` (returns the new PC,
-  discardable), `run(memory:instructions:executed:)`, `interrupt(level:memory:)` — each
-  forwards to the 68040 core with the `NeXTBus` as its bus.
+- `enum CPUModel: String, Identifiable, Codable, Sendable, CaseIterable` — one case,
+  `m68040` = "68040"; `id` = the raw value; `allCases` = [m68040]. No other name makes a
+  model: "68000", "68020", "68030", "68060" and "" give nil, and a saved setup naming one
+  does not decode as a `CPUModel`.
+- `struct Processor` — `var m68040: MC68040` (the `M68K` package's core); `init(_ model:)`
+  (precondition: 68040, message "MacXT supports only the 68040."); `programCounter`;
+  `isStopped`; `registerSnapshot` = `Registers` (D0–D7, A0–A7 with A7 the current stack
+  pointer, SR); `reset(memory:)`; `step(memory:) -> UInt32` (one instruction; returns the
+  new PC, discardable); `run(memory:instructions:executed:routines:blocks:)` (a batch:
+  `routines` true offers each instruction to `HostRoutines` first, 3.12; `blocks` is the
+  compiled-code cache or nil; `executed` is raised by the instructions done, also when it
+  throws); `interrupt(level:memory:) -> Bool` — each forwards to the 68040 core with the
+  `NeXTBus` as its bus.
 
 ### 2.2 `MachineTypes.swift`
 - `enum MachineType: String` — cube "NeXTcube", colorStation "NeXTstation Color",
@@ -119,13 +130,13 @@ host-side `MachineError` that stops the emulation.
   `isTurbo`; `init(color:turbo:)`.
 - `struct NeXTBusError: M68KAccessFault, Equatable` — `address`, `write`; fault address
   and direction for the core.
-- `enum MachineError: Error, CustomStringConvertible` with exact messages:
+- `enum MachineError: Error, Equatable, CustomStringConvertible` with exact messages:
 
 | Case | Description |
 |---|---|
 | `invalidROM(n)` | "Expected a 64 or 128 KiB ROM; received n bytes." |
 | `needs68040` | "MacXT supports only 68040 machines." |
-| `screenUnsupported` | "Another screen size needs a 68040 and a ROM that describes the screen as Rev 2.5 v66 and Rev 3.3 v74 do." |
+| `screenUnsupported` | "Another screen size needs a 68040 and a ROM that describes the screen as Rev 2.5 v66 and Rev 3.3 v74 do." (Thrown when the ROM does not; every machine has a 68040.) |
 | `needsCube` | "A NeXTdimension board needs a NeXTcube with a 68040." |
 | `dimensionScreenUnsupported` | "The NeXTdimension board's software is not NeXTSTEP 3.3's: another screen size cannot be given to it." |
 | `unmapped(a, write:)` | "Unimplemented read at $AAAAAAAA" / "Unimplemented write at $AAAAAAAA" (8 uppercase hex digits) |
@@ -209,12 +220,26 @@ The app does not see `NeXTBus`, `BoardRegisters`, `BusTiming`, `BusMemory`, `Hos
 ## Part 3 — Detailed behaviour (Part A)
 
 ### 3.1 Timing constants
-- Board CPU clock 25 MHz (33 MHz turbo) = `baseCPUFrequencyMHz`; the core is untimed and
-  every instruction counts as 4 device clocks (`clocksPerInstruction` = 4,
-  `clocksPerMicrosecond` = 25). **[compat]** (fitted to the Rev 2.5 v66 ROM's delay loop
-  test, which needs delay(1000) to take 899–1100 µs).
-- `cpuFrequencyMHz` = base; `instructionsPerSecond` = cpuFrequencyMHz × 10^6 / 4.
-- `instructions(forMicroseconds: µs, turbo)` = ⌈µs × (33 or 25) / clocksPerInstruction⌉.
+The processor core is untimed. Device time is counted in clocks, and every instruction is
+worth `clocksPerInstruction` = 4 of them. **[compat]**
+
+- `cpuFrequencyMHz(turbo:)`: the clock MacXT runs a board at — 66 on a turbo board, 50 on the
+  others. The real boards ran 33 and 25 MHz; device time stays real time, so the guest gets
+  twice the instructions in a microsecond. **[compat]**
+- `romCPUFrequencyMHz(turbo:)`: the clock while the boot ROM runs — 66 on a turbo board, 25
+  on the others. **[compat]** (The Rev 2.5 v66 ROM's self test times its timer against the
+  processor: its delay(1000) must take 899–1100 µs, and it fails with error c3 above 25 MHz.
+  The turbo ROM passes at the full clock.)
+- `baseCPUFrequencyMHz`: the clock device time is counted with now, which is the number of
+  clocks in a microsecond. `useCPUClock(inROM:)` sets it to `romCPUFrequencyMHz` (true) or
+  `cpuFrequencyMHz` (false). A new bus has the full clock; the machine sets the ROM's clock
+  when it is made and at reset, and then follows where the processor is (3.8.4 step 1).
+- `instructionsPerSecond` = `cpuFrequencyMHz` × 10^6 / 4: the full clock's, whatever clock is
+  in use.
+- `instructions(forMicroseconds: µs, turbo:)` (static) = ⌈µs × `cpuFrequencyMHz(turbo)` / 4⌉;
+  `instructions(forMicroseconds: µs)` (of a bus) = ⌈µs × `baseCPUFrequencyMHz` / 4⌉.
+- The board's real speed (25 or 33) is its `BoardFacts.boardMHz`; it is used only for what
+  the kernel is made to report (3.13).
 
 ### 3.2 NeXTBus
 
@@ -222,25 +247,28 @@ The app does not see `NeXTBus`, `BoardRegisters`, `BusTiming`, `BusMemory`, `Hos
 `init(rom: Data, model = .m68040, machine = .cube, turbo = false, screen = .standard,
 scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil, dimensionScreen = .standard,
 floppyDrive = false) throws`:
-1. turbo := requested OR machine.isTurbo. Timing with base 33 (turbo) or 25 MHz.
-2. ROM must be exactly 65,536 or 131,072 bytes, else `invalidROM(n)`. A non-68040 model is
-   allowed only for a non-turbo cube, else `needs68040`.
+1. The board is `MachineType(color: machine.isColor, turbo: turbo OR machine.isTurbo)`, and
+   its `BoardFacts` come from its module (NeXTcube, NeXTstation); colour and turbo below are
+   the facts'.
+2. ROM must be exactly 65,536 or 131,072 bytes, else `invalidROM(n)`. The model must be the
+   68040, else `needs68040`.
 3. With a NeXTdimension ROM: `Dimension.fitted(rom:, screen: dimensionScreen, hasSlots:)`
    with the board facts' `hasNextBusSlots` (the board's module decides: a machine without
-   NextBus slots gets `DimensionUnfit`, reported as `needsCube`). If the
-   dimension screen is not standard, set every SCSI target's read transform to
-   `DimensionBoard.describingScreen(dimensionScreen, inDriver:)` (patches the Window Server
-   driver as it is read from disk), and the PV disk's to the form of it for bytes in memory.
-4. ROM image: the ROM followed by zeros to 128 KiB.
-5. RAM: 128 MiB (turbo), 32 MiB (non-turbo colour), else 64 MiB, zeroed.
-6. Non-standard screen requires a 68040 (`screenUnsupported`). Standard: ROM = image;
-   video = 2 MiB (colour) or 256 KiB. Otherwise ROM = `describingScreen` patch (3.9) and
-   video = `videoMemoryBytes(screen, color, turbo)`.
-7. videoMask = video size − 1. Video window: turbo $0C000000–$0CFFFFFF; colour
-   $2C000000–$2CFFFFFF; else $0B000000 + video size. Memory-write functions only on
-   non-turbo monochrome. BMAP mirror on 68040 boards.
-8. Board registers built with model, colour, turbo, screen, the (patched) ROM, SCSI
-   targets and floppy flag.
+   NextBus slots gets `DimensionUnfit`, reported as `needsCube`).
+4. The transform of every disk read (3.13 item 1) is made and given to each SCSI target.
+5. ROM image: the ROM followed by zeros to 128 KiB.
+6. RAM: the facts' `mainMemoryBytes`, zeroed (64 MiB NeXTcube, 32 MiB NeXTstation Color,
+   128 MiB the two turbo boards), with its change counters (3.11).
+7. Standard screen: ROM = image; video = the facts' `videoMemoryBytes` (256 KiB monochrome,
+   2 MiB colour), zeroed. Otherwise ROM = the `describingScreen` patch (3.9; a ROM it does
+   not know: `screenUnsupported`) and video = `videoMemoryBytes(screen, color, turbo)`.
+8. videoMask = video size − 1. Video window: from the facts' `videoAddress`, as long as their
+   `videoWindowBytes`, or as the video memory when they give none (the NeXTcube). Memory-write
+   functions where the facts say `blendsWrites`; NextBus slot space and the interface chip in
+   board space as the facts say (3.2.2). The device space is shown a second time a megabyte
+   up (the mirror fold) on every board.
+9. Device time (3.3) with the full clock `cpuFrequencyMHz`. Board registers (3.4) built with
+   colour, turbo, screen, the (patched) ROM, the SCSI targets and the floppy flag.
 
 Constants: ramBase $04000000; videoBase $0B000000; videoWidth 1120; videoHeight 832;
 videoStride 288 bytes; colorVideoStride 1152 pixels. `rowPixels` = 1152 for a standard
@@ -276,9 +304,10 @@ In order:
    A >> 28 = 2 → board address A OR $F0000000; slot space, top byte $F2 → A OR $0F000000):
    if `isRegister` (board address ≥ $FF000000) set needsAttention; then the board's
    `hostByte` (≥ $FFFFFFE8 the slot's chip, else the board's byte read; nil → bus error).
-5. Device access begins (touch: if device time is not exact throw `DeviceTimeStale`
-   before any effect; else needsAttention := true). D := mirror fold of A.
-6. DMA byte register (68030 board only) → value. Board contains D → board read (3.5).
+5. With a PV disk attached and A in $40000000–$4000003F: a device access begins (3.2.5) and
+   the answer is the addressed byte of the aligned register, most significant first
+   (`Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md` 3.8).
+6. A device access begins (3.2.5). D := mirror fold of A. Board contains D → board read (3.5).
 7. Absent → bus error.
 8. $02020000–$02020003 → byte of NBIC control (big-endian). $02020004–$0202FFFF → bus
    error.
@@ -289,8 +318,9 @@ In order:
 
 Word/long reads: fast paths when wholly inside RAM, or inside video (offset + size ≤
 video size); NeXTdimension non-register addresses go to the board's word/long read (nil
-→ bus error). Long reads of a 32-bit DMA register (3.4.6) touch the device and return it.
-Everything else is composed of two words / two bytes, most significant first.
+→ bus error). A long read at a 32-bit DMA register (3.4.6) begins a device access and
+returns the register as it is after that. Everything else is composed of two words / two
+bytes, most significant first.
 
 #### 3.2.4 Byte write
 1. ROM ranges → halt `readOnly(A)`.
@@ -300,8 +330,7 @@ Everything else is composed of two words / two bytes, most significant first.
 4. NeXTdimension: if the bus flagged the board idle, set needsAttention and clear the
    flag; needsAttention for a register as for reads; the board's `setHostByte` (false →
    bus error); memoryWrites += 1.
-5. Touch device; D := fold. DMA byte write (68030 CSR) → done. Board contains D → board
-   write.
+5. A device access begins (3.2.5); D := fold. Board contains D → board write (3.5).
 6. Absent → bus error. $02020000–3 → NBIC control byte (big-endian merge);
    $02020004–7 → NBIC ID byte; $02020008–$0202FFFF → bus error.
 7. NextBus register 12 → mask; 13–15 ignored; any other register or none → bus error.
@@ -309,19 +338,41 @@ Everything else is composed of two words / two bytes, most significant first.
 
 Word write: RAM/video fast path; NeXTdimension non-register → idle check, board word write
 (nil → bus error), memoryWrites += 1; else two byte writes. Long write: RAM/video fast path;
-NeXTdimension as word; else D := fold; if D in $02000000–$022FFFFF touch the device; then in
+NeXTdimension as word; else, with a PV disk attached, a long at a multiple of 4 in
+$40000000–$4000003F begins a device access and goes to the disk's register with main memory
+(PVBlock 3.8; a read command that moved bytes counts as one memory write); else D := fold;
+if D in $02000000–$022FFFFF a device access begins; then in
 order: 32-bit DMA register write; turbo ADB long write; $0200E000–$0200EFFF with (D AND $F) =
 4 → one KMS data command; $0200F000–$0200FFFF with (D AND $F) = 4 → printer data; otherwise
 two word writes.
 
-#### 3.2.5 Device-time exactness and reset
-- `needsAttention`: set by every access other than ROM/RAM/video (and by the cases above);
-  the 68040 core ends its batch after the instruction that set it.
-- `deviceTimeExact` false while the CPU runs a batch ahead of device time; a device access
-  then throws `DeviceTimeStale` (the machine re-runs that instruction alone, 3.8.4).
-- `resetDevices()`: if device time is not exact, defer (flag + needsAttention); else board
-  reset and NBIC control/ID/mask := 0. `catchUp(instructions: n)`: with a deferred reset,
-  advance n − 1, reset the devices, advance 1; else advance n.
+#### 3.2.5 Device time inside a batch, and reset
+The processor runs batches of instructions without device time moving (3.8.4); the bus
+keeps what a device sees the same as if every instruction were followed by its own tick.
+- `needsAttention`: set by every device access (and by the NeXTdimension cases above); the
+  68040 core ends its batch after the instruction that set it. The machine clears it before
+  a step or a batch.
+- `deviceTimeExact`: true except while a batch runs. The machine clears it before the batch
+  and sets it after.
+- `runProgress(n)`: the core tells the bus, before each instruction of a batch, that n of
+  the batch's instructions are done. The bus remembers n.
+- **A device access begins** (every access that is not ROM, main memory, video memory, an
+  alias of them or the NeXTdimension): if device time is not exact, first
+  `advance(instructions:)` by the instructions done in the batch that device time has not
+  yet passed (n less what an earlier access in this batch already passed), remember that
+  it has passed n, and device time is exact again. Then needsAttention := true. So the
+  access sees the devices exactly as it would one instruction at a time, and the
+  instruction making it is the batch's last. Nothing is thrown and no instruction is run
+  twice.
+- `catchUp(instructions: count)` (the machine, after a batch of `count`): owed := count less
+  what was already passed inside the batch; forget both batch numbers. Without a reset
+  owed: advance owed. With one: advance owed − 1, reset the devices, advance 1 (the RESET
+  instruction was the batch's last, and the devices are reset before its own time passes).
+- `resetDevices()`: if device time is not exact, owe the reset (flag + needsAttention); else
+  board reset (3.4.10), PV disk reset if there is one, and a new interface chip (control,
+  ID and mask 0).
+- After `tick()` and `advance(instructions:)`: main memory's epoch moves if DMA wrote
+  memory (3.11).
 - `tick()`, `quietInstructionCount()`, `advance(instructions:)` delegate to `BusTiming`.
 - `syncSlotInterrupt()`: board remote interrupt := NeXTdimension host interrupt (if any).
 - `dimensionIdle`: set by the machine from the i860's idle state (3.8.5).
@@ -344,52 +395,64 @@ monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byt
   255 − level × 85 (0 = white).
 
 ### 3.3 BusTiming (one `tick` per instruction)
-State: device clocks, SCSI clocks, next microsecond due, Ethernet due (all 0).
-Per tick (k = clocksPerInstruction):
-1. If the SCSI path is busy (not `scsiQuiet`): SCSI clocks += k; when ≥ 4, subtract 4 and run
-   one SCSI DMA burst (3.4.7); if SCSI went quiet, SCSI clocks := 0. At most one burst per
-   tick, at one burst per 4 device clocks. **[compat]** (two bursts without a guest
-   instruction between them stall NeXTSTEP 3.3's SCSI driver).
-2. clocks += k. While clocks ≥ microsecond due: due += base MHz; board microsecond
-   (3.4.8); then, if active: sound output microsecond, DSP microsecond, SCC DMA
-   microsecond; if the floppy event is due, the floppy event.
-3. If the board wants an early Ethernet pass in s µs: Ethernet due := min(due, clocks + s ×
-   base MHz). If clocks ≥ Ethernet due: run an Ethernet pass; due := clocks + (returned µs,
-   or 500 if nil) × base MHz.
+State: clocks now, SCSI credit, and when each duty is next owed — microsecond, Ethernet,
+optical (all 0); `baseCPUFrequencyMHz` (3.1), which may be changed while it runs.
+Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
+1. SCSI: if the SCSI path is busy (not `scsiQuiet`): credit += k; when credit ≥ k, credit −= k
+   and one SCSI DMA burst (3.4.7); if SCSI went quiet, credit := 0. So a busy SCSI path has
+   one burst an instruction, never two. **[compat]** (two bursts without a guest instruction
+   between them stall NeXTSTEP 3.3's SCSI driver).
+2. now += k. While now ≥ microsecond due: due += base; board microsecond (3.4.8); then, if
+   active: sound output microsecond, DSP microsecond, SCC DMA microsecond; if the floppy
+   drive's event is due, the floppy event.
+3. Optical: if now ≥ optical due and the optical controller has an error-correction step
+   pending: do one step (`OpticalController.eccStep` with the DMA controller and main
+   memory); optical due := now + 10 × base clocks (10 µs; `OpticalController.eccStepClocks`
+   = 250 clocks of the real 25 MHz).
+4. Ethernet: if the board wants an early pass in s µs: Ethernet due := min(due, now + s ×
+   base). If now ≥ Ethernet due: run an Ethernet pass; due := now + (returned µs, or 500 if
+   nil) × base.
 
-quietInstructions: 0 unless SCSI quiet; due := min(Ethernet due, microsecond due +
-(board.quietMicroseconds − 1) × base MHz); result = max(1, ⌈(due − clocks) / k⌉) − 1. It is given the board's `outlook`
-(quietMicroseconds, SCSI quiet), never the board: a board passed by
-value, or asked through a non-mutating member from inside the bus, is copied whole (1.4 KB),
-and this runs before every batch. `outlook` and `readDMAByte` are `mutating` for that reason
-only; they change nothing.
+`quietInstructions(outlook)`: how many instructions may pass with nothing owed but whole
+microseconds. until := min(Ethernet due, microsecond due + (outlook.quietMicroseconds − 1) ×
+base); with an optical step pending also ≤ optical due. ticks := ⌈(until − now) / k⌉; with
+SCSI busy also ≤ ⌈(k − credit) / k⌉. Result = max(1, ticks) − 1. It is given the board's
+`outlook` (quietMicroseconds, SCSI quiet, optical step pending; quietMicroseconds is 1 while
+SCSI is busy), never the board: a board passed by value, or asked through a non-mutating
+member from inside the bus, is copied whole (1.4 KB), and this runs before every batch.
+`outlook` is `mutating` for that reason only; it changes nothing.
 
-advance(n): loop: q = min(left, quiet); if q > 0: clocks += q·k; if clocks passed the
-microsecond due, crossed = (clocks − due) / base + 1, due += crossed × base,
-board.pass(quietMicroseconds: crossed); left −= q. Then if left > 0, one full tick. The
-result must equal n single ticks.
+`advance(n)`: loop while left > 0: q := min(left, quiet instructions); if q > 0: now += q·k;
+with SCSI busy, credit += q·k; if now ≥ microsecond due: crossed := (now − due) / base + 1,
+due += crossed × base, `board.pass(quietMicroseconds: crossed)`; left −= q. Then if left > 0,
+one full tick. The result must equal n single ticks.
 
 ### 3.4 BoardRegisters
 
 #### 3.4.1 Contents
-Model, colour, turbo; BMAP (64 bytes); memory timing (5 bytes at $02006010); brightness
-(4 bytes at $02010000; stored only); hardclock; device microseconds;
-event counter (4 bytes) and its start time; SCR2 (4 bytes); RTC (`RTCSerial`, built from
-the ROM, colour, turbo); KMS; SCC (3.6); DMA controller; ESP (NCR 53C90, the A variant on
-68040 boards, with the SCSI targets); Ethernet; printer; TMC (turbo memory controller;
-station = colour; `displaySize` = screen size unless standard); ADB; Bt463 RAMDAC; colour
-video bytes (3); twisted-pair selection; optional floppy drive (68040 boards only) plus the
-drive-less floppy state (main status, DOR, interrupt, poll deadline, CONFIGURE parameters,
-SPECIFY bytes remaining, PERPENDICULAR pending); interrupt status and mask; DSP board.
-At construction: DMA and Ethernet told turbo; KMS revision 1 on turbo else 0; Ethernet
-reset; SCR2 reset value; DSP memory switch from SCR2 byte 3.
+Colour and turbo (asked by the decode on every access) and the board's `BoardFacts`; BMAP
+(64 bytes); memory timing (5 bytes at $02006010); brightness (4 bytes at $02010000; stored
+only); colour video bytes (3); SCR2 (4 bytes); event counter (4 bytes) and its start time;
+twisted-pair selection; interrupt status and mask; a count of SCSI services; device
+microseconds and the next retrace.
+Devices: optical controller; hardclock; RTC (`RTCSerial`, built from the ROM, colour,
+turbo); KMS; serial ports (3.6); DMA controller; ESP (NCR 53C90A, with the SCSI targets);
+Ethernet; printer; TMC (turbo memory controller; station = colour; `displaySize` = screen
+size unless standard); ADB; Bt463 RAMDAC; DSP board (3.7; made with turbo and
+`cpuFrequencyMHz`); the floppy controller with its drive (`Floppy`) when the machine has a
+floppy drive, and always the controller alone (`DrivelessFloppy`, used when there is no
+drive).
+At construction: DMA and Ethernet told turbo; KMS revision from the facts; Ethernet reset;
+SCR2 := the facts' reset value; DSP memory switch from SCR2 byte 3.
 
-SCR2 reset value **[compat]**: turbo [0, 0, $10, $80], else zeros.
-Turbo forced mask bits **[compat]**: $C22E7600 (always set in the stored mask, read back as 0).
+SCR2 reset value and forced mask bits **[compat]**: the facts' (`scr2Reset`: turbo [0, 0,
+$10, $80], else zeros; `forcedMaskBits`: turbo $C22E7600, else 0 — always set in the stored
+mask, read back as 0).
 
 #### 3.4.2 SCR1 / slot ID **[compat]**
-SCR1 (long, $0200C000) = turbo: $F0004000 (colour) / $00004000; else 68040: $00013052
-(colour) / $00012052; else $00010152. $0200C800: turbo → a copy of SCR1; else 0.
+SCR1 (long, $0200C000) = the facts' `systemControl1`: $00012052 NeXTcube, $00013052
+NeXTstation Color, $00004000 NeXTcube Turbo, $F0004000 NeXTstation Turbo Color. $0200C800:
+turbo → a copy of SCR1; else 0.
 
 #### 3.4.3 Interrupt level (pending = status AND mask)
 7 if pending AND $C0000000; 7 if pending AND $20000000 and SCR2 byte 2 bit 7; 6 if AND
@@ -411,8 +474,7 @@ packages.
 - 32-bit read: turbo and device address in $02000000–$0201FFFF with ((D − $02000000) AND
   $1EFFF) = $4050 → Ethernet saved limit; else the DMA package's register decode → its long.
 - 32-bit write: DMA register decode → DMA long write.
-- 68030 board only: byte read of a channel CSR = top byte of the CSR long; byte write v =
-  CSR long write of v << 16 (commands in the second byte).
+- There is no byte access to DMA registers.
 
 #### 3.4.7 SCSI burst (`scsiIO`)
 If the ESP asks for a DMA flush, flush the SCSI channel. If the ESP is writing (to
@@ -422,105 +484,112 @@ was filled). `scsiQuiet` = ESP DMA idle AND SCSI channel idle.
 
 #### 3.4.8 Microseconds
 `advanceMicrosecond()`: microseconds += 1; every 1,000,000 → RTC advances a second.
-Vertical retrace at 68 Hz (every ⌊10^6/68⌋ µs, first 1,000 µs after reset): turbo → TMC
-retrace; non-turbo monochrome → DMA video retrace; colour → if colour video byte 0 bit 1
-(armed): set $2000 and disarm (one per arming). Floppy poll deadline reached → clear it;
-main status := (status AND $F0) OR $80; floppy interrupt; status |= $80. Then ESP and
-hardclock advance.
+Vertical retrace at 68 Hz (every ⌊10^6/68⌋ µs, first 1,000 µs after reset), by the facts'
+retrace source: memory controller (turbo boards) → TMC retrace; video DMA (NeXTcube) → DMA
+video retrace; colour video (NeXTstation Color) → if colour video byte 0 bit 1 (armed): set
+$2000 and disarm (one per arming). Then, if the drive-less floppy controller's deadline is
+reached, its event (`DrivelessFloppy`, Floppy specification Part 6). Then ESP and hardclock
+advance.
 `quietMicroseconds` = µs until the earliest of: next retrace, next whole second, sound
-output's next request (if active), next µs if DSP or SCC DMA active, floppy poll deadline,
-floppy drive deadline, hardclock deadline, ESP selection remaining; at least 1.
+output's next request (if active), next µs if DSP or SCC DMA active, the drive-less
+controller's deadline, the floppy drive's deadline, hardclock deadline, ESP selection
+remaining; at least 1.
 `pass(quietMicroseconds: n)`: microseconds += n; ESP and sound output pass n.
 Active flags: sound output (KMS), DSP (`DSPBoard.isActive`), SCC DMA (SCC transmit request
 and DMA SCC data ready; one byte per µs moved from memory to the transmitter), floppy event
-due (drive deadline ≤ now).
+due (the drive's deadline ≤ now), optical step pending (`OpticalController.eccPending`).
 
 #### 3.4.9 Ethernet
 `ethernetPassWanted()`: if the DMA reports an Ethernet start or the chip a mode write,
 clear both and return the chip's pace when its speed > 10 Mb/s, else nil.
-`ethernetIO`: link from (twisted-pair selected, thin-wire-only = not 68040) → one I/O pass
-at the current microsecond; returns µs to the next pass or nil.
+`ethernetIO`: the link is the chip's own answer for the twisted-pair selection
+(`Ethernet.link(twistedPair:)`, MB8795Ethernet) → one I/O pass at the current microsecond;
+returns µs to the next pass or nil.
 
 #### 3.4.10 Reset
-Floppy reset (drive reset; DOR, CONFIGURE, SPECIFY, PERPENDICULAR, poll deadline, interrupt
-cleared, status bit $80 cleared; main status kept); BMAP, memory timing, brightness zeroed;
-hardclock reset; SCR2 := reset value; RTC interface reset (battery RAM kept); KMS,
-DMA reset; interrupt status := 0; SCC, ESP, printer reset; retrace due := now + 1,000 µs;
-colour video byte 0 := 0; TMC reset; fresh ADB; Ethernet reset; twisted pair off; mask := 0;
-DSP board reset with SCR2 byte 3. Microseconds are not reset.
+Floppy drive reset and drive-less controller reset; BMAP, memory timing, brightness zeroed;
+optical controller reset; hardclock reset; SCR2 := reset value; RTC interface reset (battery
+RAM kept); KMS, DMA reset; interrupt status := 0; SCC, ESP, printer reset; retrace due :=
+now + 1,000 µs; colour video byte 0 := 0; TMC reset; fresh ADB; Ethernet reset; twisted pair
+off; mask := 0; DSP board reset with SCR2 byte 3. Microseconds are not reset.
 
-### 3.5 BoardRegisterIO (byte access; anything not contained halts `unmapped`)
+### 3.5 BoardRegisterIO (byte access)
+Four entries: `readByte` and `writeByte` halt `unmapped(A, read/write)` for an address that
+is no register; `readByteIfMapped` and `writeByteIfMapped` answer nil and false instead (the
+bus uses these, 3.2.3–3.2.4, so that it decodes an address once).
 
-#### 3.5.1 Contained ranges
-$0200C000–3, $0200C800–3, $0200D000–3, $02007000–3, $02007800–3, $02006010–$02006014,
-$02010000–3, the optical controller's registers (nothing behind them), $02008000–$02009FFF (DSP), $0200E000–$0200EFFF (KMS),
-printer registers, SCC (3.6), colour registers, turbo TMC registers, turbo ADB,
-floppy registers, ESP registers, Ethernet registers (turbo-aware), hardclock registers,
-$0201A000–$0201BFFF (event counter), and on non-turbo 68040 boards BMAP $020C0000–$020C003F
-(also reached as $820C0000–$820C003F).
-- Colour registers: turbo colour → $0201C000–$0201DFFF, RAMDAC register (A AND 3). Non-turbo
-  colour → within $02018000–$02019FFF, decoded with ((A − $02000000) AND $1E1FF):
-  $18100–$18103 → RAMDAC (A AND 3); $18180 → video command (4); $18190 → DRAM timing (5);
-  $18198 → VRAM timing (6).
-- Floppy registers: $02014000–$02015FFF with d = ((A − $02000000) AND $1E12F) in
-  $14100–$14108 → register d − $14100 (0–8).
+#### 3.5.1 Which register an address is
+The first of these that fits, in this order (D is the device address):
 
-#### 3.5.2 Reads (in this order)
-1. Floppy with a drive: register 3 → turbo ? (colour ? 3 : 0) : 3; register 6 → turbo ?
-   (colour ? $C0 : $F0) : $41 **[compat]** (board identity); others → the drive.
-2. Floppy without a drive: register 8 → 0 on the 68030 board, else $04 (no drive); 68030
-   board other registers → bus error; 0 → $82 if the floppy interrupt is pending else $02;
-   1 → $C0; 2 → DOR AND $0F; 7 → 0; 3, 6 → identity as above; 4 → main status; 5 (FIFO) →
-   main status := $80, interrupt cleared (status bit $80 too), returns 0.
-3. DSP host port → `readHostPort`, then DSP interrupt update.
-4. Printer, ESP, Ethernet (Ethernet bus errors re-thrown as `NeXTBusError` with their
-   address/direction; the DMA's saved nibble is supplied).
-5. Event counter: lane = A AND 3; reading lane 0 latches (microseconds − start) AND $FFFFF
-   big-endian into all four bytes; return byte[lane].
-6. Hardclock; optical registers read 0 (MacXT has no optical drive or controller); turbo ADB (long read of A AND $FC, nil → bus error; byte lane of it);
-   TMC; colour (RAMDAC read or video byte).
-7. KMS; SCC; brightness; memory timing; interrupt status byte (big-endian); interrupt mask
-   byte (turbo: mask without forced bits); SCR2 byte; SCR1 byte; slot ID (3.4.2).
-8. BMAP byte at offset (A AND $7FFFFFFF) − $020C0000; offset $34 reads with bits $30
-   replaced: $10 when a network is attached, else $20 **[compat]**.
+| # | Addresses | Register |
+|---|---|---|
+| 1 | $02014000–$02015FFF with d = ((D − $02000000) AND $1E12F) in $14100–$14108 | floppy register d − $14100 (0–8) |
+| 2 | $02008000–$02009FFF | DSP host port |
+| 3 | the printer's (`Printer.register`) | printer |
+| 4 | the ESP's (`ESP.register`) | SCSI controller |
+| 5 | the Ethernet chip's for this board (`Ethernet.register(_, turbo:)`) | Ethernet |
+| 6 | $0201A000–$0201BFFF | event counter, byte D AND 3 |
+| 7 | the hardclock's (`Hardclock.register`) | hardclock |
+| 8 | $02012000–$02013FFF with (D AND $1F) ≤ $16 | optical controller, register D AND $1F |
+| 9 | turbo only: the ADB's (`ADB.contains`) | ADB |
+| 10 | turbo only: the memory controller's (`TMC.register`) | TMC |
+| 11 | colour only: `StationBoard.colorRegister(at:turbo:)` (NeXTstation specification 3.2) | RAMDAC register, or colour video byte 0–2 |
+| 12 | $0200E000–$0200EFFF | KMS |
+| 13 | the serial ports' (`SerialPorts.contains`, 3.6) | SCC |
+| 14 | $02010000–$02010003 | brightness byte |
+| 15 | $02006010–$02006014 | memory timing byte |
+| 16 | $02007000–$02007003 | interrupt status, big-endian byte |
+| 17 | $02007800–$02007803 | interrupt mask, big-endian byte |
+| 18 | $0200D000–$0200D003 | SCR2 byte |
+| 19 | $0200C000–$0200C003 | SCR1, big-endian byte |
+| 20 | $0200C800–$0200C803 | slot ID, big-endian byte |
+| 21 | not turbo: (D AND $7FFFFFFF) in $020C0000–$020C003F | BMAP byte (so also at $820C0000) |
 
-#### 3.5.3 Writes (in this order)
-1. Floppy with a drive → the drive (with the current microsecond).
-2. Floppy without a drive **[compat]**:
-   - 8: bit $20 → floppy reset; otherwise ignored.
-   - 68030 board other registers → bus error.
-   - 5 (FIFO): if PERPENDICULAR pending → consume (clear); else if SPECIFY bytes remain →
-     decrement; else if CONFIGURE collecting: the third parameter byte must be 0 (else halt
-     unmapped); append; at three bytes, if parameter 2 (index 1) has bit $10 (polling
-     disabled) cancel the poll deadline; stop collecting. Else a command: $03 SPECIFY (2
-     bytes follow), $12 PERPENDICULAR (1), $13 CONFIGURE (3); anything else halts unmapped.
-     Always main status |= $80.
-   - 7 (CCR): ignored.
-   - 4 (DSR): bit 7 (software reset) → clear CONFIGURE/SPECIFY/PERPENDICULAR, clear interrupt
-     (and status $80), main status := (status AND NOT $40) OR $80, poll deadline := now +
-     1,000,000 µs.
-   - 2 (DOR): store; if bit 2 (RESET_N) changed: clear the command state and interrupt;
-     deadline := now + 1 s if bit 2 now set else none; if set, main status := (AND NOT $40)
-     OR $80.
-   - others halt unmapped.
-3. DSP host port → `writeHostPort`, DSP interrupt update.
-4. Printer, ESP, Ethernet.
-5. Event counter: store byte; lane 0 also restarts the count (start := now).
-6. Hardclock. Optical registers: the write is ignored.
-7. Turbo ADB byte write → bus error. TMC write.
-8. Colour: RAMDAC write; or video byte; video command (4) with bit 0 clears $2000.
-9. KMS; SCC; brightness; memory timing; interrupt status byte (merged); interrupt mask byte
-   (merged; turbo: OR forced bits).
-10. SCR2 lane 0: bit $04 (remote interrupt) halts with "Unimplemented SCR2 control: remote
-    interrupt"; bits 0–1 (software interrupts) copied to status bits 0–1 when they change;
-    DSP control write (3.7.2); store; DSP interrupt update. Lane 1 on turbo: store, DSP
-    interrupt update. Lane 2 (RTC serial): bit 0 clear → RTC interface reset; else start the
-    interface on a 0→1 edge of bit 0, and on a falling edge of bit 1 (clock) exchange one
-    bit: bit 2 sent, received bit replaces bit 2 in the stored value. Lane 3: DSP memory
-    switch, store, DSP interrupt update. Other lanes: store.
-11. Address ≥ $020C0000 (BMAP): offset $34 with bits $90 changing → all set selects twisted
-    pair, both clear selects thin wire; store; offset $0C → DSP interrupt update.
-    Writes to SCR1 and the slot ID are ignored.
+Anything else is no register.
+
+#### 3.5.2 Reads
+1. Floppy: registers 3 and 6 read the board's identity, the facts' `floppyRegister3` and
+   `floppyRegister6` **[compat]**, with or without a drive. Other registers: with a drive →
+   the controller with its drive (`Floppy.read`); without → `DrivelessFloppy.read` (Floppy
+   specification, Part 6), and what that does not model halts `unmapped(A, read)`.
+2. DSP host port → `readHostPort`, then DSP interrupt update (3.4.4).
+3. Printer; ESP; Ethernet (the DMA's saved nibble is supplied; the chip's bus errors are
+   thrown again as `NeXTBusError` with their address and direction).
+4. Event counter: reading byte 0 latches (microseconds − start) AND $FFFFF big-endian into
+   all four bytes; return the byte asked for.
+5. Hardclock (with the current microsecond). Optical controller → its `readByte(register)`.
+6. ADB: the long read of D AND $FC (nil → bus error), then its byte lane. TMC. RAMDAC or
+   colour video byte.
+7. KMS; SCC; brightness; memory timing; interrupt status byte; interrupt mask byte (the
+   stored mask without the forced bits); SCR2 byte; SCR1 byte; slot ID byte (3.4.2).
+8. BMAP byte; offset $34 reads with bits $30 replaced: $10 when a network is attached, else
+   $20 **[compat]**.
+
+#### 3.5.3 Writes
+1. Floppy: with a drive → `Floppy.write` (value, register, the current microsecond);
+   without → `DrivelessFloppy.write`, and what that does not model halts
+   `unmapped(A, write)`. The identity registers are not special for writes.
+2. DSP host port → `writeHostPort`, DSP interrupt update.
+3. Printer, ESP, Ethernet.
+4. Event counter: store the byte; byte 0 also restarts the count (start := now).
+5. Hardclock. Optical controller → its `writeByte(value, register)`; what it does not model
+   (`OpticalController.Unsupported`) stops the machine with that error.
+6. ADB byte write → bus error. TMC write.
+7. RAMDAC write; or colour video byte: store, and byte 0 written with bit 0 set clears
+   $2000.
+8. KMS; SCC; brightness; memory timing; interrupt status byte (merged into the long);
+   interrupt mask byte (merged, then OR the forced bits).
+9. SCR2 byte 0: bit $04 (remote interrupt) halts with "Unimplemented SCR2 control: remote
+   interrupt"; bits 0–1 (software interrupts) copied to status bits 0–1 when they change;
+   DSP control write (3.7.2); store; DSP interrupt update. Byte 1 on turbo: store, DSP
+   interrupt update. Byte 2 (RTC serial): bit 0 clear → RTC interface reset; else start the
+   interface on a 0→1 edge of bit 0, and on a falling edge of bit 1 (clock) exchange one
+   bit: bit 2 sent, received bit replaces bit 2 in the stored value. Byte 3: DSP memory
+   switch, store, DSP interrupt update. Byte 1 on other boards: store.
+10. SCR1 and the slot ID: the write is ignored.
+11. BMAP: offset $34 with either of bits $90 changing → both set selects twisted pair, both
+    clear selects thin wire, one of each changes nothing; store; offset $0C → DSP interrupt
+    update.
 
 ### 3.6 SCC glue
 Decode: $02018000–$02019FFF with (A AND $1FF) < 8. Offsets (A AND $1FF): 0 → channel B
@@ -533,20 +602,21 @@ SCC DMA.
 ### 3.7 DSPBoard
 
 #### 3.7.1 State
-DSP (external RAM 32K words on 68040 boards, 8K on 68030); turbo flag; memory switched by
-SCR2 (68040 boards); ATC frame-count filter (EmulatorAudio); SCR2 byte 0 as last written.
+DSP (external RAM 32K words); turbo flag; memory switched by
+SCR2; ATC frame-count filter (EmulatorAudio); SCR2 byte 0 as last written.
 Host port: $02008000–$02009FFF, register = A AND 7 (DSP host interface registers 0–7).
 
 #### 3.7.2 SCR2 byte 0 **[compat]**
 Bit $80 running (clear = reset), $40 IRQB at DMA block end, $20 unpacked DMA. On a change of
 bit 7: restart the ATC filter; rising → start the DSP in mode (NOT(value >> 3)) AND 3
-(inverted bits 4:3 = MODB:MODA) and, on the 68030 board, enable external memory; falling →
-reset the DSP (68030: disable memory).
-Memory switch (68040 boards): enabled = (SCR2 byte 3 bit $20 set) == turbo.
+(inverted bits 4:3 = MODB:MODA); falling → reset the DSP.
+Memory switch: enabled = (SCR2 byte 3 bit $20 set) == turbo.
 Reset: control 0, DSP reset, filter restart, memory switch from SCR2 byte 3.
 
 #### 3.7.3 Microsecond
-Run 25 DSP clocks. Then up to 8 bytes while the DSP requests DMA and the channel is ready:
+Run as many DSP clocks as the board clock has megahertz (50, or 66 on turbo boards; the
+real DSP's 25 raised with the board clock). Then up to ⌊8 × that / 25⌋ bytes (16 or 21)
+while the DSP requests DMA and the channel is ready:
 if the DSP's address counter is 0, reload it with 4 (unpacked on turbo) or 4 − dmaMode;
 decrement; move one byte through host register 7 − counter; on non-turbo unpacked, after
 the last data byte move one padding byte through register 4. A byte: direction to DSP when
@@ -558,21 +628,23 @@ raises IRQB in the DSP.
 
 #### 3.7.4 CPU interrupts (level3, level4)
 HREQ = DSP host interrupt, TXD = transmit interrupt. Turbo: (false, HREQ OR (TXD AND SCR2
-byte 1 bit $80)). Else if SCR2 byte 3 bit $40: 68040 → (false, (HREQ AND BMAP[$0C] bit
-$20) OR (TXD AND BMAP[$0C] bit $10)); 68030 → (false, HREQ OR TXD). Else (HREQ, false).
+byte 1 bit $80)). Else if SCR2 byte 3 bit $40: (false, (HREQ AND BMAP[$0C] bit
+$20) OR (TXD AND BMAP[$0C] bit $10)). Else (HREQ, false).
 
 ### 3.8 NeXTMachine
 
 #### 3.8.1 Construction and reset
 `init(rom:, model:, machine = .cube, turbo = false, screen = .standard, scsiTargets = [:],
 dimensionROM = nil, dimensionScreen = .standard, floppyDrive = false)
-throws`: requires 68040 (`needs68040`); the CD-ROM drive is the lowest SCSI ID whose
-target is removable; build the bus; fresh processor; CPU reset (reads the vectors through
-the bus).
-`reset()`: fresh processor; instruction count, kernel-check window, last interrupt level,
-input queue, pending motion and its due time, NeXTdimension sync state reset; i860 board
-reset; bus idle flag off; device reset; shutdown flag and system-call handler cleared; CPU
-reset. Counters: `instructions`, `idleInstructions`, `restInstructions`.
+throws`: requires the 68040 (`needs68040`); the CD-ROM drive is the lowest SCSI ID whose
+target is removable; build the bus (3.2.1); device time on the ROM's clock (3.1); fresh
+processor; CPU reset (reads the vectors through the bus).
+`reset()`: fresh processor; instruction count, the three look-ahead points of 3.8.4 step 1
+and the ROM sample count, last interrupt level := 0; device time on the ROM's clock; input
+queue and pending motion cleared; a new `DimensionPace`; i860 board reset; bus idle flag
+off; device reset (3.2.5); the SSD kernel patch, if set, not installed; shutdown flag and
+system-call handler cleared; CPU reset. `idleInstructions` and `restInstructions` are not
+cleared. Counters: `instructions`, `idleInstructions`, `restInstructions`.
 
 #### 3.8.2 Input
 - `key(keycode, modifiers, down)` and `mouseButton(left:down:)` append to a FIFO (a button
@@ -597,38 +669,54 @@ copy of the target and store it back (no-op without a CD drive); floppy → bus 
 
 #### 3.8.4 run(instructions: limit, skippingIdle: false)
 Loop while remaining > 0:
-1. Non-standard screen: every 1,000,000 instructions check: if the PC is in ROM and the CPU
-   is in supervisor mode, open a 500,000,000-instruction window; while inside the window,
-   apply `extendKernelVideoMemory` (3.9.4).
-2. Deliver input if pending. NeXTdimension: if ≥ 32 instructions since the last sync, sync
-   (3.8.5).
+1. Looking at the guest:
+   - The SSD kernel patch, if set and not installed: `installIfReady` (3.13 item 4).
+   - Every 1,000,000 instructions (the first time at once): `reportBoardClock` (3.13 item
+     2); then the clock: the processor is *in the ROM* when its PC is below $00020000 or in
+     $01000000–$0101FFFF and it is in supervisor state (user programs run at low addresses
+     too). Not in the ROM → the full clock, and the count of ROM samples := 0. In the ROM →
+     count + 1, and from the second sample in a row the ROM's clock (the guest has
+     restarted). **[compat]**
+   - With a screen other than the standard one, every 1,000,000 instructions: in the ROM →
+     open a window of 500,000,000 instructions; while inside the window, apply
+     `extendKernelVideoMemory` (3.9.4).
+2. Deliver input if anything is pending (3.8.2). NeXTdimension: catch up if due (3.8.5).
 3. Interrupt level from the bus; if non-zero and not (7 while the last level was also 7),
    present it to the CPU. Remember the level. Stop if the CPU is stopped.
-4. Batch size: 1 if the prior instruction touched a device; else min(remaining, quiet
-   instructions + 1), capped by the NeXTdimension limit, by the instructions until the next
-   mouse record when motion is pending (≥ 1), and with skipping, by what remains to reach
-   the clean-run threshold.
-5. Batch of 1 (or single forced): clear needsAttention; step; instructions += 1; shutdown
-   watch; tick; single-next := needsAttention; clean run := 0 if single-next or memory was
-   written, else + 1.
-6. Skipping and clean run ≥ threshold: probe for an idle loop (up to min(batch, 64)
-   instructions, each as a batch of 1): busy if an instruction did not complete, touched a
-   device, wrote memory or changed SR's S/M/interrupt-mask bits ($2700); periodic when the
-   whole CPU state equals the starting state; else unfinished. Periodic: threshold := 256;
-   skip the rest of the batch (advance device time by it, count it as executed and idle;
-   as rest time unless a NeXTdimension exists, then remember it for the board).
-   Unfinished with a limit < 64: try again after the event. Otherwise: clean run := 0,
-   threshold := min(2 × threshold, 65,536).
-7. Otherwise run a batch (below); clean run += done if it completed fully, without device
-   access or memory writes, else 0.
-After the loop, sync the NeXTdimension.
+4. Batch length: 1 if the last single step made a device access. Else min(remaining, quiet
+   instructions + 1), capped by the NeXTdimension's batch limit (3.8.5), by the
+   instructions until the next mouse record when motion is pending (≥ 1), and with
+   skipping, while the quiet streak is short of what is needed, by what is missing.
+5. Length 1 — a single step: clear needsAttention; step; instructions += 1; shutdown watch
+   (3.8.6); tick; the next is single too if needsAttention is now set; the quiet streak +=
+   1 if it is not set and no memory was written since this turn of the loop began, else := 0.
+6. Else, with skipping and the quiet streak ≥ the streak needed (256 at first): look for an
+   idle loop. Probe up to min(length, 64) instructions, each as a batch of 1: *working* if
+   one did not complete, made a device access, wrote memory or changed the S, M or
+   interrupt-mask bits of SR ($2700); *repeats* when the PC is back where the probe began
+   and the whole processor state equals the state then; else *inconclusive*.
+   - Repeats: streak needed := 256; the rest of the length is passed over: device time
+     advances by it (`advance(instructions:)`), and it is added to `instructions` and
+     `idleInstructions`, and to `restInstructions` — or, with a NeXTdimension, told to its
+     pace (`passedOver`), which decides later whether it was rest (3.8.5).
+   - Inconclusive with a probe shorter than 64: nothing more; the loop goes round.
+   - Otherwise: quiet streak := 0, streak needed := min(2 × needed, 65,536).
+7. Else run a batch (below); the quiet streak += the instructions done if the batch ran its
+   whole length with no device access and no memory write, else := 0.
+After the loop, catch the NeXTdimension up.
 
-Run batch(n): clear needsAttention; device time inexact; run the core for up to n; a
-`DeviceTimeStale` ends it early and forces the next instruction single; device time exact;
-instructions += done; shutdown watch at the PC; `catchUp(done)`; rethrow other errors.
+Run a batch of n: clear needsAttention; device time not exact (3.2.5); run the core for up
+to n instructions, with the host routines if `runsHostRoutines` (3.12) and the compiled
+blocks if any — it stops after an instruction that set needsAttention, at a stop, or with
+an error; device time exact; instructions += those done; shutdown watch at the PC;
+`catchUp(instructions: done)` (3.2.5); then an error the core threw is thrown on. A device
+access inside the batch needs no second run: the bus has brought device time to it (3.2.5).
 
-`runStepwise(instructions:)` (reference used by tests): per instruction: deliver input,
-NeXTdimension sync, interrupt as in step 3, step, tick. Both must give identical results.
+`runStepwise(instructions:)` (the reference the tests compare with): per instruction: step
+1, deliver input, catch the NeXTdimension up, interrupt as in step 3 (from the bus's
+`interruptLevel`), stop if the CPU is stopped, step, instructions += 1, tick; after the
+loop, catch the NeXTdimension up. It has no shutdown watch and no idle skipping. Both must
+leave the machine in the same state.
 
 #### 3.8.5 NeXTdimension synchronisation
 The arithmetic is the board's module's (`DimensionPace`, NeXTdimension `CLEANROOM_II.md`
@@ -840,7 +928,9 @@ software in memory, never to a disk.
 Cycle-accurate CPU/bus timing (fixed 4 clocks per instruction); memory timing registers'
 effects; brightness; the $02200000 window's real device; NBIC interrupt status; SCR2's
 remote interrupt (halts); a connected floppy controller's full command set without a drive
-(only CONFIGURE, SPECIFY, PERPENDICULAR); 68000/68020/68030 machines (refused); video DMA
+(only CONFIGURE, SPECIFY, PERPENDICULAR); machines with any processor but the 68040
+(refused; nothing of the 68030 boards is modelled); an optical drive (the controller
+answers, no disk is behind it); video DMA
 beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2.
 
 ---
@@ -859,6 +949,7 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 | `InterruptPriorityTests.swift` | `interruptPriorityMatchesOrderedRules`; opt-in benchmark | The CPU level for every interrupt status against the ordered rules of 3.4. |
 | `ROMChecksumTests.swift` | `screenROMChecksumMatchesIndependentCRC`; opt-in benchmark | The ROM checksum after the screen patch (3.9.2) against zlib's CRC-32. |
 | `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the forced mask bits, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
+| `ClockAndBatchTests.swift` | `boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn`, `deviceTimeFollowsTheClockInUse`, `machineLeavesTheROMsClockOnlyWhenTheProcessorLeavesTheROM`, `deviceAccessInsideABatchSeesTheTimeOfItsInstruction`, `resetInsideABatchIsDoneBeforeItsInstructionsOwnTime`, `onlyThe68040IsAModel` | The clocks of 3.1 on the four boards, a machine's ROM clock at start, after reset and while the processor stays in the ROM; a device access inside a batch reads what it reads one instruction at a time and its time is not passed twice, a memory access moves no device time (3.2.5); a reset inside a batch is done at catch-up; `CPUModel` (2.1). |
 | `SchedulingTests.swift` | `scheduledSCSIAdvanceMatchesIndividualTicks`; opt-in benchmark | `BusTiming.advance` equals the same number of single ticks, with and without a SCSI transfer, on both kinds of board (3.3). |
 
 ### 5.2 The application's tests

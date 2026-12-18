@@ -1,0 +1,120 @@
+import Foundation
+import Testing
+@testable import MacXTMachine
+
+// The clock (CLEANROOM_SPEC.md 3.1) and a device access inside a batch (3.2.5).
+
+/// A ROM whose reset vector points at a branch to itself in the ROM's own window.
+private func idleROM() -> Data {
+    var rom = Data(repeating: 0, count: 128 * 1024)
+    rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0x01, 0, 0x01, 0])
+    rom.replaceSubrange(0x100..<0x104, with: [0x60, 0xFE, 0x4E, 0x71])
+    return rom
+}
+
+@Test func boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn() {
+    #expect(NeXTBus.clocksPerInstruction == 4)
+    #expect(NeXTBus.cpuFrequencyMHz(turbo: false) == 50 && NeXTBus.cpuFrequencyMHz(turbo: true) == 66)
+    #expect(NeXTBus.romCPUFrequencyMHz(turbo: false) == 25 && NeXTBus.romCPUFrequencyMHz(turbo: true) == 66)
+    // 1000 microseconds: 12,500 instructions at 50 MHz, 16,500 at 66.
+    #expect(NeXTBus.instructions(forMicroseconds: 1000) == 12_500)
+    #expect(NeXTBus.instructions(forMicroseconds: 1000, turbo: true) == 16_500)
+    #expect(NeXTBus.instructions(forMicroseconds: 1, turbo: true) == 17)   // rounded up
+    for type in MachineType.allCases {
+        #expect(type.facts.boardMHz * 2 == NeXTBus.cpuFrequencyMHz(turbo: type.isTurbo))
+    }
+}
+
+@Test(arguments: MachineType.allCases)
+func deviceTimeFollowsTheClockInUse(type: MachineType) throws {
+    var bus = try NeXTBus(rom: idleROM(), machine: type)
+    let full = type.isTurbo ? 66 : 50, inROM = type.isTurbo ? 66 : 25
+    // A new bus has the full clock.
+    #expect(bus.baseCPUFrequencyMHz == full && bus.instructionsPerSecond == full * 250_000)
+    bus.useCPUClock(inROM: true)
+    #expect(bus.baseCPUFrequencyMHz == inROM)
+    #expect(bus.instructions(forMicroseconds: 16_000) == (16_000 * inROM + 3) / 4)
+    // The full clock's instructions a second do not change with the clock in use.
+    #expect(bus.instructionsPerSecond == full * 250_000)
+    bus.useCPUClock(inROM: false)
+    #expect(bus.baseCPUFrequencyMHz == full)
+    // A machine starts on the ROM's clock, and is on it again after a reset.
+    let machine = try NeXTMachine(rom: idleROM(), model: .m68040, machine: type)
+    #expect(machine.bus.baseCPUFrequencyMHz == inROM)
+    machine.bus.useCPUClock(inROM: false)
+    try machine.reset()
+    #expect(machine.bus.baseCPUFrequencyMHz == inROM)
+}
+
+@Test func machineLeavesTheROMsClockOnlyWhenTheProcessorLeavesTheROM() throws {
+    // The processor stays in the ROM (a branch to itself), in supervisor state.
+    let machine = try NeXTMachine(rom: idleROM(), model: .m68040)
+    try machine.run(instructions: 2_500_000)
+    #expect(machine.bus.baseCPUFrequencyMHz == 25)
+}
+
+/// The microseconds the event counter has counted, read as the guest reads it.
+private func eventCount(_ bus: inout NeXTBus) throws -> UInt32 { try bus.longRead(at: 0x0201_A000) & 0xF_FFFF }
+
+@Test(arguments: [MachineType.cube, .cubeTurbo])
+func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) throws {
+    // One instruction at a time: 1000 instructions, the access, the 1001st's own time.
+    var stepped = try NeXTBus(rom: idleROM(), machine: type)
+    for _ in 0..<1000 { try stepped.tick() }
+    let seenStepped = try eventCount(&stepped)
+    try stepped.tick()
+
+    // In a batch: device time stands still until the access, which is the batch's last.
+    var batched = try NeXTBus(rom: idleROM(), machine: type)
+    batched.needsAttention = false
+    batched.deviceTimeExact = false
+    batched.runProgress(1000)
+    let seenBatched = try eventCount(&batched)
+    #expect(batched.deviceTimeExact && batched.needsAttention)
+    batched.deviceTimeExact = true
+    try batched.catchUp(instructions: 1001)
+
+    // 1000 instructions are 4000 clocks. The first microsecond is owed at clock 0 and one
+    // more every 50 clocks (66 on a turbo board): 81 of them, or 61.
+    #expect(seenStepped == (type.isTurbo ? 61 : 81))
+    #expect(seenBatched == seenStepped)
+    // The time brought forward at the access is not passed a second time.
+    for _ in 0..<999 { try stepped.tick(); try batched.tick() }
+    #expect(try eventCount(&stepped) == eventCount(&batched))
+    #expect(try eventCount(&stepped) == (type.isTurbo ? 122 : 161))
+
+    // An access to memory moves no device time and ends no batch.
+    var quiet = try NeXTBus(rom: idleROM(), machine: type)
+    quiet.needsAttention = false
+    quiet.deviceTimeExact = false
+    quiet.runProgress(1000)
+    try quiet.writeLong(0x1234_5678, at: NeXTBus.ramBase)
+    #expect(try quiet.longRead(at: NeXTBus.ramBase) == 0x1234_5678)
+    #expect(!quiet.deviceTimeExact && !quiet.needsAttention)
+    quiet.deviceTimeExact = true
+    try quiet.catchUp(instructions: 1000)
+    #expect(try eventCount(&quiet) == (type.isTurbo ? 61 : 81))
+}
+
+@Test func resetInsideABatchIsDoneBeforeItsInstructionsOwnTime() throws {
+    var bus = try NeXTBus(rom: idleROM())
+    try bus.writeLong(0xFFFF_FFFF, at: 0x0200_7800)          // interrupt mask
+    #expect(try bus.longRead(at: 0x0200_7800) == 0xFFFF_FFFF)
+    bus.needsAttention = false
+    bus.deviceTimeExact = false
+    bus.runProgress(10)
+    bus.resetDevices()
+    // Owed, not done: the mask is as it was, and the batch is to end.
+    #expect(bus.needsAttention)
+    bus.deviceTimeExact = true
+    #expect(try bus.longRead(at: 0x0200_7800) == 0xFFFF_FFFF)
+    try bus.catchUp(instructions: 11)
+    #expect(try bus.longRead(at: 0x0200_7800) == 0)
+}
+
+@Test func onlyThe68040IsAModel() {
+    #expect(CPUModel.allCases == [.m68040] && CPUModel.m68040.rawValue == "68040")
+    for name in ["68000", "68020", "68030", "68060", ""] { #expect(CPUModel(rawValue: name) == nil) }
+    #expect(throws: DecodingError.self) { _ = try JSONDecoder().decode([CPUModel].self, from: Data(#"["68030"]"#.utf8)) }
+    #expect("\(MachineError.needs68040)" == "MacXT supports only 68040 machines.")
+}
