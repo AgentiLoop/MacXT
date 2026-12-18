@@ -271,8 +271,10 @@ struct Windowless {
                      Double(done) / max(seconds, 1e-9) / 1_000_000, machine.cpu.programCounter))
         print(machine.cpu.registerSnapshot.description)
         if let blocks = machine.blocks {
-            print(String(format: "JIT: %d blocks compiled, %d runs, %d instructions (%.1f%%)", blocks.compiled, blocks.runs,
-                         blocks.instructions, Double(blocks.instructions) * 100 / Double(max(1, done))))
+            print(String(format: "JIT: %d blocks compiled, %d runs, %d instructions (%.1f%%), of which %d compiled (%.1f%%) and %d run by the interpreter from a block",
+                         blocks.compiled, blocks.runs, blocks.instructions, Double(blocks.instructions) * 100 / Double(max(1, done)),
+                         blocks.instructions - blocks.interpreted,
+                         Double(blocks.instructions - blocks.interpreted) * 100 / Double(max(1, done)), blocks.interpreted))
         }
         if let screenshot { write(to: screenshot) }
         if let nvram {
