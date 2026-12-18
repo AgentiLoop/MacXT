@@ -1,3 +1,6 @@
+// `--web-host`: the service run on its own, outside an emulator.
+// From CLEANROOM_II.md, section 4.11.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import Foundation
 import Network

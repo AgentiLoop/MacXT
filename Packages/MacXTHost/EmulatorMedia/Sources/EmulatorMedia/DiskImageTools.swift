@@ -1,4 +1,6 @@
 // Exclusive image creation and OPENSTEP repair from CLEANROOM_II.md.
+// (sections 4.7–4.9).
+// Manual: none; Mac-side files. What is changed on the OPENSTEP 4.2 User CD is [compat].
 import Foundation
 import Darwin
 

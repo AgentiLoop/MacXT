@@ -1,3 +1,6 @@
+// The other end of a guest TCP connection: a socket of the Mac's, a service inside MacXT, or the NetInfo server.
+// From CLEANROOM_II.md, section 4.13.
+// Manual: none named; the TCP the gateway speaks to the guest is specified in 4.13.
 import Foundation
 import Network
 

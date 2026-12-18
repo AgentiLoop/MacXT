@@ -1,3 +1,6 @@
+// Sun's external data representation, as far as the NetInfo server needs it. From
+// CLEANROOM_II.md, section 4.12.
+// Manual: RFC 1014 (XDR).
 import Foundation
 
 // MARK: - XDR (RFC 1014)

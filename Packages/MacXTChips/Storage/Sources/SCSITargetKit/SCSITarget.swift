@@ -1,6 +1,8 @@
 // Manual: ANSI X3.131-1994 (SCSI-2) command set: TEST UNIT READY (00h), REQUEST SENSE (03h), FORMAT
 //   UNIT (04h), READ(6) (08h), WRITE(6) (0Ah), INQUIRY (12h), MODE SENSE(6) (1Ah), START STOP UNIT
 //   (1Bh), READ CAPACITY (25h), READ(10) (28h) and WRITE(10) (2Ah).
+// What the module does, with what the manual does not give marked [compat], is specified in
+//   this module's CLEANROOM_II.md.
 
 import EmulatorMedia
 import Foundation

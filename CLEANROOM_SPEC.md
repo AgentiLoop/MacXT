@@ -15,9 +15,13 @@ baseline; the app is now the package `Packages/MacXTCore`.
 Scope of evidence: derived by reading all 20 source files listed below and the 57 tracked test files
 (MacXT HEAD 4bc92e2). Re-verified 2026-12-11 against HEAD 1f53b49: `Sources/MacXT` and
 `Package.swift` are unchanged since 4bc92e2 and every line count in Part 1 still matches; the
-22 device packages have since been rewritten from their own clean-room specs (originals kept
-beside them as `Packages/<Name>_org`, not referenced by `Package.swift`) with the interfaces
-this document relies on unchanged. Every device module used has its own `Packages/<Parent>/<Name>/CLEANROOM_SPEC.md` (the five parent packages and what each module depends on are in `Packages/README.md`); the
+22 device packages have since been rewritten from their own clean-room specs with the
+interfaces this document relies on unchanged (the originals were kept beside them for a
+time as `Packages/<Name>_org`; they are no longer in the repository). Since then MacXTCore
+has been reorganised: the machine is `Packages/MacXTMachine`, and what else left the app is
+named in Part 1. Every device module used has its own
+`Packages/<Parent>/<Name>/CLEANROOM_SPEC.md` (the six parent packages, the 37 modules and
+what each depends on are in `Packages/README.md`); the
 68040 core is `../M68K`, the i860 `../I860`, the DSP56001 `../DSP`, each with its own
 specification. Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the
 source states; register *behaviour* not documented there was fitted to what the NeXT ROMs,
@@ -129,7 +133,7 @@ the table.
 
 | File | Lines | Part | Responsibility |
 |---|---|---|---|
-| `Package.swift` (root) | — | — | Tools 6.0, macOS 14+, executable `MacXT`, test target `MacXTTests`. Depends on the five parent packages `Packages/MacXTHost`, `MacXTChips`, `MacXTBoard`, `MacXTDimension`, `MacXTServices` (23 library products, including `EmulatorMediaHost`) plus `../M68K`, `../I860`, `../DSP`. Built with `-enforce-exclusivity=unchecked`. |
+| `Package.swift` (root) | — | — | At the baseline: tools 6.0, macOS 14+, executable `MacXT`, test target `MacXTTests`, depending on the five parent packages of that time (`Packages/MacXTHost`, `MacXTChips`, `MacXTBoard`, `MacXTDimension`, `MacXTServices`; 23 library products) plus `../M68K`, `../I860`, `../DSP`, and built with `-enforce-exclusivity=unchecked`. Now: the executable depends on `Packages/MacXTCore` only and the test target on `MacXTCore` and `MacXTMachine`; everything else is reached through those two (`Packages/README.md`), and the exclusivity flag is `MacXTMachine`'s. |
 | `Processor.swift` | 42 | A | `CPUModel` (only 68040 selectable) and `Processor`, a thin wrapper over the M68K library's `MC68040`. |
 | `MachineTypes.swift` | 58 | A | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. |
 | `SCC.swift` | 56 | A | NeXT address decode, clock byte and interrupt routing around the Z8530 package. |
@@ -183,12 +187,12 @@ specified here.
   "CPU timing: M MHz equivalent"; "Timing model: 4
   clocks/instruction; not measured CPU MHz"; "Instruction budget: X million/device second"
   (Swift default Double formatting of instructionsPerSecond / 10^6); "RAM: R MiB installed";
-  "FPU: <fpu>" (68040: "68040
-  integrated FPU (emulated)"; 68030 "Motorola 68882 (emulated)"; others "None configured");
+  "FPU: 68040 integrated FPU (emulated)" (the only processor there is);
   "FPU speed: no independent clock model"; "Video RAM (CPU board): K KiB"; "Screen (CPU
   board): W x H"; "Screen colors (CPU board): 4,096 colors (12-bit)" or "4 grayscale shades
   (2-bit)"; "Network speed: S Mb/s (configured link)"; "Device timing: 1 microsecond
-  ticks"; with a NeXTdimension: "NeXTdimension: Intel i860", "NeXTdimension video RAM: K KiB",
+  ticks"; with a NeXTdimension: "NeXTdimension: Intel i860", "NeXTdimension clock: N MHz
+  equivalent" (N = the board's instructions a microsecond), "NeXTdimension video RAM: K KiB",
   "NeXTdimension screen: W x H", "NeXTdimension colors: 16,777,216 colors (24-bit)"; finally
   "Disk speed: SCSI DMA 16-byte burst every instruction".
 - `SystemInfoService`: on open sends the report as UTF-8 and closes; ignores input.
@@ -565,6 +569,18 @@ Activates the app on appear.
 ---
 
 ## Part 9 — Test-suite survey (`Tests/MacXTTests`, Swift Testing)
+The survey below is the baseline's. The folder now holds 80 files. `Cube030Tests` and
+`ZZTmp030` are gone with the 68030 board (only the 68040 boards are built). Files added
+since, not surveyed here: BootModeTests (the addendum at the head of this document),
+CorePerformanceTests, CubeBoardTests, DiskFirstAidTests, FrameGateTests, GuestPictureTests,
+HostRoutineTests, NVRAMFileTests, OpticalWindowTests, PVBlockTests, PVBlockGuestTests,
+PVRootBootTests, RAMPagesTests, SSDConverterTests, SSDKernelPatchTests, SolidStateDiskTests,
+StartupDiskSessionTests, StartupPictureBootTests, StringTableFixTests, UnsupportedCPUTests,
+WindowlessTests, and the environment-gated ZZDimensionSwitchTimingTests, ZZDrawingRuleTests
+and ZZFloppyAppBootTests. Every file imports the machine with `@testable import
+MacXTMachine` as well as the app; the modules' own tests are in their packages
+(`Packages/README.md`, "Tests").
+
 57 tracked files (ZZDiskBoot and ZZTmp030 are the tracked ZZ files; ZZColorExplore,
 ZZDarkForest, ZZDimensionBench and ZZIdleSoak exist only as untracked local files). Many tests are parameterised over `CPUModel.allCases` (only 68040 after the
 narrowing in 2.1), and `MachineType.allCases`. Tests gated by an
@@ -576,7 +592,7 @@ environment variable need private images and are skipped otherwise.
 | BoardRegisterTests | SCR1/slot ID immutability, BMAP lanes, bounded mapping, SCR2 software interrupts and lanes, interrupt priority, level-7 edge rule, reset keeps RAM/VRAM, memory timing, hardclock, event counter |
 | BrightnessTests, VideoDMATests, DMATests, NBICTests, DeviceMirrorTests, ShortROMTests | brightness lanes/reset; video DMA pointers and armed retrace; DMA channel storage, CSR commands, Ethernet saved start; NBIC lanes, reserved bytes, slot space, bus error vectors; the BMAP mirror; zero-filled ROM upper half |
 | KMSTests, GuestKeyTests | KMS commands, records, poll mask, magic keys, mouse records, input queueing, mouse steps never overshoot, sound buffer; GuestView releasing keys/modifiers on menu, resign and focus loss |
-| SCCTests, Cube030Tests, PrinterTests, RTCSerialTests, NVRAMTests, NVRAMROMTests | Z8530 glue and resets, 68030-board quirks (SCC DMA, CSR byte), printer loopback, RTC serial protocol and host time, NVRAM layout/checksum |
+| SCCTests, PrinterTests, RTCSerialTests, NVRAMTests, NVRAMROMTests | Z8530 glue and resets, printer loopback, RTC serial protocol and host time, NVRAM layout/checksum (at the baseline also Cube030Tests: 68030-board quirks, since removed) |
 | FloppyTests, FloppyConfigureTests, FloppySpecifyTests, FloppyPerpendicularTests, FloppyDriveTests, FloppyRewriteTests | the drive-less controller subset (3.5) and the drive-backed controller, media changes |
 | ESPTests, ESPSelectionTimingTests, ESPTargetTests, SCSIDMATests, SCSITargetTests, SCSIWriteTests, CDROMDriveTests, DiskClockTests | SCSI controller, DMA bursts, targets, writable disks, CD drive and host discs, clock-time rewrite of stale file systems |
 | EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |

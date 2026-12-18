@@ -1,3 +1,6 @@
+// The scripts injected into every page.
+// From CLEANROOM_II.md, section 4.9.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 /// Scripts injected into every page the guest browses.
 enum WebPageScripts {
     /// Pop-up menus (`<select>`) drawn inside the page. WebKit would show a native Mac menu

@@ -1,3 +1,6 @@
+// The off-screen page: its window, its snapshots and its addresses.
+// From CLEANROOM_II.md, section 4.7.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import WebKit
 

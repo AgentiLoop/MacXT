@@ -1,3 +1,6 @@
+// The gateway's TCP: the table of connections and the segments that arrive without one.
+// From CLEANROOM_II.md, section 4.13.
+// Manual: none named; the TCP the gateway speaks to the guest is specified in 4.13.
 import Foundation
 import Network
 

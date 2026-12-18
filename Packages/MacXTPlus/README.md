@@ -67,7 +67,9 @@ Verbose or graphical boot stays where it is stored, in the NVRAM of the clock ch
 (`RTCSerial.verboseBoot`, MacXTChips); `RTCSerial.bootDrive` sits next to it.
 
 Package dependencies: `MacXTServices` (UserModeNetwork), `MacXTChips` (MB8795Ethernet, for
-LANBridge), `MacXTDimension` (NeXTdimension) and `../../../I860`. Used only by MacXTMachine (GuestPatches, PVBlock), MacXTCore and the MacXT app's tests.
+LANBridge), `MacXTDimension` (NeXTdimension, for N10Clock) and `../../../I860` (N10Clock).
+Used by MacXTMachine (GuestPatches, PVBlock) and by MacXTCore (every module); the app's
+tests reach the modules through those two.
 
 ## Tests
 

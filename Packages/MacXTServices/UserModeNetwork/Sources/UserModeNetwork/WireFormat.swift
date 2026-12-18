@@ -1,3 +1,6 @@
+// Bytes, words and longs of a packet, and the Internet checksum. From CLEANROOM_II.md,
+// section 2.
+// Manual: RFC 1071 (the Internet checksum).
 import Foundation
 
 extension UserNetwork {

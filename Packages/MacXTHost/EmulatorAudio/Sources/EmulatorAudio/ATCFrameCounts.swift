@@ -1,4 +1,5 @@
 // ATC DMA count-byte compatibility filter from CLEANROOM_II.md, section 4.5.
+// Manual: none; a compatibility filter of MacXT's own ([compat]).
 public struct ATCFrameCounts {
     public var enabled: Bool
     private enum Phase { case header, frames, passive }

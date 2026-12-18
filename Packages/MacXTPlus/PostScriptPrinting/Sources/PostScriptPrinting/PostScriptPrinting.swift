@@ -1,5 +1,7 @@
 // Clean-room guest print services (LPD on 515, JetDirect on 9100) that pass PostScript to the
 // host's CUPS queue unchanged, written from CLEANROOM_SPEC.md only.
+// Manual: RFC 1179 (the line printer daemon protocol). Raw printing on port 9100 is a
+//   convention with no manual; it and what MacXT adds are in the specification ([compat]).
 
 import Foundation
 import UserModeNetwork

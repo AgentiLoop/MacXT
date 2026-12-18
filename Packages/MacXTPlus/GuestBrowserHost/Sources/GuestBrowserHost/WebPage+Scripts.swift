@@ -1,3 +1,6 @@
+// The off-screen page: running the injected scripts and NeXT's fonts.
+// From CLEANROOM_II.md, section 4.9.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import WebKit
 

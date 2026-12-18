@@ -1,3 +1,6 @@
+// The off-screen page: pictures, scrolling, mouse and keys.
+// From CLEANROOM_II.md, sections 4.7–4.8.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import WebKit
 

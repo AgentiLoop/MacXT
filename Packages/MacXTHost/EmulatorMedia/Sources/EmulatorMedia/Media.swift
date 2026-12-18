@@ -1,4 +1,6 @@
 // Fixed-length media and positioned transfers from CLEANROOM_II.md.
+// (sections 4.1–4.6).
+// Manual: none; Mac-side files, no hardware modelled.
 import Foundation
 import Darwin
 import os

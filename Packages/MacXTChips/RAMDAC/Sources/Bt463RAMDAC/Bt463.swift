@@ -1,5 +1,7 @@
 // Manual: Brooktree Bt463 RAMDAC data sheet: the address register pair, control registers, color
 //   palette RAM and window type table.
+// What the module does, with what the manual does not give marked [compat], is specified in
+//   this module's CLEANROOM_II.md.
 
 public struct Bt463 {
     private var address = 0

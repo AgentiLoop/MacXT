@@ -1,4 +1,5 @@
 // Stereo queue and host playback from CLEANROOM_II.md, sections 4.1–4.4.
+// Manual: none; Mac-side playback through AVFoundation, no hardware modelled.
 import AVFoundation
 import Foundation
 import os

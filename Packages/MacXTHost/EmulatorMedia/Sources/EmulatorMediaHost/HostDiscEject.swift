@@ -1,4 +1,5 @@
 // Asynchronous optical-disc ejection from CLEANROOM_II.md, section 4.12.
+// Manual: none; Mac-side code over DiskArbitration, no hardware modelled.
 import Foundation
 import DiskArbitration
 

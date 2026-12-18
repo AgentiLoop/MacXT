@@ -1,4 +1,5 @@
 // Metal presentation and frame gating from CLEANROOM_II.md, sections 4.1–4.6.
+// Manual: none; Mac-side drawing through Metal, no hardware modelled.
 import AppKit
 import MetalKit
 

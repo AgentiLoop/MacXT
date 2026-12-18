@@ -33,7 +33,7 @@ says which of their behaviour comes from a manufacturer's manual and which does 
 
 Package dependencies: `MacXTChips`, `MacXTHost`, `../../../DSP`.
 
-Used by other packages: only the MacXT app. The MacXT app uses every module.
+Used by other packages: only the machine (MacXTMachine), which uses every module. The app (MacXTCore) uses none of them directly.
 
 ## Tests
 

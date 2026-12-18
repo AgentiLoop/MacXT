@@ -11,6 +11,7 @@ the same as when each was a package of its own.
 
 | Module | Folder | What it is | Depends on, in MacXTChips | Depends on, other packages |
 | --- | --- | --- | --- | --- |
+| `OpticalECC` | `OpticalECC/` | The cross-interleaved Reed-Solomon code of NeXT magneto-optical disk sectors | — | — |
 | `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
 | `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
 | `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller: `Floppy` with one image-backed drive, `DrivelessFloppy` for a board with no drive | — | `EmulatorMedia` (MacXTHost) |
@@ -29,7 +30,7 @@ This change only renames the outer folders; existing module, product, API, and i
 
 Package dependencies: `MacXTHost`.
 
-Used by other packages: `NeXTDMA` (MacXTBoard), `NeXTdimension` (MacXTDimension), `UserModeNetwork` (MacXTServices). The MacXT app uses every module.
+Used by other packages: `OpticalECC` by `NeXTOpticalController`, `Z8530` by `NeXTSerial`, `Intel82077` and `MB8795Ethernet` by `NeXTDMA` (all MacXTBoard); `Bt463RAMDAC` by `NeXTdimension` (MacXTDimension); `MB8795Ethernet` by `UserModeNetwork` (MacXTServices) and `LANBridge` (MacXTPlus). The machine (MacXTMachine) uses `Bt463RAMDAC`, `Intel82077`, `MB8795Ethernet`, `MC68HC68T1Clock`, `NCR53C90SCSI` and `SCSITargetKit`; the app (MacXTCore) uses `Intel82077`, `MB8795Ethernet`, `MC68HC68T1Clock` and `SCSITargetKit`.
 
 ## Tests
 

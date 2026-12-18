@@ -1,5 +1,7 @@
 // Manual: NetBSD sys/arch/next68k/include/cpu.h (NEXT_P_PRINTER and its interrupt bit). No manual
 //   for the register behaviour is held.
+// What the module does, with what the manual does not give marked [compat], is specified in
+//   this module's CLEANROOM_II.md.
 
 public struct Printer {
     public enum Unsupported: Error, CustomStringConvertible {

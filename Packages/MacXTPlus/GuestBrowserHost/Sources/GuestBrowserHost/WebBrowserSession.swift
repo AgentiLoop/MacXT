@@ -1,3 +1,6 @@
+// One guest connection: what each message does to the page, and when pictures are sent.
+// From CLEANROOM_II.md, sections 4.4–4.5.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import Foundation
 import UserModeNetwork

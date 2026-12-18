@@ -1,3 +1,7 @@
+// UDP from the guest: the gateway's own services, and forwarding to the Mac's network.
+// From CLEANROOM_II.md, sections 4.5 and 4.10.
+// Manual: none for the forwarding, which is MacXT's own; the services' are named in
+//   GatewayServices.swift.
 import Foundation
 import Network
 

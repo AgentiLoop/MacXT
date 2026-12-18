@@ -1,3 +1,6 @@
+// Pictures of a page as the guest draws them: pixel formats, run-length coding, updates.
+// From CLEANROOM_II.md, section 4.6.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import Foundation
 
 /// Turns snapshots of a web page into what the guest's WebBrowser draws: pixels in the

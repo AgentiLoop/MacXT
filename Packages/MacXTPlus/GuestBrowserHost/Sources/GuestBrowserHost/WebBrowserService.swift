@@ -1,3 +1,6 @@
+// The guest WebBrowser's messages and their framing, and the gateway service that takes a connection.
+// From CLEANROOM_II.md, sections 4.1–4.3.
+// Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import Foundation
 import Network

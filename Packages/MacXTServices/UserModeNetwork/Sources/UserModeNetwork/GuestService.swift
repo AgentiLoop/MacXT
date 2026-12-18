@@ -1,3 +1,6 @@
+// What a service inside MacXT, reached by the guest at a gateway TCP port, has to offer.
+// From CLEANROOM_II.md, section 3.
+// Manual: none; MacXT's own interface.
 import Foundation
 
 /// A server living inside the emulator, reached by the guest at a gateway TCP port.

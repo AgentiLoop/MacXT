@@ -1,3 +1,6 @@
+// One guest TCP connection, ended at the gateway: opening, segments from the guest, sending to it, time and ending.
+// From CLEANROOM_II.md, section 4.13.
+// Manual: none named; the TCP the gateway speaks to the guest is specified in 4.13.
 import Foundation
 
 // MARK: - One connection

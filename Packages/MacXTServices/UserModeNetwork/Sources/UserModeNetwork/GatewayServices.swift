@@ -1,3 +1,7 @@
+// What the gateway answers over UDP: BOOTP and DHCP, RIP, NTP and the two local DNS names.
+// From CLEANROOM_II.md, sections 4.6–4.9.
+// Manual: RFC 951 (BOOTP), RFC 2131/2132 (DHCP), RFC 1058 (RIP version 1), RFC 1305 (NTP),
+//   RFC 1035 (DNS). NeXT's vendor form of BOOTP and the names served are [compat].
 import Foundation
 
 extension UserNetwork {

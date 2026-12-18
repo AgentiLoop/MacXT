@@ -19,7 +19,7 @@ written; run them from `../MacXTPlus` now.
 
 Package dependencies: `MacXTChips`.
 
-Used by other packages: MacXTPlus and the MacXT app.
+Used by other packages: MacXTPlus (`GuestBrowserHost`, `PostScriptPrinting`, `SystemInfoHost`) and the app (MacXTCore). The machine (MacXTMachine) does not use it.
 
 ## Tests
 

@@ -2,6 +2,8 @@
 //   DOR, MSR/DSR, FIFO and DIR/CCR; commands SPECIFY (03h), WRITE DATA (05h), READ DATA (06h),
 //   RECALIBRATE (07h), SENSE INTERRUPT STATUS (08h), READ ID (0Ah), FORMAT TRACK (0Dh), SEEK (0Fh),
 //   PERPENDICULAR MODE (12h) and CONFIGURE (13h); step time from SPECIFY.
+// What the module does, with what the manual does not give marked [compat], is specified in
+//   this module's CLEANROOM_II.md.
 
 import EmulatorMedia
 import Foundation

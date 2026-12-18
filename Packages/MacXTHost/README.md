@@ -20,7 +20,7 @@ the same as when each was a package of its own.
 
 Package dependencies: none.
 
-Used by other packages: `Intel82077` (MacXTChips), `NeXTKMS` (MacXTBoard), `SCSITargetKit` (MacXTChips), `NeXTdimension` (MacXTDimension, for `GuestScreen`). The MacXT app uses every module.
+Used by other packages: `EmulatorMedia` by `Intel82077` and `SCSITargetKit` (MacXTChips); `EmulatorAudio` by `NeXTKMS` and `NeXTDSP` (MacXTBoard); `GuestScreen` by `NeXTdimension` (MacXTDimension); `EmulatorAudio`, `EmulatorMedia` and `GuestScreen` by the machine (MacXTMachine). The app (MacXTCore) uses every module.
 
 `GuestScreen` came out of `NeXTdimension` when MacXTCore was reorganised; it has no
 `EXTRACTION.json` because it was never a package of its own.

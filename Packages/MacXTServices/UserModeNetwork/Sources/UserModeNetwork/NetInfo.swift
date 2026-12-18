@@ -1,3 +1,7 @@
+// The fixed, read-only NetInfo domain the guest looks its network up in, over Sun RPC.
+// From CLEANROOM_II.md, section 4.12.
+// Manual: RFC 1057 (Sun RPC and its record marking). NetInfo's own procedures are in no
+//   manual the project holds; they are specified in 4.12 ([compat]).
 import Foundation
 
 // MARK: - The server

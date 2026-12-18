@@ -1,3 +1,8 @@
+// The guest's private network: its public interface, the frame queues, frames to and from
+// the guest (Ethernet, ARP, IP dispatch) and the timer. From CLEANROOM_II.md, sections 3,
+// 4.1–4.3 and 4.11.
+// Manual: RFC 826 (ARP). The addresses, what the gateway answers and the timer are MacXT's
+//   own ([compat]).
 import MB8795Ethernet
 import Foundation
 import Network

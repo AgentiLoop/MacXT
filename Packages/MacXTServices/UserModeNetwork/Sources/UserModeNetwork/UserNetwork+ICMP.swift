@@ -1,3 +1,5 @@
+// The gateway's ICMP answers. From CLEANROOM_II.md, section 4.4.
+// Manual: RFC 792 (ICMP echo), RFC 950 (address-mask request).
 import Foundation
 
 extension UserNetwork {

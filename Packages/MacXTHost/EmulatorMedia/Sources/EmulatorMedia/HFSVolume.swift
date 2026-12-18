@@ -4,6 +4,8 @@
 // then the allocation blocks, with a copy of the MDB in the second-to-last block. The
 // extents overflow file is an empty B-tree; the catalog file holds the root directory's
 // record and its thread record. All integers big-endian.
+// Manual: Apple, Inside Macintosh: Files, chapter 2 (as above). Not in this module's
+//   CLEANROOM_SPEC.md or CLEANROOM_II.md: the layout is wholly the manual's.
 
 import Foundation
 

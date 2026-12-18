@@ -1,4 +1,5 @@
 // Display and main-thread liveness from CLEANROOM_II.md, sections 4.7–4.8.
+// Manual: none; Mac-side diagnostics, no hardware modelled.
 public struct DisplayWatchdog {
     public enum Event: Equatable {
         case frozen, unseen

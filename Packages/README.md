@@ -20,7 +20,7 @@ Two more packages are built from these six:
 | Package | What it holds | Depends on |
 | --- | --- | --- |
 | [`MacXTMachine`](MacXTMachine/README.md) | The emulated machine: the 68040 on its bus, the board, device time, the run loop. One module, `MacXTMachine`, on purpose (its README says why) | MacXTHost, MacXTChips, MacXTBoard, MacXTDimension, MacXTPlus, `../M68K` |
-| `MacXTCore` | The app around the machine: emulation thread, session and setup, window, menus and display, the windowless runner, disk tools. One module, `MacXTCore` | MacXTMachine, MacXTHost, MacXTChips, MacXTDimension, MacXTServices, MacXTPlus, `../M68K`, `../I860` |
+| [`MacXTCore`](MacXTCore/README.md) | The app around the machine: emulation thread, session and setup, window, menus and display, the windowless runner, disk tools. One module, `MacXTCore` | MacXTMachine, MacXTHost, MacXTChips, MacXTDimension, MacXTServices, MacXTPlus, `../M68K`, `../I860` |
 
 The MacXT executable (`../Package.swift`) depends only on `MacXTCore`; its tests also on
 `MacXTMachine`. The machine and the modules above that came out of MacXTCore each record the
@@ -86,7 +86,15 @@ already matches). Then add it with `.package(path:)` where it is used.
 `MacXTCore` it runs that package's own. `swift test` at the top of the repository runs only
 the app's tests (`Tests/MacXTTests`), which test the machine and the app together.
 
-## `*_org` folders
+## Documents
 
-The `<Name>_org` folders are the packages as they were before the clean-room rewrite.
-They are kept for reference and are not part of the build.
+Every module says where its behaviour comes from. A source file's first lines name the
+manufacturer's manual it follows (`// Manual: …`), or say that none is held, and the
+section of its module's `CLEANROOM_SPEC.md` it was written from. What is in no manual —
+NeXT's own board logic, the NeXTdimension, everything in MacXTPlus, the machine's run loop
+— is specified in those documents and marked `[compat]` there. `NOTICE.md` and
+`PROVENANCE.json` say where each file came from.
+
+The packages as they were before the clean-room rewrite (`<Name>_org`) are no longer in the
+repository; the `CLEANROOM_II.md` documents that tell an implementer not to read "any `_org`
+copy" mean those.

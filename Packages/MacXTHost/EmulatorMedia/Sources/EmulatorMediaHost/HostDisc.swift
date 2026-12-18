@@ -1,4 +1,5 @@
 // Whole host-disc enumeration from CLEANROOM_II.md, section 4.11.
+// Manual: none; Mac-side code over IOKit, no hardware modelled.
 import Foundation
 import IOKit
 
