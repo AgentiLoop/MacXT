@@ -151,6 +151,13 @@ a compiler, because the contents of each stage are known when the code is transl
 - **DSP decoded memory moves** (DSP 43df512, d999111): X: / Y: and class I moves are also
   taken apart once (`MoveUnit.SingleMove`, `ClassOneMove`), shared with the interpreter.
   `MoveFieldTests` pins their space and input-register fields, which no earlier test did.
+- **DSP lazy condition codes** (DSP 3d3ec9d): data ALU operations note what they owe SR
+  (`PendingFlags`: last result, V, C, L latch; consecutive notes merge exactly) instead of
+  computing E U N Z V C L each time. SR settles only when its condition codes are read
+  (conditions, carry users, NORM, MOVEC/stacked SR) or SR is written (`status`); the mode
+  bits (loop flag, trace, scaling, mask) are read unsettled (`srModes`). All raw SR access
+  is confined to those accessors, and `registerBank` seen from outside is always settled.
+  `LazyFlagsTests` pins MOVEC from SR right after an operation.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
