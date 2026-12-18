@@ -136,6 +136,15 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   same picture and end state; 63.8% compiled (was 56.5%); 9.90-10.24 s against
   12.05-12.48 s interpreted in the same session. A 1.5-billion-instruction run (120 guest
   seconds) also ends identically with and without `--jit`.
+- **Indexed operands, brief format.** (d8,An,Xn) and (d8,PC,Xn) with a brief extension
+  word (index Dn or An, word or long, scale 1-8) as sources of MOVE, the ALU `<ea>,Dn`
+  forms, ADDA/SUBA/CMPA and TST, as MOVE destinations (not after an (An)+/-(An) source,
+  whose register update is still pending), and for LEA, JSR and JMP. A 68020 full-format
+  word is left to the interpreter: the block ends before that instruction (the cache now
+  keeps whatever prefix of the gathered words the compiler took). The random tests, whose
+  extension words are partly random and so partly full format, match on eight seeds.
+  Benchmark: same picture and end state; 65.9% compiled (was 63.8%); 9.65-9.68 s against
+  11.90-12.00 s interpreted.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -146,9 +155,8 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Longer blocks rather than chaining: indexed operands ((d8,An,Xn): MOVE.B 4.7 million),
-   MOVEM (MOVEM.L to -(A7) and from (d16,A6)), PEA, MOVEC/MOVE SR left alone, results to
-   memory (ADD Dn,<ea>, ANDI to memory), so fewer blocks end early. Chaining only pays
+2. Longer blocks rather than chaining: MOVEM (MOVEM.L to -(A7) and from (d16,A6)), PEA,
+   results to memory (ADD Dn,<ea>, ANDI to memory), so fewer blocks end early. Chaining only pays
    once the next block is known at compile time (a direct link patched in the code), not
    looked up again from Swift. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
