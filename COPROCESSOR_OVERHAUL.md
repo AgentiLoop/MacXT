@@ -144,6 +144,10 @@ a compiler, because the contents of each stage are known when the code is transl
 
 - **DSP Score** (DSP 6341a95): decoder and Score share `Cue`; the Score plays runs of
   parallel-move words in one loop; `ScoreTests` compares both ways on random programs.
+- **DSP decoded notes** (DSP 3bc2829): the Score keeps one decoded note per P address,
+  re-decoded when the word in memory changes (no write hooks). X:Y: dual moves are taken
+  apart once into `MoveUnit.DualMove`, which the interpreter uses too, so there is one
+  decoder. `scoreDecodesAgainWhenProgramMemoryChanges` covers self-modifying programs.
 - **DSP adaptive horizon** (MacXT, BoardRegisters.swift "DSP time: an adaptive horizon"):
   with no DMA armed the DSP falls behind the board clock and catches up in one slice when
   anything can see it (host port, SCR2, reset, a channel armed, the horizon running out).
