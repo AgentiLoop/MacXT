@@ -105,6 +105,17 @@ is about three quarters of the emulation thread's time, so it is what a compiler
   interpreter. (LEA's pattern also matches EXTB.L, which is LEA's mode 0: caught by the
   opcode coverage test.) Benchmark: same picture and end state; 56.5% compiled (was
   54.8%); 10.76–10.78 s, no faster than before: these instructions mostly end blocks.
+- **Fix: blocks kept the caller's registers only when they called a helper.** A block
+  without memory access skipped saving x19-x28, yet LEA and JMP use w25 and an immediate
+  operand w23: the Swift code around it could find those registers changed. Every block
+  now saves them. Found when a first try at chaining (running the next block straight
+  after one, registers left in the block) crashed on the benchmark; a trampoline test now
+  checks x19-x28 across blocks of each kind. Chaining itself was dropped: 10.8 s against
+  10.4 s without it, since many blocks end where no block starts and the fetch and lookup
+  made for the next one were then made again by the run loop. A second test runs a block
+  whose first store hits a write-protected page with the MMU on (the 68040 holds that
+  store back), against the interpreter. Benchmark: same picture and end state;
+  10.44-10.49 s against 11.71-11.77 s interpreted, about 11% faster.
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
@@ -115,10 +126,10 @@ is about three quarters of the emulation thread's time, so it is what a compiler
    and epoch, whose blocks at first only call the interpreter for each instruction; the
    batch loop in `MC68040.run` tries a block before interpreting. Compare boots with and
    without it, picture for picture.
-2. Less work per block run (register copy in and out, lookup) and chaining a block's exit
-   straight into the next block: blocks average about 4 instructions, so the cost of
-   entering and leaving one now limits the speed-up more than what is compiled. Then
-   BTST, MOVEM, PEA, results to memory and indexed operands. Then Bcc/DBcc
+2. Longer blocks rather than chaining: BTST, MOVEM, PEA, results to memory (ADD Dn,<ea>,
+   ANDI to memory) and indexed operands, so fewer blocks end early. Chaining only pays
+   once the next block is known at compile time (a direct link patched in the code), not
+   looked up again from Swift. Then Bcc/DBcc
    ending or looping a block, and memory operands for the other instructions (CMP, TST,
    ADD, SUB, AND, OR, CLR on (An) and the rest).
 3. Condition codes kept in the host's flags within a block (the host's carry after a
