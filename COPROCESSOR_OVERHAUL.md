@@ -1,7 +1,7 @@
 # Coprocessor overhaul: DSP56001 and i860 (proposal, not started)
 
-Status: design only. Nothing here is implemented. Step 1 (profiling) is done; see "Step 1\nresult" below. Both packages stay clean-room (written from
-the Motorola and Intel manuals only), and so does everything proposed here.
+Status: design only. Nothing here is implemented. Step 1 (profiling) is done; see "Step 1 result"
+below. Both packages stay clean-room (written from the Motorola and Intel manuals only), and so does everything proposed here.
 
 ## The idea in one line
 
