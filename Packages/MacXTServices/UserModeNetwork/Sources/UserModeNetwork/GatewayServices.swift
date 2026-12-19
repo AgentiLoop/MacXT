@@ -23,9 +23,10 @@ extension UserNetwork {
             case 3: vendor += [53, 1, 5]          // REQUEST → ACK
             default: break
             }
+            // In the order of RFC 2132's option numbers; a client may not depend on any order.
             let options: [(UInt8, [UInt8])] = [
-                (54, Self.bytes(Self.gateway)), (1, Self.bytes(Self.mask)), (3, Self.bytes(Self.gateway)),
-                (6, Self.bytes(Self.nameServer)), (51, Self.bytes(UInt32(86_400))), (12, Array(Self.guestName.utf8)),
+                (1, Self.bytes(Self.mask)), (3, Self.bytes(Self.gateway)), (6, Self.bytes(Self.nameServer)),
+                (12, Array(Self.guestName.utf8)), (51, Self.bytes(UInt32(86_400))), (54, Self.bytes(Self.gateway)),
             ]
             for (tag, value) in options { vendor += [tag, UInt8(value.count)] + value }
             vendor.append(255)

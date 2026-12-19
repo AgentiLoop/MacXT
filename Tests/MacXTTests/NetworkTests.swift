@@ -164,9 +164,9 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
         network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, request))
         let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
         #expect(Array(reply[236..<243]) == [99, 130, 83, 99, 53, 1, answer])
-        #expect(Array(reply[243..<267]) == [54, 4] + bytes(UserNetwork.gateway) + [1, 4, 255, 255, 255, 0]
-                + [3, 4] + bytes(UserNetwork.gateway) + [6, 4] + bytes(UserNetwork.nameServer))
-        #expect(Array(reply[273..<280]) == [12, 4] + Array("next".utf8) + [255])
+        #expect(Array(reply[243..<267]) == [1, 4, 255, 255, 255, 0] + [3, 4] + bytes(UserNetwork.gateway)
+                + [6, 4] + bytes(UserNetwork.nameServer) + [12, 4] + Array("next".utf8))
+        #expect(Array(reply[267..<280]) == [51, 4, 0, 1, 0x51, 0x80, 54, 4] + bytes(UserNetwork.gateway) + [255])
     }
     // A request from a router asking is answered too.
     network.transmit(udpFrame(port: 520, to: UserNetwork.broadcast, port: 520, [1, 1, 0, 0] + [UInt8](repeating: 0, count: 20)))
@@ -191,10 +191,10 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
     #expect(Array(reply[4..<8]) == [0x12, 0x34, 0x56, 0x78])
     #expect(Array(reply[236..<243]) == [99, 130, 83, 99, 53, 1, 2])
-    #expect(long(reply, 245) == 0x0A00_0202)
-    #expect(long(reply, 251) == 0xFFFF_FF00)
-    #expect(long(reply, 257) == 0x0A00_0202)
-    #expect(long(reply, 263) == 0x0A00_0203)
+    #expect(long(reply, 245) == 0xFFFF_FF00)
+    #expect(long(reply, 251) == 0x0A00_0202)
+    #expect(long(reply, 257) == 0x0A00_0203)
+    #expect(long(reply, 275) == 0x0A00_0202)
 }
 
 @Test func networkRejectsMalformedDHCPOptionsAndRecovers() throws {
