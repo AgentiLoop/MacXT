@@ -57,26 +57,39 @@ Notation: bit 0 is least significant. Registers are 32-bit, big-endian: byte off
 | Register | Offset(s) | Initial |
 |---|---|---|
 | system control 1 | 0–3 | see 3.2 (read-only) |
-| control | 16–19 | $0D17038F |
+| control | 16–19 | 0 |
 | NMI | 35 | 0 (only bit 0 is stored) |
 | video control | 128 | 0 |
-| horizontal timing | 136–139 | $31048118 |
-| vertical timing | 140–143 | $10430340 |
+| horizontal timing | 136–139 | $00000118 (1120 / 4) |
+| vertical timing | 140–143 | $00000340 (832) |
 
-Timing register layout (as composed by the original, field = value << shift): front porch
-<< 25, sync << 19, back porch << 12, display count in bits 11..0.
-- Horizontal: front porch $18, sync $20, back porch $48, display $118 (= 1120 / 4).
-- Vertical: front porch $08, sync $08, back porch $30, display $340 (= 832).
+The low twelve bits of the two timing registers are the display's columns in fours and its
+rows; the rest of each register is 0 until written.
 
 ### 3.2 System control register 1
 
-Value = $0FFF0FDF OR
-- cube (`station` false): $00008000 → $0FFF8FDF;
-- monochrome station (`station` true, `color` false): $F0004000 → $FFFF4FDF;
-- color station (`station` true, `color` true): $F0005000 → $FFFF5FDF.
+Value = $00000017 OR
+- cube (`station` false): $00008000;
+- monochrome station (`station` true, `color` false): $00004000;
+- color station (`station` true, `color` true): $00005000.
 
-Meaning per original comment: 33 MHz CPU, 100 ns memory, CPU type 8 (cube), 4 (monochrome
-station) or 5 (color station), slot bits set on a station, every unused bit 1.
+#### Evidence
+
+No manual for the TMC is held. These values were settled on MacXT itself (December 2026) with
+ROM 3.3 v74 starting NeXTSTEP 3.3 and OPENSTEP 4.2 on the NeXTcube Turbo and the NeXTstation
+Turbo Color, 600 million instructions each, comparing the registers and the picture at the end:
+
+- The ROM reads system control 1 first and then writes all four bytes of the control register
+  ($0DF4838B) before it ever reads it. Nothing was seen to read the value the register has
+  before that, and with 0 there, at power-on and after a reset, the runs end the same.
+- The timing registers are read (twice a start) and never written. With every bit above the
+  low twelve cleared the runs end the same, so those bits are 0; the low twelve are the
+  screen's size.
+- System control 1, one bit inverted a run (NeXTSTEP 3.3): bits 0-2, 4-5 and 12-15 change the run, the other
+  23 do not and are 0. The values kept in the nine bits that matter (7 in bits 2-0, 1 in bits
+  5-4, the board code in bits 15-12) are the ones the boards have always started with here;
+  what each code means to the ROM has not been worked out. The monochrome station's code was
+  not run: MacXT builds no such board.
 
 ### 3.3 Address decode
 
@@ -137,7 +150,7 @@ All registers return to 3.1's initial values; `systemControl1` and `displaySize`
 |---|---|
 | `tmcIdentityForEachTurboBoard` | The three identity words; decode of $02200010 → $10; ADB page and $02210000 undecoded. |
 | `tmcDisplayCountsFollowTheChosenSizeWhateverIsWritten` | Default counts 280 and 832; override 1920 × 1080 reads 480 and 1080; a guest write does not change the override; override survives reset. |
-| `tmcControlNMIAndRetraceInterrupt` | Control initial $0D17038F; parity bit stripped (writing $FF to 18 reads $FB); NMI raise/clear; retrace ignored until enabled; enabled retrace sets the line and pending bit (reads 3); writing bit 0 clears line and pending (reads 2); unmodelled offset reads 0. |
+| `tmcControlNMIAndRetraceInterrupt` | Control initial 0; parity bit stripped (writing $FF to 18 reads $FB); NMI raise/clear; retrace ignored until enabled; enabled retrace sets the line and pending bit (reads 3); writing bit 0 clears line and pending (reads 2); unmodelled offset reads 0. |
 
 ## Part 5 — Not modelled
 Memory configuration effects of the control register, parity, the real video timing

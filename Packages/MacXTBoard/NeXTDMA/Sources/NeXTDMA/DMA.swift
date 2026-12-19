@@ -23,7 +23,6 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public static let ramBase: UInt32 = 0x0400_0000
     public static var scsiIRQ: UInt32 { 0x0400_0000 }
     public var turbo = false
-    public private(set) var rxNibble: UInt8 = 0
     public var ethernetStarted = false
     public var scsiBurstsPerService = 1
     /// Counts the transfers that wrote main memory (wrapping): a change tells the bus that
@@ -189,14 +188,13 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         return result
     }
     public mutating func videoRetrace(interrupts: inout UInt32) {
-        if channels[9].limit == 0xEA { channels[9].status |= 0x0800_0000; interrupts |= Self.lines[9] }
+        if channels[9].limit != 0 { channels[9].status |= 0x0800_0000; interrupts |= Self.lines[9] }
     }
     private mutating func finishEthernet(_ channel: Int, fault: Bool, interrupts: inout UInt32) {
         channels[channel].status |= 0x0800_0000
         if fault { channels[channel].fault() }
         else if channels[channel].chained {
             channels[channel].chain()
-            if turbo { channels[channel].saved[0] = channels[channel].next }
         } else { channels[channel].status &= ~0x0100_0000 }
         interrupts |= Self.lines[channel]
     }
@@ -220,12 +218,13 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         finishEthernet(7, fault: fault, interrupts: &interrupts)
         return !fault && rawLimit & 0x8000_0000 != 0
     }
-    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool, ram: inout [UInt8], interrupts: inout UInt32) throws {
+    /// Moves what the channel has room for of a received frame into memory. When the whole frame
+    /// is in, the saved-limit register holds the address after its last byte: that is where NeXT's
+    /// drivers were seen to read a frame's length (CLEANROOM_SPEC.md, "Ethernet receive: evidence").
+    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard channels[8].enabled else { return }
         let start = channels[8].next, limit = channels[8].limit
         guard (start | limit) & 15 == 0 else { throw Unsupported.unalignedEthernetReceive }
-        let chained = channels[8].chained
-        if position == 0 { channels[8].saved[0] = start }
         let wanted = min(limit >= start ? Int(limit - start) : 0, packet.count - position)
         let copied = min(wanted, available(start, capacity: ram.count))
         if copied > 0 {
@@ -236,15 +235,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         position += copied
         channels[8].next += UInt32(copied)
         let fault = limit < start || copied != wanted
-        if !fault && position == packet.count {
-            let end = channels[8].next
-            channels[8].saved[1] = end
-            if turbo {
-                rxNibble = UInt8(end & 15)
-                if !chained { channels[8].next = min(limit, (end & ~15) + 16) }
-            }
-            if endOfChain { channels[8].next |= 0x4000_0000 }
-        }
+        if !fault && position == packet.count { channels[8].saved[1] = channels[8].next }
         finishEthernet(8, fault: fault, interrupts: &interrupts)
     }
     public mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {

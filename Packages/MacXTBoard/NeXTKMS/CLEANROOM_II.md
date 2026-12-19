@@ -272,27 +272,27 @@ the caller's interrupt word alone (it has no access to it).
 **[compat]** Kept across every reset: scratch word, `revision`, `sink`, sound mode, countdown
 and remainder, both filters, and the whole volume state.
 
-### 4.10 Volume
+### 4.10 Sound attenuator, mute and de-emphasis
 
 State: muted, de-emphasis, a gain per channel (left, right; 1.0 at power-on, kept across
-resets), an 11-bit shift register with a bit count, and the prior serial control byte.
+resets), an 8-bit shift register with a count of the bits clocked in, and the output pins as
+last written.
 
-**Serial access** (command $C4, value t = top byte):
+**Output pins** (command $C4, value t = top byte):
 - muted := t has $10; de-emphasis := t has $08 (immediately, every access);
-- if t has $01 (strobe): try to latch;
-- else if the prior byte had $01 (strobe released): shift register and count := 0;
-- else if t has $04 and the prior byte did not (rising clock): shift the bit
-  (t AND $02 ≠ 0) in at the bottom; count += 1;
-- remember t as the prior byte.
+- a line rises when t has it and the byte written before did not;
+- clock ($04) rises: the shift register takes the bit (t AND $02 != 0) at the bottom, losing
+  its top bit; count += 1;
+- load ($01) rises: with a count of 8 or more the shift register goes to the attenuator;
+  count := 0;
+- t becomes the byte written before.
 
-**Direct word** (command $C2, revision > 0, value t): load $700 | t with count 11, try to latch,
-then clear shift register and count. Mute, de-emphasis and the prior serial byte are not
-touched.
+**Attenuator byte** (from the shift register, or the top byte of command $C2 when revision >
+0): steps = low 6 bits; gain 0 for 43 steps or more, otherwise 10^(-steps/10); bit 6 gives the
+gain to the left channel, bit 7 to the right (either, both or neither).
 
-**Latch** succeeds only if the count is exactly 11 and the top three of the eleven bits are
-111. Then level = min(low 6 bits, 43); bit 6 selects left, bit 7 right (either or both, or
-neither). Each selected channel gets gain 1 for level 0, 0 for level 43, otherwise
-10^(−level/10). Failed latches change nothing.
+What this was measured from, and what in it is assumed, is in CLEANROOM_SPEC.md, "Sound
+attenuator: evidence".
 
 ### 4.11 Turning bytes into samples
 

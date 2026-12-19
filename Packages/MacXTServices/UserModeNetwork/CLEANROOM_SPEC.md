@@ -310,14 +310,27 @@ are indices; instance is always 1; children listed in index order.
 | ID | Parent | Properties (key: values, in order) |
 |---|---|---|
 | 0 | — | master: "g/network"; trusted_networks: first three dotted octets of a |
-| 1 | 0 | name: machines |
-| 2 | 1 | name: g; ip_address: G; serves: "./network" |
-| 3 | 1 | name: m; ip_address: a; serves: "m/local" |
-| 4 | 1 | name: dns; ip_address: N |
-| 5 | 0 | name: mounts |
-| 6 | 0 | name: locations |
-| 7 | 6 | name: resolver; nameserver: N |
-| 8 | 6 | name: ntp; server: g; host: g |
+| 1 | 0 | name: locations |
+| 2 | 1 | name: ntp; server: g; host: g |
+| 3 | 1 | name: resolver; nameserver: N |
+| 4 | 0 | name: machines |
+| 5 | 4 | name: m; ip_address: a; serves: "m/local" |
+| 6 | 4 | name: g; ip_address: G; serves: "./network" |
+| 7 | 0 | name: mounts |
+
+#### NetInfo domain: evidence
+
+What the domain holds is NeXT's own layout: NeXT's NetInfo documentation on the NeXTSTEP 3.3
+Developer disk describes the root's `master` and `trusted_networks` properties and the `serves`
+property of the directories under `/machines`; the system's `/etc/rc` says "NeXT's ntpd has
+been modified to acquire the NTP server configuration from NetInfo (the /locations/ntp
+directory)", and its `ntpd` carries the names `server` and `host` beside that path. Which
+directories a starting system asks this domain for was logged on MacXT itself (December 2026,
+NeXTSTEP 3.3): `machines` (then the two machines, by name, and every `serves`), `locations`
+(then `resolver`, `ntp`, `sendmail`, `snmp`), `mounts`, `users`, `groups`, `printers`. The
+domain answers for the first three and has nothing to say about the others, which the guest
+has in its own local domain. The order is by name at each level; of the two machines the
+guest comes first.
 
 Ports: port mapper 111, binder 986, NetInfo 987. Programs: port mapper 100000, bootparams
 100026, binder 200100001, NetInfo 200100000.
@@ -350,7 +363,7 @@ perform(program, procedure):
 
 ### 5.4 NetInfo procedures (status codes: 0 ok, 1 bad id, 5 no directory, 6 no property,
 11 network root)
-- 1 STATISTICS: properties [("checksum", [decimal Σ(ID + 1)])] with no status (45 for this
+- 1 STATISTICS: properties [("checksum", [decimal Σ(ID + 1)])] with no status (36 for this
   domain). 2 ROOT: 0 + id(0). 22 RPARENT: 11.
 - Others first read a directory ID (number, instance ignored; missing → garbage); out of range
   → result 1.
@@ -379,8 +392,8 @@ $80000000) + reply) and consume it. Consumed bytes are removed; a partial record
 |---|---|
 | `arpThroughPublicFrameInterface` | ARP request for 10.0.2.2 from 10.0.2.15 gets an ARP reply (op 2) with sender IP 10.0.2.2, target MAC/IP the requester; sent count 1. |
 | `netInfoIsFoundTheWayNeXTSTEPLooksForIt` | CALLIT WHOAMI reply bytes; CALLIT BIND "network" answered, other tag and unknown program silent; GETPORT 986 and 0; GETREGISTER; non-calls nil; program unavailable, no procedure, garbage codes. |
-| `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS checksum "45", independent of names. |
-| `netInfoDomainRelationshipsAndConfiguration` | Nine directories, child lists, parent links, values for a custom configuration. |
+| `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS checksum "36", independent of names. |
+| `netInfoDomainRelationshipsAndConfiguration` | Eight directories, child lists, parent links, values for a custom configuration. |
 | `netInfoAnswersCallsOverAConnection` | Record marking with a partial second call; a non-final record discards the input. |
 | `internetChecksumMatchesTheReference` | Lengths 0–65,535 (odd and even), initial sums 0, $1234, $3FFFC, arrays and slices at an odd start: equal to an RFC 1071 reference; the RFC's example gives $220D. |
 | `internetChecksumBenchmark` | Opt-in (`MACXT_NET_BENCHMARK=1`, release with `-Xswiftc -enable-testing`): 100,000 changing 1,500-byte packets. Reference: 4.68 s → 4.7 ms, same total. |

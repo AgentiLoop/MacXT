@@ -1,6 +1,6 @@
 # Coprocessor overhaul: DSP56001 and i860
 
-Status: DSP built, i860 not started; see "Where it stands" below. Both packages stay clean-room (written from the Motorola and Intel manuals only), and so does everything proposed here.
+Status: DSP built, i860 not started; see "Where it stands" below. Both packages cite the Motorola and Intel manuals for what they do, and so does everything proposed here; where the code came from is in PROVENANCE.md.
 
 ## The idea in one line
 

@@ -1,4 +1,4 @@
-// Clean-room stateless bus helpers: undecoded window, BMAP mirror fold, absent device space,
+// Stateless bus helpers: undecoded window, BMAP mirror fold, absent device space,
 // memory-write functions and the way to the boards' video-to-RGBA conversions, written from
 // CLEANROOM_SPEC.md (3.2.2, 3.2.7) only.
 // Manual: none held for the NeXT boards. Device addresses are those of NetBSD

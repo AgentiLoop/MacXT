@@ -65,7 +65,6 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public static var scsiInterrupt: UInt32 { get }          // 0x0400_0000
 
     public var turbo = false
-    public private(set) var ethernetSavedNibble: UInt8 = 0
     public var ethernetStarted = false
     public var scsiBurstsPerService = 1
 
@@ -81,7 +80,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     public var ethernetReceiveArmed: Bool { get }
     public var ethernetSavedLimit: UInt32 { get }
     public mutating func ethernetTransmit(into buffer: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
-    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, endOfChain: Bool,
+    public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int,
                                          ram: inout [UInt8], interrupts: inout UInt32) throws
 
     // Optical (OpticalDMA)
@@ -234,7 +233,7 @@ re-enabled without clearing complete therefore raises its interrupt again at eac
 **`reset()`** (board reset): every status word becomes 0; the sound-out "buffer handed out"
 memory is forgotten; the SCSI burst buffer is emptied with offset 0 and both SCSI and SCC
 directions become "from memory". Pointers, saved words, the optical burst buffer,
-`ethernetSavedNibble`, `ethernetStarted`, `turbo` and `scsiBurstsPerService` are kept.
+`ethernetStarted`, `turbo` and `scsiBurstsPerService` are kept.
 
 ### 4.5 Sound out (channel 1)
 
@@ -264,7 +263,7 @@ byte, *next* += 1, apply end of buffer (always, see 4.4), return the byte.
 
 ### 4.7 Video (channel 9)
 
-`videoRetrace`: only if channel 9's *limit* is exactly $000000EA (the value NeXTSTEP's driver
+`videoRetrace`: only if channel 9's *limit* is not 0 (NeXTSTEP's driver writes $EA; the ROM leaves 0;
 programs): set complete and the interrupt bit $0000_0020. Otherwise nothing. Enable plays no
 part.
 
@@ -308,21 +307,18 @@ copy the new *next* into `saved(0)`. The channel's interrupt bit is then set unc
 - fault = (limit below *next*) or (copied ≠ wanted); finish;
 - returns true when there was no fault and raw *limit* bit 31 is set, otherwise false.
 
-**`ethernetReceive(packet, position:, endOfChain:)`** — stores the next piece of a packet:
+**`ethernetReceive(packet, position:)`** — stores the next piece of a packet:
 - not enabled → return;
 - *next* or *limit* not a multiple of 16 → throw `unalignedEthernetReceive`;
-- remember whether chain was armed on entry;
-- if `position` is 0, `saved(0)` := *next*;
 - wanted = min(*limit* − *next*, packet.count − position) (0 if limit below next); copied =
   min(wanted, RAM bytes from *next*); copy `packet[position ..< position+copied]` to RAM at
   *next*; `position` += copied; *next* += copied;
 - fault as for transmit;
-- if no fault and the packet is now complete: `saved(1)` := the end address; on turbo also
-  `ethernetSavedNibble` := end AND 15 and, if chain was **not** armed on entry, *next* :=
-  min(*limit*, (end AND NOT 15) + 16) (rounded up to the next line, adding 16 even when end is
-  already aligned); then if `endOfChain`, *next* |= $4000_0000;
-- finish. (With chain armed, finish replaces *next* with *start*, so the $4000_0000 mark is
-  only visible on an unchained buffer.)
+- if no fault and the packet is now complete: `saved(1)` := *next*, the address after its last
+  byte;
+- finish.
+
+Why no more than this: CLEANROOM_SPEC.md, "Ethernet receive: evidence".
 
 `ethernetReceiveArmed` = channel 8 has both enable and chain. `ethernetSavedLimit` = channel 8
 `saved(1)`. `transmitBusException` = channel 7 has bus error.
@@ -404,7 +400,7 @@ Per device: the SCSI service calls `scsiFlush` when the ESP asks, then `scsiSend
 Ethernet, KMS sound and the optical controller call the protocol methods; the DSP board uses
 `dspReady`/`dspByte`; the SCC path uses `sccTransmitReady`/`sccTransmitByte`; on monochrome
 non-turbo boards the retrace calls `videoRetrace`; the Ethernet pacing reads and clears
-`ethernetStarted` and gives `ethernetSavedNibble` to the Ethernet chip's register reads.
+`ethernetStarted`.
 A board reset calls `reset()`. Thrown `Unsupported` errors stop emulation with their text.
 
 ## 6. Test vectors
@@ -425,17 +421,17 @@ R = $04000000. "csr v" = write v to the channel's CSR. `interrupts` starts at 0 
 | 10 | after 9: csr $0010_0000; csr $0001_0000; then `reset()` | $1000_0000; $1100_0000; then csr 0 and next still R+100 |
 | 11 | RAM bytes 0…63 = index. ch 7 next R+8, limit (R+12)\|$8000_0000, csr $0001_0000; transmit into empty buffer; transmit again | `ethernetStarted` true; first → true, buffer [8,9,10,11], csr $0800_0000, `interrupts` $1000_0000, saved(0) R+8, next R+12; second → nil |
 | 12 | same RAM; ch 7 next R+60, limit R+70, enable; buffer [1,2]; transmit | false; buffer [1,2,60,61,62,63]; csr $1800_0000; next R+64; saved(0) 0; `transmitBusException` |
-| 13 | 64-byte RAM; ch 8 next R, limit R+32, start R+48, stop R+64; csr $0001_0000 (non-turbo); receive bytes 1…20 at position 0, `endOfChain` true | position 20; csr $0800_0000; next $4400_0014; saved(0) R; saved(1) R+$14; nibble 0; `interrupts` $0800_0000; armed false |
-| 14 | as 13 with csr $0003_0000 | armed true before; csr $0900_0000; next R+$30, limit R+$40; saved(0) R |
-| 15 | as 13 on turbo | next $4400_0020; nibble 4; saved(1) R+$14 |
-| 16 | as 14 on turbo | next R+$30; saved(0) R+$30; nibble 4 |
+| 13 | 64-byte RAM; ch 8 next R, limit R+32, start R+48, stop R+64; csr $0001_0000 (non-turbo); receive bytes 1…20 at position 0 | position 20; csr $0800_0000; next R+$14; saved(1) R+$14; `interrupts` $0800_0000; armed false |
+| 14 | as 13 with csr $0003_0000 | armed true before; csr $0900_0000; next R+$30, limit R+$40 |
+| 15 | as 13 on turbo | as 13 |
+| 16 | as 14 on turbo | as 14 |
 | 17 | ch 8 next R, limit R+16, enable; receive 20 bytes from position 0 | position 16; csr $0800_0000; next R+16 |
 | 18 | ch 8 next R+4, limit R+16, enable; receive | throws "Unimplemented unaligned Ethernet receive DMA buffer" |
 | 19 | 4096-byte RAM; ch 1 next R+2, limit R+$C03, enable; `soundOut` ×4 | 0..<2048, 2048..<3072, 0..<0, 0..<0; csr $0800_0000; `interrupts` $0080_0000 (set by the third call); next = limit = R+$C00 |
 | 20 | ch 1 next R+$F00, limit R+$1100, enable; `soundOut` | 0..<0; csr $1800_0000; `interrupts` 0 |
 | 21 | RAM [5,6,7]; ch 5 next R, limit R+2, enable; ready; byte; byte; ready | true; 5 (`interrupts` 0); 6 (`interrupts` $0020_0000); false; csr $0800_0000 |
 | 22 | after 21: next R, csr $0001_0000; csr $0005_0000 | csr $0900_0000, interrupt kept; then `sccTransmitReady` false |
-| 23 | `videoRetrace` with ch 9 limit 0; then limit $EA | nothing; then `interrupts` $20, csr $0800_0000 |
+| 23 | `videoRetrace` with ch 9 limit 0; then limit $EA (or any other value but 0) | nothing; then `interrupts` $20, csr $0800_0000 |
 | 24 | non-turbo: ch 10 next = limit = R, csr $0001_0000 | csr 0 (refused) |
 | 25 | non-turbo: ch 10 limit R+16, enable; ch 11 next R, limit R+16, enable | throws "Unimplemented DMA memory-to-memory transfer"; ch 11 csr $0100_0000. On turbo: no throw |
 | 26 | 32-byte RAM of $AA; ch 0 initial R+4, limit R+32, csr $0005_0000; `scsiReceive` with 5 bytes (1…5) | false; nothing stored; next R+4; `scsiIdle` false |

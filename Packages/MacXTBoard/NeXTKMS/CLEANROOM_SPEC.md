@@ -74,8 +74,8 @@ Byte registers: sound CSR (offset 0), key/mouse CSR (1), transmit CSR (2), comma
 (3, read). Command byte (3, write). Data long (last written data). Key/mouse data long
 (received record). Scratch long ($0200E00C). Device address; poll mask (32 bits); device data
 [16] longs. Sound: active flag, mode (command bits $30), wait counter, remainder. Volume:
-muted, de-emphasis, attenuation[2], gain[2] (Double, start 1.0), shift register (16-bit),
-bit count, last control byte. Filter: input[2], output[2] (Double).
+muted, de-emphasis, gain[2] (Double, start 1.0), shift register (8-bit), bit count, the pins
+as last written. Filter: input[2], output[2] (Double).
 
 Transmit CSR bit 1 = interface enabled (out of reset); bit 0 = direction (1 = commands
 "from the interface", i.e. loopback, 3.6).
@@ -121,9 +121,8 @@ Kept: scratch, revision, sink, volume/filter state, sound mode/wait. **[compat]*
 - $C6: poll mask := data.
 - $C5: keyboard/mouse access (3.8).
 - $C7: if sound out active, play one frame from the four data bytes (3.10).
-- $C4: volume control access with the data's top byte (3.11).
-- $C2 and revision > 0: shift := $700 | top byte; count := 11; store volume; then shift :=
-  0, count := 0.
+- $C4: output pins := the data's top byte (3.11).
+- $C2 and revision > 0: attenuator byte := the data's top byte (3.11).
 - Otherwise kind := command AND $C7:
   - kind $07 (sound out): command bit 3 set → start: if not already active, zero the filter
     state; active := true; mode := command AND $30; wait := 1; remainder := 0. Bit 3 clear →
@@ -212,18 +211,42 @@ Performance: the volume, mute and de-emphasis settings and both filters' state m
 once per call and kept in locals, and the output written into storage sized up front; each
 channel's filter must still see its samples in the order above, so every sample is the same.
 
-### 3.11 Volume control (serial)
+### 3.11 Sound attenuator, mute and de-emphasis
 
-volume control access(v): muted := v bit 4; de-emphasis := v bit 3. Then:
-- v bit 0 (strobe) set: store volume.
-- else if the prior control byte had bit 0 set (strobe falling): shift := 0, count := 0.
-- else if v bit 2 (clock) set and the prior byte's bit 2 clear (rising): shift := shift
-  << 1 | v bit 1 (data); count += 1.
-Finally remember v as the prior control byte.
+output pins(v) (command $C4): muted := v bit 4; de-emphasis := v bit 3. Bits 2, 1 and 0 are the
+attenuator's clock, data and load; a line rises when it is 1 in v and was 0 in the byte
+written before, which is then replaced by v.
+- clock rises: the 8-bit shift register takes v bit 1 at its low end (its oldest bit is
+  lost); count += 1.
+- load rises: if count is 8 or more, attenuator byte := the shift register; count := 0.
 
-store volume: requires count = 11 and shift bits 10–8 = 111. level := min(shift AND $3F, 43).
-Bit 6 selects channel 0 (left), bit 7 channel 1 (right); for each selected: attenuation :=
-level; gain := 1 if level 0, 0 if level 43, else 10^(−0.1 × level) (2 dB steps).
+attenuator byte(b): steps := b AND $3F; gain := 0 if steps is 43 or more, else
+10^(-steps x 2 / 20). Bit 6 gives the gain to channel 0 (left), bit 7 to channel 1 (right).
+
+#### Sound attenuator: evidence
+
+No manual for the monitor's sound box is held. What 3.11 says was measured on MacXT itself
+(December 2026) by logging every $C4 and $C2 command of NeXTSTEP 3.3 on a NeXTcube (ROM 2.5
+v66) and a NeXTcube Turbo (ROM 3.3 v74) while the keyboard's volume keys were pressed:
+
+- At start-up the non-turbo kernel writes the bytes 0 0, then 2 6 five times, then 0 4 six
+  times, then 0 1 0: bit 1 is set up, bit 2 goes high and low once a bit, and bit 0 pulses once
+  after eleven bits. The bits were 1 1 1 1 1 0 0 0 0 0 0.
+- Each press of volume-down (key $02) sends one such word with the low six bits one higher, up
+  to 101011 (43), after which more presses send nothing; volume-up (key $1A) counts down again
+  to 0. The first five bits were 1 in every word.
+- The turbo kernel sends the same counts with one $C2 command each: $C0, $C1, ... $EB. So the
+  byte $C2 carries is the low eight bits of the serial word, and bits 7 and 6 were set in every
+  one (the keys move both channels together).
+- Command-volume-down writes $10 to the pins, and 0 when pressed again; Command-volume-up
+  writes $08. NeXT's SoundKit (`NXSoundOut`, on the NeXTSTEP 3.3 Developer disk) names three
+  switches of its sound-out device: `setAttenuationLeft:right:`, `setSpeakerMute:` and
+  `setDeemphasis:`.
+
+Not established by this, and so **[compat]** assumptions: the size of a step (2 dB), that 43
+steps is silence, which of bits 6 and 7 is the left channel, and what a word of another length
+or with other leading bits does (the leading three bits are not looked at; fewer than eight
+bits are ignored).
 
 ---
 

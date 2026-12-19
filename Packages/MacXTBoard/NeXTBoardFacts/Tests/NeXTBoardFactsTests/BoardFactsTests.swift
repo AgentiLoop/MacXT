@@ -5,7 +5,7 @@ private func sample(retrace: BoardFacts.RetraceSource = .videoDMA, window: UInt3
     BoardFacts(boardName: "Sample", color: false, turbo: true, boardMHz: 33,
                mainMemoryBytes: 1 << 20, videoMemoryBytes: 1 << 18, videoAddress: 0x0B00_0000, videoWindowBytes: window,
                standardRowPixels: 1152, blendsWrites: true, hasNextBusSlots: true, chipInBoardSpace: false,
-               systemControl1: 0x1234_5678, scr2Reset: 0x0000_1080, forcedMaskBits: 0xC22E_7600,
+               systemControl1: 0x1234_5678, scr2Reset: 0x0000_1080,
                floppyRegister3: 3, floppyRegister6: 0x41, kmsRevision: 1, retraceSource: retrace)
 }
 
@@ -15,7 +15,7 @@ private func sample(retrace: BoardFacts.RetraceSource = .videoDMA, window: UInt3
     #expect(facts.mainMemoryBytes == 1 << 20 && facts.videoMemoryBytes == 1 << 18)
     #expect(facts.videoAddress == 0x0B00_0000 && facts.videoWindowBytes == nil && facts.standardRowPixels == 1152)
     #expect(facts.blendsWrites && facts.hasNextBusSlots && !facts.chipInBoardSpace)
-    #expect(facts.systemControl1 == 0x1234_5678 && facts.scr2Reset == 0x1080 && facts.forcedMaskBits == 0xC22E_7600)
+    #expect(facts.systemControl1 == 0x1234_5678 && facts.scr2Reset == 0x1080)
     #expect(facts.floppyRegister3 == 3 && facts.floppyRegister6 == 0x41 && facts.kmsRevision == 1)
     #expect(facts.retraceSource == .videoDMA)
     #expect(facts == sample())

@@ -1,4 +1,4 @@
-// Clean-room NeXT machine: CPU and bus, input queueing, media changes, batched run loop with
+// NeXT machine: CPU and bus, input queueing, media changes, batched run loop with
 // idle skipping, NeXTdimension sync and shutdown detection, written from CLEANROOM_SPEC.md (3.8;
 // its entries into the guest patches 3.13) only.
 // Manual: none; the run loop is MacXT's own. The processor is the M68K package's (MC68040UM);

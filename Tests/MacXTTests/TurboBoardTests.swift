@@ -20,8 +20,8 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     // SCR1 and its second copy report system type 4; the TMC holds the full identity.
     #expect(try cube.longRead(at: 0x0200_C000) == 0x0000_4000 && cube.longRead(at: 0x0200_C800) == 0x0000_4000)
     #expect(try station.longRead(at: 0x0200_C000) == 0xF000_4000)
-    #expect(try cube.longRead(at: 0x0220_0000) == 0x0FFF_8FDF)
-    #expect(try station.longRead(at: 0x0220_0000) == 0xFFFF_5FDF)
+    #expect(try cube.longRead(at: 0x0220_0000) == 0x0000_8017)
+    #expect(try station.longRead(at: 0x0220_0000) == 0x0000_5017)
     #expect(try cube.longRead(at: 0x0200_D000) == 0x0000_1080)
 
     // Four 32 MiB banks, which cover the non-turbo video address.
@@ -46,9 +46,9 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try cube.readByte(at: 0xF0FF_FFEC) == 0)
     #expect(throws: busError(0xF0FF_FFEC)) { try station.readByte(at: 0xF0FF_FFEC) }
 
-    // Mask bits $C22E7600 are always enabled and read back as zero.
+    // The interrupt mask is a plain register, as on the other boards.
     try cube.writeLong(.max, at: 0x0200_7800)
-    #expect(try cube.longRead(at: 0x0200_7800) == 0x3DD1_89FF)
+    #expect(try cube.longRead(at: 0x0200_7800) == .max)
     try cube.writeLong(0, at: 0x0200_7800)
     #expect(try cube.longRead(at: 0x0200_7800) == 0)
 }
@@ -77,15 +77,15 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
         #expect(budget == (microseconds * NeXTBus.cpuFrequencyMHz(turbo: true) + 3) / 4)
         for _ in 0..<budget { try bus.tick() }
     }
-    #expect(try bus.longRead(at: 0x0220_0010) == 0x0D17_038F)
+    #expect(try bus.longRead(at: 0x0220_0010) == 0)
     try bus.writeLong(.max, at: 0x0220_0010)
     #expect(try bus.longRead(at: 0x0220_0010) == 0xFFFF_FBFF) // no parity memory
     try bus.writeLong(.max, at: 0x0220_0000) // SCR1 is read only
     try bus.writeLong(.max, at: 0x0220_0004) // a register with no modelled effect
-    #expect(try bus.longRead(at: 0x0220_0000) == 0x0FFF_8FDF && bus.longRead(at: 0x0220_0004) == 0)
-    #expect(try bus.longRead(at: 0x0220_0088) == 0x3104_8118 && bus.longRead(at: 0x0220_008C) == 0x1043_0340)
+    #expect(try bus.longRead(at: 0x0220_0000) == 0x0000_8017 && bus.longRead(at: 0x0220_0004) == 0)
+    #expect(try bus.longRead(at: 0x0220_0088) == 1120 / 4 && bus.longRead(at: 0x0220_008C) == 832)
 
-    try bus.writeLong(0, at: 0x0200_7800) // only the always-enabled interrupts
+    try bus.writeLong(0x8000_2000, at: 0x0200_7800) // the NMI and the video interrupt
     try bus.writeLong(1, at: 0x0220_0020)
     #expect(try bus.longRead(at: 0x0220_0020) == 1 && bus.interruptLevel == 7)
     try bus.writeLong(0, at: 0x0220_0020)
@@ -102,7 +102,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try bus.readByte(at: 0x0220_0080) == 0x06 && bus.longRead(at: 0x0200_7000) == 0)
 
     bus.resetDevices()
-    #expect(try bus.longRead(at: 0x0220_0010) == 0x0D17_038F && bus.readByte(at: 0x0220_0080) == 0)
+    #expect(try bus.longRead(at: 0x0220_0010) == 0 && bus.readByte(at: 0x0220_0080) == 0)
     // A non-turbo cube has no TMC: the identity and timing registers the turbo board
     // answers with read nothing. The window itself is swallowed on every 68040 board
     // (NeXTMachine.undecodedDeviceWindow), so it reads zero instead of bus-erroring.

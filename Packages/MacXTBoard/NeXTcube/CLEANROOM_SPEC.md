@@ -66,7 +66,6 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `chipInBoardSpace` | true | false | The interface chip's control and ID registers at $02020000. On the Turbo those addresses are bus errors; the slot registers at $F0FFFFE8 answer on both. |
 | `systemControl1` | $00012052 | $00004000 | Read at $0200C000. On the Turbo $0200C800 reads the same value; on the NeXTcube it reads 0. |
 | `scr2Reset` | $00000000 | $00001080 | |
-| `forcedMaskBits` | 0 | $C22E7600 | |
 | `floppyRegister3`, `floppyRegister6` | $03, $41 | $00, $F0 | Read at $02014103 and $02014106, with or without a floppy drive. |
 | `kmsRevision` | 0 | 1 | |
 | `retraceSource` | `videoDMA` | `memoryController` | |

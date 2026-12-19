@@ -72,7 +72,6 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `chipInBoardSpace` | false | false | No NextBus interface chip. |
 | `systemControl1` | $00013052 | $F0004000 | Read at $0200C000. On the Turbo Color $0200C800 reads the same value; on the Color it reads 0. |
 | `scr2Reset` | $00000000 | $00001080 | |
-| `forcedMaskBits` | 0 | $C22E7600 | |
 | `floppyRegister3`, `floppyRegister6` | $03, $41 | $03, $C0 | Read at $02014103 and $02014106, with or without a floppy drive. |
 | `kmsRevision` | 0 | 1 | |
 | `retraceSource` | `colorVideo` | `memoryController` | |

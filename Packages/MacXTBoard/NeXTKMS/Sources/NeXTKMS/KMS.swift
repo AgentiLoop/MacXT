@@ -46,9 +46,12 @@ public struct KMS {
     private var gains = [1.0, 1.0]
     private var lastInputs = [0.0, 0.0]
     private var lastOutputs = [0.0, 0.0]
-    private var volumeBits: UInt32 = 0
-    private var volumeCount = 0
-    private var serial: UInt8 = 0
+    /// The kernel's volume keys stop at 43 steps; the size of a step is an assumption.
+    private static let silentStep = 43
+    private static let stepDecibels = 2.0
+    private var shifter: UInt8 = 0
+    private var clocked = 0
+    private var pins: UInt8 = 0
     private var enabled: Bool { transmitter & 2 != 0 }
 
     public init() {}
@@ -120,13 +123,8 @@ public struct KMS {
             if soundOutActive {
                 play([UInt8(value >> 24), UInt8(truncatingIfNeeded: value >> 16), UInt8(truncatingIfNeeded: value >> 8), UInt8(truncatingIfNeeded: value)])
             }
-        case 0xC4: volume(UInt8(value >> 24))
-        case 0xC2 where revision > 0:
-            volumeBits = 0x700 | (value >> 24)
-            volumeCount = 11
-            latch()
-            volumeBits = 0
-            volumeCount = 0
+        case 0xC4: outputPins(UInt8(value >> 24))
+        case 0xC2 where revision > 0: attenuate(UInt8(value >> 24))
         default:
             if command & 0xC7 == 7 {
                 if command & 8 != 0 {
@@ -238,23 +236,30 @@ public struct KMS {
         reset()
         interrupts &= ~(Self.keyMouseIRQ | Self.monitorIRQ | Self.overrunIRQ | Self.nmiIRQ)
     }
-    private mutating func volume(_ value: UInt8) {
-        muted = value & 0x10 != 0
-        emphasis = value & 8 != 0
-        if value & 1 != 0 { latch() }
-        else if serial & 1 != 0 { volumeBits = 0; volumeCount = 0 }
-        else if value & 4 != 0 && serial & 4 == 0 {
-            volumeBits = (volumeBits << 1) | (value & 2 == 0 ? 0 : 1)
-            volumeCount += 1
+    /// The monitor's output pins (command $C4). Pin 4 mutes the speaker and pin 3 switches the
+    /// de-emphasis filter in; pins 2, 1 and 0 are the attenuator's clock, data and load. A data
+    /// bit is taken as the clock rises, and as load rises the last eight bits taken go to the
+    /// attenuator. What was measured is in CLEANROOM_SPEC.md, "Sound attenuator: evidence".
+    private mutating func outputPins(_ now: UInt8) {
+        let rising = now & ~pins
+        pins = now
+        muted = now & 0x10 != 0
+        emphasis = now & 8 != 0
+        if rising & 4 != 0 {
+            shifter = shifter << 1 | (now >> 1 & 1)
+            clocked += 1
         }
-        serial = value
+        if rising & 1 != 0 {
+            if clocked >= 8 { attenuate(shifter) }
+            clocked = 0
+        }
     }
-    private mutating func latch() {
-        guard volumeCount == 11, volumeBits & 0x700 == 0x700 else { return }
-        let level = min(volumeBits & 63, 43)
-        let gain = level == 0 ? 1.0 : (level == 43 ? 0.0 : pow(10.0, -Double(level) / 10.0))
-        if volumeBits & 0x40 != 0 { gains[0] = gain }
-        if volumeBits & 0x80 != 0 { gains[1] = gain }
+    /// One attenuator byte: bits 7 and 6 name the channels that take the six-bit step count.
+    private mutating func attenuate(_ byte: UInt8) {
+        let steps = Int(byte & 63)
+        let gain = steps >= Self.silentStep ? 0 : pow(10, -Double(steps) * Self.stepDecibels / 20)
+        if byte & 0x40 != 0 { gains[0] = gain }
+        if byte & 0x80 != 0 { gains[1] = gain }
     }
     private mutating func play(_ bytes: [UInt8]) {
         guard let sink else { return }

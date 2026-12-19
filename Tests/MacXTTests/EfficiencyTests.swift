@@ -33,24 +33,17 @@ import Testing
                         }
                         let finished = !fault && expectedPosition == packet.count
                         let savedLimit = finished ? expectedNext : 0
-                        let nibble = turbo && finished ? UInt8(expectedNext % 16) : 0
-                        if turbo && finished && !chained {
-                            expectedNext -= expectedNext % 16
-                            if expectedNext < limit { expectedNext += 16 }
-                        }
-                        if finished { expectedNext |= 0x4000_0000 }
                         if chained && !fault { expectedNext = base + 32 }
                         let expectedCSR: UInt32 = 0x0800_0000 | (fault ? 0x1000_0000 : 0)
                             | (chained ? (fault ? 0x0200_0000 : 0x0100_0000) : 0)
                         var ram = original, position = initialPosition
-                        try dma.ethernetReceive(packet, position: &position, endOfChain: true,
+                        try dma.ethernetReceive(packet, position: &position,
                                                 ram: &ram, interrupts: &interrupts)
                         #expect(ram == expected)
                         #expect(position == expectedPosition)
                         #expect(dma.longRead(channel: 8, register: .current(0)) == expectedNext)
                         #expect(dma.longRead(channel: 8, register: .saved(1)) == savedLimit)
                         #expect(dma.longRead(channel: 8, register: .csr) == expectedCSR)
-                        #expect(dma.rxNibble == nibble)
                         #expect(interrupts == 0x0800_0000)
                     }
                     for prefixCount in [0, 65_530, 65_536] {

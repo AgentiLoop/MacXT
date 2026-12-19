@@ -8,7 +8,7 @@ import NeXTcube
     #expect(cube.mainMemoryBytes == 64 << 20 && cube.videoMemoryBytes == 256 << 10)
     #expect(cube.videoAddress == 0x0B00_0000 && cube.videoWindowBytes == nil && cube.standardRowPixels == 1152)
     #expect(cube.blendsWrites && cube.hasNextBusSlots && cube.chipInBoardSpace)
-    #expect(cube.systemControl1 == 0x0001_2052 && cube.scr2Reset == 0 && cube.forcedMaskBits == 0)
+    #expect(cube.systemControl1 == 0x0001_2052 && cube.scr2Reset == 0)
     #expect(cube.floppyRegister3 == 0x03 && cube.floppyRegister6 == 0x41 && cube.kmsRevision == 0)
     #expect(cube.retraceSource == .videoDMA)
 }
@@ -19,7 +19,7 @@ import NeXTcube
     #expect(turbo.mainMemoryBytes == 128 << 20 && turbo.videoMemoryBytes == 256 << 10)
     #expect(turbo.videoAddress == 0x0C00_0000 && turbo.videoWindowBytes == 0x0100_0000 && turbo.standardRowPixels == 1120)
     #expect(!turbo.blendsWrites && turbo.hasNextBusSlots && !turbo.chipInBoardSpace)
-    #expect(turbo.systemControl1 == 0x0000_4000 && turbo.scr2Reset == 0x0000_1080 && turbo.forcedMaskBits == 0xC22E_7600)
+    #expect(turbo.systemControl1 == 0x0000_4000 && turbo.scr2Reset == 0x0000_1080)
     #expect(turbo.floppyRegister3 == 0x00 && turbo.floppyRegister6 == 0xF0 && turbo.kmsRevision == 1)
     #expect(turbo.retraceSource == .memoryController)
     #expect(turbo != CubeBoard.facts(turbo: false))

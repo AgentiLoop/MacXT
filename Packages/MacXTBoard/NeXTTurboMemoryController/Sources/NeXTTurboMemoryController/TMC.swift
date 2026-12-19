@@ -7,14 +7,19 @@ public struct TMC {
     public let systemControl1: UInt32
     public var displaySize: (width: Int, height: Int)?
 
-    private var memory: UInt32 = 0x0D17_038F
+    private var memory: UInt32 = 0
     private var nmi: UInt8 = 0
     private var video: UInt8 = 0
-    private var horizontal: UInt32 = 0x3104_8118
-    private var vertical: UInt32 = 0x1043_0340
+    private var horizontal = TMC.standardColumns
+    private var vertical = TMC.standardRows
+    /// The MegaPixel Display's 1120 x 832 pixels as the two timing registers count them.
+    private static let standardColumns: UInt32 = 1120 / 4
+    private static let standardRows: UInt32 = 832
 
     public init(station: Bool, color: Bool) {
-        systemControl1 = station ? (color ? 0xFFFF_5FDF : 0xFFFF_4FDF) : 0x0FFF_8FDF
+        // Board code in bits 15-12, memory code in bits 5-4, clock code in bits 2-0: the bits the
+        // ROM and the kernel were seen to look at (CLEANROOM_SPEC.md, "Evidence"); the rest read 0.
+        systemControl1 = (station ? (color ? 0x5000 : 0x4000) : 0x8000) | 0x17
     }
 
     public static func register(_ address: UInt32) -> UInt32? {
@@ -65,10 +70,10 @@ public struct TMC {
     }
 
     public mutating func reset() {
-        memory = 0x0D17_038F
+        memory = 0
         nmi = 0
         video = 0
-        horizontal = 0x3104_8118
-        vertical = 0x1043_0340
+        horizontal = TMC.standardColumns
+        vertical = TMC.standardRows
     }
 }

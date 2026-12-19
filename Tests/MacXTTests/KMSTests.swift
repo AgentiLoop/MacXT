@@ -349,8 +349,13 @@ func kmsSoundOutputReachesTheSinkAsItWouldSound(board: MachineType) throws {
     #expect(try play(frames, command: 0x0F) == [1_000, -10_000, -3_277, 32_767])
     try setVolume(&bus, bits: 0b111_10_101011)
     #expect(try play(frames, command: 0x0F) == [1_000, 0, -3_277, 0])
-    // Fewer than 11 bits, or no start bits, change nothing; attenuation 0 on both restores.
-    try setVolume(&bus, bits: 0b000_11_000000)
+    // Fewer than eight bits clocked in before the load change nothing; step 0 on both restores.
+    for _ in 0..<7 {
+        try command(&bus, 0xC4, 0x0200_0000)
+        try command(&bus, 0xC4, 0x0600_0000)
+    }
+    try command(&bus, 0xC4, 0x0100_0000)
+    try command(&bus, 0xC4, 0)
     #expect(try play(frames, command: 0x0F) == [1_000, 0, -3_277, 0])
     try setVolume(&bus, bits: 0b111_11_000000)
     #expect(try play(frames, command: 0x0F) == [10_000, -10_000, -32_768, 32_767])

@@ -1,0 +1,97 @@
+# Provenance
+
+Where MacXT's code came from, what has been checked, and what is still open. This file is the
+statement of record; where another file in the repository says something else about the
+origin of the code, this one is meant.
+
+## What the words in the repository mean
+
+- **`CLEANROOM_SPEC.md`, `CLEANROOM_II.md`.** Behavioural specifications, named for their
+  purpose: each is written so that someone who has not read the code could implement the
+  module from it. They were made by describing MacXT's own code as it stood, and most modules
+  were then written again from them. The name is not a claim about the origin of the code.
+- **"Not a clean-room implementation"** (the `NOTICE.md` of the extracted modules,
+  `EXTRACTION.json`). This is the accurate statement for the device layer. A specification
+  taken from existing code carries that code's behaviour and constants with it, wherever they
+  came from.
+- **`[compat]`** in a specification marks behaviour that no manual held by the project gives.
+- **"Evidence"** sections in a specification say what a rule was measured from.
+
+## The comparison of December 2026
+
+MacXT's tracked sources, with the M68K, I860 and DSP packages, were compared with the source
+of the Previous emulator (SourceForge trunk, revision 1870; GPL, with an i860 core under a
+non-commercial licence).
+
+- No file, comment or message text of Previous is in MacXT, and no ROM or other binary.
+- In the device layer much of the logic, and many values that no manual gives, are the same
+  as Previous's: reset values, masks, delays, replies chosen by the emulator's author, and
+  the order of special cases. An earlier pass on 10 December 2026 had found the same in the
+  clock chip and the sound filter, and names had at one point been taken from Previous and
+  were renamed again.
+
+A resemblance of behaviour is not by itself a copy: two emulators of one machine must do what
+its ROM and system software demand. The work below separates the two by measuring what the
+guest software demands.
+
+## Re-derived from measurement
+
+Each of these was a rule or value that matched Previous and had no source of its own. Each
+was taken apart on MacXT itself: every access the ROM (2.5 v66, 3.3 v74), NeXTSTEP 3.3 and
+OPENSTEP 4.2 make to the register was logged, and the machine was run with the rule left out
+or changed, comparing the registers and the picture after 600 million instructions on the
+four boards, and the NetInfo calls served with the network on. What the guests do not look at
+was removed; what they need is kept with the measurement written beside it.
+
+| What | Outcome | Evidence |
+|---|---|---|
+| Sound attenuator (KMS commands $C4, $C2) | Rewritten as an 8-bit shift register from the logged pin traffic of the volume keys | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md`, "Sound attenuator: evidence" |
+| TMC control, timing and identity registers | Control starts at 0; timing registers hold the screen size only; identity keeps the nine bits the ROM looks at | `Packages/MacXTBoard/NeXTTurboMemoryController/CLEANROOM_SPEC.md`, "Evidence" |
+| Turbo interrupt mask (twelve bits always set, read as 0) | Removed: the mask is a plain register on every board | `Packages/MacXTMachine/CLEANROOM_SPEC.md`, 3.4.1 |
+| Ethernet receive DMA | Only the saved limit is kept; saved next, the turbo rounding and nibble, and the mark in next are gone | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, "Ethernet receive: evidence" |
+| Video retrace on the NeXTcube | Fires when the video channel's limit is not 0 | same file, `videoRetrace` |
+| NetInfo domain | Directories from NeXT's own documentation and the guest's logged lookups, in MacXT's order; the `dns` machine entry is gone | `Packages/MacXTServices/UserModeNetwork/CLEANROOM_SPEC.md`, "NetInfo domain: evidence" |
+
+Left as assumptions and marked so in the specifications: the attenuator's step size and which
+of its two select bits is the left channel; the values of the nine identity bits of the TMC.
+
+## Reviewed side by side; resemblance found; not yet re-derived
+
+Read in full against Previous's files in December 2026. For these the same work is still to
+be done, rule by rule:
+
+- NCR 53C90 (`ESP.swift`): DMA status toggle, value of unmapped registers, transfer-end and
+  bus-reset handling.
+- SCSI target (`SCSITarget.swift`): the MODE SENSE pages and the geometry they report.
+- Intel 82077 (`Floppy.swift`, `DrivelessFloppy.swift`): read/write prologue and per-sector
+  loop, end-of-count status, the commands refused, timing constants.
+- DMA (`DMA.swift`, `SCSIDMA.swift`): the optical and SCSI burst loops and flushes, the
+  transmit side of the Ethernet channel.
+- Optical controller and its Reed-Solomon sector layout (`Optical.swift`, `ReedSolomon.swift`).
+- ADB, printer interface, hardclock, NextBus interface chip.
+- Clock chip (`RTCSerial.swift`): the NVRAM image a machine starts with.
+- DSP board glue (`DSPBoard.swift`), MB8795 (`Ethernet.swift`), KMS apart from the attenuator.
+- Board registers (`BoardRegisters.swift`, `BoardRegisterIO.swift`) and the per-board values
+  (`CubeBoard.swift`, `StationBoard.swift`).
+- NeXTdimension board (`Dimension*.swift`).
+
+Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the memory map
+(`BusMemory.swift`, `NeXTBus.swift`).
+
+## Not compared side by side
+
+- `GatewayServices.swift` (BOOTP, RIP, NTP, local names).
+- The M68K, I860 and DSP packages, which are separate repositories. They had the automated
+  checks only (shared files, names, comments, strings, number tables, token structure). I860's
+  own documentation records that it once had a C ancestor and was rewritten.
+- Anything before 10 December 2026, which is not in this repository's history.
+
+## How to re-derive a rule
+
+1. Log every guest access to the register, on each board and both systems, with the ROM's
+   self-test and with the network on where it matters.
+2. Run with the rule left out or one bit changed; compare registers and picture at a fixed
+   instruction count, and the service the guest gets.
+3. Keep what the guest needs, in MacXT's own form; drop what it does not look at.
+4. Write the measurement into the module's specification beside the rule, and say what remains
+   an assumption.

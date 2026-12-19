@@ -26,8 +26,7 @@ and cleared by writing 1s), an interrupt mask, and a mode register; a six-byte s
 address used by the receive address filter; and a reset control. Frame data does not pass
 through the CPU: two channels of the board's DMA controller move whole frames between main
 memory and the chip. The later "turbo" boards contain a compatible but different Ethernet
-block (different bit masks, a link/hold status byte and a saved-nibble register for the
-receive DMA's last partial word); the same type models both, selected by `turbo`.
+block (different bit masks and a link/hold status byte); the same type models both, selected by `turbo`.
 
 In the emulator the chip has no clock. The host calls `io` from time to time; on each call
 the chip polls the host network, runs one receive step and one transmit step against the DMA
@@ -40,7 +39,7 @@ microseconds the host should wait before calling again.
 public protocol EthernetDMA {
     var ethernetReceiveArmed: Bool { get }
     var transmitBusException: Bool { get }
-    mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, endOfChain: Bool,
+    mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int,
                                   ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
 }
@@ -70,7 +69,7 @@ public struct Ethernet {
     public var pace: Int { get }
     public static func register(_ address: UInt32, turbo: Bool = false) -> UInt32?
     public mutating func reset(interrupts: inout UInt32)
-    public func readByte(at address: UInt32, savedNibble: UInt8 = 0) throws -> UInt8
+    public func readByte(at address: UInt32) throws -> UInt8
     public mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32)
     public func link(twistedPair: Bool) -> Link
     public mutating func io<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA,
@@ -84,10 +83,9 @@ interrupt-status word: the chip only ever sets or clears `receiveInterrupt` and
 
 ### 3.1 What the chip expects of `EthernetDMA`
 
-- `ethernetReceive(bytes, position:, endOfChain:, …)`: offered the whole frame being received
+- `ethernetReceive(bytes, position:, …)`: offered the whole frame being received
   and how far it has got; the DMA copies what it can into `ram` and moves `position` on by
-  the number of bytes taken (possibly 0, e.g. channel not enabled). `endOfChain` is false on
-  the first offer of a frame and true on every later offer of the same frame. Errors it
+  the number of bytes taken (possibly 0, e.g. channel not enabled). Errors it
   throws pass straight out of `io`.
 - `ethernetTransmit(into:…)`: returns nil when the transmit channel is not running; otherwise
   appends the next chunk of frame bytes to the given buffer and returns whether that chunk
@@ -113,7 +111,7 @@ an empty slot. `readByte` and `writeByte` decode with the instance's own `turbo`
 | 4 | transmit mode | stored as written; sets `modeWritten` | same |
 | 5 | receive mode | stored as written; sets `modeWritten` | same |
 | 6 | reset control | reads back the last byte written | reads $80 while held in reset, plus $40 when transmit mode bit 2 is set and no `network` is attached |
-| 7 | saved nibble | reads 0 | reads `savedNibble & $0F` |
+| 7 | — | reads 0 | reads 0 |
 | 8–13 | station address bytes 0–5 | read/write | same |
 | 14 | auxiliary | read/write latch | reads 0 (writes still stored) |
 | 15 | — | reads 0, writes ignored | same |
@@ -206,8 +204,7 @@ received (accepted or not) counts as activity.
 - If the position did not move: receive status gets $01; on turbo, receive mode bit 7 is also
   cleared (the receiver switches itself off) **[compat]**. The frame is dropped and
   transmit status $40 cleared. Not activity.
-- If it moved but the frame is not finished: the frame stays pending (later offers use
-  `endOfChain: true`). Activity.
+- If it moved but the frame is not finished: the frame stays pending. Activity.
 - If it reached the end: receive status gets $80, and transmit status $20 too if `link` is
   loopback. The frame is dropped, $40 cleared. Activity.
 
@@ -247,8 +244,7 @@ host clears it.
 
 `BoardRegisters` owns one `Ethernet`, sets `turbo` and calls `reset` when the board is built
 and on a board reset. The bus decoder routes an address to the chip when
-`Ethernet.register(address, turbo:)` is non-nil; reads pass the DMA controller's
-`ethernetSavedNibble` as `savedNibble` and turn `BusError` into a bus fault with the same
+`Ethernet.register(address, turbo:)` is non-nil; reads turn `BusError` into a bus fault with the same
 address and direction; writes pass the board interrupt word. `network` is the user-mode
 network (`UserNetwork`, a `NetworkAttachment`) or nil when unplugged; `megabitsPerSecond` is
 the user's chosen speed from `speeds` (anything else falls back to 10). The board's
@@ -262,7 +258,7 @@ status byte reports "network attached" from `network != nil`.
 
 ## 6. Test vectors
 
-`R(e)` lists the 16 registers read at $02006000+n with `savedNibble` $3A ("BE" = read threw
+`R(e)` lists the 16 registers read at $02006000+n ("BE" = read threw
 `BusError`). Mock DMA: armed, takes all offered bytes unless stated, transmit chunks scripted.
 Other interrupt bits must survive.
 
@@ -270,9 +266,9 @@ Other interrupt bits must survive.
 |---|---|---|
 | 1 | `register` of $02006000, $0200600F, $02006010, $0200601F, $02006020, $02006FFF, $02005FFF, $02007000 (original / turbo) | 0/0, 15/15, nil/0, nil/15, 0/0, nil/15, nil/nil, nil/nil |
 | 2 | `init()`: R; `pace`; `speeds` | `80` then fifteen `00`; 500; [10, 100, 1000, 2500] |
-| 3 | turbo = true, `reset`: R | `00 00 BE 00 00 00 80 0A 00…` |
+| 3 | turbo = true, `reset`: R | `00 00 BE 00 00 00 80 00 00…` |
 | 4 | original: write $FF to 1, 3, 14; $5A to 6; $FF to 4: R; interrupts; `modeWritten`; then $FF to 0 and 2: R | `80 AF 00 9F FF 00 5A 00 00 00 00 00 00 00 FF 00`; $400; true; unchanged |
-| 5 | as 4 on turbo | `80 BE 00 DF FF 00 40 0A 00… 00` (reg 14 reads 0); $400; then transmit status `00`, interrupts 0 |
+| 5 | as 4 on turbo | `80 BE 00 DF FF 00 40 00 00… 00` (reg 14 reads 0); $400; then transmit status `00`, interrupts 0 |
 | 6 | interrupts $4000_0001; write $80 to reg 1; then $00; then $80 to $02006011 | $4000_0401; $4000_0001; $4000_0001 and transmit mask still 0 |
 | 7 | original read $02006010; turbo (transmit mode 0) read $02006012 | `BusError` address $02006010 / $02006012, write false |
 | 8 | turbo: transmit mode $04, reg 6; write 0 to reg 6, reg 6; attach network, reg 6 | $C0; $40; $00 |

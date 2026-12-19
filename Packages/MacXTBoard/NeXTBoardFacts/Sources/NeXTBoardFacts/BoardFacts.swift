@@ -48,8 +48,6 @@ public struct BoardFacts: Equatable, Sendable {
     public let systemControl1: UInt32
     /// System control register 2 after a reset, most significant byte first.
     public let scr2Reset: UInt32
-    /// Bits of the interrupt mask that are always set and read back as 0.
-    public let forcedMaskBits: UInt32
     /// What registers 3 and 6 of the floppy controller's block read: the board's identity.
     public let floppyRegister3: UInt8
     public let floppyRegister6: UInt8
@@ -60,7 +58,7 @@ public struct BoardFacts: Equatable, Sendable {
     public init(boardName: String, color: Bool, turbo: Bool, boardMHz: Int,
                 mainMemoryBytes: Int, videoMemoryBytes: Int, videoAddress: UInt32, videoWindowBytes: UInt32?,
                 standardRowPixels: Int, blendsWrites: Bool, hasNextBusSlots: Bool, chipInBoardSpace: Bool,
-                systemControl1: UInt32, scr2Reset: UInt32, forcedMaskBits: UInt32,
+                systemControl1: UInt32, scr2Reset: UInt32,
                 floppyRegister3: UInt8, floppyRegister6: UInt8, kmsRevision: UInt8, retraceSource: RetraceSource) {
         self.boardName = boardName
         self.color = color
@@ -76,7 +74,6 @@ public struct BoardFacts: Equatable, Sendable {
         self.chipInBoardSpace = chipInBoardSpace
         self.systemControl1 = systemControl1
         self.scr2Reset = scr2Reset
-        self.forcedMaskBits = forcedMaskBits
         self.floppyRegister3 = floppyRegister3
         self.floppyRegister6 = floppyRegister6
         self.kmsRevision = kmsRevision

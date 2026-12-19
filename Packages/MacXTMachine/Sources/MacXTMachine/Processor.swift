@@ -1,4 +1,4 @@
-// Clean-room CPU model choices and the thin 68040 processor wrapper for MacXT,
+// CPU model choices and the thin 68040 processor wrapper for MacXT,
 // written from CLEANROOM_SPEC.md (2.1) only.
 // Manual: Motorola MC68040 User's Manual (MC68040UM); the core itself is ../M68K.
 

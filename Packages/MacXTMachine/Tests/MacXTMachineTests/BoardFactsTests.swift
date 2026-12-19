@@ -41,11 +41,11 @@ func busIsBuiltFromTheBoardsFacts(type: MachineType) throws {
     #expect(try bus.longRead(at: 0x0200_C000) == facts.systemControl1)
     // System control 2 as a reset leaves it.
     #expect(try bus.longRead(at: 0x0200_D000) == facts.scr2Reset)
-    // The interrupt mask's forced bits are stored and read back as 0.
+    // The interrupt mask reads back what was written.
     try bus.writeLong(0, at: 0x0200_7800)
     #expect(try bus.longRead(at: 0x0200_7800) == 0)
     try bus.writeLong(.max, at: 0x0200_7800)
-    #expect(try bus.longRead(at: 0x0200_7800) == ~facts.forcedMaskBits)
+    #expect(try bus.longRead(at: 0x0200_7800) == .max)
     // The floppy block's identity bytes, with and without a drive.
     #expect(try bus.readByte(at: 0x0201_4103) == facts.floppyRegister3)
     #expect(try bus.readByte(at: 0x0201_4106) == facts.floppyRegister6)

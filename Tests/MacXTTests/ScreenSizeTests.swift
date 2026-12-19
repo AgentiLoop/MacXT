@@ -320,7 +320,7 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     try bus.writeLong(0x3104_8118, at: 0x0220_0088)
     try bus.writeLong(0x1043_0340, at: 0x0220_008C)
     bus.resetDevices()
-    #expect(try bus.longRead(at: 0x0220_0088) == 0x3104_81E0 && bus.longRead(at: 0x0220_008C) == 0x1043_0438)
+    #expect(try bus.longRead(at: 0x0220_0088) == 480 && bus.longRead(at: 0x0220_008C) == 1080)
 
     // Video memory holds the picture and the rows after it; its last pixel is drawn last.
     #expect(bus.video.count == (machine.isColor ? 8 : 1) << 20 && bus.rowPixels == 1920)

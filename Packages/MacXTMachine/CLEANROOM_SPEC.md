@@ -39,7 +39,7 @@ specification governs and the text here is kept as the record it was written fro
 | The floppy controller without a drive in 3.4.10, 3.5.2 (step 2) and 3.5.3 (step 2) | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 6 (`DrivelessFloppy`) |
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
-| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the forced mask bits, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
+| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
 | The NeXTdimension seam: which host addresses are the board's, which of them are registers and which the slot's chip, byte access to them and what a refusal is (3.2.3 step 4, 3.2.4 step 4, the word and long rules after them); how far the i860 runs for the host's instructions, the batch limit and what counts as rest (3.8.5); why a machine cannot take the board (3.2.1 step 3) and why it stops when the board's kernel refuses a screen (3.8.5) | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_II.md`, section 5 (the same in its `CLEANROOM_SPEC.md`, 3.14–3.16): `DimensionBoard.address(forHost:)`, `isRegister`, `isSlotChip`, `hostByte`, `setHostByte`; `DimensionPace`; `Dimension.fitted`, `DimensionUnfit`. The machine keeps its own part: `needsAttention`, `dimensionIdle`, `memoryWrites`, `NeXTBusError`, and the texts of `needsCube` and `dimensionScreenUnsupported` |
 | Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
 | The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
@@ -445,9 +445,13 @@ drive).
 At construction: DMA and Ethernet told turbo; KMS revision from the facts; Ethernet reset;
 SCR2 := the facts' reset value; DSP memory switch from SCR2 byte 3.
 
-SCR2 reset value and forced mask bits **[compat]**: the facts' (`scr2Reset`: turbo [0, 0,
-$10, $80], else zeros; `forcedMaskBits`: turbo $C22E7600, else 0 — always set in the stored
-mask, read back as 0).
+SCR2 reset value **[compat]**: the facts' (`scr2Reset`: turbo [0, 0, $10, $80], else zeros).
+
+The interrupt mask is a plain 32-bit register on every board: it reads back what was written.
+Evidence (December 2026, ROM 3.3 v74 with NeXTSTEP 3.3 and OPENSTEP 4.2 on both turbo boards):
+the turbo kernel writes the bits it wants itself ($FDC1F78F was seen under NeXTSTEP 3.3); with a
+plain register the 600-million-instruction starts end with the same registers and picture as
+with twelve of its bits always set and read as 0 (what MacXT did before), and a start with the network serves the same NetInfo calls.
 
 #### 3.4.2 SCR1 / slot ID **[compat]**
 SCR1 (long, $0200C000) = the facts' `systemControl1`: $00012052 NeXTcube, $00013052
@@ -553,7 +557,7 @@ Anything else is no register.
    the controller with its drive (`Floppy.read`); without → `DrivelessFloppy.read` (Floppy
    specification, Part 6), and what that does not model halts `unmapped(A, read)`.
 2. DSP host port → `readHostPort`, then DSP interrupt update (3.4.4).
-3. Printer; ESP; Ethernet (the DMA's saved nibble is supplied; the chip's bus errors are
+3. Printer; ESP; Ethernet (the chip's bus errors are
    thrown again as `NeXTBusError` with their address and direction).
 4. Event counter: reading byte 0 latches (microseconds − start) AND $FFFFF big-endian into
    all four bytes; return the byte asked for.
@@ -960,7 +964,7 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 | `InputQueueTests.swift` | `queuedInputPreservesOrderAndBackpressure`, `queuedInputResetDiscardsPartiallyConsumedBacklog`; opt-in benchmark | The input queue of 3.8.2. |
 | `InterruptPriorityTests.swift` | `interruptPriorityMatchesOrderedRules`; opt-in benchmark | The CPU level for every interrupt status against the ordered rules of 3.4. |
 | `ROMChecksumTests.swift` | `screenROMChecksumMatchesIndependentCRC`; opt-in benchmark | The ROM checksum after the screen patch (3.9.2) against zlib's CRC-32. |
-| `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the forced mask bits, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
+| `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the interrupt mask reading back, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
 | `ClockAndBatchTests.swift` | `boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn`, `deviceTimeFollowsTheClockInUse`, `machineLeavesTheROMsClockOnlyWhenTheProcessorLeavesTheROM`, `deviceAccessInsideABatchSeesTheTimeOfItsInstruction`, `resetInsideABatchIsDoneBeforeItsInstructionsOwnTime`, `onlyThe68040IsAModel` | The clocks of 3.1 on the four boards, a machine's ROM clock at start, after reset and while the processor stays in the ROM; a device access inside a batch reads what it reads one instruction at a time and its time is not passed twice, a memory access moves no device time (3.2.5); a reset inside a batch is done at catch-up; `CPUModel` (2.1). |
 | `SchedulingTests.swift` | `scheduledSCSIAdvanceMatchesIndividualTicks`; opt-in benchmark | `BusTiming.advance` equals the same number of single ticks, with and without a SCSI transfer, on both kinds of board (3.3). |
 

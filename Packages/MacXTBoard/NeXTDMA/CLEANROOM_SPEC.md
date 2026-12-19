@@ -50,7 +50,6 @@ Protocols implemented (defined in the dependencies; see their specs): `EthernetD
 | `static var scsiInterrupt: UInt32` | $04000000 (channel 0's bit). |
 | `var turbo: Bool` | Turbo-board behaviour switch (default false). |
 | `var transmitBusException: Bool` | Ethernet transmit CSR has BUSEXC. |
-| `private(set) var ethernetSavedNibble: UInt8` | 3.7. |
 | `var ethernetStarted: Bool` | Set by any CSR write to an Ethernet channel. |
 | `var ethernetReceiveArmed: Bool` | Receive CSR has both ENABLE and SUPDATE. |
 | `var ethernetSavedLimit: UInt32` | Receive channel saved limit. |
@@ -64,7 +63,7 @@ Protocols implemented (defined in the dependencies; see their specs): `EthernetD
 | `mutating func scsiFlush(ram: inout, interrupts:) throws` | 3.10. |
 | `mutating func floppyToMemory(...)`, `floppyFromMemory(...)` | 3.11. |
 | `mutating func ethernetTransmit(into buffer: inout [UInt8], ram:, interrupts:) -> Bool?` | 3.7. |
-| `mutating func ethernetReceive(_ packet:, position: inout Int, endOfChain: Bool, ram: inout, interrupts:) throws` | 3.7. |
+| `mutating func ethernetReceive(_ packet:, position: inout Int, ram: inout, interrupts:) throws` | 3.7. |
 | `mutating func soundOut(ram:, interrupts:) -> Range<Int>` | 3.9. |
 | `var dspReady: Bool`; `mutating func dspByte(_ byte:, toMemory:, ram: inout, interrupts:) -> (byte: UInt8, blockEnd: Bool)` | 3.12. |
 | `var sccTransmitReady: Bool`; `mutating func sccTransmitByte(ram:, interrupts:) -> UInt8?` | 3.12. |
@@ -150,8 +149,8 @@ earlier), set the channel's interrupt bit.
 ### 3.7 Ethernet
 
 **finish(channel, fault)**: CSR |= COMPLETE. Fault: CSR |= BUSEXC, ENABLE cleared. Else if no
-SUPDATE: ENABLE cleared. Else: next := start, limit := stop, SUPDATE cleared, and on turbo
-saved next := new next **[compat]**. Set the channel's interrupt bit.
+SUPDATE: ENABLE cleared. Else: next := start, limit := stop, SUPDATE cleared. Set the
+channel's interrupt bit.
 
 **ethernetTransmit(buffer, ram)**: channel 7 not enabled → nil. address := next; limit :=
 current limit AND $3FFFFFFF (strip EOP $80000000 and BOP $40000000). If buffer is empty: saved
@@ -161,16 +160,32 @@ from the address's index to the end (0 if invalid). count := min(requested, avai
 count. fault := limit < address or count ≠ requested. finish. Return (not fault) and the
 original limit had EOP.
 
-**ethernetReceive(packet, position, endOfChain, ram)**: channel 8 not enabled → return.
+**ethernetReceive(packet, position, ram)**: channel 8 not enabled → return.
 address := next, limit := current limit; either not 16-byte aligned → throw
-`unalignedEthernetReceive`. If position = 0: saved next := address. requested := min(limit −
-address, packet length − position) (0 if limit < address). count := min(requested, RAM bytes
-available at the address). Copy packet[position…] into RAM; position += count; endpoint :=
-address + count; next := endpoint. fault := limit < address or count ≠ requested. If no fault
-and the packet is complete: saved limit := endpoint; on turbo: ethernetSavedNibble := endpoint
-AND 15, and if SUPDATE was clear in the CSR at entry: next := min(limit, (endpoint AND NOT 15)
-+ 16) (includes an extra burst on an aligned endpoint — **[compat]**); if endOfChain: next |=
-BOP. Then finish.
+`unalignedEthernetReceive`. requested := min(limit − address, packet length − position) (0 if
+limit < address). count := min(requested, RAM bytes available at the address). Copy
+packet[position…] into RAM; position += count; next := address + count. fault := limit <
+address or count ≠ requested. If no fault and the packet is complete: saved limit := next.
+Then finish.
+
+#### Ethernet receive: evidence
+
+NetBSD's `nextdmareg.h` gives the registers, the CSR bits and the 16-byte end alignment, and
+its `nextdma.c` reads a finished transfer's end from the saved-limit register (on a turbo
+board from $02004050, which the machine answers with the same value). What NeXT's own drivers
+need beyond that was measured on MacXT itself (December 2026), logging every access to channel
+8 while NeXTSTEP 3.3 started with the network on (ROM 2.5 v66 and ROM 3.3 v74):
+
+- The non-turbo kernel reads, a frame, the CSR, the saved limit, and start and stop; the turbo
+  kernel reads the CSR. Neither reads the saved next.
+- Starts were run with one rule left out at a time and with several together: saved next set
+  at a frame's first byte; on turbo, next rounded up to a 16-byte line and the end's low four
+  bits kept for the Ethernet chip's register 7; $40000000 set in next when a frame takes more
+  than one buffer; on turbo, saved next set when a chain is taken. Without any or all of them
+  the ROM's self-test and the starts without a network end with the same registers and picture
+  (four boards, NeXTSTEP 3.3 and OPENSTEP 4.2), and the starts with a network serve the same
+  NetInfo calls (NeXTSTEP 3.3 on the four boards, OPENSTEP 4.2 on the two non-turbo ones). They
+  are not modelled. Without the saved limit no NetInfo call gets through: it is kept.
 
 ### 3.8 Optical (channel 2)
 
@@ -242,8 +257,11 @@ read is delivered even after the channel finished.
 - sccTransmitReady: channel 5 enabled, direction not toMemory, next < limit.
 - sccTransmitByte: not ready → nil. next not in RAM → bus-fault, nil. next += 1; limit
   handling; return the byte at the old next.
-- videoRetrace: only if channel 9's current limit = $EA: CSR |= COMPLETE and set its interrupt
-  bit. **[compat]** (cleared by the guest through CLRCOMPLETE.)
+- videoRetrace: only if channel 9's current limit is not 0: CSR |= COMPLETE and set its
+  interrupt bit. **[compat]** (cleared by the guest through CLRCOMPLETE.) Evidence (December
+  2026): the ROM leaves the limit 0; NeXTSTEP 3.3 writes it once ($EA), then answers each
+  retrace by writing RESET to the CSR, and writes nothing else to it. OPENSTEP 4.2 starts end
+  the same under this rule as under "limit = $EA".
 
 ---
 

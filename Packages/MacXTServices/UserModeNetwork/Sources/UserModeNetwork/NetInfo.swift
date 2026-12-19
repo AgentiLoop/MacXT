@@ -57,17 +57,19 @@ struct NetInfoServer {
         }
         self.machine = machine
         self.gateway = gateway
-        // (parent, properties) in ID order; children follow from the parents.
+        // (parent, properties) in ID order; children follow from the parents. The directories are
+        // the ones NeXTSTEP's lookups were seen to ask this domain for and NeXT's netinfo(5) and
+        // ntpd describe (CLEANROOM_SPEC.md, "NetInfo domain: evidence"), by name at each level;
+        // of the two machines, the guest comes before the gateway that serves it.
         let layout: [(Int?, [(String, [String])])] = [
             (nil, [("master", ["\(gatewayName)/network"]), ("trusted_networks", [dotted(address, octets: 3)])]),
-            (0, [("name", ["machines"])]),
-            (1, [("name", [gatewayName]), ("ip_address", [dotted(gateway)]), ("serves", ["./network"])]),
-            (1, [("name", [machine]), ("ip_address", [dotted(address)]), ("serves", ["\(machine)/local"])]),
-            (1, [("name", ["dns"]), ("ip_address", [dotted(nameServer)])]),
-            (0, [("name", ["mounts"])]),
             (0, [("name", ["locations"])]),
-            (6, [("name", ["resolver"]), ("nameserver", [dotted(nameServer)])]),
-            (6, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])]),
+            (1, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])]),
+            (1, [("name", ["resolver"]), ("nameserver", [dotted(nameServer)])]),
+            (0, [("name", ["machines"])]),
+            (4, [("name", [machine]), ("ip_address", [dotted(address)]), ("serves", ["\(machine)/local"])]),
+            (4, [("name", [gatewayName]), ("ip_address", [dotted(gateway)]), ("serves", ["./network"])]),
+            (0, [("name", ["mounts"])]),
         ]
         directories = layout.indices.map { id in
             Directory(parent: layout[id].0,

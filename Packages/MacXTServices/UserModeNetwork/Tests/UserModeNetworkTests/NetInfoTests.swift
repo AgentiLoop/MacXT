@@ -57,30 +57,30 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     // The root's properties and children.
     #expect(netInfo(7, id(0)) == long(0) + id(0) + long(2) + string("master") + long(1) + string("mac/network")
             + string("trusted_networks") + long(1) + string("10.0.2"))
-    #expect(netInfo(9, id(0)) == long(0) + long(3) + long(1) + long(5) + long(6) + id(0))
+    #expect(netInfo(9, id(0)) == long(0) + long(3) + long(1) + long(4) + long(7) + id(0))
     #expect(netInfo(17, id(0)) == long(0) + long(2) + string("master") + string("trusted_networks") + id(0))
     // /machines, by name; the machine in it, by name and by address.
-    #expect(netInfo(10, id(0) + string("name") + string("machines")) == long(0) + long(1) + long(1) + id(0))
-    #expect(netInfo(10, id(1) + string("ip_address") + string("10.0.2.15")) == long(0) + long(1) + long(3) + id(1))
-    #expect(netInfo(4, id(3)) == long(0) + long(1) + id(3))
-    #expect(netInfo(28, id(1) + string("name") + string("next")) == long(0) + id(3) + long(3) + string("name") + long(1) + string("next")
+    #expect(netInfo(10, id(0) + string("name") + string("machines")) == long(0) + long(1) + long(4) + id(0))
+    #expect(netInfo(10, id(4) + string("ip_address") + string("10.0.2.15")) == long(0) + long(1) + long(5) + id(4))
+    #expect(netInfo(4, id(5)) == long(0) + long(4) + id(5))
+    #expect(netInfo(28, id(4) + string("name") + string("next")) == long(0) + id(5) + long(3) + string("name") + long(1) + string("next")
             + string("ip_address") + long(1) + string("10.0.2.15") + string("serves") + long(1) + string("next/local"))
-    #expect(netInfo(14, id(3) + long(2)) == long(0) + long(1) + string("next/local") + id(3))
-    #expect(netInfo(14, id(3) + long(3)) == long(6))
-    // Every machine with its address; the name server has no "serves".
-    #expect(netInfo(11, id(1) + string("serves")) == long(0) + long(3) + long(2) + long(1) + long(1) + string("./network")
-            + long(3) + long(1) + long(1) + string("next/local") + long(4) + long(0) + id(1))
+    #expect(netInfo(14, id(5) + long(2)) == long(0) + long(1) + string("next/local") + id(5))
+    #expect(netInfo(14, id(5) + long(3)) == long(6))
+    // Every machine with what it serves.
+    #expect(netInfo(11, id(4) + string("serves")) == long(0) + long(2) + long(5) + long(1) + long(1) + string("next/local")
+            + long(6) + long(1) + long(1) + string("./network") + id(4))
     // The name server NeXTSTEP is to ask.
-    #expect(netInfo(28, id(6) + string("name") + string("resolver")) == long(0) + id(7) + long(2) + string("name") + long(1) + string("resolver")
+    #expect(netInfo(28, id(1) + string("name") + string("resolver")) == long(0) + id(3) + long(2) + string("name") + long(1) + string("resolver")
             + string("nameserver") + long(1) + string("10.0.2.3"))
     // What is not there: no such directory, no such ID; nothing can be written.
     #expect(netInfo(10, id(0) + string("name") + string("users")) == long(5))
     #expect(netInfo(7, id(99)) == long(1))
     #expect(server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 8, id(0))) == accepted + long(3))
     // Apple netinfo-208 common/dsstore.c: sum (record ID + 1) * instance.
-    // This read-only domain has IDs 0...8, all at instance 1: 1 + ... + 9 = 45.
+    // This read-only domain has IDs 0...7, all at instance 1: 1 + ... + 8 = 36.
     let statistics = try #require(netInfo(1))
-    #expect(statistics == long(1) + string("checksum") + long(1) + string("45"))
+    #expect(statistics == long(1) + string("checksum") + long(1) + string("36"))
     #expect(netInfo(1) == statistics)
     let renamed = NetInfoServer(machine: "other", address: 0xC0A8_0709,
                                 gatewayName: "router", gateway: 0xC0A8_0701, nameServer: 0xC0A8_0735)
@@ -90,9 +90,9 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
 @Test func netInfoDomainRelationshipsAndConfiguration() throws {
     let custom = NetInfoServer(machine: "workstation", address: 0xC0A8_0709,
                                gatewayName: "router", gateway: 0xC0A8_0701, nameServer: 0xC0A8_0735)
-    #expect(custom.directories.count == 9)
+    #expect(custom.directories.count == 8)
     #expect(custom.directories[0].parent == nil)
-    #expect(custom.directories.map(\.children) == [[1, 5, 6], [2, 3, 4], [], [], [], [], [7, 8], [], []])
+    #expect(custom.directories.map(\.children) == [[1, 4, 7], [2, 3], [], [], [5, 6], [], [], []])
     for (index, directory) in custom.directories.enumerated() {
         for child in directory.children { #expect(custom.directories[child].parent == index) }
         if let parent = directory.parent { #expect(custom.directories[parent].children.contains(index)) }
@@ -102,12 +102,11 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     }
     #expect(values(0, "master") == ["router/network"])
     #expect(values(0, "trusted_networks") == ["192.168.7"])
-    #expect(values(2, "ip_address") == ["192.168.7.1"])
-    #expect(values(3, "name") == ["workstation"])
-    #expect(values(3, "serves") == ["workstation/local"])
-    #expect(values(4, "ip_address") == ["192.168.7.53"])
-    #expect(values(7, "nameserver") == ["192.168.7.53"])
-    #expect(values(8, "server") == ["router"] && values(8, "host") == ["router"])
+    #expect(values(6, "ip_address") == ["192.168.7.1"])
+    #expect(values(5, "name") == ["workstation"])
+    #expect(values(5, "serves") == ["workstation/local"])
+    #expect(values(3, "nameserver") == ["192.168.7.53"])
+    #expect(values(2, "server") == ["router"] && values(2, "host") == ["router"])
 }
 
 @Test func netInfoAnswersCallsOverAConnection() {

@@ -20,7 +20,7 @@ private struct FilterDMA: EthernetDMA {
     var frames = 0
     var bytes = 0
     var last: [UInt8] = []
-    mutating func ethernetReceive(_ input: [UInt8], position: inout Int, endOfChain: Bool,
+    mutating func ethernetReceive(_ input: [UInt8], position: inout Int,
                                   ram: inout [UInt8], interrupts: inout UInt32) throws {
         frames += 1
         bytes += input.count

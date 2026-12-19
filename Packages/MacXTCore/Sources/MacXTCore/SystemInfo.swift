@@ -1,4 +1,4 @@
-// Clean-room system report for the guest's System Info app, written from CLEANROOM_SPEC.md
+// System report for the guest's System Info app, written from CLEANROOM_SPEC.md
 // (3.10) only. The gateway services that send it are in MacXTPlus/SystemInfoHost.
 
 import Foundation

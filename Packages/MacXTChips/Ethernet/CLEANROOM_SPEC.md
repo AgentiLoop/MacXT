@@ -38,7 +38,7 @@ Supplied by the machine's DMA controller (NeXTDMA's `DMAController` conforms).
 |---|---|
 | `var ethernetReceiveArmed: Bool { get }` | Receive channel has a buffer ready. |
 | `var transmitBusException: Bool { get }` | Transmit channel's CSR has bus exception set. |
-| `mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, endOfChain: Bool, ram: inout [UInt8], interrupts: inout UInt32) throws` | Copy from `bytes[position...]` into memory, advancing `position` by what was stored. `endOfChain` true when this frame has already been partially stored (continuation). |
+| `mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws` | Copy from `bytes[position...]` into memory, advancing `position` by what was stored. `endOfChain` true when this frame has already been partially stored (continuation). |
 | `mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?` | Append one descriptor's bytes. nil = channel not enabled; true = descriptor marked end of packet; false = more to come (or fault). |
 
 ### 2.2 `public protocol NetworkAttachment: AnyObject, Sendable`
@@ -61,7 +61,7 @@ Supplied by the machine's DMA controller (NeXTDMA's `DMAController` conforms).
 | `var modeWritten: Bool` | Set true by any write of TXMODE or RXMODE; never cleared by the package. Default false. |
 | `static func register(_ address: UInt32, turbo: Bool = false) -> UInt32?` | 3.2. |
 | `mutating func reset(interrupts: inout UInt32)` | 3.3. |
-| `func readByte(at address: UInt32, savedNibble: UInt8 = 0) throws -> UInt8` | 3.4. |
+| `func readByte(at address: UInt32) throws -> UInt8` | 3.4. |
 | `mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32)` | 3.5. |
 | `func link(twistedPair: Bool, thinWireOnly: Bool) -> Link` | 3.6. |
 | `mutating func io<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) throws -> Int?` | 3.10. Returns the delay in microseconds before the next call, or nil while in reset. |
@@ -97,15 +97,15 @@ in reset := true; clear outgoing; drop incoming; held-since := none; interval :=
 TXSTAT := 0 if turbo else $80; RXSTAT := 0; recompute interrupts (3.11). Masks, modes, node
 ID and latches are kept.
 
-### 3.4 readByte(at, savedNibble)
+### 3.4 readByte(at)
 
 Undecodable address: throw BusError(address, write: false). By offset:
 - 0 TXSTAT; 1 TXMASK; 3 RXMASK; 4 TXMODE; 5 RXMODE.
 - 2 RXSTAT, except turbo with (TXMODE AND 6) = 0: throw BusError. **[compat]**
 - 6: non-turbo → reset latch. Turbo → ($80 if in reset) OR ($40 if TXMODE bit 2 set and
   `network` is nil).
-- 7: turbo → savedNibble AND 15 (the DMA's saved receive nibble supplied by the consumer);
-  non-turbo → 0.
+- 7: 0 on every board (nothing writes it; NeXTDMA's CLEANROOM_SPEC.md, "Ethernet receive:
+  evidence").
 - 8–13: node ID byte (offset − 8).
 - 14: turbo → 0; non-turbo → auxiliary latch.
 - 15: 0.
@@ -159,7 +159,7 @@ blocked). Otherwise the frame is silently dropped.
 ### 3.9 Receive DMA step
 
 If no reception: nothing (returns false). Otherwise remember the position, call
-`dma.ethernetReceive(bytes, position, endOfChain: chained, ...)` (errors propagate), then:
+`dma.ethernetReceive(bytes, position, ...)` (errors propagate), then:
 - Position unchanged (no buffer): RXSTAT bit 0 ($01, overflow) set; turbo also clears RXMODE
   bit 7 (receiver disabled). **[compat]** Then finish.
 - Position advanced but not at the end: chained := true, keep the reception, return true.

@@ -12,8 +12,8 @@ private func word(_ chip: TMC, _ offset: UInt32) -> UInt32 {
             var chip = TMC(station: station, color: color)
             var interrupts: UInt32 = 0x4000
             var expected = [UInt8](repeating: 0, count: 65_536)
-            let identity: UInt32 = !station ? 0x0FFF_8FDF : color ? 0xFFFF_5FDF : 0xFFFF_4FDF
-            for (offset, value) in [(0, identity), (16, 0x0D17_038F), (136, 0x3104_8118), (140, 0x1043_0340)] {
+            let identity: UInt32 = !station ? 0x8017 : color ? 0x5017 : 0x4017
+            for (offset, value) in [(0, identity), (16, 0), (136, 1120 / 4), (140, 832)] {
                 for byte in 0..<4 { expected[offset + byte] = UInt8(truncatingIfNeeded: value >> ((3 - byte) * 8)) }
             }
             for offset in 0..<65_536 { #expect(chip.readByte(UInt32(offset)) == expected[offset]) }
@@ -56,13 +56,13 @@ private func word(_ chip: TMC, _ offset: UInt32) -> UInt32 {
     #expect(word(chip, 136) & 0xFFF == 480)
     #expect(word(chip, 140) & 0xFFF == 1080)
     chip.reset()
-    #expect(word(chip, 16) == 0x0D17_038F)
-    #expect(word(chip, 136) == 0x3104_81E0)
-    #expect(word(chip, 140) == 0x1043_0438)
+    #expect(word(chip, 16) == 0)
+    #expect(word(chip, 136) == 480)
+    #expect(word(chip, 140) == 1080)
     #expect(word(snapshot, 136) == 0xFFFF_FFFF)
     chip.displaySize = nil
-    #expect(word(chip, 136) == 0x3104_8118)
-    #expect(word(chip, 140) == 0x1043_0340)
+    #expect(word(chip, 136) == 1120 / 4)
+    #expect(word(chip, 140) == 832)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_TMC_BANK_BENCHMARK"] == "1"))

@@ -1,4 +1,4 @@
-// Clean-room NeXT motherboard state: on-board devices, interrupt status/mask and CPU level,
+// NeXT motherboard state: on-board devices, interrupt status/mask and CPU level,
 // SCR1/SCR2, BMAP, device time and reset, written from CLEANROOM_SPEC.md (3.4) only.
 // Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses, interrupt bits
 //   and levels); MC68040UM section 8 (interrupt levels).

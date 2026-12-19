@@ -1,4 +1,4 @@
-// Clean-room byte read/write decode of the NeXT board register space, written from
+// Byte read/write decode of the NeXT board register space, written from
 // CLEANROOM_SPEC.md (3.5) only. The floppy controller with no drive, once in this file, is
 // Intel82077's `DrivelessFloppy` (MacXTChips).
 // Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses).
@@ -135,7 +135,7 @@ private extension Port {
             return try b.esp.readByte(at: a, interrupts: &b.interruptStatus)
         case .ethernet:
             do {
-                return try b.ethernet.readByte(at: a, savedNibble: b.dma.rxNibble)
+                return try b.ethernet.readByte(at: a)
             } catch let fault as Ethernet.BusError {
                 throw NeXTBusError(address: fault.address, write: fault.write)
             }
@@ -169,8 +169,7 @@ private extension Port {
         case .interruptStatus(let s):
             return UInt8(truncatingIfNeeded: b.interruptStatus >> s)
         case .irqMask(let s):
-            let visible = b.irqMask & ~b.facts.forcedMaskBits
-            return UInt8(truncatingIfNeeded: visible >> s)
+            return UInt8(truncatingIfNeeded: b.irqMask >> s)
         case .scr2(let i):
             return b.systemControl2[i]
         case .scr1(let s):
@@ -234,7 +233,7 @@ private extension Port {
         case .interruptStatus(let s):
             b.interruptStatus = Self.merge(v, into: b.interruptStatus, at: s)
         case .irqMask(let s):
-            b.irqMask = Self.merge(v, into: b.irqMask, at: s) | b.facts.forcedMaskBits
+            b.irqMask = Self.merge(v, into: b.irqMask, at: s)
         case .scr2(let lane):
             try SystemControl2.write(v, lane: lane, &b)
         case .scr1, .slotID:

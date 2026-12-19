@@ -59,7 +59,6 @@ private func ethernetROM() -> Data {
     for _ in 0..<20_000 { try bus.tick() }
     #expect(try bus.longRead(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
     #expect(try bus.longRead(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
-    #expect(try bus.longRead(at: 0x0200_4140) == 0x0400_2000)               // RX saved next
     #expect(try bus.longRead(at: 0x0200_4144) == 0x0400_2040)               // RX saved limit: 64 bytes
     #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)                  // packet OK
     #expect(try bus.readByte(at: 0x0200_6000) & 0x20 != 0)                  // TX received
@@ -122,7 +121,7 @@ func ethernetDMAFaultDoesNotConsumeQueuedDescriptor(board: MachineType) throws {
         } else {
             var position = 0
             try dma.ethernetReceive([UInt8](repeating: 0, count: 64), position: &position,
-                                   endOfChain: false, ram: &ram, interrupts: &interrupts)
+                                   ram: &ram, interrupts: &interrupts)
             #expect(position == 0)
         }
         #expect(dma.longRead(channel: channel, register: .current(0)) == 0x0500_0000)

@@ -8,7 +8,7 @@ import NeXTstation
     #expect(color.mainMemoryBytes == 32 << 20 && color.videoMemoryBytes == 2 << 20)
     #expect(color.videoAddress == 0x2C00_0000 && color.videoWindowBytes == 0x0100_0000 && color.standardRowPixels == 1152)
     #expect(!color.blendsWrites && !color.hasNextBusSlots && !color.chipInBoardSpace)
-    #expect(color.systemControl1 == 0x0001_3052 && color.scr2Reset == 0 && color.forcedMaskBits == 0)
+    #expect(color.systemControl1 == 0x0001_3052 && color.scr2Reset == 0)
     #expect(color.floppyRegister3 == 0x03 && color.floppyRegister6 == 0x41 && color.kmsRevision == 0)
     #expect(color.retraceSource == .colorVideo)
 }
@@ -19,7 +19,7 @@ import NeXTstation
     #expect(turbo.mainMemoryBytes == 128 << 20 && turbo.videoMemoryBytes == 2 << 20)
     #expect(turbo.videoAddress == 0x0C00_0000 && turbo.videoWindowBytes == 0x0100_0000 && turbo.standardRowPixels == 1120)
     #expect(!turbo.blendsWrites && !turbo.hasNextBusSlots && !turbo.chipInBoardSpace)
-    #expect(turbo.systemControl1 == 0xF000_4000 && turbo.scr2Reset == 0x0000_1080 && turbo.forcedMaskBits == 0xC22E_7600)
+    #expect(turbo.systemControl1 == 0xF000_4000 && turbo.scr2Reset == 0x0000_1080)
     #expect(turbo.floppyRegister3 == 0x03 && turbo.floppyRegister6 == 0xC0 && turbo.kmsRevision == 1)
     #expect(turbo.retraceSource == .memoryController)
     #expect(turbo != StationBoard.facts(turbo: false))

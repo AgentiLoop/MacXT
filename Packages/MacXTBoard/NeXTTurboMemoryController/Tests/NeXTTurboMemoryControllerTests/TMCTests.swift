@@ -6,9 +6,9 @@ private func long(_ tmc: TMC, _ offset: UInt32) -> UInt32 {
 }
 
 @Test func tmcIdentityForEachTurboBoard() {
-    #expect(TMC(station: false, color: false).systemControl1 == 0x0FFF_8FDF)
-    #expect(TMC(station: true, color: false).systemControl1 == 0xFFFF_4FDF)
-    #expect(TMC(station: true, color: true).systemControl1 == 0xFFFF_5FDF)
+    #expect(TMC(station: false, color: false).systemControl1 == 0x8017)
+    #expect(TMC(station: true, color: false).systemControl1 == 0x4017)
+    #expect(TMC(station: true, color: true).systemControl1 == 0x5017)
     #expect(TMC.register(0x0220_0010) == 0x10)
     #expect(TMC.register(0x0220_8000) == nil) // ADB
     #expect(TMC.register(0x0221_0000) == nil)
@@ -29,7 +29,7 @@ private func long(_ tmc: TMC, _ offset: UInt32) -> UInt32 {
 
 @Test func tmcControlNMIAndRetraceInterrupt() {
     var tmc = TMC(station: true, color: true), interrupts: UInt32 = 0
-    #expect(long(tmc, 16) == 0x0D17_038F)
+    #expect(long(tmc, 16) == 0)
     tmc.writeByte(0xFF, offset: 18, interrupts: &interrupts)
     #expect(tmc.readByte(18) == 0xFB) // no parity memory
     tmc.writeByte(1, offset: 35, interrupts: &interrupts)

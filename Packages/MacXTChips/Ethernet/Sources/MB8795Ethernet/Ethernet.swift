@@ -7,8 +7,7 @@
 public protocol EthernetDMA {
     var rxArmed: Bool { get }
     var txFault: Bool { get }
-    mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, endOfChain: Bool,
-                                  ram: inout [UInt8], interrupts: inout UInt32) throws
+    mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
 }
 
@@ -36,7 +35,6 @@ public struct Ethernet {
     private var outgoing: [UInt8] = []
     private var incoming: [UInt8]?
     private var received = 0
-    private var offered = false
     private var pollingSince: UInt64?
     private var interval = 500
 
@@ -60,7 +58,6 @@ public struct Ethernet {
         outgoing.removeAll(keepingCapacity: true)
         incoming = nil
         received = 0
-        offered = false
         pollingSince = nil
         interval = 500
         registers[0] = turbo ? 0 : 0x80
@@ -68,7 +65,7 @@ public struct Ethernet {
         update(&interrupts)
     }
 
-    public func readByte(at address: UInt32, savedNibble: UInt8 = 0) throws -> UInt8 {
+    public func readByte(at address: UInt32) throws -> UInt8 {
         guard let decoded = Self.register(address, turbo: turbo) else {
             throw BusError(address: address, write: false)
         }
@@ -76,7 +73,6 @@ public struct Ethernet {
         if turbo {
             if register == 2 && registers[4] & 6 == 0 { throw BusError(address: address, write: false) }
             if register == 6 { return (held ? 0x80 : 0) | (registers[4] & 4 != 0 && network == nil ? 0x40 : 0) }
-            if register == 7 { return savedNibble & 15 }
             if register == 14 { return 0 }
         }
         return registers[register]
@@ -132,7 +128,6 @@ public struct Ethernet {
         guard incoming == nil, accepts(frame) else { return }
         incoming = frame + Array(repeating: 0, count: frame.count < 60 ? 64 - frame.count : 4)
         received = 0
-        offered = false
         registers[0] |= 0x40
     }
 
@@ -158,8 +153,7 @@ public struct Ethernet {
         }
         if let frame = incoming {
             let before = received
-            try dma.ethernetReceive(frame, position: &received, endOfChain: offered, ram: &ram, interrupts: &interrupts)
-            offered = true
+            try dma.ethernetReceive(frame, position: &received, ram: &ram, interrupts: &interrupts)
             if received == before {
                 registers[2] |= 1
                 if turbo { registers[5] &= ~0x80 }

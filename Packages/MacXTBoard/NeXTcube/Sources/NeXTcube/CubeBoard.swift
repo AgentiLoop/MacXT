@@ -17,7 +17,7 @@ public enum CubeBoard {
         mainMemoryBytes: 64 * megabyte, videoMemoryBytes: megabyte / 4,
         videoAddress: 0x0B00_0000, videoWindowBytes: nil, standardRowPixels: 1152, blendsWrites: true,
         hasNextBusSlots: true, chipInBoardSpace: true,
-        systemControl1: 0x0001_2052, scr2Reset: 0, forcedMaskBits: 0,
+        systemControl1: 0x0001_2052, scr2Reset: 0,
         floppyRegister3: 0x03, floppyRegister6: 0x41, kmsRevision: 0, retraceSource: .videoDMA)
 
     private static let turboBoard = BoardFacts(
@@ -25,7 +25,7 @@ public enum CubeBoard {
         mainMemoryBytes: 128 * megabyte, videoMemoryBytes: megabyte / 4,
         videoAddress: 0x0C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1120, blendsWrites: false,
         hasNextBusSlots: true, chipInBoardSpace: false,
-        systemControl1: 0x0000_4000, scr2Reset: 0x0000_1080, forcedMaskBits: 0xC22E_7600,
+        systemControl1: 0x0000_4000, scr2Reset: 0x0000_1080,
         floppyRegister3: 0x00, floppyRegister6: 0xF0, kmsRevision: 1, retraceSource: .memoryController)
 
     public static func facts(turbo: Bool) -> BoardFacts { turbo ? turboBoard : plainBoard }

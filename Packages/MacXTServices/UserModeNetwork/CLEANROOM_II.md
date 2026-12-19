@@ -293,20 +293,21 @@ timeout (4.13); drop UDP flows idle for more than 120 s.
 ### 4.12 NetInfo and Sun RPC **[compat]**
 
 **Domain.** `NetInfoServer(machine: m, address: a, gatewayName: g, gateway: G, nameServer: N)`
-holds nine directories; the ID is the index, every instance number is 1, and `children` lists
+holds eight directories; the ID is the index, every instance number is 1, and `children` lists
 the IDs whose parent is this one, ascending.
 
 | ID | Parent | Properties in order (key: values) |
 |---|---|---|
 | 0 | — | `master`: [`g/network`]; `trusted_networks`: [first three octets of a, dotted] |
-| 1 | 0 | `name`: [`machines`] |
-| 2 | 1 | `name`: [g]; `ip_address`: [G dotted]; `serves`: [`./network`] |
-| 3 | 1 | `name`: [m]; `ip_address`: [a dotted]; `serves`: [`m/local`] |
-| 4 | 1 | `name`: [`dns`]; `ip_address`: [N dotted] |
-| 5 | 0 | `name`: [`mounts`] |
-| 6 | 0 | `name`: [`locations`] |
-| 7 | 6 | `name`: [`resolver`]; `nameserver`: [N dotted] |
-| 8 | 6 | `name`: [`ntp`]; `server`: [g]; `host`: [g] |
+| 1 | 0 | `name`: [`locations`] |
+| 2 | 1 | `name`: [`ntp`]; `server`: [g]; `host`: [g] |
+| 3 | 1 | `name`: [`resolver`]; `nameserver`: [N dotted] |
+| 4 | 0 | `name`: [`machines`] |
+| 5 | 4 | `name`: [m]; `ip_address`: [a dotted]; `serves`: [`m/local`] |
+| 6 | 4 | `name`: [g]; `ip_address`: [G dotted]; `serves`: [`./network`] |
+| 7 | 0 | `name`: [`mounts`] |
+
+Where this layout comes from: CLEANROOM_SPEC.md, "NetInfo domain: evidence".
 
 The network uses m = `next`, a = 10.0.2.15, g = `mac`, G = 10.0.2.2, N = 10.0.2.3.
 
@@ -342,7 +343,7 @@ NetInfo procedures (status 0 = success, then "nst" = NetInfo status long):
 
 | Procedure | Result |
 |---|---|
-| 1 STATISTICS | property list [(`checksum`, [decimal of Σ(ID + 1) = "45"])] — no NetInfo status in front |
+| 1 STATISTICS | property list [(`checksum`, [decimal of Σ(ID + 1) = "36"])] — no NetInfo status in front |
 | 2 ROOT | nst 0, object id 0 |
 | 22 RPARENT | nst 11 (this is the network root) |
 | every other procedure | first reads an object id (two longs; missing → status 4 garbage); ID ≥ 9 → nst 1 (bad id); then: |
@@ -532,7 +533,7 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
     - GETPORT 200100000 → status 0, port `00 00 00 00`
     - CALLIT (100000, 2, 3, args = 200100001) → status 0, `00 00 00 6F 00 00 00 04 00 00 03 DA`
     - LISTREG → status 0, `00 00 00 00 00 00 00 01 00 00 00 07 6E 65 74 77 6F 72 6B 00 00 00 03 DB 00 00 03 DB 00 00 00 00`
-    - STATISTICS → status 0, `00 00 00 01 00 00 00 08 63 68 65 63 6B 73 75 6D 00 00 00 01 00 00 00 02 34 35 00 00`
+    - STATISTICS → status 0, `00 00 00 01 00 00 00 08 63 68 65 63 6B 73 75 6D 00 00 00 01 00 00 00 02 33 36 00 00`
     - NetInfo procedure 99 with id 50 → status 0, nst `00 00 00 01`; with id 0 → status 3; with no
       arguments → status 4. Bootparams procedure 2 → status 3. Message type 1 → nil.
 17. `replies(in:)` with a marked ROOT call followed by mark `00 00 00 10` and two bytes → returns
@@ -543,5 +544,5 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
 Reassembly of fragmented guest packets; IP options; protocols other than ICMP echo/mask, UDP
 and TCP; connections initiated from outside towards the guest; TCP urgent data, window
 scaling, SACK, timestamps and keep-alive; reordering buffers; IPv6; NetInfo writes or any
-domain beyond the fixed nine directories; DHCP lease state (every request gets the same
+domain beyond the fixed eight directories; DHCP lease state (every request gets the same
 answer); ICMP errors to the guest for unreachable destinations.

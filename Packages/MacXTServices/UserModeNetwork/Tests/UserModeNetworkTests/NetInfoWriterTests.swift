@@ -20,14 +20,14 @@ private func framed(_ bytes: [UInt8]) -> [UInt8] { words([0x8000_0000 | UInt32(b
 
 private func fixtures(_ machine: String) -> [(call: [UInt8], reply: [UInt8])] {
     let who = text(machine) + text("") + words([1, 10, 0, 2, 2])
-    let properties = words([0, 3, 1, 3])
+    let properties = words([0, 5, 1, 3])
         + text("name") + words([1]) + text(machine)
         + text("ip_address") + words([1]) + text("10.0.2.15")
         + text("serves") + words([1]) + text("\(machine)/local")
     let indirect = words([100_026, 1, 1, 0])
     return [
         (request(100_026, 1), response(who)),
-        (request(200_100_000, 7, words([3, 1])), response(properties)),
+        (request(200_100_000, 7, words([5, 1])), response(properties)),
         (request(100_000, 5, indirect), response(words([111, UInt32(who.count)]) + who)),
         (request(200_100_001, 4), response(words([0, 1]) + text("network") + words([987, 987, 0])))
     ]

@@ -61,17 +61,16 @@ Multi-byte registers are big-endian: the lowest offset holds the most significan
 | Offsets | Register | Width | Power-on / reset value | Writable |
 |---|---|---|---|---|
 | 0–3 | system control 1 (board identity) | 32 | `systemControl1` | no |
-| 16–19 | memory control | 32 | $0D17038F | yes, see 4.4 |
+| 16–19 | memory control | 32 | 0 | yes, see 4.4 |
 | 35 | NMI latch | 8 (bit 0 only) | 0 | yes |
 | 128 | video control | 8 | 0 | yes, see 4.4 |
-| 136–139 | horizontal timing | 32 | $31048118 | yes |
-| 140–143 | vertical timing | 32 | $10430340 | yes |
+| 136–139 | horizontal timing | 32 | $00000118 | yes |
+| 140–143 | vertical timing | 32 | $00000340 | yes |
 | every other offset | — | — | reads 0 | writes ignored |
 
-The timing words are laid out as: front porch in bits 31–25, sync width in bits 24–19, back
-porch in bits 18–12, display count in bits 11–0. The reset values decode to: horizontal
-porch $18, sync $20, back porch $48, display $118 (1120 pixels counted in fours); vertical
-porch 8, sync 8, back porch $30, display $340 (832 lines).
+The low twelve bits of a timing word are the display count: 1120 pixels counted in fours
+($118) and 832 lines ($340). The bits above them are 0 until written (CLEANROOM_SPEC.md,
+"Evidence").
 
 ### 4.3 Board identity
 
@@ -79,15 +78,13 @@ porch 8, sync 8, back porch $30, display $340 (832 lines).
 
 | `station` | `color` | value | meaning |
 |---|---|---|---|
-| false | any | $0FFF8FDF | NeXTcube Turbo |
-| true | false | $FFFF4FDF | NeXTstation Turbo (monochrome) |
-| true | true | $FFFF5FDF | NeXTstation Turbo Color |
+| false | any | $00008017 | NeXTcube Turbo |
+| true | false | $00004017 | NeXTstation Turbo (monochrome) |
+| true | true | $00005017 | NeXTstation Turbo Color |
 
-(In each value the CPU-type nibble at bits 15–12 is 8, 4 or 5; a station also sets the four
-slot bits 31–28; unused bits are 1.) **[compat]** MacXT Turbo processors now run at **50 MHz**,
-not 33 MHz. The identity words above remain unchanged for ROM compatibility; they do not
-set the processor's execution frequency. Keep the 100 ns memory encoding and the existing
-register test vectors unchanged.
+(In each value the board code at bits 15–12 is 8, 4 or 5; bits 5–4 hold 1 and bits 2–0 hold 7;
+every other bit is 0: CLEANROOM_SPEC.md, "Evidence".) **[compat]** MacXT Turbo processors run
+at **50 MHz**; the identity words do not set the processor's execution frequency.
 
 ### 4.4 Writes
 
@@ -137,7 +134,7 @@ stay as they were.
 
 | # | Steps | Expected |
 |---|---|---|
-| 1 | `TMC(station:false,color:false).systemControl1`; `(true,false)`; `(true,true)` | $0FFF8FDF; $FFFF4FDF; $FFFF5FDF |
+| 1 | `TMC(station:false,color:false).systemControl1`; `(true,false)`; `(true,true)` | $00008017; $00004017; $00005017 |
 | 2 | `register` of $02200010, $0220FFFF | $10, $FFFF |
 | 3 | `register` of $02208000, $022080FF, $02210000, $021FFFFF | nil each |
 | 4 | fresh station colour: bytes 0–3 | $FF $FF $5F $DF |
