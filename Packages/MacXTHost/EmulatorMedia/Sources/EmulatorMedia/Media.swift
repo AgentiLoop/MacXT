@@ -24,15 +24,48 @@ public final class Media: @unchecked Sendable {
     private let descriptor: Int32
     private let memory: Data?
     private let deviceBlock: Int
+    /// A medium laid out from pieces of another (see `AppleCDLayout`): each piece's first byte.
+    private let underlying: Media?
+    private let pieces: [(start: Int, piece: Piece)]
     private let lock = NSLock()
     private var pages: [Int: Data] = [:]
     private var arrival: [Int] = []
     private static let pageSize = 65_536
     private let transfers = OSAllocatedUnfairLock(initialState: 0)
     /// How many reads and writes have reached this medium; a drive light watches it change.
-    public var activity: Int { transfers.withLock { $0 } }
+    public var activity: Int { underlying?.activity ?? transfers.withLock { $0 } }
+
+    /// One run of a laid-out medium: bytes of its own, or a range of the medium it is laid out from.
+    enum Piece {
+        case bytes(Data)
+        case source(Range<Int>)
+        var count: Int {
+            switch self {
+            case let .bytes(data): return data.count
+            case let .source(range): return range.count
+            }
+        }
+    }
+
+    /// A read-only medium made of `layout`, in order, taken from `base`.
+    init(layout: [Piece], over base: Media) {
+        var pieces: [(start: Int, piece: Piece)] = []
+        var total = 0
+        for piece in layout { pieces.append((total, piece)); total += piece.count }
+        self.pieces = pieces
+        underlying = base
+        url = base.url
+        byteCount = total
+        isWritable = false
+        backend = .standard
+        descriptor = -1
+        memory = nil
+        deviceBlock = 0
+    }
 
     public init(data: Data) {
+        underlying = nil
+        pieces = []
         url = nil
         byteCount = data.count
         isWritable = false
@@ -84,6 +117,8 @@ public final class Media: @unchecked Sendable {
             }
         }
         self.url = url
+        underlying = nil
+        pieces = []
         byteCount = length
         isWritable = openedWritable && !device
         self.backend = backend
@@ -103,6 +138,7 @@ public final class Media: @unchecked Sendable {
     public func read(_ range: Range<Int>) -> Data? {
         guard range.lowerBound >= 0, range.upperBound <= byteCount else { return nil }
         if range.isEmpty { return Data() }
+        if let underlying { return compose(range, from: underlying) }
         transfers.withLock { $0 &+= 1 }
         if let memory { return memory.subdata(in: range) }
         if backend == .solidState {
@@ -139,6 +175,22 @@ public final class Media: @unchecked Sendable {
             return raw.subdata(in: range.lowerBound - start..<range.upperBound - start)
         }
         return fetch(at: range.lowerBound, count: range.count)
+    }
+
+    private func compose(_ range: Range<Int>, from base: Media) -> Data? {
+        var result = Data()
+        result.reserveCapacity(range.count)
+        for (start, piece) in pieces where start < range.upperBound && start + piece.count > range.lowerBound {
+            let lower = max(range.lowerBound, start) - start
+            let upper = min(range.upperBound, start + piece.count) - start
+            switch piece {
+            case let .bytes(data): result.append(data.subdata(in: data.startIndex + lower..<data.startIndex + upper))
+            case let .source(source):
+                guard let part = base.read(source.lowerBound + lower..<source.lowerBound + upper) else { return nil }
+                result.append(part)
+            }
+        }
+        return result
     }
 
     private func fetch(at offset: Int, count: Int) -> Data? {

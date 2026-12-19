@@ -183,6 +183,13 @@ macOS, then allow the list to refresh. If MacXT reports an opening or reading er
 check the disc and the device selected; an image file remains an alternative. A
 remembered device identifier can change, so select the current entry after reconnecting.
 
+**Macintosh (HFS) discs.** A plain HFS disc, such as Mac OS 8.5's or 9.2.1's, mounts on the
+Workspace by its volume name, from a SuperDrive or from an `.iso`, as an HFS floppy disk image does.
+When the disc's Apple partition map counts 512-byte sectors, MacXT shows NeXTSTEP a copy of the map
+in 2048-byte blocks with the partitions on block boundaries (the disc is not changed); without that
+NeXTSTEP finds no Macintosh volume and ignores the disc. A volume that is HFS+ (Mac OS X's discs,
+some Mac OS 9 ones) is not read by NeXTSTEP and stays skipped.
+
 **Limits.** This is read-only data-disc support, not disc burning or USB passthrough.
 The reader handles 2048-byte data sectors and extracts the data from 2352-byte Mode 1
 sectors. The raw-sector decoder rejects Mode 2; the emulated CD-ROM has no audio-CD

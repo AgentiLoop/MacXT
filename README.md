@@ -93,10 +93,18 @@ guest before quitting or switching disks. SSD startup remains experimental.
   NeXTSTEP 3.3 and OPENSTEP 4.2.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
   disk drive. Discs and floppy disks can be changed while the machine runs.
+- **Macintosh (HFS) disks.** NeXTSTEP reads plain HFS volumes through its own Macintosh file
+  system, and MacXT gives it the three kinds of media: **floppy disk images** (Disk > New Blank
+  Floppy Disk can make an empty Macintosh (HFS) one), **`.iso` CD images** and discs in an
+  **Apple SuperDrive**, which show up on the Workspace by their Mac volume names. A CD whose Apple
+  partition map counts 512-byte sectors, as Mac OS 8.5's does, is shown to NeXTSTEP with the map
+  rewritten in 2048-byte blocks, which is what its driver needs; the disc and your files are not
+  touched. Plain HFS only: a disc whose volume is HFS+ (Mac OS X's, some Mac OS 9 discs) is still
+  skipped. Tested with the Mac OS 9.2.1 CD image and a Mac OS 8.5 disc in a SuperDrive.
 - **Apple SuperDrive physical CD-ROM support.** Read a data CD directly from an Apple
   SuperDrive recognized by macOS, without first making an image. Insert the disc, then
   choose **Disk > Use CD-ROM Drive** and the drive's entry. The guest sees a read-only
-  CD-ROM. Eject in the guest's Workspace before changing discs; physical ejection is a
+  CD-ROM, and a Macintosh (HFS) disc mounts like an image. Eject in the guest's Workspace before changing discs; physical ejection is a
   separate macOS operation. See [the SuperDrive guide](Documentation/USERGUIDE.md#apple-superdrive-and-physical-cd-roms)
   for setup, limits and troubleshooting.
 - **Sound.** What NeXTSTEP plays is heard on the Mac. The machine has its DSP (a Motorola DSP56001),

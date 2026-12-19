@@ -70,7 +70,8 @@ public struct SCSITarget {
     public mutating func insert(_ media: Media) throws {
         guard isRemovable else { return }
         guard media.byteCount >= blockSize, media.byteCount / blockSize <= Int(UInt32.max) else { throw ImageError.invalidSize }
-        self.media = media
+        // A CD whose Apple partition map counts sectors, not blocks, is shown with a map in blocks (AppleCDLayout).
+        self.media = medium == .cdROM ? media.blockAlignedAppleMap() ?? media : media
         reset()
         searchedSuperblock = false
         superblock = nil
