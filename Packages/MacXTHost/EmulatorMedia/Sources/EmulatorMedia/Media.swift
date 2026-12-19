@@ -16,21 +16,15 @@ public final class Media: @unchecked Sendable {
             }
         }
     }
-    public enum Backend: String, Sendable { case standard, solidState }
     public let url: URL?
     public let byteCount: Int
     public let isWritable: Bool
-    public let backend: Backend
     private let descriptor: Int32
     private let memory: Data?
     private let deviceBlock: Int
     /// A medium laid out from pieces of another (see `AppleCDLayout`): each piece's first byte.
     private let underlying: Media?
     private let pieces: [(start: Int, piece: Piece)]
-    private let lock = NSLock()
-    private var pages: [Int: Data] = [:]
-    private var arrival: [Int] = []
-    private static let pageSize = 65_536
     private let transfers = OSAllocatedUnfairLock(initialState: 0)
     /// How many reads and writes have reached this medium; a drive light watches it change.
     public var activity: Int { underlying?.activity ?? transfers.withLock { $0 } }
@@ -57,7 +51,6 @@ public final class Media: @unchecked Sendable {
         url = base.url
         byteCount = total
         isWritable = false
-        backend = .standard
         descriptor = -1
         memory = nil
         deviceBlock = 0
@@ -69,13 +62,12 @@ public final class Media: @unchecked Sendable {
         url = nil
         byteCount = data.count
         isWritable = false
-        backend = .standard
         descriptor = -1
         memory = Data(data)
         deviceBlock = 0
     }
 
-    public init(url: URL, writable: Bool = false, backend: Backend = .standard) throws {
+    public init(url: URL, writable: Bool = false) throws {
         let path = url.path
         var fd: Int32 = writable ? Darwin.open(path, O_RDWR) : -1
         let openedWritable = fd >= 0
@@ -111,17 +103,11 @@ public final class Media: @unchecked Sendable {
             if end > 0 { length = Int(end) }
         }
         guard length > 0 else { throw MediaError.empty(path) }
-        if backend == .solidState {
-            guard regular, flock(fd, (openedWritable ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
-                throw MediaError.cannotOpen(path, "SSD mode requires an unlocked regular disk image")
-            }
-        }
         self.url = url
         underlying = nil
         pieces = []
         byteCount = length
         isWritable = openedWritable && !device
-        self.backend = backend
         descriptor = fd
         memory = nil
         deviceBlock = device ? Int(block) : 0
@@ -141,27 +127,6 @@ public final class Media: @unchecked Sendable {
         if let underlying { return compose(range, from: underlying) }
         transfers.withLock { $0 &+= 1 }
         if let memory { return memory.subdata(in: range) }
-        if backend == .solidState {
-            lock.lock(); defer { lock.unlock() }
-            var result = Data(count: range.count)
-            var position = range.lowerBound
-            while position < range.upperBound {
-                let number = position / Self.pageSize
-                let base = number * Self.pageSize
-                if pages[number] == nil {
-                    guard let loaded = fetch(at: base, count: min(Self.pageSize, byteCount - base)) else { return nil }
-                    if arrival.count == 64 { pages.removeValue(forKey: arrival.removeFirst()) }
-                    arrival.append(number)
-                    pages[number] = loaded
-                }
-                let amount = min(range.upperBound - position, Self.pageSize - (position - base))
-                let destination = position - range.lowerBound
-                result.replaceSubrange(destination..<destination + amount,
-                                       with: pages[number]![position - base..<position - base + amount])
-                position += amount
-            }
-            return result
-        }
         if deviceBlock == RawSector.size {
             let first = range.lowerBound / RawSector.payload
             let last = (range.upperBound - 1) / RawSector.payload + 1
@@ -207,25 +172,10 @@ public final class Media: @unchecked Sendable {
         guard isWritable, offset >= 0, offset <= byteCount, bytes.count <= byteCount - offset else { return false }
         if bytes.isEmpty { return true }
         transfers.withLock { $0 &+= 1 }
-        if backend == .solidState { lock.lock() }
-        defer { if backend == .solidState { lock.unlock() } }
         let complete = bytes.withUnsafeBytes { buffer in
             Transfer.complete(bytes.count) { done in
                 pwrite(descriptor, buffer.baseAddress!.advanced(by: done), bytes.count - done, off_t(offset + done))
             }
-        }
-        if backend == .solidState {
-            let end = offset + bytes.count
-            let touched = arrival.filter { $0 >= offset / Self.pageSize && $0 <= (end - 1) / Self.pageSize }
-            for number in touched {
-                if complete {
-                    let base = number * Self.pageSize
-                    let lower = max(offset, base)
-                    let upper = min(end, base + pages[number]!.count)
-                    pages[number]!.replaceSubrange(lower - base..<upper - base, with: bytes[lower - offset..<upper - offset])
-                } else { pages.removeValue(forKey: number) }
-            }
-            if !complete { arrival.removeAll { pages[$0] == nil } }
         }
         return complete
     }

@@ -34,8 +34,6 @@ overwritten in place. It never grows or shrinks. It can be backed by:
   reports 2,352-byte blocks delivers raw CD sectors: CD-ROM Mode 1 sectors carry 12 sync
   bytes (`00`, ten `FF`, `00`), a 3-byte address, a mode byte (1), 2,048 user bytes and 288
   bytes of error correction; only the user bytes are presented;
-- an image file in "SSD mode": the same file, but with a bounded in-memory read cache and
-  write-through, and with the file locked against any other user.
 
 Writable image files are locked with `flock` so that two emulators (or the app's own Disk
 First Aid) cannot write the same image at once.
@@ -64,15 +62,11 @@ public final class Media: @unchecked Sendable {
         case empty(String)                       // (path)
         public var description: String
     }
-    public enum Backend: String, Sendable {
-        case standard, solidState
-    }
     public let url: URL?
     public let byteCount: Int
     public let isWritable: Bool
-    public let backend: Backend
     public init(data: Data)
-    public init(url: URL, writable: Bool = false, backend: Backend = .standard) throws
+    public init(url: URL, writable: Bool = false) throws
     public func read(_ range: Range<Int>) -> Data?
     public func write(_ bytes: [UInt8], at offset: Int) -> Bool
 }
@@ -128,10 +122,10 @@ stored properties.
 
 ### 4.1 Opening a Media
 
-`init(data:)`: `url` nil, `byteCount` = `data.count`, never writable, backend `standard`. Reads
+`init(data:)`: `url` nil, `byteCount` = `data.count`, never writable. Reads
 come from a private copy of the data (a `Data` with a non-zero start index works).
 
-`init(url:writable:backend:)` (P = `url.path`):
+`init(url:writable:)` (P = `url.path`):
 
 1. **Opening.** If `writable` is true, try to open P read-write.
    - If that open succeeds and P is a regular file: take an exclusive, non-blocking `flock`
@@ -150,15 +144,8 @@ come from a private copy of the data (a `Data` with a non-zero start index works
    count × 2,048 when the block size is 2,352, else block count × block size. Anything else
    has the size of its end-of-file offset.
 3. A size of 0 closes the descriptor and throws `empty(P)` (so `/dev/null` gives "/dev/null is
-   empty", with either backend).
-4. **SSD mode** (`backend == .solidState`) additionally requires a regular file and a second
-   non-blocking `flock` on the same descriptor — exclusive when the descriptor was opened
-   read-write, shared when read-only. Failure closes and throws
-   `cannotOpen(P, "SSD mode requires an unlocked regular disk image")`. **[compat]**
-   Consequences: several read-only SSD opens may coexist; a read-only SSD open blocks any
-   writable open of the same image (and vice versa); a plain read-only `standard` open is
-   never blocked and never blocks.
-5. `url` = the given URL, `byteCount` = the size, `backend` as given, `isWritable` = opened
+   empty").
+4. `url` = the given URL, `byteCount` = the size, `isWritable` = opened
    read-write and not a device.
 
 The descriptor (and with it every lock) is released when the `Media` is deallocated.
@@ -172,17 +159,14 @@ empty `Data` without touching the file. A short or failed host read gives nil (n
 data).
 
 - Memory: the bytes at those offsets.
-- Regular file, `standard`: a positioned read of exactly the range.
+- Regular file: a positioned read of exactly the range.
 - Device with 2,352-byte blocks: user-data offset u lives in raw sector ⌊u / 2048⌋. Read the
   raw sectors from ⌊lower / 2048⌋ to ⌈upper / 2048⌉ (exclusive) in one positioned read and
   extract with `RawSector.userData(in:skip:count:)` (skip = lower − first sector × 2048); a
   sector that is not valid Mode 1 makes the whole read nil.
 - Other device: read from lower rounded down to a block boundary to upper rounded up, and
   return the requested part.
-- `solidState`: see 4.4.
-
-`Media` with the `standard` backend does no locking of its own; the caller serialises.
-`solidState` is safe to use from several threads.
+`Media` does no locking of its own; the caller serialises.
 
 ### 4.3 Writing
 
@@ -193,22 +177,10 @@ including `byteCount` succeeds. Otherwise the bytes are written in place with a 
 write carried through to the last byte (4.5); true only if all were written. There is no
 buffering and no `fsync`. In-memory media always refuse.
 
-### 4.4 SSD mode cache **[compat]**
+### 4.4 (withdrawn)
 
-The file is seen in pages of 65,536 bytes (the last page may be short). Up to 64 pages are
-kept in memory.
-
-- A read is assembled from pages. A page not in memory is read from the file (its full
-  length, or up to the end of the image) and kept; when 64 pages are already kept, the page
-  that was *loaded* longest ago is dropped first. Using a kept page does not make it newer
-  (first-in, first-out, not least-recently-used). If any page read fails, the whole read
-  returns nil (pages loaded earlier in the same read stay kept).
-- A write goes to the file at once. On success every kept page it touches is updated in
-  memory to match; pages not kept are not loaded; the loading order is unchanged. On failure
-  (for example, a file-size limit after part of the bytes reached the disk) every page the
-  write touched is dropped from memory so the next read sees what the file now holds, and
-  false is returned.
-- Changes made to the file by anyone else are not noticed while a page stays kept (vector 9).
+The SSD mode read cache was removed in December 2026: neither the app nor `--windowless`
+ever selected it. The section number is kept so later references stay valid.
 
 ### 4.5 Positioned transfers (`Transfer.complete`)
 
@@ -312,7 +284,7 @@ arrives even if the caller drops it.
 ## 5. How MacXT uses it
 
 - `SCSITargetKit.SCSITarget` (MacXTChips) wraps fixed images in `Media(data:)`, opens writable
-  disks with `Media(url:writable: true, backend:)` and refuses them unless `isWritable`; it
+  disks with `Media(url:writable: true)` and refuses them unless `isWritable`; it
   reads blocks with `read(_:)` and writes with `write(_:at:)`. `Intel82077.Floppy` reads and
   writes floppy images the same way. `NeXTBus`, `NeXTMachine`, `BoardRegisters`, `Emulator`
   and `Windowless` pass `Media` values through.
@@ -320,16 +292,15 @@ arrives even if the caller drops it.
   disks with `DiskImageTools.createBlankHardDisk`, and runs `validateOpenStepCD` then
   `createBootableOpenStepCopy`, showing `ImageError` texts in dialogs.
 - `EmulatorSession` publishes `HostDisc.inserted()` for the CD menu (refreshed while running)
-  and builds its hard disk with `SCSITarget(writableDisk:backend: .standard)`. At the
-  checkpoint no app code calls `HostDiscEject` or selects `.solidState`; both are exercised
-  only by tests (`SolidStateDiskTests` uses `.solidState`), but they are part of the public
-  interface and must be kept.
+  and builds its hard disk with `SCSITarget(writableDisk:)`. At the
+  checkpoint no app code calls `HostDiscEject`; it is exercised only by tests, but it is part
+  of the public interface and must be kept.
 - App tests depending on the details: `CDROMDriveTests` (`url`, `byteCount`, `isWritable`,
   `MediaError` on missing and empty files, raw-device and raw-CD reads when enabled by
   environment, `HostDisc.inserted(mediaClasses: ["IOMedia"])` finding `disk0` at
   `/dev/rdisk0` with no partitions, and an empty class list), `DiskFirstAidTests` (a writable
   `Media` and Disk First Aid exclude one another; an existing `flock` refuses a writable open),
-  `SolidStateDiskTests` (both backends), `FloppyTests`,
+  `FloppyTests`,
   `EmulatorTests`, and the SCSI/floppy package tests in MacXTChips.
 
 ## 6. Test vectors
@@ -338,15 +309,15 @@ All verified against the checkpoint build. Bytes in hex. P is the path of the fi
 
 | # | Steps | Expected |
 |---|---|---|
-| 1 | `Media(data: [01 02 03 04])`: `byteCount`, `read(1..<3)`, `read(0..<5)`, `read(4..<4)`, `write([09], at: 0)`, `url`, `isWritable`, `backend` | 4, `02 03`, nil, empty, false, nil, false, `.standard` |
+| 1 | `Media(data: [01 02 03 04])`: `byteCount`, `read(1..<3)`, `read(0..<5)`, `read(4..<4)`, `write([09], at: 0)`, `url`, `isWritable` | 4, `02 03`, nil, empty, false, nil, false |
 | 2 | file `00 00 00 00`, writable: `write([A5 5A], at: 1)`, `read(0..<4)`, `write([01 02], at: 3)`, `write([], at: 4)`, `write([01], at: -1)`, `isWritable` | true, `00 A5 5A 00`, false, true, false, true |
 | 3 | while 2 is open: second writable open of P; read-only open of P | throws `Could not open P: Disk is in use or changed while opening; try again after first aid finishes`; succeeds, not writable, reads `00 A5 5A 00` |
 | 4 | file with mode 0444 opened `writable: true` | succeeds; `isWritable` false; `write` false |
-| 5 | empty file; missing file; `/dev/null` (standard); `/dev/null` (solidState) | `P is empty`; `Could not open P: No such file or directory`; `/dev/null is empty`; `/dev/null is empty` |
-| 6 | writable standard open held; then solidState read-only open of P | throws `Could not open P: SSD mode requires an unlocked regular disk image` |
-| 7 | solidState read-only open held: `isWritable`, `backend`; writable open; plain read-only open; second solidState read-only open | false, `.solidState`; throws "Disk is in use …"; succeeds; succeeds |
+| 5 | empty file; missing file; `/dev/null` | `P is empty`; `Could not open P: No such file or directory`; `/dev/null is empty` |
+| 6 | (withdrawn with SSD mode) | |
+| 7 | (withdrawn with SSD mode) | |
 | 8 | `RawSector.userData` with two Mode 1 sectors whose user byte i is (i + 7·sector) mod 256: skip 2046 count 4; only sector 0, skip 2046 count 4; sector 1 with mode byte 2, skip 0 count 1; empty raw, skip 0, count 3 | `FE FF 07 08`; `FE FF 00 00`; nil; `00 00 00` |
-| 9 | 70-page zero image, solidState read-only: read byte 0; another process writes `77` at 0; read byte 0; read one byte from each of pages 1–63; read byte 0 again; read byte 0; read one byte of page 64; read byte 0; standard open reads byte 0 | `00`, `00`, then `00` (still kept), then `77` after page 64 pushed page 0 out; standard: `77` |
+| 9 | (withdrawn with SSD mode) | |
 | 10 | `Transfer.complete` with scripted results: count 10, [4, EINTR, 6]; count 10, [4, 0]; count 0, []; | true, calls at done = 0, 4, 4; false, calls at 0, 4; true, no calls |
 | 11 | `createBlankHardDisk(mebibytes: 15)`; then 16; then 16 again at the same path | throws `invalidSize`, no file; file of 16,777,216 bytes, mode 600; throws `NSError` POSIX code 17 |
 | 12 | error texts of `cannotOpen("/x", "y")`, `empty("/z")`, `invalidSize`, `unsupported` | as table 4.10: `Could not open /x: y`, `/z is empty`, … |
@@ -360,5 +331,4 @@ All verified against the checkpoint build. Bytes in hex. P is the path of the fi
 
 Writing to host devices, growing or shrinking images, raw CD modes other than Mode 1, CD
 audio, compressed or sparse image formats beyond what the file system provides, general NeXT
-disk-label editing, repair of any CD other than the one described, and noticing external
-changes to an image while the SSD cache holds a page.
+disk-label editing, repair of any CD other than the one described.

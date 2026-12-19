@@ -53,11 +53,11 @@ public struct SCSITarget {
         guard image.count > 0, image.count % blockSize == 0, image.count / blockSize <= Int(UInt32.max) else { throw ImageError.invalidSize }
         media = Media(data: Data(Array(image)))
     }
-    public init(writableDisk url: URL, backend: Media.Backend = .standard) throws {
+    public init(writableDisk url: URL) throws {
         medium = .disk
         blockSize = 512
         isRemovable = false
-        guard let opened = try? Media(url: url, writable: true, backend: backend), opened.isWritable else { throw ImageError.cannotOpen(url.path) }
+        guard let opened = try? Media(url: url, writable: true), opened.isWritable else { throw ImageError.cannotOpen(url.path) }
         guard opened.byteCount > 0, opened.byteCount % 512 == 0, opened.byteCount / 512 <= Int(UInt32.max) else { throw ImageError.invalidSize }
         media = opened
     }

@@ -1,4 +1,8 @@
-# SSD image cache — option 1
+# SSD image cache — option 1 (removed)
+
+**Removed, December 2026.** The app had already dropped the menu item and `--ssd`; the
+`Media.Backend.solidState` cache behind it is now gone too. What follows is the record of
+what it was and how it measured.
 
 This is an opt-in host-side disk-image backend. NeXT continues to use its existing
 SCSI disk driver and controller interface. It is **not** a new SCSI-free guest

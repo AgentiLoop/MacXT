@@ -627,7 +627,7 @@ final class EmulatorSession: ObservableObject {
         var targets: [Int: SCSITarget] = [:]
         let ids = startup.scsiIDs(hardDisk: startupDiskURL != nil, cdROM: cdDrive || cdURL != nil)
         if let hardDiskURL = startupDiskURL, let id = ids.hardDisk {
-            targets[id] = try SCSITarget(writableDisk: hardDiskURL, backend: .standard)
+            targets[id] = try SCSITarget(writableDisk: hardDiskURL)
         }
         if let id = ids.cdROM {
             let disc = try cdURL.map { try SessionDiskActions.media(at: $0, for: .cdROM) }
