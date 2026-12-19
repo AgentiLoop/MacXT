@@ -14,7 +14,7 @@ the same as when each was a package of its own.
 | `OpticalECC` | `OpticalECC/` | The check bytes of an optical storage processor block (Reed-Solomon, 36 x 36) | — | — |
 | `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
 | `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
-| `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller: `Floppy` with one image-backed drive, `DrivelessFloppy` for a board with no drive | — | `EmulatorMedia` (MacXTHost) |
+| `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller with one image-backed drive or with none, and the register NeXT's boards put beside it | — | `EmulatorMedia` (MacXTHost) |
 | `NCR53C90SCSI` | `SCSI/` | NCR 53C90A SCSI controller (ESP) as initiator, with the two registers NeXT's boards put beside it | `SCSITargetKit` | — |
 | `SCSITargetKit` | `Storage/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
 | `MB8795Ethernet` | `Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
@@ -128,58 +128,12 @@ three alternated runs each: 47.1 to 47.2 million instructions a second against 4
 MACXT_ESP_FIFO_BENCHMARK=1 swift test -c release --filter espFIFOBenchmark
 ```
 
-### Floppy inline command collection — cycle 32
+### Floppy — re-derived, December 2026
 
-Command parameters now occupy an inline `SIMD8<UInt8>` rather than a growing array.
-The opcode establishes the remaining parameter count once; each parameter advances
-an index and decrements that count. Completion clears the pending opcode before
-execution, including commands that throw. Reset clears both counters. Transfer
-argument conversion uses inline integer lanes rather than an array map. Parameter
-lengths, result arrays, transfer buffers and scheduling behavior are unchanged.
-Implementation: `Floppy/Sources/Intel82077/Floppy.swift:110–114,206–215,259–278,363`.
-
-`Floppy/Tests/Intel82077Tests/CommandCollectionTests.swift:5–65` checks all 256
-opcode bytes against independently specified parameter lengths, unsupported-command
-errors and synchronization with a subsequent SENSE INTERRUPT. It also checks copied
-partial SEEK commands with different final cylinders and deadlines, reset at every
-partial READ prefix, and CONFIGURE pretrack rejection followed by recovery.
-
-Run from this package directory:
-
-```
-MACXT_FLOPPY_COMMAND_BENCHMARK=1 swift test -c release --filter floppyCommandBenchmark
-```
-
-The benchmark (`CommandCollectionTests.swift:67–97`) performs 65,536 commands per
-sample, with one warm-up and seven measurements. It exercises SPECIFY, CONFIGURE
-and READ directed at nonexistent drive 1, with and without retaining a partially
-collected controller snapshot each round. Register writes, status checksum and
-snapshot retention are timed. Setup, snapshot capacity reservation, assertions,
-completion of saved commands and snapshot destruction are outside the timer.
-Every status checksum equals 8,388,608; every saved command is completed afterward
-and its deadline checked. Runs were separate from suites, not all host activity.
-
-Local Release medians in milliseconds:
-
-| Command | Retained snapshots | Array baseline | Inline candidate | Confirmation |
-| --- | --- | ---: | ---: | ---: |
-| SPECIFY | No | 3.644 | 1.074 | 1.055 |
-| SPECIFY | Yes | 4.812 | 1.466 | 1.506 |
-| CONFIGURE | No | 3.675 | 1.016 | 1.086 |
-| CONFIGURE | Yes | 5.410 | 1.522 | 1.514 |
-| READ, absent drive | No | 6.835 | 2.781 | 3.043 |
-| READ, absent drive | Yes | 8.152 | 2.736 | 2.794 |
-
-These are synthetic command-processing measurements, not floppy disk throughput,
-guest workloads, CPU/power or process-memory measurements. READ here performs no
-disk transfer or timed event. Whole-machine snapshot costs and the transfer-path
-integer conversion were not separately benchmarked. No whole-emulator gain is claimed.
-
-Validation passed: Chips Debug/Release suites, separately enabled benchmark,
-all 397 reported root Release tests, Release MacXT product build, and analysis of
-both changed Swift files. Logs: `/tmp/macxt-c32-*.log`. Commits: `1a11adb` tests,
-`20a768b` implementation. Do not repeat this storage experiment without new evidence.
-
+The module was written again from Intel's data sheet and the guests' register traffic
+(`Floppy/CLEANROOM_SPEC.md`); the inline command storage of cycle 32, its test of all 256
+command bytes and its benchmark went with the earlier code. A command's bytes are an array of
+at most nine, written once a command; no measurement of it was made.
 
 ### Direct MODE SENSE response assembly — cycle 33
 

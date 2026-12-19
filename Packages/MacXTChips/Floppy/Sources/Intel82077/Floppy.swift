@@ -1,26 +1,40 @@
-// Manual: Intel 82077AA CHMOS Single-Chip Floppy Disk Controller data sheet: registers SRA, SRB,
-//   DOR, MSR/DSR, FIFO and DIR/CCR; commands SPECIFY (03h), WRITE DATA (05h), READ DATA (06h),
-//   RECALIBRATE (07h), SENSE INTERRUPT STATUS (08h), READ ID (0Ah), FORMAT TRACK (0Dh), SEEK (0Fh),
-//   PERPENDICULAR MODE (12h) and CONFIGURE (13h); step time from SPECIFY.
-// What the module does, with what the manual does not give marked [compat], is specified in
-//   this module's CLEANROOM_II.md.
+// Manual: Intel 82077SL CHMOS Single-Chip Floppy Disk Controller data sheet (290410-001, May
+//   1991; the 82077AA's register set and commands): the registers of the PS/2 register set
+//   (2.1), the resets (2.2), the phases of a command (5.0), the commands SPECIFY, RECALIBRATE,
+//   SENSE INTERRUPT STATUS, SEEK, READ ID, READ DATA, WRITE DATA, FORMAT TRACK, PERPENDICULAR
+//   MODE and CONFIGURE (6.0), the status registers (7.0) and drive polling (8.4). The media
+//   codes of NeXT's drive: NeXT's bsd/dev/fd_extern.h (FD_MID_...).
+// Which of the data sheet's commands are modelled, what the guests were measured to use, the
+//   board's own register and what is assumed: this module's CLEANROOM_SPEC.md, Part 4.
 
 import EmulatorMedia
 import Foundation
 
+/// The board's DMA channel as the controller uses it during a transfer.
 public protocol FloppyDMA {
     mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws
 }
 
+/// The 82077 of a NeXT board with its one 3.5-inch drive, or with no drive attached, and the
+/// register NeXT's boards put beside the chip.
 public struct Floppy {
+    /// Where the module stops instead of guessing.
     public enum Unsupported: Error, Equatable, CustomStringConvertible {
+        /// A command of the data sheet's that no guest was seen to give.
         case command(UInt8)
-        case pretrack(UInt8)
+        /// A byte for the FIFO while a command is executing or its result is unread.
+        case busy(UInt8)
+        /// A command for a drive other than drive 0.
+        case drive(UInt8)
+        /// SPECIFY asking for transfers without DMA.
+        case nonDMA
         public var description: String {
             switch self {
             case let .command(byte): return String(format: "Unimplemented floppy command $%02X", byte)
-            case let .pretrack(track): return "Unimplemented floppy write precompensation track \(track)"
+            case let .busy(byte): return String(format: "Unimplemented floppy FIFO write $%02X during a command", byte)
+            case let .drive(number): return "Unimplemented floppy drive \(number)"
+            case .nonDMA: return "Unimplemented floppy transfers without DMA"
             }
         }
     }
@@ -37,306 +51,420 @@ public struct Floppy {
             }
         }
     }
-    public static let interrupt: UInt32 = 0x80
-    public static let sizes = [737_280, 1_474_560, 2_949_120]
-    public var hasMedia: Bool { disk != nil }
-    public private(set) var hasDMA = false
-    public private(set) var deadline: UInt64?
-    private var disk: Media?
-    private var output: UInt8 = 0
-    private var motor = false
-    private var rate = 0
-    private var stepRate = 0
-    private var implied = false
-    private var cylinder = 0
-    private var head = 0
-    private var sector = 0
-    private var seekCylinder: UInt8 = 0
-    private var status: UInt8 = 0
-    private var st0: UInt8 = 0
-    private var st1: UInt8 = 0
-    private var st2: UInt8 = 0
-    private var pending = false
-    private var command: UInt8?
-    private var parameters: [UInt8] = []
-    private var needed = 0
-    private var results: [UInt8] = []
-    private enum Work { case poll, interrupt, read, write, format }
-    private var work: Work?
-    private var remaining = 0
-    private var fill: UInt8 = 0
-    private var buffer: [UInt8] = []
-    private var consumed = 0
-    private var geometry: Int { disk.map { $0.byteCount / (80 * 2 * 512) } ?? 0 }
-    private var sectorTime: UInt64 { geometry == 0 ? 1000 : UInt64(200000 / geometry) }
-    private var mediaID: UInt8 { geometry == 9 ? 3 : (geometry == 18 ? 2 : (geometry == 36 ? 1 : 0)) }
 
-    public init() {}
+    public static let interrupt: UInt32 = 0x80
+    /// 80 cylinders of two sides with 9, 18 or 36 sectors of 512 bytes a track.
+    public static let sizes = [737_280, 1_474_560, 2_949_120]
+    /// Microseconds from a reset released to the polling interrupt, unless CONFIGURE turns
+    /// polling off first.
+    public static let pollDelay: UInt64 = 10_000
+    /// Microseconds a disk takes to turn once: 300 turns a minute.
+    static let revolution: UInt64 = 200_000
+    private static let cylinders = 80
+
+    /// The bytes a command is made of, its first included: the ten commands the guests give.
+    private static let lengths: [UInt8: Int] = [
+        0x03: 3, 0x07: 2, 0x08: 1, 0x0F: 3, 0x12: 2, 0x13: 4, 0x4A: 2, 0x45: 9, 0x46: 9, 0x4D: 6,
+    ]
+    /// The data rates DSR and CCR select, in kilobits a second.
+    private static let kilobits = [500, 300, 250, 1000]
+
+    public let hasDrive: Bool
+    public var hasMedia: Bool { disk != nil }
+    /// When `event` is next to be called; nil when nothing is under way.
+    public private(set) var deadline: UInt64?
+
+    private var disk: Media?
+    private var cylinder = 0
+
+    // Registers.
+    private var output: UInt8 = 0
+    private var rate = 0
+    private var dmaRouted = false
+
+    // What commands have set.
+    private var stepRate = 0
+    private var impliedSeek = false
+    private var polling = true
+
+    // The command interface.
+    private var command: [UInt8] = []
+    private var results: [UInt8] = []
+    private var executing = false
+    private var line = false
+    private var seekStatus: UInt8?
+    private var pollStatus: [UInt8] = []
+    private var driveBusy = false
+
+    private enum Kind { case read, write, format }
+    private struct Transfer {
+        var kind: Kind
+        var head: Int
+        var sector: Int
+        var last: Int
+        var size: UInt8
+        var fill: UInt8 = 0
+        var seekEnd = false
+    }
+    private var transfer: Transfer?
+    private enum Work: Equatable {
+        case polling
+        case seekEnd(UInt8)
+        case sector
+        case end(UInt8, UInt8)
+        case identified
+    }
+    private var work: Work?
+
+    public init(drive: Bool = true) { hasDrive = drive }
+
+    private var running: Bool { output & 0x04 != 0 }
+    /// Sectors on a track of the disk in the drive.
+    private var sectors: Int { disk.map { $0.byteCount / (Self.cylinders * 2 * 512) } ?? 0 }
+    /// The disk's tracks can be read at the data rate selected.
+    private var readable: Bool {
+        guard cylinder < Self.cylinders else { return false }
+        switch sectors {
+        case 9: return rate == 2
+        case 18: return rate == 0
+        case 36: return rate == 3
+        default: return false
+        }
+    }
+    private var sectorTime: UInt64 { Self.revolution / UInt64(max(sectors, 9)) }
+    private var protected: Bool { disk.map { !$0.isWritable } ?? false }
+    /// NeXT's media codes: 3 for a 1 MB disk (720 KB formatted), 2 for 2 MB, 1 for 4 MB.
+    private var mediaCode: UInt8 {
+        switch sectors {
+        case 9: return 3
+        case 18: return 2
+        case 36: return 1
+        default: return 0
+        }
+    }
+
+    // MARK: Disks and resets
+
     public mutating func insert(_ disk: Media) throws {
         guard Self.sizes.contains(disk.byteCount) else { throw ImageError.size(disk.byteCount) }
         self.disk = disk
-        motor = false
-        cylinder = 0; head = 0; sector = 0
     }
-    public mutating func eject() { disk = nil; motor = false }
-    private mutating func acknowledge(_ interrupts: inout UInt32) {
-        pending = false
+    public mutating func eject() { disk = nil }
+
+    /// The board's reset: the chip's RESET pin. The drive keeps its disk and its head position.
+    public mutating func reset(interrupts: inout UInt32) {
+        var fresh = Floppy(drive: hasDrive)
+        fresh.disk = disk
+        fresh.cylinder = cylinder
+        self = fresh
         interrupts &= ~Self.interrupt
     }
-    private mutating func abandon(_ interrupts: inout UInt32) {
-        acknowledge(&interrupts)
-        command = nil
-        parameters.removeAll(keepingCapacity: true)
+
+    /// The reset of DOR and DSR: the command interface and what CONFIGURE set go back to their
+    /// start; what SPECIFY set and the data rate stay.
+    private mutating func softwareReset(_ interrupts: inout UInt32) {
+        command.removeAll(keepingCapacity: true)
         results.removeAll(keepingCapacity: true)
+        executing = false
+        transfer = nil
+        seekStatus = nil
+        pollStatus.removeAll()
+        driveBusy = false
+        impliedSeek = false
+        polling = true
         work = nil
         deadline = nil
-        buffer.removeAll(keepingCapacity: true)
-        consumed = 0
-        status &= ~0x4F
-        st0 = 0; st1 = 0; st2 = 0
+        lower(&interrupts)
     }
-    public mutating func reset(interrupts: inout UInt32) {
-        abandon(&interrupts)
-        output = 0
-        motor = false
-        seekCylinder = 0
+    private mutating func leaveReset(_ now: UInt64) {
+        if polling { schedule(.polling, now + Self.pollDelay) }
     }
+
     private mutating func schedule(_ work: Work, _ when: UInt64) {
         self.work = work
         deadline = when
     }
-    private mutating func poll(_ now: UInt64) {
-        status = 0x80
-        schedule(.poll, now + 1_000_000)
-    }
     private mutating func raise(_ interrupts: inout UInt32) {
-        deadline = nil
-        work = nil
-        pending = true
+        line = true
         interrupts |= Self.interrupt
-        status = results.isEmpty ? 0x80 : 0xC0
     }
-    private mutating func result() {
-        results = [st0 | UInt8(head << 2), st1, st2, UInt8(truncatingIfNeeded: cylinder), UInt8(head), UInt8(truncatingIfNeeded: sector), disk == nil ? 0 : 2]
+    private mutating func lower(_ interrupts: inout UInt32) {
+        line = false
+        interrupts &= ~Self.interrupt
     }
+
+    // MARK: Registers
+
     public mutating func read(_ offset: UInt32, interrupts: inout UInt32) -> UInt8 {
         switch offset {
-        case 0: return (pending ? 0x80 : 0) | (output & 3 == 0 && disk != nil && !disk!.isWritable ? 0 : 2)
-        case 1: return 0xC0
-        case 2: return (output & 15) | (motor ? 0x10 : 0)
-        case 4: return status
+        case 0:
+            // Status register A: the interrupt pin, and the drive cable's track 0, index and
+            // write protect lines, which are low when they are active.
+            let atTrack0 = hasDrive && cylinder == 0
+            return (line ? 0x80 : 0) | (atTrack0 ? 0 : 0x10) | 0x04 | (protected ? 0 : 0x02)
+        case 1:
+            // Status register B: the two motor enables and drive select 0 of DOR.
+            return 0xC0 | (output & 0x01) << 5 | (output >> 4) & 0x03
+        case 2: return output
+        case 4:
+            guard running else { return 0 }
+            if !results.isEmpty { return 0xD0 }
+            if executing { return 0x10 }
+            return 0x80 | (command.isEmpty ? 0 : 0x10) | (driveBusy ? 0x01 : 0)
         case 5:
-            let byte = results.isEmpty ? 0 : results.removeFirst()
-            if results.isEmpty { status = (status & ~0x40) | 0x80; acknowledge(&interrupts) }
+            guard !results.isEmpty else { return 0 }
+            let byte = results.removeFirst()
+            if results.isEmpty { lower(&interrupts) }
             return byte
-        case 8: return output & 3 == 0 ? mediaID : 4
+        case 7:
+            // Digital input register: the data rate, and bit 0 clear for the two high rates.
+            return 0x78 | UInt8(rate) << 1 | (rate == 0 || rate == 3 ? 0 : 1)
+        case 8: return mediaCode | (hasDrive ? 0 : 0x04)
         default: return 0
         }
     }
+
     public mutating func write(_ value: UInt8, to offset: UInt32, now: UInt64, interrupts: inout UInt32) throws {
         switch offset {
         case 2:
-            let changed = output ^ value
+            let was = running
             output = value
-            if changed & 4 != 0 {
-                abandon(&interrupts)
-                if value & 4 != 0 { poll(now) }
-            }
-            if changed & 0xF0 != 0 && value & 3 == 0 { motor = value & 0x10 != 0 }
+            if was && !running { softwareReset(&interrupts) }
+            if !was && running { leaveReset(now) }
         case 4:
-            if value & 0x80 != 0 { abandon(&interrupts); poll(now) }
-        case 5:
-            status |= 0x80
-            if command == nil {
-                command = value
-                parameters.removeAll(keepingCapacity: true)
-                switch value & 31 {
-                case 4, 7, 10, 18: needed = 1
-                case 3, 15: needed = 2
-                case 19: needed = 3
-                case 13: needed = 5
-                case 2, 5, 6, 9, 12, 17, 22, 25, 29: needed = 8
-                default: needed = 0
-                }
-            } else { parameters.append(value) }
-            if parameters.count == needed {
-                let byte = command!
-                command = nil
-                try execute(byte, now, &interrupts)
+            rate = Int(value & 3)
+            if value & 0x80 != 0 && running {
+                softwareReset(&interrupts)
+                leaveReset(now)
             }
+        case 5: if running { try accept(value, now, &interrupts) }
         case 7: rate = Int(value & 3)
         case 8:
-            hasDMA = value & 0x40 != 0
-            if value & 0x20 != 0 { reset(interrupts: &interrupts) }
-            if value & 0x80 != 0 && output & 3 == 0 { eject() }
+            dmaRouted = value & 0x40 != 0
+            if value & 0x80 != 0 { eject() }
         default: break
         }
     }
-    private mutating func seek(_ target: Int) -> UInt64 {
-        let rates = [500, 300, 250, 1000]
-        let delay = abs(target - cylinder) * ((16 - stepRate) * 500000 / rates[rate])
-        cylinder = target
-        st0 |= 0x20
-        return UInt64(delay)
+
+    // MARK: Commands
+
+    private mutating func accept(_ byte: UInt8, _ now: UInt64, _ interrupts: inout UInt32) throws {
+        guard !executing, results.isEmpty, work == nil || work == .polling else { throw Unsupported.busy(byte) }
+        if command.isEmpty && Self.lengths[byte] == nil { throw Unsupported.command(byte) }
+        command.append(byte)
+        guard command.count == Self.lengths[command[0]] else { return }
+        let bytes = command
+        command.removeAll(keepingCapacity: true)
+        try execute(bytes, now, &interrupts)
     }
-    private mutating func fail(_ first: UInt8, _ second: UInt8 = 0) {
-        st0 |= 0x40
-        st1 |= first
-        st2 |= second
-    }
-    private mutating func driveCheck(_ now: UInt64) -> Bool {
-        let value = parameters[0]
-        guard value & 3 != 0 else { return true }
-        let h = (value >> 2) & 1
-        st0 = 0x40 | (h << 2) | (value & 3)
-        st1 = 4; st2 = 0
-        results = [st0, 4, 0, 0, h, 0, 0]
-        schedule(.interrupt, now + 1000)
-        return false
-    }
-    private mutating func mediaCheck(writing: Bool) {
-        let required = geometry == 9 ? 2 : (geometry == 18 ? 0 : (geometry == 36 ? 3 : -1))
-        if rate != required { fail(4) }
-        if writing && !(disk?.isWritable ?? false) { fail(2) }
-    }
-    private mutating func execute(_ byte: UInt8, _ now: UInt64, _ interrupts: inout UInt32) throws {
-        switch byte & 31 {
-        case 3: stepRate = Int(parameters[0] >> 4)
-        case 7, 15:
-            let recalibrate = byte & 31 == 7
-            if !recalibrate && byte & 0x80 != 0 { throw Unsupported.command(byte) }
-            let drive = parameters[0] & 3
-            if recalibrate && drive != 0 { return }
-            let target = recalibrate ? 0 : Int(parameters[1])
-            st0 = 0x20; st1 = 0; st2 = 0
-            var delay: UInt64 = 0
-            if drive == 0 {
-                if recalibrate { status |= 1 } else { head = Int((parameters[0] >> 2) & 1) }
-                delay = seek(target)
+
+    private func stepTime() -> UInt64 { UInt64((16 - stepRate) * 500_000 / Self.kilobits[rate]) }
+
+    private mutating func execute(_ bytes: [UInt8], _ now: UInt64, _ interrupts: inout UInt32) throws {
+        switch bytes[0] {
+        case 0x03:
+            if bytes[2] & 1 != 0 { throw Unsupported.nonDMA }
+            stepRate = Int(bytes[1] >> 4)
+        case 0x12: break
+        case 0x13:
+            impliedSeek = bytes[2] & 0x40 != 0
+            polling = bytes[2] & 0x10 == 0
+            if !polling && work == .polling {
+                work = nil
+                deadline = nil
             }
-            seekCylinder = UInt8(target)
-            schedule(.interrupt, now + delay)
-        case 8:
-            acknowledge(&interrupts)
-            results = [st0, seekCylinder]
-            status |= 0xC0
-        case 10:
-            guard driveCheck(now) else { return }
-            head = Int((parameters[0] >> 2) & 1)
-            st0 = 0; st1 = 0; st2 = 0
-            mediaCheck(writing: false)
-            result()
-            schedule(.interrupt, now + sectorTime)
-        case 18: break
-        case 19:
-            if parameters[2] != 0 { throw Unsupported.pretrack(parameters[2]) }
-            implied = parameters[1] & 0x40 != 0
-            if parameters[1] & 0x10 != 0 && work == .poll { work = nil; deadline = nil }
-        case 5, 6, 13:
-            guard driveCheck(now) else { return }
-            st0 = 0; st1 = 0; st2 = 0
-            head = Int((parameters[0] >> 2) & 1)
-            var delay: UInt64 = 0
-            let formatting = byte & 31 == 13
-            if formatting {
-                sector = 1
-                remaining = Int(parameters[2])
-                fill = parameters[4]
-                if parameters[1] != 2 || remaining == 0 || remaining > geometry { fail(4) }
+        case 0x08:
+            lower(&interrupts)
+            if let status = seekStatus {
+                seekStatus = nil
+                driveBusy = false
+                results = [status, UInt8(truncatingIfNeeded: cylinder)]
+            } else if !pollStatus.isEmpty {
+                results = [pollStatus.removeFirst(), UInt8(truncatingIfNeeded: cylinder)]
             } else {
-                if implied { delay = seek(Int(parameters[1])) }
-                sector = Int(parameters[3])
-                remaining = Int(parameters[5]) - sector + 1
-                if cylinder != Int(parameters[1]) || head != Int(parameters[2]) { fail(0, 0x10) }
-                if parameters[4] != 2 || sector == 0 || remaining <= 0 { fail(4) }
+                results = [0x80]
             }
-            mediaCheck(writing: byte & 31 != 6)
-            buffer.removeAll(keepingCapacity: true)
-            consumed = 0
-            if st0 & 0x40 != 0 {
-                result()
-                schedule(.interrupt, formatting ? now : now + delay + sectorTime)
-            } else { schedule(formatting ? .format : (byte & 31 == 6 ? .read : .write), now + delay + sectorTime) }
-        case 2, 4, 9, 12, 14, 16, 17, 20, 22, 25, 29: throw Unsupported.command(byte)
-        default:
-            st0 = 0x80
-            results = [0x80]
-            schedule(.interrupt, now + 1000)
+        case 0x07, 0x0F:
+            try onlyDrive0(bytes[1])
+            let recalibrate = bytes[0] == 0x07
+            let target = recalibrate ? 0 : Int(bytes[2])
+            // With no drive nothing answers a recalibrate's 79 steps: seek end, equipment check.
+            let lost = recalibrate && !hasDrive
+            let steps = lost ? 79 : abs(target - cylinder)
+            cylinder = target
+            driveBusy = true
+            schedule(.seekEnd(lost ? 0x70 : 0x20), now + UInt64(steps) * stepTime())
+        case 0x4A:
+            try onlyDrive0(bytes[1])
+            executing = true
+            transfer = Transfer(kind: .read, head: Int(bytes[1] >> 2 & 1), sector: 1, last: 1, size: 2)
+            if readable { schedule(.identified, now + sectorTime) }
+            else { schedule(.end(0x01, 0), now + 2 * Self.revolution) }
+        case 0x45, 0x46:
+            try onlyDrive0(bytes[1])
+            executing = true
+            var moving: UInt64 = 0
+            if impliedSeek {
+                moving = UInt64(abs(Int(bytes[2]) - cylinder)) * stepTime()
+                cylinder = Int(bytes[2])
+            }
+            let head = Int(bytes[1] >> 2 & 1)
+            transfer = Transfer(kind: bytes[0] == 0x46 ? .read : .write, head: head, sector: Int(bytes[4]),
+                                last: Int(bytes[6]), size: bytes[5], seekEnd: impliedSeek)
+            if bytes[0] == 0x45 && protected {
+                schedule(.end(0x02, 0), now)
+            } else if !readable {
+                schedule(.end(0x01, 0), now + moving + 2 * Self.revolution)
+            } else if Int(bytes[2]) != cylinder || Int(bytes[3]) != head || bytes[5] != 2 {
+                // No sector of the track carries the address asked for.
+                schedule(.end(0x04, Int(bytes[2]) != cylinder ? 0x10 : 0), now + moving + 2 * Self.revolution)
+            } else {
+                schedule(.sector, now + moving + sectorTime)
+            }
+        case 0x4D:
+            try onlyDrive0(bytes[1])
+            executing = true
+            transfer = Transfer(kind: .format, head: Int(bytes[1] >> 2 & 1), sector: 0, last: Int(bytes[3]),
+                                size: bytes[2], fill: bytes[5])
+            if protected { schedule(.end(0x02, 0), now) }
+            else if disk == nil { schedule(.end(0x01, 0), now + 2 * Self.revolution) }
+            else if transfer!.last == 0 { schedule(.end(0, 0), now + Self.revolution) }
+            else { schedule(.sector, now + sectorTime) }
+        default: throw Unsupported.command(bytes[0])
         }
     }
-    private mutating func location() -> Int? {
-        if sector > geometry { fail(0x80); return nil }
-        if sector == 0 || cylinder >= 80 || disk == nil { fail(4); return nil }
-        return ((cylinder * 2 + head) * geometry + sector - 1) * 512
+
+    private func onlyDrive0(_ byte: UInt8) throws {
+        if byte & 3 != 0 { throw Unsupported.drive(byte & 3) }
     }
-    private mutating func finishSector(formatting: Bool) {
-        sector += 1
-        remaining -= 1
-        if remaining == 0 {
-            if formatting { st0 = 0 }
-            else { st0 = 0x40; st1 |= 0x80 }
-        }
+
+    /// The result phase of a transfer: seven bytes and the interrupt.
+    private mutating func finish(_ st1: UInt8, _ st2: UInt8, _ interrupts: inout UInt32) {
+        guard let done = transfer else { return }
+        let st0: UInt8 = (st1 | st2 != 0 ? 0x40 : 0) | (done.seekEnd ? 0x20 : 0) | UInt8(done.head) << 2
+        results = [st0, st1, st2, UInt8(truncatingIfNeeded: cylinder), UInt8(done.head),
+                   UInt8(truncatingIfNeeded: done.sector), done.size]
+        transfer = nil
+        executing = false
+        raise(&interrupts)
     }
+
+    // MARK: Time
+
+    /// What `deadline` was set for.
     public mutating func event<DMA: FloppyDMA>(now: UInt64, dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        guard let due = work else { return }
+        work = nil
         deadline = nil
-        guard let current = work else { return }
-        if current == .poll || current == .interrupt { raise(&interrupts); return }
-        var finished = false
-        if current == .read {
-            if buffer.isEmpty {
-                if let offset = location(), let bytes = disk?.read(offset..<(offset + 512)) {
-                    buffer = Array(bytes)
-                    consumed = 0
-                    finishSector(formatting: false)
-                } else {
-                    if st1 == 0 { fail(4) }
-                    finished = true
-                }
-            }
-            if !finished {
-                let before = consumed
-                if hasDMA {
-                    try dma.floppyToMemory(nextByte: {
-                        guard consumed < buffer.count else { return nil }
-                        defer { consumed += 1 }
-                        return buffer[consumed]
-                    }, ram: &ram, interrupts: &interrupts)
-                }
-                if consumed == before { fail(0x10); finished = true }
-                if consumed == buffer.count { buffer.removeAll(keepingCapacity: true); consumed = 0 }
-                if remaining == 0 && buffer.isEmpty { finished = true }
-            }
-        } else {
-            let formatting = current == .format
-            let count = formatting ? 4 : 512
-            if buffer.count < count {
-                let before = buffer.count
-                if hasDMA {
-                    try dma.floppyFromMemory(accept: { byte in
-                        guard buffer.count < count else { return false }
-                        buffer.append(byte)
-                        return true
-                    }, ram: ram, interrupts: &interrupts)
-                }
-                if buffer.count == before { fail(0x10); finished = true }
-            } else {
-                if formatting {
-                    sector = Int(buffer[2])
-                    if Int(buffer[0]) != cylinder || Int(buffer[1]) != head || buffer[3] != 2 { fail(4); finished = true }
-                }
-                if !finished {
-                    if let offset = location() {
-                        let bytes = formatting ? [UInt8](repeating: fill, count: 512) : buffer
-                        if disk?.write(bytes, at: offset) == true {
-                            finishSector(formatting: formatting)
-                            buffer.removeAll(keepingCapacity: true)
-                            finished = remaining == 0
-                        } else { fail(disk?.isWritable == false ? 2 : 4); finished = true }
-                    } else { finished = true }
-                }
-            }
+        switch due {
+        case .polling:
+            pollStatus = [0xC0, 0xC1, 0xC2, 0xC3]
+            raise(&interrupts)
+        case let .seekEnd(status):
+            seekStatus = status
+            raise(&interrupts)
+        case let .end(st1, st2):
+            finish(st1, st2, &interrupts)
+        case .identified:
+            finish(0, 0, &interrupts)
+        case .sector:
+            try moveSector(now, &dma, &ram, &interrupts)
         }
-        if finished { result(); raise(&interrupts) }
-        else { schedule(current, now + sectorTime) }
+    }
+
+    /// One sector of the transfer under way passes the head.
+    private mutating func moveSector<DMA: FloppyDMA>(_ now: UInt64, _ dma: inout DMA, _ ram: inout [UInt8],
+                                                     _ interrupts: inout UInt32) throws {
+        guard var moving = transfer else { return }
+        guard let disk else {
+            finish(0x01, 0, &interrupts)
+            return
+        }
+        let track = (cylinder * 2 + moving.head) * sectors
+        switch moving.kind {
+        case .read, .write:
+            guard (1...sectors).contains(moving.sector) else {
+                // The address has run off the track: no such sector.
+                finish(0x04, 0, &interrupts)
+                return
+            }
+            let offset = (track + moving.sector - 1) * 512
+            if moving.kind == .read {
+                guard let data = disk.read(offset..<(offset + 512)) else {
+                    finish(0x20, 0x20, &interrupts)
+                    return
+                }
+                guard try toMemory([UInt8](data), &dma, &ram, &interrupts) else {
+                    finish(0x10, 0, &interrupts)
+                    return
+                }
+            } else {
+                guard let data = try fromMemory(512, &dma, ram, &interrupts) else {
+                    finish(0x10, 0, &interrupts)
+                    return
+                }
+                guard disk.write(data, at: offset) else {
+                    finish(0x02, 0, &interrupts)
+                    return
+                }
+            }
+            moving.sector += 1
+            transfer = moving
+            // The board gives the chip no terminal count: the command ends at the last sector
+            // asked for, as an end of cylinder.
+            if moving.sector - 1 == moving.last { finish(0x80, 0, &interrupts) }
+            else { schedule(.sector, now + sectorTime) }
+        case .format:
+            guard let id = try fromMemory(4, &dma, ram, &interrupts) else {
+                finish(0x10, 0, &interrupts)
+                return
+            }
+            // A sector the image has on this track is filled; an address it does not have,
+            // or a data rate that is not the disk's, leaves nothing.
+            if readable, Int(id[0]) == cylinder, Int(id[1]) == moving.head, (1...sectors).contains(Int(id[2])), id[3] == 2 {
+                guard disk.write([UInt8](repeating: moving.fill, count: 512), at: (track + Int(id[2]) - 1) * 512) else {
+                    finish(0x02, 0, &interrupts)
+                    return
+                }
+            }
+            moving.sector += 1
+            transfer = moving
+            if moving.sector == moving.last { finish(0, 0, &interrupts) }
+            else { schedule(.sector, now + sectorTime) }
+        }
+    }
+
+    /// Bytes to memory through the DMA channel; false when the channel does not take them all.
+    private func toMemory<DMA: FloppyDMA>(_ bytes: [UInt8], _ dma: inout DMA, _ ram: inout [UInt8],
+                                          _ interrupts: inout UInt32) throws -> Bool {
+        guard dmaRouted else { return false }
+        var sent = 0
+        while sent < bytes.count {
+            let before = sent
+            try dma.floppyToMemory(nextByte: {
+                guard sent < bytes.count else { return nil }
+                sent += 1
+                return bytes[sent - 1]
+            }, ram: &ram, interrupts: &interrupts)
+            if sent == before { return false }
+        }
+        return true
+    }
+
+    /// Bytes from memory through the DMA channel; nil when the channel does not have them all.
+    private func fromMemory<DMA: FloppyDMA>(_ count: Int, _ dma: inout DMA, _ ram: [UInt8],
+                                            _ interrupts: inout UInt32) throws -> [UInt8]? {
+        guard dmaRouted else { return nil }
+        var bytes: [UInt8] = []
+        while bytes.count < count {
+            let before = bytes.count
+            try dma.floppyFromMemory(accept: { byte in
+                guard bytes.count < count else { return false }
+                bytes.append(byte)
+                return true
+            }, ram: ram, interrupts: &interrupts)
+            if bytes.count == before { return nil }
+        }
+        return bytes
     }
 }

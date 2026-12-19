@@ -1,6 +1,5 @@
 // Byte read/write decode of the NeXT board register space, written from
-// CLEANROOM_SPEC.md (3.5) only. The floppy controller with no drive, once in this file, is
-// Intel82077's `DrivelessFloppy` (MacXTChips).
+// CLEANROOM_SPEC.md (3.5) only.
 // Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses).
 
 import Intel82077
@@ -112,9 +111,8 @@ private enum Port {
     }
 
     private static func floppyOffset(_ a: UInt32) -> UInt32? {
-        guard within(a, 0x0201_4000, 0x2000) else { return nil }
-        let d = (a - 0x0200_0000) & 0x1_E12F
-        return d >= 0x1_4100 && d <= 0x1_4108 ? d - 0x1_4100 : nil
+        let offset = a &- 0x0201_4100
+        return offset <= 8 ? offset : nil
     }
 
 }
@@ -311,30 +309,13 @@ private enum FloppyRegisters {
         }
     }
 
-    /// With a drive the controller is `Floppy`; with none, `DrivelessFloppy` (both Intel82077).
-    /// What the drive-less one does not model stops the machine as an unmapped access.
+    /// The controller (`Floppy`, Intel82077), with its drive or with none.
     static func read(_ r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
         if let id = identity(r, b.facts) { return id }
-        // Through optional chaining the drive is changed in place; a copy written back
-        // would duplicate its buffers on every access.
-        if b.floppy != nil { return b.floppy?.read(r, interrupts: &b.interruptStatus) ?? 0 }
-        do {
-            return try b.bareFloppy.read(r, interrupts: &b.interruptStatus)
-        } catch is DrivelessFloppy.Unsupported {
-            throw MachineError.unmapped(a, write: false)
-        }
+        return b.floppy.read(r, interrupts: &b.interruptStatus)
     }
 
     static func write(_ v: UInt8, to r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws {
-        let now = b.microseconds
-        if b.floppy != nil {
-            try b.floppy?.write(v, to: r, now: now, interrupts: &b.interruptStatus)
-            return
-        }
-        do {
-            try b.bareFloppy.write(v, to: r, now: now, interrupts: &b.interruptStatus)
-        } catch is DrivelessFloppy.Unsupported {
-            throw MachineError.unmapped(a, write: true)
-        }
+        try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.interruptStatus)
     }
 }

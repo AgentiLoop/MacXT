@@ -140,8 +140,8 @@ the table.
 | `BusMemory.swift` | 143 | A | Static helpers: undecoded window, BMAP mirror fold, NextBus slot register decode, memory-write-function aliases and truth tables, absent-space rule, video → RGBA. |
 | `NeXTBus.swift` | 512 | A | `NeXTBus` (conforms to `M68KBus`): ROM/RAM/video maps, NBIC, NeXTdimension slot, device dispatch, device-time exactness, timing constants, host-facing accessors. |
 | `BusTiming.swift` | 90 | A | Device time per instruction: SCSI bursts, microsecond ticks, Ethernet passes, quiet-time fast-forward. |
-| `BoardRegisters.swift` | 475 | A | Board state: every on-board device, interrupt status/mask and level encoder, SCR1/SCR2, BMAP, event counter, retrace, device-time hooks, reset. |
-| `BoardRegisterIO.swift` | 398 | A | Byte read/write decode of the board register space, including the drive-less floppy controller subset. |
+| `BoardRegisters.swift` | 483 | A | Board state: every on-board device, interrupt status/mask and level encoder, SCR1/SCR2, BMAP, event counter, retrace, device-time hooks, reset. |
+| `BoardRegisterIO.swift` | 321 | A | Byte read/write decode of the board register space. |
 | `DSPBoard.swift` | 206 | A | Board side of the DSP56001: host port, SCR2 DSP bits, memory switch, DMA byte movement, CPU interrupt routing. |
 | `NeXTMachine.swift` | 449 | A | `NeXTMachine`: CPU + bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. |
 | `ScreenSize.swift` | 314 | A | `NeXTBus` extension: larger-screen video memory size, ROM display-description patch with CRC fix, early-globals move, kernel patches. |
@@ -593,7 +593,7 @@ environment variable need private images and are skipped otherwise.
 | BrightnessTests, VideoDMATests, DMATests, NBICTests, DeviceMirrorTests, ShortROMTests | brightness lanes/reset; video DMA pointers and armed retrace; DMA channel storage, CSR commands, Ethernet saved start; NBIC lanes, reserved bytes, slot space, bus error vectors; the BMAP mirror; zero-filled ROM upper half |
 | KMSTests, GuestKeyTests | KMS commands, records, poll mask, magic keys, mouse records, input queueing, mouse steps never overshoot, sound buffer; GuestView releasing keys/modifiers on menu, resign and focus loss |
 | SCCTests, PrinterTests, RTCSerialTests, NVRAMTests, NVRAMROMTests | Z8530 glue and resets, printer loopback, RTC serial protocol and host time, NVRAM layout/checksum (at the baseline also Cube030Tests: 68030-board quirks, since removed) |
-| FloppyTests, FloppyConfigureTests, FloppySpecifyTests, FloppyPerpendicularTests, FloppyDriveTests, FloppyRewriteTests | the drive-less controller subset (3.5) and the drive-backed controller, media changes |
+| FloppyTests | the floppy controller on the board: its addresses, a board with no drive, the polling interrupt, reads, writes and a format through the DMA channel, a command no guest gives, media changes |
 | ESPTests, ESPSelectionTimingTests, ESPTargetTests, SCSIDMATests, SCSITargetTests, SCSIWriteTests, CDROMDriveTests, DiskClockTests | SCSI controller, DMA bursts, targets, writable disks, CD drive and host discs, clock-time rewrite of stale file systems |
 | EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |
 | DSPBoardTests, DSPHostPortTests | IRQB at block end, host port values and mirror, SCR2 DSP bits |

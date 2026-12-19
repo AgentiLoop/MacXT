@@ -8,7 +8,7 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
     let image = Data((0..<8192).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) })
     var board = BoardRegisters(turbo: turbo,
         scsiTargets: [0: try SCSITarget(image: image, medium: .disk)])
-    board.bareFloppy.deadline = 17
+    try board.writeByte(0x04, at: 0x0201_4102) // the floppy controller leaves reset: its polling interrupt is due
     guard transfer else { return board }
     let base: UInt32 = 0x0201_4000
     try board.writeByte(7, at: base + 8)
@@ -51,8 +51,7 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
                 #expect(batched.scsiServices == reference.scsiServices)
                 let (batchedQuiet, referenceQuiet) = (batched.scsiQuiet, reference.scsiQuiet)
                 #expect(batchedQuiet == referenceQuiet)
-                #expect(batched.bareFloppy.deadline == reference.bareFloppy.deadline)
-                #expect(batched.bareFloppy.pending == reference.bareFloppy.pending)
+                #expect(batched.floppy.deadline == reference.floppy.deadline)
                 #expect(fast.quietInstructions(batched.outlook) == slow.quietInstructions(reference.outlook))
                 for address: UInt32 in [0x0200_0010, 0x0200_4010, 0x0200_4014] {
                     #expect(batched.readDMALong(at: address) == reference.readDMALong(at: address))

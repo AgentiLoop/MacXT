@@ -72,8 +72,7 @@ struct BoardRegisters {
     var dspHorizon = 1
 
     // Floppy: the controller with its drive, or the controller alone when there is none.
-    var floppy: Floppy?
-    var bareFloppy = DrivelessFloppy()
+    var floppy: Floppy
 
     enum UnsupportedControl: Error, CustomStringConvertible {
         case remoteInterrupt
@@ -87,7 +86,7 @@ struct BoardRegisters {
         (self.color, self.turbo) = (color, turbo)
         facts = MachineType(color: color, turbo: turbo).facts
         dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.cpuFrequencyMHz(turbo: turbo))
-        floppy = floppyDrive ? Floppy() : nil
+        floppy = Floppy(drive: floppyDrive)
         dma.turbo = turbo
         ethernet.turbo = turbo
         kms.revision = facts.kmsRevision
@@ -342,17 +341,18 @@ extension BoardRegisters {
         optical.service(dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
-    var floppyHasMedia: Bool? { floppy?.hasMedia }
+    var floppyHasMedia: Bool? { floppy.hasDrive ? floppy.hasMedia : nil }
 
     mutating func insertFloppy(_ media: Media?) throws {
-        guard let media else { return floppy?.eject() ?? () }
-        try floppy?.insert(media)
+        guard floppy.hasDrive else { return }
+        guard let media else { return floppy.eject() }
+        try floppy.insert(media)
     }
 
-    var floppyEventDue: Bool { floppy?.deadline.map { microseconds >= $0 } ?? false }
+    var floppyEventDue: Bool { floppy.deadline.map { microseconds >= $0 } ?? false }
 
     mutating func floppyEvent(ram: inout [UInt8]) throws {
-        try floppy?.event(now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        try floppy.event(now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 }
 
@@ -398,8 +398,7 @@ extension BoardRegisters {
             if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
             if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
             if dspRunsAlone { soonest = min(soonest, max(now + 1, dspSyncedAt + UInt64(dspHorizon))) }
-            if let due = bareFloppy.deadline { soonest = min(soonest, due) }
-            if let due = floppy?.deadline { soonest = min(soonest, due) }
+            if let due = floppy.deadline { soonest = min(soonest, due) }
             if let due = hardclock.deadline { soonest = min(soonest, due) }
             if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
             return soonest > now ? Int(soonest - now) : 1
@@ -437,9 +436,6 @@ extension BoardRegisters {
             nextRetrace += Timing.retracePeriod
             retrace()
         }
-        if let due = bareFloppy.deadline, microseconds >= due {
-            bareFloppy.event(now: microseconds, interrupts: &interruptStatus)
-        }
         esp.advanceMicrosecond(interrupts: &interruptStatus)
         hardclock.advance(now: microseconds, interrupts: &interruptStatus)
     }
@@ -462,8 +458,7 @@ extension BoardRegisters {
 
 extension BoardRegisters {
     mutating func reset() {
-        floppy?.reset(interrupts: &interruptStatus)
-        bareFloppy.reset(interrupts: &interruptStatus)
+        floppy.reset(interrupts: &interruptStatus)
         (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), Self.zeros(4))
         optical.reset()
         hardclock.reset()

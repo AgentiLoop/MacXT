@@ -54,6 +54,7 @@ was removed; what they need is kept with the measurement written beside it.
 | Optical storage processor and its block store ("ECC engine") | Written again as 23 registers and a store for one block with two commands, from the NeXTcube ROM's block test (NeXT's system test codes 81–86) and the logged traffic of the four boards. The drive-side states, the second buffer, the step timing, the error codes, the interrupt and the register mirrors are gone | `Packages/MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`, Part 4 |
 | Check bytes of an optical block | Block layer written again; what the ROM's test settles (36 x 36, the count of 36) is separated from what it does not (field polynomial, roots, where the check bytes lie) | `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md`, Part 4 |
 | NCR 53C90A SCSI controller (`ESP.swift`) | Written again from NCR's data manual, NetBSD's register headers and the logged traffic: the commands the guests give, the board's two registers as plain bytes with four working bits. The DMA status toggle, the registers reading 1, the mirrors, the hold after a reset, the queued second command, the FIFO's part in DMA transfers and the time-out that grew with the clock factor are gone; an unanswered selection takes 250 ms on every board | `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, Part 4 |
+| Intel 82077 floppy controller (`Floppy.swift`) | Written again from Intel's data sheet, NeXT's media codes and the logged traffic: the ten commands the guests give, with a drive or with none (`DrivelessFloppy` is gone). Results follow the data sheet: seek end after an implied seek, missing address mark after two turns at a wrong data rate or with no disk, the polling interrupt after a reset, status register A's drive lines, the input register. The other commands, drives 1 to 3 and FIFO bytes during a command halt instead of being answered; the register mirror and the reset bit of the board's register are gone | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 4 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -70,8 +71,6 @@ Read in full against Previous's files in December 2026. For these the same work 
 be done, rule by rule:
 
 - SCSI target (`SCSITarget.swift`): the MODE SENSE pages and the geometry they report.
-- Intel 82077 (`Floppy.swift`, `DrivelessFloppy.swift`): read/write prologue and per-sector
-  loop, end-of-count status, the commands refused, timing constants.
 - DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
   the Ethernet channel.
 - ADB, printer interface, hardclock, NextBus interface chip.
@@ -104,6 +103,10 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   bitsavers collection): registers, commands, interrupts and sequence steps of the SCSI chip.
 - NetBSD's `dev/ic/ncr53c9xreg.h` and next68k `dev/espreg.h`: the chip's register and command
   numbers, and the bits of the two registers NeXT put beside it.
+- Intel's *82077SL CHMOS Single-Chip Floppy Disk Controller* data sheet (290410-001, May 1991):
+  registers, resets, commands and status bytes of the floppy controller.
+- NeXT's `bsd/dev/fd_extern.h` on the OPENSTEP 4.2 Developer disk: the media codes the board's
+  floppy register gives (`FD_MID_...`).
 
 ## How to re-derive a rule
 

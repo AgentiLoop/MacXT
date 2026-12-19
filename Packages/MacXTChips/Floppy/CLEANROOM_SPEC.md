@@ -1,363 +1,349 @@
-# Intel82077 — Clean-Room Behavioural Specification
+# Intel82077 — Behavioural Specification (re-derived December 2026)
 
-Subject: the Swift package at `Packages/MacXTChips/Intel82077/` (library product `Intel82077`), the Intel
-82077 floppy disk controller of NeXT 68040 boards with one image-backed 3.5" drive (drive 0),
-plus the NeXT board's floppy control byte. Part 6 is the same controller on a board with no
-drive (`DrivelessFloppy`).
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `Intel82077` of `Packages/MacXTChips`: the Intel 82077 floppy disk
+controller of a NeXT board with its one 3.5-inch drive, or with no drive attached, and the
+register NeXT's boards put beside the chip.
 
-Scope of evidence: derived by reading `Sources/Intel82077/Floppy.swift` (MacXT HEAD 2da2c08)
-and the package's test file. FORMAT's fill byte and supplied C/H/R/N IDs follow Intel
-290410-001 §6.1.7. NeXT wiring, event delays and the read/write end-of-cylinder result are
-compatibility policy, marked **[compat]**. Not cycle-accurate.
+This document replaces the specification that was taken from the earlier code. Its rules come
+from three places, and each rule says which:
 
-Notation: bit 0 is least significant. Times are in microseconds (the consumer's clock).
-"fail(s1, s2)" = ST0 |= $40 (abnormal termination), ST1 |= s1, ST2 |= s2.
+- **[manual]** Intel, *82077SL CHMOS Single-Chip Floppy Disk Controller* data sheet, order
+  number 290410-001, May 1991 (held; section numbers are the data sheet's). The NeXT boards
+  carry an 82077AA; the register set and the commands used here are the same.
+- **[NeXT]** NeXT's header `bsd/dev/fd_extern.h` (© 1990 NeXT, on the OPENSTEP 4.2 Developer
+  disk): the media codes of the drive.
+- **[measured]** what the ROMs and the kernels were seen to do: Part 4.
+
+A rule none of them settles is **[assumed]** and says what was assumed.
+
+Notation: bit 0 is the least significant; `$` marks hexadecimal; times are microseconds.
 
 ---
 
-## Part 1 — File inventory
+## Part 1 — What the module is
 
-| File | Lines | Responsibility |
+| File | Responsibility |
+|---|---|
+| `Sources/Intel82077/Floppy.swift` | The protocol `FloppyDMA` and the value type `Floppy`. |
+| `Tests/Intel82077Tests/FloppyTests.swift` | Part 5. |
+
+It depends on `EmulatorMedia` for the disk image. A board with no floppy drive has the same
+type, made with `drive: false`; the separate type `DrivelessFloppy` is gone.
+
+## Part 2 — Public interface
+
+```
+public protocol FloppyDMA {
+    mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws
+    mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws
+}
+
+public struct Floppy {
+    public enum Unsupported: Error, Equatable, CustomStringConvertible { case command(UInt8), busy(UInt8), drive(UInt8), nonDMA }
+    public enum ImageError: Error, CustomStringConvertible { case size(Int) }
+    public static let interrupt: UInt32       // $80, the board's interrupt bit for the controller
+    public static let sizes: [Int]            // 737,280, 1,474,560 and 2,949,120 bytes
+    public static let pollDelay: UInt64       // 10,000
+    public let hasDrive: Bool
+    public var hasMedia: Bool { get }
+    public private(set) var deadline: UInt64?
+    public init(drive: Bool = true)
+    public mutating func insert(_ disk: Media) throws
+    public mutating func eject()
+    public mutating func reset(interrupts: inout UInt32)
+    public mutating func read(_ offset: UInt32, interrupts: inout UInt32) -> UInt8
+    public mutating func write(_ value: UInt8, to offset: UInt32, now: UInt64, interrupts: inout UInt32) throws
+    public mutating func event<DMA: FloppyDMA>(now: UInt64, dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) throws
+}
+```
+
+`offset` is 0 to 8 within the board's floppy block at $02014100; offsets 3 and 6 are the
+board's own and never reach the module. `interrupts` is the board's interrupt status word; the
+module sets and clears only its own bit. `now` is device time. The consumer calls `event` when
+device time has reached `deadline`.
+
+`floppyToMemory` takes bytes from `nextByte` into main memory while the board's DMA channel
+has room; `floppyFromMemory` offers bytes of main memory to `accept` while the channel has
+them and `accept` answers true.
+
+## Part 3 — Behaviour
+
+### 3.1 Disk and drive
+
+A disk is an image of 80 cylinders, 2 sides and 9, 18 or 36 sectors of 512 bytes a track
+(`sizes`); `insert` refuses another length (`ImageError.size`). Sector r (1-based) of side h of
+cylinder c is at byte ((c × 2 + h) × sectors + r − 1) × 512. `insert` and `eject` do nothing to
+the head, which stays on its cylinder. Without a drive `insert` is never called (the machine's
+rule).
+
+A disk's tracks are **readable** when the head is on a cylinder below 80 and the data rate is
+the disk's: 250 kbit/s (rate 2) for 9 sectors, 500 (rate 0) for 18, 1000 (rate 3) for 36
+[manual, Table 2-4 and the drive table of section 9; the capacities are the disks'].
+
+A disk turns once in 200,000 [assumed: 300 turns a minute, the 3.5-inch figure of the data
+sheet's drive table]; a sector passes the head in 200,000 ÷ sectors (÷ 9 with no disk).
+
+### 3.2 Registers [manual 2.1, the PS/2 register set]
+
+| Offset | Read | Write |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `Intel82077` and test target `Intel82077Tests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). Depends on `EmulatorMedia` (package `MacXTHost`). |
-| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/Intel82077/Floppy.swift` | 365 | `FloppyDMA` protocol and the `Floppy` value type: media insert/eject, register read/write, command collection and execution, timed events, sector transfer through DMA. Imports EmulatorMedia and Foundation. |
-| `Tests/Intel82077Tests/FloppyTests.swift` | 34 | Swift Testing; see Part 4. |
-| `Sources/Intel82077/DrivelessFloppy.swift` | 155 | The `DrivelessFloppy` value type: the controller of a board with no drive. Part 6. Imports nothing. |
-| `Tests/Intel82077Tests/DrivelessFloppyTests.swift` | 178 | Swift Testing; see 6.8. |
+| 0 | status register A: bit 7 the interrupt pin; bit 4 high unless there is a drive with its head on cylinder 0; bit 2 high; bit 1 low when the disk in the drive cannot be written, else high; the rest 0 | — |
+| 1 | status register B: $C0, bit 5 = DOR bit 0, bit 1 = DOR bit 5, bit 0 = DOR bit 4 | — |
+| 2 | DOR, as written | DOR; bit 2 is the reset (3.3); the other bits are only stored |
+| 4 | main status (3.4) | DSR: bits 1–0 the data rate; bit 7 a reset that ends by itself (3.3) |
+| 5 | the next result byte; 0 when there is none | a command or parameter byte (3.5); nothing while in reset |
+| 7 | input register: $78, bits 2–1 the data rate, bit 0 set for the rates 1 and 2 (300 and 250 kbit/s) | CCR: bits 1–0 the data rate |
+| 8 | the board's (3.9) | the board's (3.9) |
+| other | 0 | nothing |
 
-Uses `Media` from EmulatorMedia: `byteCount`, `isWritable`, `read(range) -> Data?`,
-`write(bytes, at:) -> Bool`.
+In status register A the three drive lines read as the levels on the drive cable, where a line
+is low when it is active [manual 2.1.1a]; with no drive nothing pulls a line low. The index
+line is never seen low [assumed: its pulse is too short to model]. Bit 6 (a second drive) and
+bit 7 of the input register (disk change) read 0 [assumed].
 
----
+### 3.3 Resets [manual 2.2]
 
-## Part 2 — Public interface (must match exactly)
+At power-on, and after the board's reset (`reset`), DOR is 0: the chip is held in reset. The
+drive keeps its disk and its head position; everything else is as `init` leaves it.
 
-### 2.1 `public protocol FloppyDMA`
-Board-supplied DMA (NeXTDMA's `DMAController` conforms):
-- `mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws` — pulls bytes from `nextByte` until it returns nil or the channel stops.
-- `mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws` — offers bytes until `accept` returns false or the channel stops.
+While bit 2 of DOR is 0 the chip is in reset: the main status reads 0 and the FIFO takes
+nothing. Entering reset (bit 2 from 1 to 0), or writing DSR with bit 7 set while not in reset,
+is a **software reset**: a command being given, executing or waiting to be read is dropped,
+any deadline is dropped, the interrupt is released, what SENSE INTERRUPT STATUS had to report
+is forgotten, and what CONFIGURE sets is back at its default (no implied seeks, polling on).
+What SPECIFY set and the data rate stay [manual: "clears all registers except those programmed
+by the SPECIFY command"; "will not affect the data rate"].
 
-### 2.2 `public struct Floppy`
+Leaving reset (bit 2 from 0 to 1, or at once after the DSR reset): the **polling interrupt** is
+due `pollDelay` later [manual 8.4 and 6.2.7: "When enabled, a single interrupt is generated
+after a RESET"; the delay is assumed, 4.5]. When it comes the interrupt is raised and four
+polling statuses, $C0, $C1, $C2 and $C3, wait for SENSE INTERRUPT STATUS. A CONFIGURE that
+turns polling off before then cancels it.
 
-| Member | Behaviour |
-|---|---|
-| `init()` | All state zero/empty, no media, no DMA, deadline nil, work idle. |
-| `enum Unsupported: Error, Equatable, CustomStringConvertible` | `command(UInt8)` → "Unimplemented floppy command $XX" (2 uppercase hex digits); `pretrack(UInt8)` → "Unimplemented floppy write precompensation track N" (decimal). |
-| `enum ImageError: Error, CustomStringConvertible` | `size(Int)` → "A floppy disk image is 737,280, 1,474,560 or 2,949,120 bytes long, not N" with N comma-grouped. |
-| `static let interrupt: UInt32 = 0x80` | Board interrupt bit. |
-| `static let sizes = [737_280, 1_474_560, 2_949_120]` | 720 KB, 1.44 MB, 2.88 MB. |
-| `var hasMedia: Bool` | |
-| `private(set) var hasDMA: Bool` | Set from the board control byte (3.3). |
-| `private(set) var deadline: UInt64?` | Time of the next scheduled `event`; nil = none. |
-| `mutating func insert(_ disk: Media) throws` | 3.2. |
-| `mutating func eject()` | 3.2. |
-| `mutating func read(_ offset: UInt32, interrupts:) -> UInt8` | 3.3. |
-| `mutating func write(_ value: UInt8, to offset: UInt32, now: UInt64, interrupts:) throws` | 3.3. |
-| `mutating func reset(interrupts:)` | 3.4. |
-| `mutating func event<DMA: FloppyDMA>(now:, dma: inout DMA, ram: inout [UInt8], interrupts:) throws` | 3.8. The consumer calls it when `now ≥ deadline`. |
+### 3.4 Main status [manual 2.1.5, 5.0]
 
----
+0 in reset. Otherwise: $D0 while result bytes wait (request, direction out, busy); $10 while a
+command executes; else $80, with bit 4 set once a command's first byte has been given and
+until its last, and bit 0 set from a SEEK or RECALIBRATE until the SENSE INTERRUPT STATUS
+that answers it.
 
-## Part 3 — Detailed behaviour (Floppy.swift)
+### 3.5 Commands [manual 6.0]
 
-### 3.1 State
+A byte written to the FIFO starts a command or is the next parameter of the one being given.
+Ten commands are taken, each named by its whole first byte; the lengths include it:
 
-DOR, data rate (2 bits), MSR; irq flag; motor; implied-seek flag; step rate (4 bits);
-cylinder, head, sector; present cylinder (reported by SENSE INTERRUPT); ST0, ST1, ST2; command byte being collected
-(optional); parameter list; result list; work = idle | poll | interrupt | transfer(operation
-read/write/format, sectors remaining, fill byte, byte buffer, position). Transfer unit length
-is 4 bytes (an ID) for format, 512 otherwise.
+| Byte | Command | Length |
+|---|---|---|
+| $03 | SPECIFY | 3 |
+| $07 | RECALIBRATE | 2 |
+| $08 | SENSE INTERRUPT STATUS | 1 |
+| $0F | SEEK | 3 |
+| $12 | PERPENDICULAR MODE | 2 |
+| $13 | CONFIGURE | 4 |
+| $4A | READ ID (MFM) | 2 |
+| $45 | WRITE DATA (MFM) | 9 |
+| $46 | READ DATA (MFM) | 9 |
+| $4D | FORMAT TRACK (MFM) | 6 |
 
-Derived: drive 0 selected ⇔ DOR AND 3 = 0. Sectors per track = byteCount / (80 × 2 × 512)
-(9, 18, 36). Sector time = one revolution ÷ sectors per track, rounded down: the disk turns
-at 300 rpm, 200,000 µs a revolution, so 22,222 (720 KB), 11,111 (1.44 MB), 5,555 (2.88 MB);
-1,000 with no media. **[compat]** a sector's share of a turn stands for all rotational delay.
-Required data rate: 720 KB → 2, 1.44 MB → 0, 2.88 MB → 3, no media → none.
+Any other first byte stops the machine: `Unsupported.command`. They are the data sheet's other
+commands and the other forms of these (multi-track, skip, FM), which no guest was seen to give
+(4.1), and the codes the data sheet calls invalid. A byte written while a command executes,
+while a head moves, or while result bytes wait stops the machine: `Unsupported.busy`. A drive
+number other than 0 in a command's second byte (bits 1–0) stops it: `Unsupported.drive`.
 
-### 3.2 Media
+- **SPECIFY** s, h: the step rate is s >> 4. Bit 0 of h set (transfers without DMA) stops the
+  machine: `Unsupported.nonDMA`. Nothing else is kept.
+- **PERPENDICULAR MODE**: no effect.
+- **CONFIGURE** 0, f, p: implied seeks are on when f has bit 6; polling is off when f has
+  bit 4 (and a polling interrupt not yet come is cancelled). The FIFO bits of f and p (the
+  write precompensation track) have no effect on an image.
+- **SENSE INTERRUPT STATUS**: releases the interrupt. Result: if a SEEK or RECALIBRATE has
+  ended, its status and the cylinder, and the drive is no longer busy; else the next polling
+  status and the cylinder; else the single byte $80 [manual 6.2.4].
+- **SEEK** d, n and **RECALIBRATE** d: the head goes to cylinder n, or 0. The drive is busy.
+  After (cylinders moved) × (step time) the status $20 (seek end) is ready and the interrupt
+  is raised. With no drive a RECALIBRATE finds no track 0: after 79 steps the status is $70
+  (abnormal, seek end, equipment check) [manual 6.2.2]. Step time = (16 − step rate) × 500,000
+  ÷ (data rate in kbit/s) [manual Table 6-10]. There is no result phase.
+- **READ ID** d: executes. If the track is readable: after one sector time the result
+  (3.7) with ST1 = ST2 = 0 and the address cylinder, head, 1, 2 [assumed: which of the
+  track's addresses comes first]. If not: after two turns of the disk, ST1 = $01, missing
+  address mark [manual 6.2.1]. The head is bit 2 of d.
+- **READ DATA**, **WRITE DATA**: 3.6. **FORMAT TRACK**: 3.8.
 
-- insert: size not in `sizes` → throw `size(count)`. Install; motor off; cylinder, head,
-  sector := 0.
-- eject: remove media; motor off.
+### 3.6 READ DATA and WRITE DATA [manual 6.1.1, 6.1.4, 5.2.5, 7.2]
 
-### 3.3 Registers (offset as decoded by the board)
+Parameters d, C, H, R, N, EOT, gap, length. The head is bit 2 of d. With implied seeks on,
+the head first goes to cylinder C, taking (cylinders moved) × (step time), and the result will
+show seek end. The command executes; then, the first that applies:
 
-**Read:**
-| Off | Value |
-|---|---|
-| 0 (SRA) | ($80 if irq) OR ($00 if drive 0 selected and media present and read-only, else $02) |
-| 1 | $C0 |
-| 2 (DOR) | (DOR AND $0F) OR ($10 if motor) |
-| 4 (MSR) | MSR |
-| 5 (FIFO) | next result byte (0 if none). When the result list becomes empty: MSR := (MSR AND NOT $40) OR $80, irq cleared, line cleared. |
-| 8 (board media ID) | drive 0 not selected → 4; else 720 KB → 3, 1.44 MB → 2, 2.88 MB → 1, none → 0 |
-| other | 0 |
+1. WRITE DATA and the disk cannot be written: ends at once, ST1 = $02 (not writable).
+2. The track is not readable (3.1; no disk included): ends two turns of the disk after the
+   seek, ST1 = $01 (missing address mark).
+3. C is not the head's cylinder, or H is not the head, or N is not 2: no sector of the track
+   has that address. Ends two turns after the seek, ST1 = $04 (no data), and ST2 = $10 (wrong
+   cylinder) if it was C.
+4. Otherwise sectors move, the first one sector time after the seek and each next one a
+   sector time later, starting at R:
+   - a sector number that is not on the track (0, or above the track's sectors): ends,
+     ST1 = $04;
+   - READ: the sector's 512 bytes go to memory through the DMA channel; WRITE: 512 bytes
+     come from memory and are written to the image. If the board's register does not give
+     the channel to the floppy (3.9), or the channel does not move all 512: ends,
+     ST1 = $10 (overrun). A sector the image cannot give: ST1 = $20, ST2 = $20 (data
+     error); one it cannot take: ST1 = $02 [assumed for both];
+   - the sector number goes up by one. If the sector moved was EOT: ends, ST1 = $80, end of
+     cylinder. The board gives the chip no terminal count, and the data sheet says of this
+     bit: "Will be set if TC is not issued after Read or Write Data Command" [manual;
+     measured: the guests take $40 $80 for a transfer that went well, 4.2].
 
-**Write:**
-| Off | Effect |
-|---|---|
-| 2 (DOR) | changed := old XOR value; DOR := value. If bit 2 (/RESET) changed: cancel (3.4); if bit 2 now set, start polling (3.4). If bits 7–4 changed and drive 0 is selected (after the write): motor := bit 4. |
-| 4 (DSR) | bit 7 (software reset): cancel, then start polling. |
-| 5 (FIFO) | command byte collection (3.5). May throw. |
-| 7 (CCR) | data rate := value AND 3. |
-| 8 (board control) | hasDMA := bit 6; bit 5 → reset (3.4); bit 7 and drive 0 selected → eject. Applied in that order. |
-| other | ignored |
+### 3.7 Result of a transfer [manual 5.3, 7.0]
 
-### 3.4 Reset helpers
+Seven bytes: ST0, ST1, ST2, the head's cylinder, the head, the sector number, the size code
+(N of the command; 2 for READ ID; for FORMAT TRACK see 3.8). ST0 = $40 if ST1 or ST2 is not 0
+(abnormal termination), + $20 if an implied seek was part of the command, + the head × 4. The
+interrupt is raised with the result and released when its last byte has been read [assumed;
+4.5]. After READ and WRITE that ended at EOT the sector number is EOT + 1.
 
-- acknowledge: irq := false; clear the line.
-- cancel: acknowledge; drop the collected command, parameters and results; work idle;
-  deadline nil; MSR &= NOT $4F; ST0–ST2 := 0.
-- start polling(now): MSR := $80; work := poll; deadline := now + 1,000,000.
-- reset(interrupts): cancel; DOR := 0; motor off; present cylinder := 0. (Media, cylinder,
-  data rate, implied seek and hasDMA are kept.)
-- raise interrupt: work idle; deadline nil; irq := true; MSR := $C0 if results pending else
-  $80; set the line.
-- transfer result: results := [ST0 OR (head << 2), ST1, ST2, cylinder, head, sector,
-  (2 if media present else 0)].
-- reply at t: transfer result; work := interrupt; deadline := t.
+### 3.8 FORMAT TRACK [manual 6.1.7]
 
-### 3.5 Command collection (FIFO write)
+Parameters d, N, SC, gap, D. There is no implied seek. The command executes; then:
 
-MSR |= $80. If no command is being collected: this byte is the command, parameters cleared.
-Otherwise append it to the parameters. Parameter count by opcode AND $1F:
+1. the disk cannot be written: ends at once, ST1 = $02;
+2. no disk: ends after two turns, ST1 = $01 [assumed: with no index pulse the real command
+   would not end];
+3. SC is 0: ends after one turn, normally;
+4. otherwise SC addresses of four bytes (cylinder, head, sector, size) are taken from memory
+   through the DMA channel, one a sector time. An address not had in full: ends, ST1 = $10.
+   If the track is readable at the data rate selected and the address is one the image has on
+   this track (the head's cylinder and head, a sector of the track, size 2), that sector is
+   filled with 512 bytes D; any other address, or a data rate that is not the disk's, leaves
+   nothing [assumed: an image holds one layout]. A sector the image cannot take: ST1 = $02.
+   After the last address the command ends normally (ST0 without $40).
 
-| Count | Opcodes (AND $1F) |
-|---|---|
-| 1 | 4, 7, 10, 18 |
-| 2 | 3, 15 |
-| 3 | 19 |
-| 5 | 13 |
-| 8 | 2, 5, 6, 9, 12, 17, 22, 25, 29 |
-| 0 | all others |
+The result's last four bytes are the head's cylinder, the head, the number of addresses
+taken and N: the data sheet leaves them undefined.
 
-When the parameter count is reached: clear the collected command and execute (3.6).
+### 3.9 The board's register (offset 8)
 
-### 3.6 Execute (opcode AND $1F)
+No manual. [measured, 4.3]
 
-- **5 WRITE DATA, 6 READ DATA, 13 FORMAT TRACK**: begin transfer (3.7).
-- **10 READ ID**: drive check (3.7.1); head := param0 bit 2; ST0–2 := 0; validate media for
-  reading (3.7.2); reply at now + sector time (results report current C/H/R).
-- **7 RECALIBRATE / 15 SEEK**:
-  - SEEK with opcode bit 7 (relative seek): throw `command(opcode)`.
-  - RECALIBRATE with param0 drive bits ≠ 0: do nothing at all (no interrupt). **[compat]**
-  - target := 0 (recalibrate) or param1 (seek). ST0 := $20, ST1 := ST2 := 0, delay 0.
-  - If param0 drive bits = 0: recalibrate sets MSR bit 0 (drive 0 busy); seek sets head :=
-    param0 bit 2; delay := seek(target).
-  - present cylinder := target; work := interrupt; deadline := now + delay.
-- **8 SENSE INTERRUPT STATUS**: acknowledge; results := [ST0, present cylinder]; MSR |= $C0.
-- **3 SPECIFY**: step rate := param0 bits 7–4 (initially 0; kept across resets). The other
-  fields have no effect.
-- **18 PERPENDICULAR MODE**: no effect.
-- **19 CONFIGURE**: param2 (pretrack) ≠ 0 → throw `pretrack(param2)`. implied seek := param1
-  bit 6. If param1 bit 4 (polling disabled) and work is poll: work idle, deadline nil.
-- **2, 4, 9, 12, 14, 16, 17, 20, 22, 25, 29**: throw `command(opcode)`.
-- **anything else (invalid)**: ST0 := $80; results := [$80]; work := interrupt; deadline :=
-  now + 1,000.
-
-seek(target): distance = |target − cylinder|; cylinder := target; ST0 |= $20; return
-distance × step time. Step time is the controller's programmed step interval (82077-family
-data sheets, SPECIFY command): (16 − step rate) ms at 500 kbit/s and in inverse proportion to
-the selected data rate, i.e. (16 − step rate) × 500,000 ÷ kbit/s µs with data-rate codes
-0 → 500, 1 → 300, 2 → 250, 3 → 1,000 (integer arithmetic, multiply first). **[compat]** no
-head-settling time is added.
-
-### 3.7 Begin transfer
-
-#### 3.7.1 Drive check
-If param0 AND 3 ≠ 0 (not drive 0): side := param0 bit 2; ST0 := $40 | side << 2 | drive;
-ST1 := 4; ST2 := 0; results := [ST0, ST1, ST2, 0, side, 0, 0]; work := interrupt; deadline :=
-now + 1,000; abort the command.
-
-#### 3.7.2 Validate media (writing flag)
-If the required data rate ≠ the CCR rate (always true without media): fail(4). If writing and
-the media is not present-and-writable: fail(2).
-
-#### 3.7.3 Sequence
-1. Drive check. ST0–2 := 0. head := param0 bit 2. delay := 0.
-2. FORMAT (params: drive/head, N, SC, GPL, D): sector := 1; count := SC; fill := D. If N ≠ 2,
-   count = 0 or count > sectors per track: fail(4).
-3. READ/WRITE (params: drive/head, C, H, R, N, EOT, GPL, DTL): if implied seek, delay :=
-   seek(C). sector := R; count := EOT − R + 1; fill 0. If cylinder ≠ C or head ≠ H:
-   fail(0, $10) (wrong cylinder). If N ≠ 2, R = 0 or count ≤ 0: fail(4).
-4. Validate media (writing = not READ).
-5. If ST0 has $40: reply at now (format) or now + delay + sector time (read/write).
-   Otherwise work := transfer(operation, count, fill); deadline := now + delay + sector time.
-
-### 3.8 event(now, dma, ram, interrupts)
-
-deadline := nil. If work is idle: return. If poll or interrupt: raise interrupt (3.4).
-Otherwise (transfer):
-
-- sector offset: if sector > sectors per track: fail($80) (end of cylinder). If sector = 0,
-  cylinder ≥ 80 or no media: fail(4). If ST0 has $40 → none; else
-  ((cylinder × 2 + head) × sectors per track + sector − 1) × 512.
-- completed sector: sector += 1; remaining −= 1; if remaining = 0 and not format: ST0 := $40,
-  ST1 |= $80 (the guest-visible end-of-cylinder completion convention). **[compat]**
-- "finish with error": transfer result, raise interrupt, return.
-
-READ:
-1. If the buffer is empty: offset (none → finish with error); read 512 bytes from media (nil
-   → fail(4), finish with error); buffer := data, position 0; completed sector.
-2. before := position. If hasDMA: floppyToMemory with a source that yields buffer bytes from
-   position until exhausted.
-3. Position unchanged (no DMA, or DMA took nothing): fail($10) (overrun), finish with error.
-4. Buffer fully consumed: empty it.
-
-WRITE / FORMAT, buffer shorter than the unit (512 / 4):
-1. before := buffer length. If hasDMA: floppyFromMemory with an acceptor that appends while
-   the buffer is short.
-2. Nothing appended: fail($10), finish with error.
-
-WRITE / FORMAT, buffer full:
-1. FORMAT: ID = (C, H, R, N) from the buffer; sector := R; if C ≠ cylinder, H ≠ head or N ≠ 2:
-   fail(4).
-2. Offset (none → finish with error).
-3. Write 512 bytes (FORMAT: 512 copies of the fill byte; WRITE: the buffer) at the offset; on
-   failure fail(2 if media read-only else 4), finish with error.
-4. Completed sector; empty the buffer.
-
-Then: if remaining = 0 and the buffer is empty: transfer result; raise interrupt. Otherwise
-store the transfer; deadline := now + sector time.
+- Read: bits 1–0 the media code of the disk in the drive — 0 none, 3 for 9 sectors a track,
+  2 for 18, 1 for 36 [NeXT: `FD_MID_NONE`, `FD_MID_1MB`, `FD_MID_2MB`, `FD_MID_4MB`]; bit 2 set
+  when the board has no drive; the rest 0.
+- Write: bit 6 gives the board's DMA channel to the floppy controller (set) or leaves it to
+  the SCSI controller (clear): transfers of 3.6 and 3.8 move nothing without it. A write with
+  bit 7 set ejects the disk. Other bits have no effect.
 
 ---
 
-## Part 4 — Test file (surveyed by name/comment)
+## Part 4 — Evidence
 
-| Test | Behaviour pinned |
-|---|---|
-| `mediaLifecycle` | Wrong-size image rejected; 1.44 MB accepted and media ID reads 2; reset keeps media; eject removes it. |
-| `scheduledResetInterrupt` | Setting DOR bit 2 schedules the poll interrupt at 1,000,000 µs; the event raises the line; reset clears it. |
+Measured on MacXT in December 2026 by logging every access to the nine registers and to the
+DMA channel: NeXTSTEP 3.3 and OPENSTEP 4.2 starting on the four boards (ROM Rev 2.5 v66 and
+Rev 3.3 v74) with the drive empty, with a 1.44 MB disk, with that disk write-protected;
+starting from the floppy disk (the ROM's own reads); `fdform` formatting a blank 720 KB,
+1.44 MB and 2.88 MB disk in single-user mode; the `disk` program's `eject`.
 
-Board-level DMA/floppy tests live in MacXT. A clean-room team should cover every command of
-3.6 and every branch of 3.8.
+### 4.1 What the guests use
 
-## Part 5 — Not modelled
-Drives 1–3, relative seek, SENSE DRIVE STATUS, VERIFY, SCAN, READ TRACK, DUMPREG, LOCK,
-VERSION and other unsupported opcodes (throw), write precompensation, PIO (non-DMA) data
-transfer, the drive's index pulse, real head-settle/motor timing.
+- **Registers**: all of 0, 1, 2, 4, 5, 7 and 8, at $02014100 (the non-turbo ROM through the
+  device-space mirror); no other address of the block.
+- **Commands**: the ten of 3.5 and no other; always drive 0; SPECIFY always with DMA
+  ($A4 $1E, $D2 $10, $E1 $08, $A4 $20); CONFIGURE always 0, $58, 0 (implied seeks, polling
+  off); PERPENDICULAR MODE 2 or 3.
+- **The kernel's probe**: reads registers 0, 1, 2, 4, 5 and 7; writes DOR 4, 5, 6, 7 and
+  reads each back; DOR 0, then 4; DSR ← 0 and CCR ← 0; CONFIGURE; DSR ← $1F and CCR ← 3;
+  SPECIFY; PERPENDICULAR MODE. Afterwards, once a second, DOR ← $14 and reads of DOR,
+  register 0 and register 8; DOR ← $14 again before each command. The reset of DSR (bit 7)
+  is never used.
+- **A disk found**: RECALIBRATE, SENSE INTERRUPT STATUS, CONFIGURE, the rate, SPECIFY, SEEK to
+  cylinder 1, SENSE INTERRUPT STATUS, READ ID, then READ DATA commands whose EOT is the last
+  sector wanted, each after the DMA channel is set to exactly that many sectors.
+- **Formatting** (`fdform`): per side of a cylinder a SEEK, a FORMAT TRACK with SC = the
+  track's sectors (9, 18 or 36), size 2 and fill $5A, then READ DATA commands that read the
+  track back.
+- **Main status**: read before every byte given or taken. The earlier model answered $00 (the
+  probe's one read in reset), $80 and $C0; with this one the guests see $00, $80, $81, $90
+  and $D0 and go on the same.
+
+### 4.2 Results the guests accept
+
+Every READ and WRITE that moved all its sectors ends as ST0 with $40, ST1 = $80; the ROM and
+both kernels go on as after a success. A read at a data rate that is not the disk's is how the
+ROM finds the density of a 1.44 MB disk: four reads at 1 Mbit/s fail (two of them ask for
+size 3), it recalibrates, and the reads at 500 kbit/s go well.
+
+### 4.3 The board's register
+
+- Reads gave 0 with the drive empty and 2 with a 1.44 MB disk; `fdform` on 720 KB and 2.88 MB
+  disks chose 9 and 36 sectors a track from the codes 3 and 1.
+- With bit 2 forced on, both kernels configure the controller once and read the register six
+  times in a start; with it off and the drive empty they read it once a second (59 and 70
+  times in the same start).
+- The guests write the register with bit 6 set before a floppy transfer ($40, $42 with a
+  1.44 MB disk) and clear before a SCSI one ($00, $02): the low bits they write are the media
+  code they read.
+- Eject: SEEK to cylinder 79, then $C0 written; the register reads 0 afterwards.
+- With a write-protected disk bit 1 of status register A reads 0 where it otherwise reads 1,
+  and the kernel gives no WRITE DATA.
+
+### 4.4 The earlier model and this one
+
+Eleven of these runs were compared between the module as it was and as it is: the guests gave
+the same commands with the same parameters in the same order (in two runs the kernel's
+DOR ← 4, its motor switched off, comes once or twice more or less), and left the same disk
+images: the formatted disk byte for byte, the mounted disk with the same four sectors
+written, one byte of a time stamp apart. What differs is what the controller answers, by
+design:
+
+| | Earlier | Now | Basis |
+|---|---|---|---|
+| ST0 after a READ or WRITE with implied seeks that ended at EOT | $40 | $60 | [manual 7.1: seek end for "a READ or WRITE with implied seek"] |
+| Wrong data rate, no disk | ST1 $04 after one sector time | ST1 $01 after two turns | [manual 6.2.1] |
+| READ ID's sector number | the last sector number used, 0 at first | 1 | 3.5 |
+| FORMAT TRACK's time | two turns | one turn | [manual 6.1.7: index pulse to index pulse] |
+| Status register A | bits 7 and 1 | and the track 0 and index lines | [manual 2.1.1a] |
+| Input register | 0 | $78 and the rate | [manual 2.1.7b] |
+| Main status | $80, $C0 | and busy bits | [manual 2.1.5] |
+| Polling interrupt | 1 s after a reset | 10 ms | 4.5 |
+| Commands in reset, FIFO bytes during a command | taken | ignored / stop | [manual 2.2, 5.1] |
+| Other commands, invalid codes, pretrack ≠ 0, drives 1–3, register 8 bit 5 | various | stop the machine / no effect | 4.1 |
+
+The eight starts with an empty drive (four boards, both systems, 600 million instructions) end
+with the same registers and picture as before.
+
+### 4.5 Tried both ways
+
+| Rule | Tried | Result |
+|---|---|---|
+| Interrupt released at the first result byte instead of the last | mount, ROM start, format | the kernel reads status register A after the first byte and takes the other six either way; same commands, same sectors written. Not settled: [assumed] |
+| Sector number after EOT: EOT instead of EOT + 1 | the same | same commands. [assumed], read from the data sheet's "tried to access a sector beyond" |
+| Polling interrupt 100 µs, 10 ms or 1 s after a reset | the same | same commands. The guests give CONFIGURE 9 to 26 µs after letting the reset go. [assumed] |
 
 ---
 
-## Part 6 — `DrivelessFloppy`: the controller with no drive
+## Part 5 — Tests
 
-Added when MacXTCore was reorganised. Before, this was state and code inside the
-application's board (`BoardRegisters` fields and the private `FloppyRegisters` of
-`BoardRegisterIO.swift`, MacXT HEAD c0e424b, specified in the application's
-`CLEANROOM_SPEC.md` 3.4.10, 3.5.2 and 3.5.3, text now in MacXTMachine's `CLEANROOM_SPEC.md`
-under the same numbers). Behaviour is unchanged; what is new is that it
-is a type of this module with its own error. `Floppy` (Parts 2–5) is the controller of a
-machine that has a floppy drive; a machine built without one has this instead, and the ROM
-and the kernel find that out through it.
+`Tests/Intel82077Tests/FloppyTests.swift`:
 
-### 6.1 What is from the data sheet and what is not
-
-| Subject | Source |
+| Test | What it fixes |
 |---|---|
-| Register numbers: SRA 0, SRB 1, DOR 2, MSR (read) and DSR (write) 4, FIFO 5, DIR (read) and CCR (write) 7; 3 and 6 are not part of this subset | Intel 82077AA data sheet (290410-001), register descriptions. |
-| DOR bit 2 is the reset, active low; DSR bit 7 is the software reset; MSR bit $80 is RQM and $40 is DIO; SRA bit $80 is the interrupt pending | The same. |
-| SPECIFY ($03) takes two more bytes, PERPENDICULAR MODE ($12) one, CONFIGURE ($13) three; bit $10 of CONFIGURE's second parameter (POLL) turns drive polling off; its third is the write-precompensation start track | The same, command descriptions. |
-| A reset is followed by a polling interrupt | The same; that it comes exactly 1,000,000 µs later is **[compat]**, as in `Floppy` (3.4). |
-| Register 8, the board's byte beside the controller: reads $04 with no drive; bit $20 written resets the controller | NeXT's, in no manual the project holds. **[compat]** |
-| The constant values of SRA and SRB, DOR reading only its low four bits, the FIFO reading 0 and taking the interrupt, what is refused | **[compat]**: what the NeXT ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 rely on. |
+| `floppyRegistersAtRest` | 3.2 at power-on; DOR, status register B, the data rate. |
+| `floppyDriveAndDiskAsTheBoardShowsThem` | 3.9: media codes, no drive, eject; write protect in status register A. |
+| `floppyKernelProbe` | 4.1's probe: main status values, polling cancelled, no interrupt. |
+| `floppyPollingInterruptAfterAReset` | 3.3: the four statuses, $80 after them, both resets. |
+| `floppySeekTakesTheStepRateOfSpecify` | Step times at two rates, busy bit, RECALIBRATE with and without a drive. |
+| `floppyReadsAsTheKernelDoes` | READ ID, one sector, a run on another cylinder and head: times, results, memory, the interrupt. |
+| `floppyReadsThatFail` | Wrong rate, off the track, wrong head, size and cylinder, overrun, channel not given, no disk. |
+| `floppyWritesSectors` | WRITE DATA; overrun; not writable. |
+| `floppyFormatsATrack` | `fdform`'s format with interleaved addresses; addresses and rates that leave nothing; overrun. |
+| `floppyStopsAtWhatNoGuestGives` | The 246 other command bytes, drives, non-DMA, busy; DOR's reset. |
 
-### 6.2 Public interface (must match exactly)
+On the board, with the DMA controller: `Tests/MacXTTests/FloppyTests.swift`.
 
-`public struct DrivelessFloppy`
+## Part 6 — Not modelled
 
-| Member | Behaviour |
-|---|---|
-| `enum Unsupported: Error, Equatable, CustomStringConvertible` | `register(UInt32)` → "Unimplemented floppy register N with no drive" (decimal); `command(UInt8)` → "Unimplemented floppy command $XX with no drive" (2 uppercase hex digits); `pretrack(UInt8)` → "Unimplemented floppy write precompensation track N" (decimal). |
-| `static let interrupt: UInt32 = 0x80` | The board's floppy interrupt bit, the same as `Floppy.interrupt`. |
-| `static let pollDelay: UInt64 = 1_000_000` | Microseconds from a reset to the polling interrupt. |
-| `public internal(set) var deadline: UInt64?` | When the polling interrupt is due; nil = none. |
-| `public private(set) var pending: Bool` | The interrupt has been raised and not taken. |
-| `init()` | Main status 0, DOR 0, no deadline, nothing pending, no command being collected. |
-| `mutating func read(_ offset: UInt32, interrupts: inout UInt32) throws -> UInt8` | 6.3. |
-| `mutating func write(_ value: UInt8, to offset: UInt32, now: UInt64, interrupts: inout UInt32) throws` | 6.4, 6.5. |
-| `mutating func event(now: UInt64, interrupts: inout UInt32)` | 6.6. |
-| `mutating func reset(interrupts: inout UInt32)` | 6.6. |
-
-`interrupts` is the consumer's interrupt-status word; only bit $80 of it is ever changed.
-"Take the interrupt" below = pending := false and clear bit $80.
-
-### 6.3 Reads
-
-| Offset | Value |
-|---|---|
-| 0 (SRA) | $82 if pending, else $02 |
-| 1 (SRB) | $C0 |
-| 2 (DOR) | DOR AND $0F |
-| 4 (MSR) | main status |
-| 5 (FIFO) | 0; main status := $80; take the interrupt. (There is no result phase.) |
-| 7 (DIR) | 0 |
-| 8 (board) | $04: no drive |
-| any other | throws `register(offset)`; nothing changes |
-
-### 6.4 Writes
-
-| Offset | Effect |
-|---|---|
-| 2 (DOR) | DOR := value. If bit 2 did not change, nothing more. If it changed: abandon (6.6); if it is now set, deadline := now + 1,000,000 and main status := (status AND NOT $40) OR $80; if it is now clear, deadline := nil. |
-| 4 (DSR) | Bit 7 clear: nothing. Bit 7 set: abandon; main status := (status AND NOT $40) OR $80; deadline := now + 1,000,000. |
-| 5 (FIFO) | The byte is given to the command collector (6.5). If that throws, nothing more; otherwise main status |= $80. |
-| 7 (CCR) | Ignored. |
-| 8 (board) | Bit $20 set: `reset` (6.6). Other bits ignored. |
-| any other (0, 1, 3, 6, above 8) | throws `register(offset)`; nothing changes |
-
-### 6.5 The command collector **[compat]**
-A FIFO byte is, in this order:
-
-1. If PERPENDICULAR MODE's parameter is awaited: that parameter; discarded.
-2. Else if SPECIFY parameters are awaited (2 at first): one of them; discarded.
-3. Else if CONFIGURE's parameters are being collected: the next one. If it would be the
-   third and is not 0, throw `pretrack(value)` and collect nothing (the same parameter can be
-   written again). Otherwise keep it; with the third, the command ends: if the second
-   parameter has bit $10, deadline := nil (no polling interrupt will come from the reset
-   already made; a later reset polls again).
-4. Else a command: $03 → await two SPECIFY parameters; $12 → await one PERPENDICULAR MODE
-   parameter; $13 → collect three CONFIGURE parameters; anything else throws
-   `command(value)`.
-
-No command has a result phase and none raises or takes the interrupt.
-
-### 6.6 The polling interrupt, abandon and reset
-- `event(now, interrupts)`: if a deadline is set and now ≥ deadline: deadline := nil; main
-  status := (status AND $F0) OR $80; pending := true; set bit $80. Otherwise nothing. One
-  reset gives one interrupt.
-- abandon: forget a command being collected (all three kinds); take the interrupt.
-- `reset(interrupts)`: abandon; DOR := 0; deadline := nil. The main status is kept.
-
-### 6.7 How MacXT uses it (`BoardRegisters`, `BoardRegisterIO`)
-A board always has one `DrivelessFloppy` and uses it when it has no `Floppy`. The address
-decode is the one of `Floppy` (the offset is the address minus $02000000, masked with
-$1E12F, minus $14100, for results 0–8), and so is the board's answer to offsets 3 and 6 on
-reads, which never reach this type. Writes pass the board's microsecond count as `now`. An
-`Unsupported` thrown here stops the machine as an unmapped access at the address used. The
-board folds `deadline` into the time of its next event and calls `event` when its count has
-reached it. A board reset calls `reset`.
-
-### 6.8 Tests (`Tests/Intel82077Tests/DrivelessFloppyTests.swift`)
-
-| Test | Behaviour pinned |
-|---|---|
-| `coldRegistersSayThereIsNoDrive` | The seven readable registers of a new controller; the FIFO read leaves main status $80. |
-| `registersTheSubsetHasNotAreRefused` | Reads and writes of 3, 6, 9 and $100, writes of 0 and 1 throw `register`; CCR and a board byte without bit $20 change nothing; the three descriptions. |
-| `releasingTheResetBringsThePollingInterruptASecondLater` | DOR bit 2 rising at 500 gives deadline 1,000,500; no restart without an edge; the event one microsecond early does nothing; at the deadline SRA $82 and main status $80; once only; the FIFO read takes it; bit 2 falling withdraws a poll. |
-| `softwareResetPollsAgainAndTakesAPendingInterrupt` | DSR without bit 7 does nothing; with it, the interrupt is taken and a new poll is due a second later. |
-| `specifyAndPerpendicularModeSwallowTheirParameters` | $03 with two bytes and $12 with one; five other bytes each throw `command`. |
-| `configureCanTurnThePollOff` | Second parameter $57 or $10 cancels the poll, $47 or $00 does not, only with the third byte; the next byte is a command; a later reset polls again. |
-| `configureRefusesAPrecompensationTrackAndCanBeRetried` | Third parameter 1 throws `pretrack(1)` and the command stays open; 0 then completes it. |
-| `everyResetDiscardsAHalfGivenCommand` | DOR bit 2, DSR bit 7, the board byte and `reset` each discard a partial CONFIGURE, SPECIFY or PERPENDICULAR MODE. |
-| `boardResetKeepsOnlyTheMainStatus` | After the board byte with bit $20: no interrupt, no deadline, DOR 0, main status still $80. |
-
-Through a machine's bus the same is pinned by the application's `FloppyTests`,
-`FloppyConfigureTests`, `FloppySpecifyTests` and `FloppyPerpendicularTests`.
-
-### 6.9 Not modelled
-Every command but the three named, any result phase, SENSE INTERRUPT STATUS (the interrupt
-is taken by reading the FIFO), the fields of SPECIFY, PERPENDICULAR MODE and CONFIGURE
-other than POLL, and DIO in the main status.
+The data sheet's other commands; drives 1 to 3; transfers without DMA; the FIFO threshold;
+terminal count; deleted data, CRC errors and anything else a real disk can do that an image
+cannot; a disk change line; the motor (DOR's motor bits are only stored); power-down.

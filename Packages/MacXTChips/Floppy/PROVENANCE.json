@@ -1,14 +1,8 @@
 {
   "Sources/Intel82077/Floppy.swift": {
-    "source": "Sources/MacXT/Floppy.swift",
-    "sha256": "9fea6517e50876c7780f9dbf23bb5852468b2d8c08c9d2f52f086fe4bbc7c136"
+    "kind": "re-derived December 2026 from Intel's 82077SL data sheet (290410-001), NeXT's bsd/dev/fd_extern.h and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/Floppy.swift and DrivelessFloppy.swift"
   },
-  "Sources/Intel82077/DrivelessFloppy.swift": {
-    "source": "Packages/MacXTCore/Sources/MacXTCore/BoardRegisterIO.swift (private enum FloppyRegisters) and BoardRegisters.swift (fdc* fields, firePoll, resetFloppy), MacXT c0e424b",
-    "sha256": {
-      "BoardRegisterIO.swift": "a14b0601297cc0898d29634a7ba376816689a6f8a06a7d81807360003dc34cf6",
-      "BoardRegisters.swift": "157aa3db4a4e4a73df55b7f4986a104e335265bab2a2417c28ecd2f56da9d0b5"
-    },
-    "kind": "moved code and state, made a type"
+  "Tests/Intel82077Tests/FloppyTests.swift": {
+    "kind": "new tests: the kernel's probe, mount, reads, writes and fdform's format replayed"
   }
 }

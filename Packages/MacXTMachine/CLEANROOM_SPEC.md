@@ -36,7 +36,7 @@ specification governs and the text here is kept as the record it was written fro
 | 3.6 SCC glue | `Packages/MacXTBoard/NeXTSerial/CLEANROOM_SPEC.md` (`SerialPorts`) |
 | 3.7 DSPBoard | `Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md` |
 | NBIC control, ID and slot registers in 3.2.3 (steps 8–9), 3.2.4 (steps 6–7) and 3.2.5 | `Packages/MacXTBoard/NeXTInterfaceChip/CLEANROOM_SPEC.md` |
-| The floppy controller without a drive in 3.4.10, 3.5.2 (step 2) and 3.5.3 (step 2) | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 6 (`DrivelessFloppy`) |
+| The floppy controller, with a drive or without, in 3.4.10, 3.5.2 (step 1) and 3.5.3 (step 1) | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md` |
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
 | What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
@@ -405,7 +405,7 @@ Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
    between them stall NeXTSTEP 3.3's SCSI driver).
 2. now += k. While now ≥ microsecond due: due += base; board microsecond (3.4.8); then, if
    active: sound output microsecond, DSP microsecond, SCC DMA microsecond; if the floppy
-   drive's event is due, the floppy event.
+   controller's event is due, the floppy event.
 3. Optical: if the optical controller wants service (`OpticalController.wantsService`: a
    command of its block store waits, and the command or a register of the optical DMA
    channel was written since it was last served): `OpticalController.service` with the DMA
@@ -441,9 +441,8 @@ Devices: optical controller; hardclock; RTC (`RTCSerial`, built from the ROM, co
 turbo); KMS; serial ports (3.6); DMA controller; ESP (NCR 53C90A, with the SCSI targets);
 Ethernet; printer; TMC (turbo memory controller; station = colour; `displaySize` = screen
 size unless standard); ADB; Bt463 RAMDAC; DSP board (3.7; made with turbo and
-`cpuFrequencyMHz`); the floppy controller with its drive (`Floppy`) when the machine has a
-floppy drive, and always the controller alone (`DrivelessFloppy`, used when there is no
-drive).
+`cpuFrequencyMHz`); the floppy controller (`Floppy`), made with a drive when the machine has
+a floppy drive and with none otherwise.
 At construction: DMA and Ethernet told turbo; KMS revision from the facts; Ethernet reset;
 SCR2 := the facts' reset value; DSP memory switch from SCR2 byte 3.
 
@@ -497,17 +496,14 @@ is `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, 3.9.)
 Vertical retrace at 68 Hz (every ⌊10^6/68⌋ µs, first 1,000 µs after reset), by the facts'
 retrace source: memory controller (turbo boards) → TMC retrace; video DMA (NeXTcube) → DMA
 video retrace; colour video (NeXTstation Color) → if colour video byte 0 bit 1 (armed): set
-$2000 and disarm (one per arming). Then, if the drive-less floppy controller's deadline is
-reached, its event (`DrivelessFloppy`, Floppy specification Part 6). Then ESP and hardclock
-advance.
+$2000 and disarm (one per arming). Then ESP and hardclock advance.
 `quietMicroseconds` = µs until the earliest of: next retrace, next whole second, sound
-output's next request (if active), next µs if DSP or SCC DMA active, the drive-less
-controller's deadline, the floppy drive's deadline, hardclock deadline, ESP selection
-remaining; at least 1.
+output's next request (if active), next µs if DSP or SCC DMA active, the floppy
+controller's deadline, hardclock deadline, ESP selection remaining; at least 1.
 `pass(quietMicroseconds: n)`: microseconds += n; ESP and sound output pass n.
 Active flags: sound output (KMS), DSP (`DSPBoard.isActive`), SCC DMA (SCC transmit request
 and DMA SCC data ready; one byte per µs moved from memory to the transmitter), floppy event
-due (the drive's deadline ≤ now), optical controller wanting service (`OpticalController.wantsService`).
+due (the controller's deadline ≤ now), optical controller wanting service (`OpticalController.wantsService`).
 
 #### 3.4.9 Ethernet
 `ethernetPassWanted()`: if the DMA reports an Ethernet start or the chip a mode write,
@@ -517,7 +513,7 @@ clear both and return the chip's pace when its speed > 10 Mb/s, else nil.
 returns µs to the next pass or nil.
 
 #### 3.4.10 Reset
-Floppy drive reset and drive-less controller reset; BMAP, memory timing, brightness zeroed;
+Floppy controller reset; BMAP, memory timing, brightness zeroed;
 optical controller reset; hardclock reset; SCR2 := reset value; RTC interface reset (battery
 RAM kept); KMS, DMA reset; interrupt status := 0; SCC, ESP, printer reset; retrace due :=
 now + 1,000 µs; colour video byte 0 := 0; TMC reset; fresh ADB; Ethernet reset; twisted pair
@@ -533,7 +529,7 @@ The first of these that fits, in this order (D is the device address):
 
 | # | Addresses | Register |
 |---|---|---|
-| 1 | $02014000–$02015FFF with d = ((D − $02000000) AND $1E12F) in $14100–$14108 | floppy register d − $14100 (0–8) |
+| 1 | $02014100–$02014108 | floppy register D − $02014100 (0–8) |
 | 2 | $02008000–$02009FFF | DSP host port |
 | 3 | the printer's (`Printer.register`) | printer |
 | 4 | the ESP's (`ESP.register`) | SCSI controller |
@@ -559,9 +555,8 @@ Anything else is no register.
 
 #### 3.5.2 Reads
 1. Floppy: registers 3 and 6 read the board's identity, the facts' `floppyRegister3` and
-   `floppyRegister6` **[compat]**, with or without a drive. Other registers: with a drive →
-   the controller with its drive (`Floppy.read`); without → `DrivelessFloppy.read` (Floppy
-   specification, Part 6), and what that does not model halts `unmapped(A, read)`.
+   `floppyRegister6` **[compat]**, with or without a drive. Other registers: `Floppy.read`
+   (Floppy specification, 3.2).
 2. DSP host port → `readHostPort`, then DSP interrupt update (3.4.4).
 3. Printer; ESP; Ethernet (the chip's bus errors are
    thrown again as `NeXTBusError` with their address and direction).
@@ -576,9 +571,9 @@ Anything else is no register.
    $20 **[compat]**.
 
 #### 3.5.3 Writes
-1. Floppy: with a drive → `Floppy.write` (value, register, the current microsecond);
-   without → `DrivelessFloppy.write`, and what that does not model halts
-   `unmapped(A, write)`. The identity registers are not special for writes.
+1. Floppy: `Floppy.write` (value, register, the current microsecond); what the controller
+   does not model halts with its own error (Floppy specification, 3.5). The identity
+   registers are not special for writes.
 2. DSP host port → `writeHostPort`, DSP interrupt update.
 3. Printer, ESP, Ethernet.
 4. Event counter: store the byte; byte 0 also restarts the count (start := now).
@@ -948,8 +943,8 @@ software in memory, never to a disk.
 ## Part 4 — Not modelled (machine core)
 Cycle-accurate CPU/bus timing (fixed 4 clocks per instruction); memory timing registers'
 effects; brightness; the $02200000 window's real device; NBIC interrupt status; SCR2's
-remote interrupt (halts); a connected floppy controller's full command set without a drive
-(only CONFIGURE, SPECIFY, PERPENDICULAR); machines with any processor but the 68040
+remote interrupt (halts); the floppy controller's commands no guest was seen to give
+(halt; Floppy specification, 3.5); machines with any processor but the 68040
 (refused; nothing of the 68030 boards is modelled); an optical drive (the controller
 answers, no disk is behind it); video DMA
 beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2.

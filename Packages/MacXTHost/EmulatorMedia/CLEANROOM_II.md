@@ -329,7 +329,7 @@ arrives even if the caller drops it.
   environment, `HostDisc.inserted(mediaClasses: ["IOMedia"])` finding `disk0` at
   `/dev/rdisk0` with no partitions, and an empty class list), `DiskFirstAidTests` (a writable
   `Media` and Disk First Aid exclude one another; an existing `flock` refuses a writable open),
-  `SolidStateDiskTests` (both backends), `FloppyDriveTests`, `FloppyRewriteTests`,
+  `SolidStateDiskTests` (both backends), `FloppyTests`,
   `EmulatorTests`, and the SCSI/floppy package tests in MacXTChips.
 
 ## 6. Test vectors
