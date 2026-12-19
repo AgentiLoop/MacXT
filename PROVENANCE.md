@@ -187,7 +187,7 @@ What was done, and how far it goes:
   I860 (`continue default private`), none in the DSP but language keywords and `address`,
   `overflow`, `registers`. Four-word comment runs shared: 12 in the I860, 2 in the DSP; seven of the
   I860's were MacXT comments that quoted the manual's facts in words close to MAME's and are
-  now reworded (I860 repository); the rest are the manual's title and a copyright-style
+  now reworded (I860 repository, d808b8f); the rest are the manual's title and a copyright-style
   phrase ("a copy of the").
 - **Read by hand, with the manual open:**
   - I860 dispatch (`Instructions.swift` against `decode_tbl`, `core_esc_decode_tbl`,
