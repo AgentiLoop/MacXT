@@ -25,9 +25,9 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.13</div>
+<div class="eyebrow">For MacXT 0.1.14</div>
 <h1>MacXT user guide</h1>
-<p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
+<p>MacXT created by Todd Bruss.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
 <p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP and System Info. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a> and <a href="#sysinfo">System Info</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
@@ -49,7 +49,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li><a href="#speed">Speed</a></li>
 <li><a href="#boot">Verbose or graphical boot</a></li>
 <li><a href="#menus">The menus</a></li>
-<li><a href="#cli">The command line</a>: <a href="#cli-open">opening the app</a>, <a href="#cli-windowless">no window</a>, <a href="#cli-script">a script of input</a>, <a href="#cli-probe">a ROM without a window</a></li>
+<li><a href="#cli">The command line</a>: <a href="#cli-open">opening the app</a>, <a href="#cli-windowless">no window</a>, <a href="#cli-script">a script of input</a></li>
 <li><a href="#open">Not there yet</a></li>
 
 </ol></nav>
@@ -73,7 +73,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <p>The MacXT Tools floppy disk image is included. NeXT ROMs and operating system images are not; supply system media you have the right to use.</p>
 
 <h2 id="get">Get MacXT</h2>
-<p>Download the signed and notarized <strong>MacXT.app</strong> from <a href="https://macxt.xcf.ai/download">macxt.xcf.ai/download</a> (on a Mac) and move it to Applications, or build it from source. </p>
+<p>Download the signed and notarized <strong>MacXT.app</strong> from <a href="https://macxt.xcf.ai/download">macxt.xcf.ai/download</a> (on a Mac) and move it to Applications.</p>
 
 
 <h2 id="start">Start a machine</h2>
@@ -200,7 +200,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p>The numbers are the settings of the emulation, not measurements: the processor's MHz is what MacXT's timing amounts to, and the network speed is the link you chose.</p>
 
 <h2 id="speed">Speed</h2>
-<p>The machine runs as fast as the Mac lets it while it has work to do. Device time follows a 50 MHz-equivalent instruction budget on non-Turbo boards and 66 MHz on Turbo boards, and while a sound plays the machine is held to that budget so that the sound keeps its pace.</p>
+<p>The machine runs as fast as the Mac lets it while it has work to do, and while a sound plays it keeps the sound's pace.</p>
 <p>The Super Charger setting, which made the processor two or four times faster, is gone. It got in the way of the graphical boot.</p>
 <h2 id="startup">Startup disk</h2>
 <p>The toolbar's <strong>Startup</strong> menu says what the next Start starts from:</p>
@@ -273,7 +273,6 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--script PATH</code></td><td>Run the commands in this file (below), then stop, or go on to <code>--instructions</code> if it is given. At least one of the two is required.</td></tr>
 <tr><td><code>--screenshot PATH</code></td><td>Write the screen to this PNG file when the run ends.</td></tr>
 <tr><td><code>--clock SECONDS</code></td><td>Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture.</td></tr>
-<tr><td><code>--no-host-routines</code></td><td>Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison.</td></tr>
 <tr><td><code>--hd</code>, <code>--cd</code>, <code>--no-cd-drive</code>, <code>--floppy</code>, <code>--floppy-locked</code>, <code>--startup</code> (not <code>ssd</code>), <code>--color</code>, <code>--turbo</code>, <code>--screen</code>, <code>--dimension</code>, <code>--i860</code>, <code>--no-atc-fix</code></td><td>As for the window. The hard disk is written in place: use a copy. There is no network and no sound.</td></tr>
 </table></div>
 <p>With a NeXTdimension board each picture is two files: the CPU board's screen under the name given, and the board's screen with <code>-dimension</code> before the extension.</p>
@@ -296,18 +295,6 @@ move 600 150
 wait 500
 snap before.png</code></pre>
 <p>It prints how the run ended, the instructions run in guest and host time, the registers, and each picture it wrote. Exit status: 0 when the budget or the script ran out or the guest switched the machine off, 1 for an option, script or file error, 2 when the machine halted.</p>
-<h3 id="cli-probe">Running a ROM without a window</h3>
-<p><code>--probe-rom</code> executes a ROM for a number of instructions and prints where it stopped. It is a diagnostic for emulator development.</p>
-<div class="tablewrap"><table>
-<tr><th>Option</th><th>What it does</th></tr>
-<tr><td><code>--probe-rom PATH</code></td><td>ROM image to run.</td></tr>
-<tr><td><code>--cpu 68000|68020|68030|68040</code></td><td>Processor; 68040 if omitted. The 68000 and 68020 are experimental.</td></tr>
-<tr><td><code>--probe-limit N</code></td><td>Instructions to run, 1 to 100,000,000; 100,000 if omitted.</td></tr>
-<tr><td><code>--color</code>, <code>--turbo</code></td><td>As above.</td></tr>
-<tr><td><code>--scsi-disk PATH</code></td><td>Read-only image with 512-byte blocks at SCSI ID 0.</td></tr>
-<tr><td><code>--scsi-cdrom PATH</code></td><td>Read-only image with 2048-byte blocks at SCSI ID 0. Only one of the two.</td></tr>
-</table></div>
-<p>The report has the final program counter, the last 16 instruction addresses, D0–D7, A0–A7 and SR. Exit status: 0 when the CPU executed STOP, 1 for an option or file error, 2 when execution failed, 3 when the instruction limit was reached.</p>
 <p>A window opened with options has what they say and nothing else: it does not take up the setup that MacXT remembers, and what you change in it is not remembered either. The ROM files and the saved machines are still in its menu.</p>
 
 <h2 id="open">Not there yet</h2>
