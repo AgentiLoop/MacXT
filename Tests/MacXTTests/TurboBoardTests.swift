@@ -156,16 +156,18 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     try bus.writeLong(0x0005_0000, at: 0x0200_0010)          // enable, device to memory
     try bus.writeByte(0x04, at: 0x0201_4020)                 // flush strobe
     try bus.tick()
-    // A turbo board flushes a whole zero-padded burst, the others one long word.
+    // A turbo board's flush writes the rest of the line, zero-padded; the others' one long.
     #expect(try bus.longRead(at: 0x0200_4010) == NeXTBus.ramBase + (turbo ? 16 : 4))
     #expect(try bus.longRead(at: NeXTBus.ramBase) == 0)
     #expect(try bus.longRead(at: NeXTBus.ramBase + 12) == (turbo ? 0 : .max))
     guard turbo else { return }
-    // The burst reached the limit: complete, disabled, interrupt. A turbo board clears
-    // COMPLETE although the channel is no longer enabled.
-    #expect(try bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+    // The line reached the limit: complete, disabled, interrupt. CLRCOMPLETE does not clear
+    // a stopped channel; RESET does.
+    #expect(try bus.longRead(at: 0x0200_0010) == 0x0C00_0000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0x0400_0000)
     try bus.writeLong(0x0008_0000, at: 0x0200_0010)
+    #expect(try bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+    try bus.writeLong(0x0010_0000, at: 0x0200_0010)
     #expect(try bus.longRead(at: 0x0200_0010) == 0 && bus.longRead(at: 0x0200_7000) == 0)
 }
 

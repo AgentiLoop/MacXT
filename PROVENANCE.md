@@ -66,7 +66,8 @@ was removed; what they need is kept with the measurement written beside it.
 | ADB controller of the turbo boards (`ADB.swift`) | Written again from NeXT's own ADB code, the same in the Rev 3.3 ROM and the kernel (`adb_initialize`, `adb_talk`, `adb_listen`, the poll): a reset and a command each report that they are done, a written 1 clears the report, and with no device on the bus the status says nobody answered. Gone: the interrupt to the CPU (no guest ever sets the mask), the status bits and the refusals built on them, the write that set events, the kept registers | `Packages/MacXTBoard/NeXTADB/CLEANROOM_SPEC.md`, Part 4 |
 | Printer interface (`Printer.swift`) | Written again from NeXT's kernel: `lpr_send` is the monitor's `mon_send` at this address, and the printer driver (`np_attach`, `np_power_on`, `np_recv`) shows each bit it uses. With no printer: the power bit and the line's enable are kept, a command goes nowhere, nothing is received, no interrupt. Gone: the replies the earlier module made up for a looped-back line (commands $C4, $E7, $0F, $07), which no guest uses, with their status bits and interrupt; the reset on disable; the repeats of the registers | `Packages/MacXTBoard/NeXTPrinterInterface/CLEANROOM_SPEC.md`, Part 4 |
 | NextBus interface chip of the NeXTcube (`InterfaceChip.swift`) | Written again from NeXT's *NextBus Interface Chip Specification*: the Control register (IGNSID0, STFWD, RMCOL; STFWD set at power up) and the write-only ID register on the board's bus, and over the NextBus the Interrupt register, the Interrupt Mask and the ID a byte to a word. The ROMs' and the kernel's probe ("NBIC present") is the check. The Control register was 0 at power up and kept all 32 bits; the chip answered bus errors through 64 KiB, now it is its two words | `Packages/MacXTBoard/NeXTInterfaceChip/CLEANROOM_SPEC.md`, Part 4 |
-| Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
+| DMA controller (`DMA.swift`; `SCSIDMA.swift` is gone) | Written again from NetBSD's cpu.h and nextdmareg.h, which carries NeXT's own dma.h (the channel's registers as struct dma_dev, the CSR bits, a buffer beginning on a long and ending on a quad longword), from NeXT's kernel (`dma_start`, `dma_intr`, the SCSI driver's eight flushes on the older chip and one on the turbo boards) and from the logged traffic. The channels are named by NetBSD and keyed by their interrupt bits; the registers follow struct dma_dev for every channel. The SCSI channel moves a line (to the next 16-byte boundary) at a time; the older chip's flush writes a long, the turbo boards' the rest of the line. CLRCOMPLETE leaves a stopped channel complete on both chips (measured: on the older chip both systems need it). READ shows in the CSR. Sound out hands over the whole buffer. Gone: the 16-byte burst queue and its offset, the per-service burst count, the bit-12 alias, the saved-next copy on Ethernet transmit, the 64 KiB cap and the stripping of bit 30 from the transmit limit, the 2048-byte sound pieces, the start rule for the memory channels | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, Part 4 |
+| Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.7 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
 0 and 2, and neither turbo board's ROM or kernel was seen to give it a command.
@@ -79,11 +80,7 @@ block.
 
 ## Reviewed side by side; resemblance found; not yet re-derived
 
-Read in full against Previous's files in December 2026. For these the same work is still to
-be done, rule by rule:
-
-- DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
-  the Ethernet channel.
+None left: the last of them, the DMA controller, was re-derived on 19 December 2026.
 
 Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the memory map
 (`BusMemory.swift`, `NeXTBus.swift`).

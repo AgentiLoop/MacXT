@@ -256,22 +256,20 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     try bus.writeLong(.max, at: 0x0200_7800)
     try bus.writeByte(0x02, at: 0x0200_E002)
     try bus.writeLong(0x0400_1000, at: 0x0200_4040) // next
-    try bus.writeLong(0x0400_2000, at: 0x0200_4044) // limit: two requests of 2048 bytes
+    try bus.writeLong(0x0400_2000, at: 0x0200_4044) // limit: one buffer of 4096 bytes
     try bus.writeLong(0x0001_0000, at: 0x0200_0040) // enable
     try command(&bus, 0x1F, 0) // sound out enable, samples doubled by repetition
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
     try advance(&bus, microseconds: 2)
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1800)
+    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000) // the whole buffer handed over
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
-    // 512 frames doubled, at 44.1 kHz: the next request comes 23,219 µs later.
-    try advance(&bus, microseconds: 23_200)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1800)
-    try advance(&bus, microseconds: 30)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000)
+    // 1024 frames doubled, at 44.1 kHz: the next request comes 46,439 µs later.
+    try advance(&bus, microseconds: 46_400)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0100_0000) // still enabled, not complete
-    // The third request finds the channel at its limit: DMA interrupt, then underrun.
-    try advance(&bus, microseconds: 23_560)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    // The next request completes the buffer: DMA interrupt, then underrun.
+    try advance(&bus, microseconds: 60)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0800_0000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0x0080_0100)
     #expect(try bus.longRead(at: 0x0200_E000) == 0x2000_0200) // underrun
@@ -299,7 +297,7 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     try bus.writeLong(0x0019_0000, at: 0x0200_0040)
     try command(&bus, 0x0F, 0)
     try advance(&bus, microseconds: 2)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1800)
+    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000)
     try advance(&bus, microseconds: 11_790)
     #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000)
     try command(&bus, 0x07, 0)

@@ -1,18 +1,11 @@
 {
-  "Sources/NeXTDMA/SCSIDMA.swift": {
-    "source": "Sources/MacXT/SCSIDMA.swift",
-    "sha256": "9fa1740866a130ff4b1527edff8efb67c61c566dc28f67133ff77e6dfb7cfcc5",
-    "kind": "moved legacy source",
-    "extracted_sha256": "9fa1740866a130ff4b1527edff8efb67c61c566dc28f67133ff77e6dfb7cfcc5"
-  },
   "Sources/NeXTDMA/DMA.swift": {
-    "source": "Sources/MacXT/DMA.swift",
-    "sha256": "e5781d47583e7b055aa19e439681017671521a6029684df7e6ae8528db6e6a27",
-    "kind": "adapted legacy source",
-    "extracted_sha256": "3ae8c3a48c7fa6497f34bad6ecb032ba82306bd53be29b62c82d7204ed9fa810"
+    "kind": "re-derived December 2026 from NetBSD's cpu.h, nextdmareg.h (NeXT's dma.h), nextdma.c and esp.c, NeXT's kernel (dma_* and the SCSI driver's flush) and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source adapted from Sources/MacXT/DMA.swift"
+  },
+  "Sources/NeXTDMA/Line.swift": {
+    "kind": "new: the SCSI channel's quad longword (CLEANROOM_SPEC.md, 3.5); replaces Sources/NeXTDMA/SCSIDMA.swift, moved from Sources/MacXT/SCSIDMA.swift"
   },
   "Tests/NeXTDMATests/DMATests.swift": {
-    "kind": "new extraction boundary tests",
-    "extracted_sha256": "164ddf72aa7cda0f5d021f488fe0ae4c4d41772ca2a22d87b99b5dfe77f9e70e"
+    "kind": "new tests: the channels driven as NeXT's kernel and drivers drive them"
   }
 }

@@ -58,9 +58,9 @@ private func counts(_ bus: NeXTBus, _ pages: Range<Int>) -> [UInt32] { pages.map
     var ram = [UInt8](repeating: 0, count: 0x1000)
     var interrupts: UInt32 = 0
     // Channel 6 (DSP): next, limit, enable.
-    try? dma.writeLong(0x0400_0010, channel: 6, register: .current(0), interrupts: &interrupts)
-    try? dma.writeLong(0x0400_0014, channel: 6, register: .current(1), interrupts: &interrupts)
-    try? dma.writeLong(0x0001_0000, channel: 6, register: .csr, interrupts: &interrupts)
+    try? dma.writeLong(0x0400_0010, channel: .dsp, register: .current(.next), interrupts: &interrupts)
+    try? dma.writeLong(0x0400_0014, channel: .dsp, register: .current(.limit), interrupts: &interrupts)
+    try? dma.writeLong(0x0001_0000, channel: .dsp, register: .csr, interrupts: &interrupts)
     _ = dma.dspByte(0xAB, toMemory: false, ram: &ram, interrupts: &interrupts)
     #expect(dma.memoryStores == 0)
     _ = dma.dspByte(0xAB, toMemory: true, ram: &ram, interrupts: &interrupts)

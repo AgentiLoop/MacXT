@@ -227,7 +227,7 @@ extension BoardRegisters {
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
         guard let slot = DMAController.register(at: address) else { return false }
         try dma.writeLong(value, channel: slot.channel, register: slot.register, interrupts: &interruptStatus)
-        if slot.channel == 2 { optical.channelChanged() }
+        if slot.channel == .disk { optical.channelChanged() }
         return true
     }
 }

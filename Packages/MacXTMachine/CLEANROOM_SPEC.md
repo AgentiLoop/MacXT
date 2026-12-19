@@ -504,8 +504,8 @@ long ($0200E004) and the printer data long ($0200F004) go to those packages.
 - 32-bit read: on a turbo board the long at $02004050 → the Ethernet receive channel's saved
   limit [measured, 6.2: the turbo kernels read it there and at no repeat of it]; else the DMA
   package's register decode → its long.
-- 32-bit write: DMA register decode → DMA long write; after one to a register of channel 2
-  the optical controller is told (`channelChanged`).
+- 32-bit write: DMA register decode → DMA long write; after one to a register of the disk
+  channel (`DMAController.Channel.disk`) the optical controller is told (`channelChanged`).
 - There is no byte access to DMA registers.
 
 #### 3.4.7 SCSI burst (`scsiIO`)
@@ -513,7 +513,7 @@ If the ESP was asked to flush (`takeFlushRequest`), the SCSI DMA channel is flus
 memory. Then the channel has its turn: if the ESP has a transfer to the target executing
 (`dmaSending`), the channel sends it bytes of memory (`dmaOut`), but only while the board's
 DMA mode is on (`dmaEnabled`); otherwise the channel receives whatever bytes the ESP gives
-(`dmaIn`) and stores what it holds. Then the ESP is told the turn is over (`dmaPassed`), which
+(`dmaIn`) and writes a line when it has one (NeXTDMA specification, 3.5). Then the ESP is told the turn is over (`dmaPassed`), which
 is where a transfer ends. `scsiQuiet` = ESP DMA idle AND SCSI channel idle. (The ESP's side
 is `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, 3.9.)
 

@@ -1,299 +1,277 @@
-# NeXTDMA — Clean-Room Behavioural Specification
+# NeXTDMA — Behavioural Specification (re-derived December 2026)
 
-Subject: the Swift package at `Packages/MacXTBoard/NeXTDMA/` (library product `NeXTDMA`), the NeXT
-board's Fujitsu MB610313 integrated DMA controller: twelve channels' CSR and pointer
-registers, and the data movement of the channels that transfer (SCSI, floppy over the SCSI
-channel, Ethernet transmit/receive, sound out, DSP, SCC transmit), plus the video
-channel's retrace interrupt.
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTDMA` of `Packages/MacXTBoard`: the DMA controller of NeXT's boards,
+twelve channels that move bytes between main memory and the board's devices.
 
-Scope of evidence: derived by reading `Sources/NeXTDMA/DMA.swift`, `Sources/NeXTDMA/SCSIDMA.swift`
-(MacXT HEAD e5b2fc3) and the package's test file. Register addresses, CSR bits and the
-interrupt bits come from NetBSD `sys/arch/next68k/include/cpu.h` and `dev/nextdmareg.h`
-(CSR writes must be 32-bit). How each channel drives its device (burst order, flushing,
-partial bursts) is in no manual the project holds; those behaviours are **[compat]**, held by
-tests in this package or in MacXT.
+No manual for the chip is held. This document replaces the specification that was taken from
+the earlier code. Its rules come from:
 
-Notation: bit 0 is least significant. "RAM index" of a DMA address a = a − $04000000; valid
-only if 0 ≤ index < RAM length (main memory is the only DMA target). "bus-fault" a channel =
-CSR := (CSR AND NOT ENABLE) OR COMPLETE OR BUSEXC.
+- **[cpu.h]** NetBSD's `sys/arch/next68k/include/cpu.h`: the address of each channel's CSR
+  (`NEXT_P_SCSI_CSR` … `NEXT_P_M2R_CSR`) and the bit of each channel's interrupt
+  (`NEXT_I_ENETX_DMA` … `NEXT_I_R2M_DMA`, and `NEXT_I_VIDEO`).
+- **[dma.h]** NetBSD's `dev/nextdmareg.h`, which carries NeXT's `nextdev/dma.h`: the
+  channel's registers as `struct dma_dev` (CSR; $3FEC bytes on; saved next, limit, start,
+  stop; next, limit, start, stop; $1F0 bytes on; the next register "that inits dma
+  buffering"), the bits of the CSR as read and as written, and NeXT's two alignment rules:
+  "initial buffer must be on long", "DMA must end on quad longword".
+- **[kernel]** NeXT's kernel, `/sdmach` on the NeXTSTEP 3.3 disk, read under the names of its
+  own symbol table: `dma_init` (writes RESET), `dma_list` (puts the start of every buffer on a
+  quad longword, copying an unaligned head and tail through a buffer of its own), `dma_start`
+  (on the older chip, `_dma_chip` = 313: RESET with the direction, then next through the
+  register that sets up the buffer when the transfer asks for it, limit, start and stop, the
+  saved copies for the Ethernet channels, then SETENABLE; on the turbo chip RESET and INITBUF
+  together and next at its own register), `dma_abort` and `dma_intr` (which read the CSR
+  masked with $1B000000 and know four states: $01000000 and $03000000 still running,
+  $09000000 a channel that went on with start and stop, $0A000000 or $1A000000 a channel found
+  stopped with COMPLETE after CLRCOMPLETE was written). The SCSI driver's interrupt routine
+  ($04089D8C): after a read it writes the flush bit to the SCSI chip's DMA control register
+  eight times on the older chip, once on the turbo boards.
+- **[NetBSD]** NetBSD's `dev/nextdma.c` (the end-of-packet bit $80000000 of the Ethernet
+  transmit limit, and 15 added to the limit on the older chip) and `dev/esp.c` (the flush:
+  `ESPDCTL_FLUSH` written until the channel completes).
+- **[measured]** Part 4.
 
----
-
-## Part 1 — File inventory
-
-| File | Lines | Responsibility |
-|---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTDMA` and test target `NeXTDMATests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `Intel82077` (package `MacXTChips`), `MB8795Ethernet` (package `MacXTChips`), `NeXTKMS`. |
-| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTDMA/DMA.swift` | 457 | `DMAController`: channel table, register decode, CSR commands, limit/chaining logic, Ethernet, sound-out, DSP, SCC and video paths; forwards SCSI/floppy to `SCSIDMA`. |
-| `Sources/NeXTDMA/SCSIDMA.swift` | 228 | Internal `SCSIDMA`: the SCSI channel's 16-byte burst FIFO for ESP receive/send, flush, and the floppy's use of the SCSI channel. |
-| `Tests/NeXTDMATests/DMATests.swift` | 60 | Swift Testing; see Part 4. |
-| `Tests/NeXTDMATests/DMABenchmarkTests.swift` | 99 | Swift Testing: traffic checksum, exhaustive register decode, opt-in benchmark; see Part 4. |
-
-Protocols implemented (defined in the dependencies; see their specs): `EthernetDMA`
-(MB8795Ethernet), `SoundOutputDMA` (NeXTKMS), `FloppyDMA` (Intel82077).
+A rule none of them settles is **[assumed]** and says what was assumed.
 
 ---
 
-## Part 2 — Public interface (must match exactly)
+## Part 1 — What the module is
 
-`public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA`
-
-| Member | Behaviour |
+| File | Responsibility |
 |---|---|
-| `init()` | All channels CSR 0, pointers 0; flags false. |
-| `enum Unsupported: Error, CustomStringConvertible` | `memoryToMemory` → "Unimplemented DMA memory-to-memory transfer"; `unalignedEthernetReceive` → "Unimplemented unaligned Ethernet receive DMA buffer"; `unalignedSCSI` → "Unimplemented unaligned SCSI DMA buffer". Cases have no payloads, so the enum is implicitly Equatable (a test compares the thrown value). |
-| `enum Register { case csr, saved(Int), current(Int), initial }` | Pointer index 0–3 = next, limit, start, stop. |
-| `static let ramBase: UInt32 = 0x0400_0000` | |
-| `static var scsiInterrupt: UInt32` | $04000000 (channel 0's bit). |
-| `var turbo: Bool` | Turbo-board behaviour switch (default false). |
-| `var transmitBusException: Bool` | Ethernet transmit CSR has BUSEXC. |
-| `var ethernetStarted: Bool` | Set by any CSR write to an Ethernet channel. |
-| `var ethernetReceiveArmed: Bool` | Receive CSR has both ENABLE and SUPDATE. |
-| `var ethernetSavedLimit: UInt32` | Receive channel saved limit. |
-| `static func register(at address: UInt32) -> (channel: Int, register: Register)?` | 3.2. |
-| `func longRead(channel:, register:) -> UInt32` | 3.3. |
-| `mutating func writeLong(_ value: UInt32, channel:, register:, interrupts:) throws` | 3.3. |
-| `mutating func reset()` | 3.4. |
-| `mutating func scsiReceive(nextByte:, ram: inout, interrupts:) throws -> Bool` | 3.10. |
-| `mutating func scsiSend(accept:, ram:, interrupts:) throws -> Bool` | 3.10. |
-| `var scsiIdle: Bool` | 3.10. |
-| `mutating func scsiFlush(ram: inout, interrupts:) throws` | 3.10. |
-| `mutating func floppyToMemory(...)`, `floppyFromMemory(...)` | 3.11. |
-| `mutating func ethernetTransmit(into buffer: inout [UInt8], ram:, interrupts:) -> Bool?` | 3.7. |
-| `mutating func ethernetReceive(_ packet:, position: inout Int, ram: inout, interrupts:) throws` | 3.7. |
-| `mutating func soundOut(ram:, interrupts:) -> Range<Int>` | 3.9. |
-| `var dspReady: Bool`; `mutating func dspByte(_ byte:, toMemory:, ram: inout, interrupts:) -> (byte: UInt8, blockEnd: Bool)` | 3.12. |
-| `var sccTransmitReady: Bool`; `mutating func sccTransmitByte(ram:, interrupts:) -> UInt8?` | 3.12. |
-| `mutating func videoRetrace(interrupts:)` | 3.12. |
+| `Sources/NeXTDMA/DMA.swift` | The value type `DMAController`: the channels' registers and the data paths. |
+| `Sources/NeXTDMA/Line.swift` | `Line`: the quad longword the SCSI channel holds between the device and memory. |
+| `Tests/NeXTDMATests/DMATests.swift` | Part 5. |
 
-`interrupts` is the board's interrupt-status word.
+The module depends on `Intel82077`, `MB8795Ethernet` (MacXTChips), `NeXTKMS` and
+`NeXTOpticalController` for the protocols it serves: `FloppyDMA`, `EthernetDMA`,
+`SoundOutputDMA`, `OpticalDMA`.
 
 ---
 
-## Part 3 — Detailed behaviour
+## Part 2 — Interface
 
-### 3.1 Channel table and state
+| Member | Meaning |
+|---|---|
+| `enum Channel` | The twelve channels by NetBSD's names; the raw value is the bit of the channel's interrupt **[cpu.h]**: `ethernetTransmit` 28, `ethernetReceive` 27, `scsi` 26, `disk` 25, `printer` 24, `soundOut` 23, `soundIn` 22, `scc` 21, `dsp` 20, `memoryToRegister` 19, `registerToMemory` 18, `video` 5 (the video interrupt). `interrupt` is that bit; `csr` the CSR's address less $02000000. |
+| `enum Pointer` | `next`, `limit`, `start`, `stop`. |
+| `enum Register` | `csr`, `current(Pointer)`, `saved(Pointer)`, `nextInitbuf`. |
+| `enum Unsupported` | `memoryToMemory`, `unalignedEthernetReceive`, `unalignedSCSI`: where the module stops instead of guessing. |
+| `static ramBase` | $04000000: main memory, the only memory a channel reaches. |
+| `turbo` | The turbo boards' chip (its INITBUF bit; the flush). |
+| `ethernetStarted` | Set by every CSR write to an Ethernet channel; the machine clears it when it looks. |
+| `register(at:)`, `longRead`, `writeLong`, `reset()` | 3.1–3.3. |
+| `scsiReceive`, `scsiSend`, `scsiFlush`, `scsiIdle`, `floppyToMemory`, `floppyFromMemory` | 3.5. |
+| `ethernetTransmit`, `ethernetReceive`, `txFault`, `rxArmed`, `rxLimit` | 3.6. |
+| `soundOut`, `dspReady`, `dspByte`, `sccTransmitReady`, `sccTransmitByte`, `videoRetrace`, `opticalBytes`, `opticalStore` | 3.7. |
+| `memoryStores`, `takeStoredSpan()` | MacXT's own: how often and where the channels wrote main memory, for the CPU's caches of it. |
 
-| # | Name | Base | Saved ptrs | Init reg | Interrupt bit |
-|---|---|---|---|---|---|
-| 0 | SCSI | $010 | yes | yes | $04000000 |
-| 1 | sound out | $040 | yes | yes | $00800000 |
-| 2 | optical | $050 | no | yes | $02000000 |
-| 3 | sound in | $080 | yes | yes | $00400000 |
-| 4 | printer | $090 | no | yes | $01000000 |
-| 5 | SCC | $0C0 | no | no | $00200000 |
-| 6 | DSP | $0D0 | no | yes | $00100000 |
-| 7 | Ethernet transmit | $110 | yes | yes | $10000000 |
-| 8 | Ethernet receive | $150 | yes | yes | $08000000 |
-| 9 | video | $180 | no | no | $00000020 |
-| 10 | R2M | $1C0 | no | yes | $00040000 |
-| 11 | M2R | $1D0 | no | yes | $00080000 |
+`interrupts` is the board's interrupt status word.
 
-Per channel: CSR (32-bit), saved[4], current[4]. Controller: soundOutSent, sccToMemory, turbo, Ethernet flags, and the SCSI state (3.10).
+---
 
-CSR state bits: ENABLE $01000000, SUPDATE $02000000, (READ $04000000), COMPLETE $08000000,
-BUSEXC $10000000. CSR command bits on write: SETENABLE $00010000, SETSUPDATE $00020000,
-SETREAD $00040000, CLRCOMPLETE $00080000, RESET $00100000, INITBUF $00200000 (non-turbo) /
-$00800000 (turbo).
+## Part 3 — Behaviour
 
-### 3.2 register(at:)
+### 3.1 Registers
 
-Address must be in [$02000000, $02020000) and long-aligned, else nil. offset := (address −
-$02000000) AND $1EFFF (bit 12 ignored). For each channel in table order, first match wins:
-- offset = base → CSR.
-- offset in [$4000 + base, +16) → current((offset − ($4000 + base)) / 4).
-- channel has saved pointers and offset in [$4000 + base − 16, $4000 + base) → saved(index).
-- channel has an init register and offset = $4200 + base → initial.
-Else nil.
+The CSR of each channel is at $02000000 plus the offset cpu.h gives (SCSI $010, sound out
+$040, disk $050, sound in $080, printer $090, SCC $0C0, DSP $0D0, Ethernet transmit $110,
+Ethernet receive $150, video $180, R2M $1C0, M2R $1D0) **[cpu.h]**. Following `struct
+dma_dev` **[dma.h]**, the channel whose CSR is at offset c has next, limit, start and stop at
+$02004000 + c, their saved copies in the 16 bytes before, and the next register that sets up
+the buffer at $02004200 + c. Where a channel's saved copies would lie on the address registers
+of the channel 16 bytes below it (disk, printer, DSP, M2R), the address registers answer
+**[assumed: no guest uses those saved copies; Part 4]**. Only longs at long addresses are
+registers; any other address in the range is none of the module's. Bit 12 of the address is
+not ignored **[measured: no guest uses an address with it]**.
 
-Performance: every register lies below offset $4400, so the decode may be one load from a
-table of one byte per long offset below $4400 (channel × 16 + kind), built once by running
-the search above in table order. The answers must equal the search's for every address.
+Reads give the register; `nextInitbuf` reads next. Writes set it; `nextInitbuf` sets next,
+and on the SCSI channel empties its line (3.5).
 
-### 3.3 longRead / writeLong
+### 3.2 The CSR
 
-Read: CSR; saved[i]; current[i]; initial → current[0] (reads back next).
-Write: saved[i] / current[i] := value. initial → current[0] := value; on channel 0 also
-reset the SCSI FIFO with starting offset value AND 15 (3.10). CSR → 3.5 (may throw).
+Read: ENABLE $01000000, SUPDATE $02000000 (single update: start and stop are to follow),
+READ $04000000 (the channel goes to memory), COMPLETE $08000000, BUSEXC $10000000 **[dma.h]**.
 
-### 3.4 reset()
+A write does, in this order **[dma.h]**: RESET ($00100000) clears COMPLETE, SUPDATE and
+ENABLE; SETSUPDATE ($00020000) sets SUPDATE; SETENABLE ($00010000) sets ENABLE; CLRCOMPLETE
+($00080000) clears COMPLETE if the channel is now enabled ("clear complete conditional": on
+a stopped channel it stays, which is the state NeXT's `dma_intr` looks for **[kernel]**; that
+this holds on the older chip is measured, Part 4); READ := SETREAD ($00040000), on every write
+(SETWRITE is no bit). INITBUF ($00200000 on the older chip, $00800000 on the turbo boards'
+**[dma.h]**) empties the SCSI channel's line.
 
-Every CSR := 0 (pointers kept). soundOutSent false; SCSI FIFO reset (offset 0); SCSI
-direction false; SCC direction false.
+The channel's interrupt bit follows its COMPLETE bit after every change.
 
-### 3.5 CSR write (value)
+Enabling both memory channels on the older chip stops the machine (`memoryToMemory`): no guest
+uses them **[measured]**.
 
-1. initbuf := value has the INITBUF bit for the board type.
-2. Channel 0: SCSI direction toMemory := SETREAD bit; if initbuf, reset the SCSI FIFO.
-   Channel 5: SCC toMemory := SETREAD bit.
-3. RESET bit: CSR &= NOT (COMPLETE | SUPDATE | ENABLE).
-4. SETSUPDATE: CSR |= SUPDATE.
-5. memToMem := not turbo and channel is R2M or M2R.
-6. SETENABLE: CSR |= ENABLE; if memToMem and current next = current limit, clear ENABLE again.
-8. CLRCOMPLETE and (turbo or ENABLE now set): clear COMPLETE. (Non-turbo ignores
-   CLRCOMPLETE on a disabled channel.) **[compat]**
-9. Store CSR. Ethernet channel → ethernetStarted := true.
-10. If COMPLETE is clear: clear the channel's interrupt bit.
-11. If SETENABLE and memToMem and both R2M and M2R are enabled: throw `memoryToMemory` (after
-    storing the CSR).
+`reset()`: every CSR 0, the address registers kept, the SCSI line emptied.
 
-### 3.6 Limit handling ("limit interrupt")
+### 3.3 The end of a buffer
 
-If current next = current limit: CSR |= COMPLETE; if SUPDATE set: next := start, limit :=
-stop, clear SUPDATE (chain); else clear ENABLE. Then, whenever COMPLETE is set (even from
-earlier), set the channel's interrupt bit.
+When next reaches limit the channel completes: COMPLETE; then if SUPDATE is set, next :=
+start, limit := stop, SUPDATE cleared and the channel goes on (ENABLE stays: `dma_intr`'s
+$09000000); otherwise ENABLE is cleared ($08000000) **[kernel]**. An address that is not main
+memory stops the channel with BUSEXC and COMPLETE **[dma.h; assumed for which addresses:
+none in main memory never happens, Part 4]**.
 
-### 3.7 Ethernet
+### 3.4 Alignment
 
-**finish(channel, fault)**: CSR |= COMPLETE. Fault: CSR |= BUSEXC, ENABLE cleared. Else if no
-SUPDATE: ENABLE cleared. Else: next := start, limit := stop, SUPDATE cleared. Set the
-channel's interrupt bit.
+A SCSI or floppy transfer whose next is not on a long or whose limit is not on a quad
+longword stops the machine (`unalignedSCSI`) **[dma.h]**; an Ethernet receive buffer whose
+next or limit is not on 16 bytes likewise (`unalignedEthernetReceive`; NetBSD's
+`DMA_BEGINALIGNMENT` 16 **[dma.h]**). No guest gives either **[measured]**.
 
-**ethernetTransmit(buffer, ram)**: channel 7 not enabled → nil. address := next; limit :=
-current limit AND $3FFFFFFF (strip EOP $80000000 and BOP $40000000). If buffer is empty: saved
-next := address. requested := limit − address (0 if limit < address). available := RAM bytes
-from the address's index to the end (0 if invalid). count := min(requested, available, max(0,
-65536 − buffer length)) **[compat]** 64 KiB cap. Append those RAM bytes. next := address +
-count. fault := limit < address or count ≠ requested. finish. Return (not fault) and the
-original limit had EOP.
+### 3.5 SCSI and floppy
 
-**ethernetReceive(packet, position, ram)**: channel 8 not enabled → return.
-address := next, limit := current limit; either not 16-byte aligned → throw
-`unalignedEthernetReceive`. requested := min(limit − address, packet length − position) (0 if
-limit < address). count := min(requested, RAM bytes available at the address). Copy
-packet[position…] into RAM; position += count; next := address + count. fault := limit <
-address or count ≠ requested. If no fault and the packet is complete: saved limit := next.
-Then finish.
+The channel goes between the device and memory a quad longword at a time **[dma.h]**: its
+line is the bytes from next to the next 16-byte boundary (or to the limit, if nearer).
+
+- `scsiReceive` (one service, ENABLE and READ set): takes the chip's bytes until the line is
+  full, then writes it at next and moves next on; then 3.3. Answers whether a line was written.
+- `scsiSend` (one service, ENABLE set): with the bytes held all given out and next short of
+  limit, reads the next line from memory and moves next on; gives the chip bytes for as long
+  as it takes them; then 3.3.
+- `scsiFlush` (the chip's flush bit, going to memory): on the older chip writes one long of
+  the line at next, zeros where it holds no bytes; on the turbo boards writes the rest of the
+  line, zeros after the bytes held; then 3.3. A flush with the channel stopped or going from
+  memory does nothing. The eight flushes of NeXT's SCSI driver on the older chip are what two
+  quad longwords take a long at a time; its one flush on the turbo boards, what a line takes
+  **[kernel; measured, Part 4]**.
+- `scsiIdle`: the channel stopped, or nothing held, not complete, short of its limit and
+  aligned.
+- `floppyToMemory`: whole lines while the controller has bytes and the channel room; a line
+  not yet full waits for more. Then 3.3.
+- `floppyFromMemory`: line after line while the controller takes the bytes; a line read is
+  given out even after the channel stopped. Then 3.3.
+
+### 3.6 Ethernet
+
+`ethernetTransmit` (channel enabled, else nil): the bytes from next to the limit less its
+end-of-packet bit $80000000 **[NetBSD]** are appended to the frame; next := that end; the
+buffer is done (3.3, whether or not next equals the limit as written). Answers whether the
+limit had the end-of-packet bit. (On the older chip the limit lies 15 bytes after the data
+**[NetBSD]**; the Ethernet module drops them.) A limit before next, or bytes not in main
+memory: bus exception, false **[assumed]**. `txFault` is the channel's BUSEXC.
+
+`ethernetReceive` (channel enabled): as many of the frame's remaining bytes as fit before
+the limit go into memory at next; when the frame is all in, the saved limit holds the address
+after its last byte; next := the end; the buffer is done (3.3). `rxArmed`: ENABLE and SUPDATE.
+`rxLimit`: the saved limit (the turbo kernels read it at $02004050; the machine answers
+there). The evidence for this channel is in the earlier measurement kept below
+("Ethernet receive: evidence").
+
+### 3.7 Sound out, DSP, SCC, video, optical
+
+- `soundOut`: the buffer handed over last time is done (3.3). If the channel is enabled with
+  next before limit (both taken to longs: a frame of 16-bit stereo is a long), the whole
+  buffer from next to limit is handed to the sound interface and next := limit.
+- `dspByte`: one byte at next, either way; next moves on; 3.3. Answers whether it was the
+  buffer's last. `dspReady`: enabled with next before limit.
+- `sccTransmitByte`: the byte at next for the serial chip, the channel enabled and going from
+  memory; next moves on; 3.3.
+- `videoRetrace`: once the video channel has a limit other than 0, COMPLETE and its interrupt.
+  (Measured in December 2026: the ROM leaves the limit 0; NeXTSTEP 3.3 writes it once, $EA,
+  then answers each retrace with RESET.)
+- `opticalBytes` / `opticalStore`: up to the bytes asked for, from next to limit, out of or
+  into main memory; next moves on; 3.3. The direction bit is not looked at **[assumed]**
+  (NeXTOpticalController's CLEANROOM_SPEC.md, Part 4, is the evidence for this channel).
 
 #### Ethernet receive: evidence
 
 NetBSD's `nextdmareg.h` gives the registers, the CSR bits and the 16-byte end alignment, and
 its `nextdma.c` reads a finished transfer's end from the saved-limit register (on a turbo
 board from $02004050, which the machine answers with the same value). What NeXT's own drivers
-need beyond that was measured on MacXT itself (December 2026), logging every access to channel
-8 while NeXTSTEP 3.3 started with the network on (ROM 2.5 v66 and ROM 3.3 v74):
-
-- The non-turbo kernel reads, a frame, the CSR, the saved limit, and start and stop; the turbo
-  kernel reads the CSR. Neither reads the saved next.
-- Starts were run with one rule left out at a time and with several together: saved next set
-  at a frame's first byte; on turbo, next rounded up to a 16-byte line and the end's low four
-  bits kept for the Ethernet chip's register 7; $40000000 set in next when a frame takes more
-  than one buffer; on turbo, saved next set when a chain is taken. Without any or all of them
-  the ROM's self-test and the starts without a network end with the same registers and picture
-  (four boards, NeXTSTEP 3.3 and OPENSTEP 4.2), and the starts with a network serve the same
-  NetInfo calls (NeXTSTEP 3.3 on the four boards, OPENSTEP 4.2 on the two non-turbo ones). They
-  are not modelled. Without the saved limit no NetInfo call gets through: it is kept.
-
-### 3.8 Optical (channel 2)
-
-The optical storage processor's block store moves a block through this channel
-(`NeXTOpticalController/CLEANROOM_SPEC.md`, whose Part 4 is the evidence: the NeXTcube ROM's
-block test sets next and limit a block apart, 1024 or 1296 bytes, and enables the channel).
-
-**opticalBytes(count, ram)** → bytes: channel 2 not enabled, or next ≥ limit, or count ≤ 0 →
-none. length := min(count, limit − next). The bytes at next … next + length − 1 are returned
-and next += length; then the end-of-buffer rule (3.6). If they are not all in main memory:
-bus fault as for the other channels (COMPLETE and BUSEXC set, ENABLE cleared, the channel's
-interrupt), nothing returned, next unchanged.
-
-**opticalStore(bytes, ram)** → count: the same with the bytes written to main memory at next;
-returns length (0 where opticalBytes returns none) and counts as a store to main memory.
-
-The direction bit of the CSR is not looked at, and no alignment is asked for **[assumed]**:
-the ROM sets the direction to match and starts on 16-byte lines every time.
-
-### 3.9 soundOut(ram) → Range
-
-1. If soundOutSent: clear it; if channel 1 enabled, limit handling (interrupt for the buffer
-   handed over last time).
-2. Not enabled → empty range.
-3. next &= NOT 3; limit &= NOT 3. next ≥ limit → empty range.
-4. count := min(limit − next, 2048). If next or next + count − 1 is not in RAM: bus-fault,
-   empty range.
-5. next += count; soundOutSent := true; return RAM index range [index(next), +count).
-
-### 3.10 SCSI channel (SCSIDMA)
-
-State: FIFO bytes, offset (0–15, bytes of the first burst skipped), burstReady,
-toMemory direction. The FIFO is fixed storage read from a head index: taking bytes from the
-front must not shift the rest or reallocate (performance only; the bytes are the same).
-
-- reset FIFO(offset = 0): empty, offset set, burstReady false.
-- enabled-for-receive: ENABLE and toMemory, else false; then next must be long-aligned and
-  limit 16-byte aligned, else throw `unalignedSCSI`.
-- store word: if next ≥ limit → false. If RAM index + 4 doesn't fit: bus-fault, limit
-  handling, false. Else write the first 4 FIFO bytes at next, remove them, next += 4, true.
-
-**scsiReceive(nextByte)** — at most one burst per call: not enabled-for-receive → false. If
-not burstReady: pull bytes while offset + FIFO count < 16 and nextByte gives one; if offset +
-count = 16: burstReady, filled := true. If burstReady: store words while ≥ 4 bytes and stores
-succeed; FIFO empty → offset 0, burstReady false. Limit handling. Return filled.
-
-**scsiSend(accept)**: ENABLE clear → false (direction bit ignored). Alignment check as above.
-If not burstReady: while next < limit and offset + count < 16: read 4 RAM bytes at next (bus-
-fault and stop if out of RAM), append, next += 4; offset + count = 16 → burstReady, filled.
-If burstReady: offer bytes from the front while accept returns true; FIFO empty → offset 0,
-burstReady false. Limit handling. Return filled.
-
-**scsiIdle**: true if ENABLE clear; else FIFO empty and not burstReady and COMPLETE clear and
-next ≠ limit and alignment valid.
-
-**scsiFlush** — non-turbo: requires enabled-for-receive (may throw) and next < limit; pad the
-FIFO with zeros to 4 bytes; store one word (even an all-zero word from an empty FIFO); FIFO
-empty → offset 0, burstReady false; limit handling. Turbo: requires ENABLE and toMemory (no
-alignment check); up to 16 times while next < limit: write one byte (FIFO front, or 0 when
-empty) at next (bus-fault and stop if not RAM), next += 1; FIFO empty → offset 0, burstReady
-false; limit handling. **[compat]**
-
-### 3.11 Floppy over the SCSI channel
-
-**floppyToMemory(nextByte)**: ENABLE clear → return. Alignment check (throw `unalignedSCSI`).
-While ENABLE: if not burstReady: pull bytes until 16 or none; fewer than 16 → stop;
-burstReady. Store words while ≥ 4 and successful. FIFO not empty → stop (a burst with no room
-stays). burstReady false. After the loop: limit handling.
-
-**floppyFromMemory(accept)**: return if ENABLE clear and no burst ready. Alignment check.
-While (ENABLE and next < limit) or burstReady: if not burstReady: read longs into the FIFO
-while next < limit and < 16 (bus-fault stops); fewer than 16 → stop; burstReady. Offer bytes
-while accepted. FIFO not empty → stop. burstReady false. Then limit handling. A burst already
-read is delivered even after the channel finished.
-
-### 3.12 DSP, SCC, video
-
-- dspReady: channel 6 enabled and next < limit.
-- dspByte(byte, toMemory): not ready → (0, false). next not in RAM → bus-fault, (0, false).
-  toMemory: RAM[next] := byte, value 0; else value := RAM[next]. next += 1; end := next =
-  limit; if end, limit handling. Return (value, end).
-- sccTransmitReady: channel 5 enabled, direction not toMemory, next < limit.
-- sccTransmitByte: not ready → nil. next not in RAM → bus-fault, nil. next += 1; limit
-  handling; return the byte at the old next.
-- videoRetrace: only if channel 9's current limit is not 0: CSR |= COMPLETE and set its
-  interrupt bit. **[compat]** (cleared by the guest through CLRCOMPLETE.) Evidence (December
-  2026): the ROM leaves the limit 0; NeXTSTEP 3.3 writes it once ($EA), then answers each
-  retrace by writing RESET to the CSR, and writes nothing else to it. OPENSTEP 4.2 starts end
-  the same under this rule as under "limit = $EA".
+need beyond that was measured on MacXT itself (December 2026), logging every access to the
+receive channel while NeXTSTEP 3.3 started with the network on (ROM 2.5 v66 and ROM 3.3 v74):
+the non-turbo kernel reads, a frame, the CSR, the saved limit, and start and stop; the turbo
+kernel reads the CSR. Without the saved limit no NetInfo call gets through: it is kept.
 
 ---
 
-## Part 4 — Test file
+## Part 4 — Evidence
 
-| Test | Behaviour pinned |
+Measured on MacXT (December 2026), logging every access to the DMA registers, every byte
+the SCSI chip handed to or took from the channel, every flush, every sound buffer, and the
+hard disk and floppy images after each run. 24 runs: the ROMs at their monitor on the four
+boards; both ROMs booting from the network (`en`); NeXTSTEP 3.3 and OPENSTEP 4.2 to the
+Workspace on the four boards; NeXTSTEP 3.3 reading the MacXT tools floppy (NeXTcube) and
+OPENSTEP 4.2 likewise (turbo NeXTstation Color); a NeXTSTEP 3.3 disk that plays six sounds
+after the Workspace comes up, on the four boards, and the OPENSTEP 4.2 one on two; NeXTSTEP
+3.3 with a NeXTdimension board on the two cubes. Logs and scripts are in
+`~/Documents/MacXT-provenance/evidence/dm`.
+
+What the guests do:
+
+- Registers used: the CSRs of SCSI, sound out, disk, sound in, printer, DSP, both Ethernet
+  channels and video; next, limit, start and stop of SCSI, sound out and both Ethernet
+  channels, next and limit of disk and DSP, limit and start of video ($02004184, $02004188);
+  the saved next and limit
+  of Ethernet transmit (written and read by the older chip's kernel and ROM, as `dma_start`
+  does) and the saved limit of Ethernet receive; the next registers that set up the buffer of
+  SCSI (older chip, every transfer: 43,892 times), DSP, Ethernet transmit and receive. No
+  address with bit 12 set; no saved copy of disk, printer, DSP or M2R; the memory channels
+  never.
+- CSR writes seen (SCSI): $00100000, $00140000 and on the turbo boards $00900000, $00940000
+  (RESET with the direction and INITBUF); $00030000, $00050000, $00070000 (start);
+  $00080000, $000C0000 (CLRCOMPLETE on a running channel); $000A0000, $000E0000 (SETSUPDATE and
+  CLRCOMPLETE, from `dma_intr`). On the older chip $000E0000 and $000A0000 were written 49
+  times to a channel that had stopped, where COMPLETE stays.
+- SCSI: 505 million bytes from the chip, 39 million to it. Every transfer began on a quad
+  longword and ended on one. Flushes after a read: on the older chip a series of single-long
+  flushes until the channel completes, on the turbo boards one, always with next on a line.
+- Ethernet transmit: every buffer began on a quad longword; the limit had $80000000 on the
+  older chip (and 15 bytes over: 1515 and 357 bytes for frames of 1500 and 342), never on the
+  turbo boards; never bit 30. No bus exception on any channel.
+- Sound out: buffers of 768 to 8192 bytes, chained; 3,908,096 bytes played.
+
+Rules tried one at a time (the module written from the sources above, then one rule changed):
+
+- **CLRCOMPLETE on a stopped channel.** Clearing COMPLETE there as well on the older chip:
+  neither system comes up (NeXTSTEP 3.3 on the NeXTcube and NeXTstation Color, OPENSTEP 4.2
+  on the NeXTcube: other pictures, the disk read stops after 2 million bytes). On the turbo
+  boards, clearing it there gives the same picture as not clearing it; the counts of register
+  accesses under OPENSTEP differ by a few (the kernel finds a stopped channel with COMPLETE 3
+  times and restarts it), and one OPENSTEP disk differs in bytes written. The one rule from
+  NeXT's header is kept for both chips.
+- **READ in the CSR as read.** Left out, the same runs give the same pictures, disks and
+  counts. It is shown, as the header names it a read bit.
+
+Compared with the earlier module, final code, the 24 runs (`compare-final.txt` in the
+evidence folder): the same picture pixel for pixel in every run, the NeXTdimension's screen
+too, and the same 678,656 and 596,736 bytes of sound. In the 20 runs other than OPENSTEP on
+the turbo boards, also the same hard disk and floppy images, the same bytes from and to the
+SCSI chip, the same flushes and the same register accesses. In the four OPENSTEP runs on the
+turbo boards, where the kernel restarts a channel it finds stopped with COMPLETE (above), the
+register accesses differ by 12 to 256 writes and 2 to 660 reads; three end with the same disk
+image, and the one that plays sounds on the turbo NeXTcube with a different one (0.15% fewer
+bytes read by then).
+
+---
+
+## Part 5 — Tests
+
+`Tests/NeXTDMATests/DMATests.swift`:
+
+| Test | What it holds |
 |---|---|
-| `dmaDecodesCSRAndPointerRegisters` | SCSI CSR $02000010, next $02004010, saved next $02004000, init $02004210, bit-12 alias $02005010; unaligned and out-of-range addresses nil. |
-| `dmaPointersReadBackAndInitBufferReadsNext` | Pointer read-back; init register reads next. |
-| `dmaCSRCommandsSetAndResetState` | $00030000 → CSR $03000000; RESET → 0. |
-| `dmaMemoryToMemoryThrowsOnNonTurbo` | Enabling both R2M and M2R with next ≠ limit throws `memoryToMemory`. |
-| `dmaEthernetTransmitReadsMainMemoryAndFaultsOutsideIt` | A 4-byte EOP descriptor returns true with RAM bytes 8–11; a descriptor outside RAM returns false and sets BUSEXC. |
+| `dmaRegistersLieWhereCpuHAndDmaDevPutThem` | Every channel's CSR, next, stop and buffer-setting next; saved copies where they lie; no bit-12 alias; the interrupt bits. |
+| `dmaCSRCommandsDoWhatNextdmaregNames` | SETENABLE, SETSUPDATE, SETREAD and RESET; the buffer-setting next reads next. |
+| `dmaClearCompleteOnlyOnARunningChannel` | `dma_intr`'s $0A000000 after SETSUPDATE and CLRCOMPLETE on a stopped channel; $09000000 and its clearing on one that went on. |
+| `dmaSCSIReadInLinesAndTheOlderChipsFlush` | A read started as `dma_start` starts it, two lines, eight flushes. |
+| `dmaTurboFlushWritesTheRestOfTheLine` | One flush on the turbo boards. |
+| `dmaSCSIWriteGoesOnWithStartAndStop` | Lines from memory to the chip as it takes them, and the chain. |
+| `dmaSCSIBufferOffNeXTsAlignmentHalts` | NeXT's alignment rule. |
+| `dmaFloppyLineWaitsForItsBytes` | Whole lines; a partial one waits. |
+| `dmaEthernetTransmitTakesTheBufferAndItsEndOfPacket` | The end-of-packet bit; a bus exception outside memory. |
+| `dmaSoundOutGivesTheBufferAndCompletesItLater` | The whole buffer, completed at the next request, and the chain. |
+| `dmaMemoryToMemoryOnTheOlderChipHalts` | Both memory channels on the older chip. |
+| `dmaOpticalChannelMovesBytesWhileEnabled` | The optical channel. |
 
-| `dmaTrafficChecksumIsStable` | 4 KiB through the SCSI channel each way (ESP receive, then send) and through the DSP channel a byte at a time each way give a fixed checksum of the bytes, RAM and interrupts. |
-| `dmaRegisterDecodeMatchesTheChannelTableEverywhere` | register(at:) equals a plain search of the channel table for every byte address from $01FFFFF0 to $0202000F. |
-| `dmaBenchmark` | Opt-in (`MACXT_DMA_BENCHMARK=1`): the traffic above over 4 MiB, and 163,840 register decodes. Reference (release): traffic 81 → 51 ms, decode 2.83 → 0.54 ms, same checksums. |
+---
 
-Board-level SCSI, floppy, sound and DSP DMA tests live in MacXT.
+## Part 6 — Not modelled
 
-## Part 5 — Not modelled
-Memory-to-memory transfers (throw), sound in, printer, SCC receive, any DMA target other than
-main memory, bus timing and arbitration, non-32-bit CSR writes (consumer's responsibility).
+Copies within memory (R2M with M2R), sound in, the printer's channel, SCC receive, any
+memory but main memory, the chip's timing on the bus.

@@ -18,7 +18,7 @@ says which of their behaviour comes from a manufacturer's manual and which does 
 | Module | Folder | What it is | Depends on, in MacXTBoard | Depends on, other packages |
 | --- | --- | --- | --- | --- |
 | `NeXTOpticalController` | `NeXTOpticalController/` | Optical storage processor with no drive: its registers and the block store the NeXTcube's ROM tests | — | `OpticalECC` (MacXTChips) |
-| `NeXTDMA` | `NeXTDMA/` | NeXT integrated DMA controller (MB610313): channel registers and transfers | `NeXTKMS`, `NeXTOpticalController` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
+| `NeXTDMA` | `NeXTDMA/` | The board's DMA controller: twelve channels' registers, and the transfers of SCSI, floppy, Ethernet, sound out, DSP, SCC, optical and the video retrace | `NeXTKMS`, `NeXTOpticalController` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
 | `NeXTKMS` | `NeXTKMS/` | Keyboard/mouse/sound (KMS) interface, sound output timing, volume | — | `EmulatorAudio` (MacXTHost) |
 | `NeXTADB` | `NeXTADB/` | ADB controller of the turbo boards, with no device on its bus | — | — |
 | `NeXTHardclock` | `NeXTHardclock/` | The system timer: a 16-bit counter of microseconds with its interrupt | — | — |

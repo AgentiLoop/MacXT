@@ -39,7 +39,10 @@ described in the comments of each file, which cite what they were written from:
     manuals say of the keyboard's special keys and of the volume, speaker and filter;
 
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
-    document the addresses of the NeXT device registers and the DMA channels, and whose
+    document the addresses of the NeXT device registers and the DMA channels (the latter
+    carrying NeXT's own nextdev/dma.h: a channel's registers, its CSR bits and the
+    alignment of its buffers), whose dev/nextdma.c and dev/esp.c show how a channel is
+    started, finished and flushed, and whose
     Ethernet driver (dev/mb8795.c, mb8795reg.h, if_xe.c) shows how the boards hand a
     frame to the host and what the turbo boards' controller is told, and whose
     dev/clockreg.h names the system timer's registers and bits. NetBSD is distributed

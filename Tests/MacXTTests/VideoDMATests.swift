@@ -29,8 +29,9 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
             #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
         }
     }
-    // Unassigned neighbours, high alias and the video channel's absent init register.
-    for address: UInt32 in [0x0200_417C, 0x0200_4190, 0x8200_4180, 0x0200_4380, 0x0200_0020] {
+    // Unassigned neighbours and the high alias. (The saved copies before $02004180 and the
+    // next register at $02004380 are the video channel's, as for every channel.)
+    for address: UInt32 in [0x0200_4190, 0x8200_4180, 0x0200_0020] {
         #expect(throws: MachineError.self) { try bus.longRead(at: address) }
         #expect(throws: MachineError.self) { try bus.writeLong(0, at: address) }
     }

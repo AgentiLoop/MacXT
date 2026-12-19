@@ -130,7 +130,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     #expect(try host.bytes(512) == Data((0..<512).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
     #expect(try host.read(4) == 0x93)
     #expect(try host.read(0) == 0 && host.read(1) == 0)
-    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0C00_0000)   // COMPLETE, READ
     #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 512)
     #expect(host.bus.interruptLevel == 6)
     try host.complete()
@@ -152,7 +152,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     #expect(try host.bytes(4, offset: 32) == Data("0001".utf8))
     #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 36)
     for _ in 0..<11 { try host.write(0x20, 0x3C); try host.ticks(1) }
-    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0C00_0000)
     #expect(try host.bytes(44, offset: 36) == Data(repeating: 0, count: 44))
     try host.complete()
 }
@@ -230,7 +230,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.bus.writeLong(0x0800_0000, at: 0x0200_4210) // outside RAM
     try host.bus.writeLong(0x0800_0010, at: 0x0200_4014)
     try host.ticks(1)
-    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x1800_0000)
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x1C00_0000)
     #expect(try host.bus.longRead(at: 0x0200_7000) & 0x0400_0000 != 0)
 }
 
