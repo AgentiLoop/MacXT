@@ -3,7 +3,8 @@
 // picture their video memory holds. Written from this module's CLEANROOM_SPEC.md (Part 3).
 // Manual: none held: the project holds no NeXT hardware manual for these boards, and nothing
 //   here has been checked against one. The RAMDAC the colour registers reach is Brooktree's
-//   Bt463 (its data sheet, through the Bt463RAMDAC module of MacXTChips). Every value and
+//   Bt463 (no data sheet is held; the Bt463RAMDAC module of MacXTChips rests on NetBSD's bt463reg.h
+//   and the guests' logged accesses). Every value and
 //   address here is what the NeXT ROMs (Rev 2.5 v66 for the Color, Rev 3.3 v74 for the Turbo
 //   Color), NeXTSTEP 3.3 and OPENSTEP 4.2 read back or rely on, set down in CLEANROOM_SPEC.md
 //   3.1-3.4 and marked [compat] there. Exceptions: the system control registers' fields are

@@ -18,7 +18,7 @@ documentation" (`DEVELOPMENT_DETAILS.md`). Every value and address is what the N
 (Rev 2.5 v66 on the NeXTstation Color, Rev 3.3 v74 on the Turbo Color), NeXTSTEP 3.3 and
 OPENSTEP 4.2 read back or rely on when they run on MacXT; all of Part 3 is therefore
 **[compat]** and must be reproduced exactly. One part is a manufacturer's: the RAMDAC the
-colour registers reach is Brooktree's Bt463, modelled from its data sheet in the
+colour registers reach is Brooktree's Bt463, modelled from NetBSD's `bt463reg.h` and the guests' logged accesses (no data sheet is held) in the
 `Bt463RAMDAC` module of MacXTChips; this module only says where it answers.
 
 Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.

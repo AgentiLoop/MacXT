@@ -1,7 +1,7 @@
 import Testing
 import Bt463RAMDAC
 
-// The register map is NetBSD's bt463reg.h (Brooktree's data sheet): the address register
+// The register map is NetBSD's bt463reg.h (from Brooktree's data sheet, which is not held): the address register
 // pair, the indirect registers with their cycles, 528 palette entries of three bytes.
 private func select(_ chip: inout Bt463, _ address: Int) {
     chip.writeByte(UInt8(truncatingIfNeeded: address), register: 0)

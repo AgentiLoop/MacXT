@@ -2,8 +2,8 @@
 // use, the slot's interface chip. Written from this module's CLEANROOM_SPEC.md, Part 3 (3.2 to
 // 3.9), whose rules were re-derived in December 2026; Part 6 has the evidence for each.
 // Manual: Intel i860 Microprocessor Programmer's Reference Manual (240329-003) page 3-5 (INT pin)
-//   and page 3-7 (CS8: the processor fetches from an 8-bit ROM after reset); Brooktree Bt463
-//   RAMDAC data sheet; NeXT's NextBus Interface Chip Specification (1990), chapter 4, for the
+//   and page 3-7 (CS8: the processor fetches from an 8-bit ROM after reset); NetBSD's bt463reg.h for the
+//   Brooktree Bt463 RAMDAC (no data sheet is held); NeXT's NextBus Interface Chip Specification (1990), chapter 4, for the
 //   slot's ID, Interrupt and Interrupt Mask registers. No manual held describes the board's own
 //   registers: those are what NeXT's ROM (version 43), i860 kernel and 68k driver were measured
 //   to read and write, and what the driver's code says of them.

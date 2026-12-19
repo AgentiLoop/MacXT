@@ -85,8 +85,8 @@ block.
 
 None left: the last of them, the DMA controller, was re-derived on 19 December 2026.
 
-Isolated resemblances only: the memory map (`BusMemory.swift`, `NeXTBus.swift`). The Z8530
-(`SCC.swift`, `SerialPorts.swift`) and the Bt463 were read side by side on 19 December 2026 (below).
+Nothing is left under this heading: the Z8530, the Bt463, the memory map and samples of the I860
+and DSP were read side by side on 19 December 2026 (below).
 
 ## Side-by-side readings of 19 December 2026
 
@@ -131,12 +131,75 @@ legal advice.
   (small ascending tables), 26 comment shingles (manual wording), 53 shared strings (UI words,
   NeXT paths, NetInfo keys), 152 rare constants (not gone through one by one).
 
+## The 152 rare constants, read one by one (19 December 2026)
+
+The audit lists every number of 1,000 or more in MacXT's, M68K's, I860's and DSP's sources
+that appears in at most three of Previous's files (152 values). Each was looked up in its
+context. None is a *name*: the names around them (`noAnswer`, `nbicID`, `standardColumns`,
+`revolution`, `network`, `romConstants`, ...) are MacXT's own and differ from Previous's
+(`ND_NBIC_ID`, `CTL_NET`, `FLP_SEEK_TIME`, ...), so no renaming is called for. Each *value* falls
+in one of these classes, with its source:
+
+| Class (examples) | Source |
+|---|---|
+| 68k instruction encodings and masks (`$4E71` NOP, `$4E73` RTE, `$4180` CHK, `$F620` ...; `$FFF8`, `$F1C0`, `$FE00` opcode masks; `$800`-`$807` MOVEC control register numbers) | Motorola's M68000 Family Programmer's Reference Manual (instruction formats, Appendix A; MOVEC register numbers) and the MC68040/MC68030 manuals |
+| 68k register masks and MMU descriptor masks (`$3313` 68030 CACR, `$80008000` 68040 CACR, `$FFFFE364` TTR, `$FFFFE000`/`$FFFFF000`/`$FFFFFF80`/`$FFFFFFF0`/`$FFFFFFFC`, `$FFFF0003`, SSW `$4400`/`$8400`/`$E400`, `$0FFFFFF8`/`$0FFF00F8` FPSR) | MC68030 User's Manual 6.3.1 and chapter 9 (descriptors); MC68040 User's Manual 3.1 (TTR, descriptors) and 4.2 (CACR); MC68881/MC68882 User's Manual 2.3 (FPSR). Each mask was compared with the field list; the comments now name the manual |
+| FMOVECR constants (pi, e, logarithms, 10^1 ... 10^4096) | Computed from their definitions to 1,200 digits (M68K `f655b26`): the manual names the offsets and gives no digits. Four entries (log10(2), e, log10(e), 10^2048) had rounding indicators taken from Motorola's FPSP tables and are now the computed ones |
+| ARM64 instruction words used by the trace compilers (`$14000000` B, `$B4000000` CBZ, `$1F000000`) | Arm Architecture Reference Manual (A64 encodings) |
+| i860 and DSP56001 opcode masks (`$FFFF00`, `$030000`, QuietLane masks) | Intel i860 PRM opcode map; Motorola DSP56000 Family Manual Appendix A |
+| NeXT device register addresses and address ranges (`$02004050` ... `$0201C003`, `$02020000`, `$020C0000`, `$02100000`, `$02200000`, `$02208000`, `$0B000000`, `$0C000000`, `$2C000000`, `$0F000000`, `$14000000` ...) | NetBSD `sys/arch/next68k/include/cpu.h` (BSD licence), already named in `NOTICE`; the ROM's own `$021xxxxx` addressing (`PROVENANCE.md`, sources found on the way). They are the machine's addresses: every NeXT emulator and NetBSD uses the same ones |
+| NeXTdimension and NBIC values (`$C0000001` ID, `$FFFFFFE8` slot chip, `$FFF00000` ROM, `$F0000000` slot nibble) | NeXT's NextBus Interface Chip Specification chapter 4 (ID format, last bytes of the slot space); the board's ROM mapping measured (`NeXTdimension/CLEANROOM_SPEC.md` Part 6) |
+| Video geometry (`1120`, `1152`, `$5800`/`$800` reserve) | NeXT's video header on the Developer disc (row lengths) and NeXT's documentation of the displays |
+| Network values (RPC program numbers `100026`, `200100000`, `200100001`; NTP epoch `2208988800`; MSS `1460`; Ethernet frame `1518`; speeds `2500`) | `bootparam` in Sun's RPC numbers (RFC 1831 registry); NeXT's NetInfo protocol numbers (the guests' own calls; logged); RFC 868 and RFC 1305 (epoch); RFC 879 (MSS); IEEE 802.3 (frame length) |
+| Calendar and time arithmetic (`1900`, `3600`, `86400`, `719468`, `146097`, `36524`, `1460`) | The civil-from-days algorithm (Howard Hinnant, public domain) and the clock chip's year-since-1900 field (Motorola MC68HC68T1 data sheet, not held; measured) |
+| Media sizes and timings (`737280`, `1474560`, `2949120` floppy sizes; `200000` one revolution at 300 rpm; `500000`; `44100`; `1000000`) | Intel 82077SL data sheet and NeXT's `fd_extern.h` (sizes, rates); 60 s / 300 rpm; the CD-DA sample rate |
+| Standards and magics (`$EDB88320` CRC-32, `$11954` FFS magic, `$5000_0000` KMS "nothing answered") | IEEE 802.3 (CRC-32); the BSD fast file system (`fs.h`, the magic of the disks NeXT uses); the KMS word is measured (`NeXTKMS/CLEANROOM_SPEC.md` Part 4) |
+| Test patterns and sizes (`$01234567`, `$12345678`, `$89ABCDEF`, `2000`, `30000`, `65534`, `$11954`) | Arbitrary, used by test tools and window placement; no source needed |
+
+Some values sit in two classes.
+
+**Open decision.** The user-mode network's plan (10.0.2.0/24, gateway .2, name server .3, guest
+.15, gateway MAC `52:54:00:12:35:02`) is the plan QEMU's user networking documents, and
+Previous's slirp uses the same. No NeXT manual gives it; any private network would do. It was
+kept because it is a published convention (QEMU's documentation, BSD-licensed slirp), but a
+different plan would remove the match; say if it should change.
+
+**Rule from now on.** A hardware or protocol value is cited to a manual or standard, or to a
+permissively licensed source (NetBSD, BSD-licensed; MIT repositories), in a comment at the point
+of use; a value with none is measured and says so in the module's specification.
+
+## Side-by-side readings of I860, DSP and the memory map (19 December 2026)
+
+- **I860 address translation** (`AddressTranslation.swift`, against Previous's
+  `get_address_translation`). The steps and their order are Intel's ten-step walk
+  (PRM 4.2.5) and the effective-permission rule (4.2.4.7: `directory & leaf` for P, U, W;
+  the leaf's WT, CD, D), so the two necessarily agree on them; the structure differs
+  (one `visit` per level with the protection check shared, a recent-page memo, a 4 MB page of the N11,
+  locked-sequence handling, no pseudo-random way choice). Reading the entries at `address ^ 4` is the
+  NeXTdimension's byte lanes, which any emulator of the board must do. Nothing in the file
+  matches a Previous comment or name.
+- **I860 `ld.c` of `fir`** (`ControlInstructions.swift`, against `insn_ld_ctrl`). The two cases
+  (first read after a trap gives the saved value; later reads give the address of the `ld.c`) are
+  the PRM's description of `fir`; MacXT's adds the dual-mode correction. Wording and
+  structure differ.
+- **DSP decoder** (`Decode.swift`, against `dsp_cpu.c`). MacXT selects by opcode bit fields
+  with mask-and-match tests per Motorola's Appendix A; Previous (from Hatari) dispatches
+  through a 512-entry function table and a 16-entry parallel-move table. Nothing shared
+  beyond the instruction set.
+- **Memory map** (`BusMemory.swift`, `NeXTBus.swift`, against `memory.c`). Ranges are
+  NetBSD's `cpu.h` (same as Previous's constants, same machine). The mirror of the device space at
+  `$02100000`, the undecoded block at `$02200000` and the video windows follow the ROM's addressing
+  and NetBSD; the bus-error rules were measured. Left as it is.
+- **Not done**: a line-by-line reading of all 6,000 lines of I860, 78,000 lines in total; what
+  the automated checks (0 identical files, 0 structure matches) and the three readings above
+  show is what is claimed.
+
 ## Not compared side by side
 
-- The I860 and DSP packages, which are separate repositories. They had the automated checks
-  only (shared files, names, comments, strings, number tables, token structure). I860's own
-  documentation records that it once had a C ancestor and was rewritten; the identifier
-  search it describes was not rerun on 19 December 2026.
+- The rest of the I860 and DSP packages, which are separate repositories: after the automated
+  checks (shared files, names, comments, strings, number tables, token structure) only the
+  readings above were made. I860's own documentation records that it once had a C ancestor and
+  was rewritten; the identifier search it describes was not rerun on 19 December 2026.
 - Anything before 10 December 2026, which is not in this repository's history.
 
 ## Sources found on the way
