@@ -414,19 +414,18 @@ struct EmulatorView: View {
         .frame(minWidth: 560, minHeight: 416)
         .toolbar {
             ToolbarItem {
-                if session.hasMachine {
-                    HStack(spacing: 6) {
-                        ForEach(EmulatorSession.DriveLight.allCases, id: \.self) { light in
-                            HStack(spacing: 2) {
-                                Circle()
-                                    .fill(session.litDrives.contains(light) ? Color.green : Color.secondary.opacity(0.3))
-                                    .frame(width: 7, height: 7)
-                                Text(light.rawValue).font(.caption2).foregroundStyle(.secondary)
-                            }
+                HStack(spacing: 6) {
+                    ForEach(EmulatorSession.DriveLight.allCases, id: \.self) { light in
+                        HStack(spacing: 2) {
+                            Circle()
+                                .fill(session.litDrives.contains(light) ? Color.green : Color.secondary.opacity(0.3))
+                                .frame(width: 7, height: 7)
+                            Text(light.rawValue).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
-                    .help("Drive activity: hard disk, CD-ROM and floppy disk")
                 }
+                .padding(.trailing, 14)
+                .help("Drive activity: hard disk, CD-ROM and floppy disk")
             }
             ToolbarItemGroup {
                 Group {
@@ -478,7 +477,6 @@ struct EmulatorView: View {
                     Menu(session.name(of: session.floppyURL) ?? "Floppy…") { DriveItems(session: session, drive: .floppy) }
                         .help("Floppy disk drive: an image file of 720 KB, 1.44 MB or 2.88 MB")
                 }
-                .controlSize(.small)
                 .disabled(session.checkingDisk)
             }
             ToolbarItem { Spacer() }
