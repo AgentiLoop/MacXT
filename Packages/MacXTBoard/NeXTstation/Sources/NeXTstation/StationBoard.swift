@@ -16,7 +16,7 @@ public enum StationBoard {
 
     private static let colorBoard = BoardFacts(
         boardName: "NeXTstation Color", color: true, turbo: false, boardMHz: 25,
-        mainMemoryBytes: 32 * megabyte, videoMemoryBytes: 2 * megabyte,
+        mainMemoryBytes: 32 * megabyte, memoryCode: 0xF249, videoMemoryBytes: 2 * megabyte,
         videoAddress: 0x2C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1152, blendsWrites: false,
         hasNextBusSlots: false, chipInBoardSpace: false,
         systemControl1: 0x0001_3052, scr2Reset: 0,
@@ -24,7 +24,7 @@ public enum StationBoard {
 
     private static let turboColorBoard = BoardFacts(
         boardName: "NeXTstation Turbo Color", color: true, turbo: true, boardMHz: 33,
-        mainMemoryBytes: 128 * megabyte, videoMemoryBytes: 2 * megabyte,
+        mainMemoryBytes: 128 * megabyte, memoryCode: 0x0249, videoMemoryBytes: 2 * megabyte,
         videoAddress: 0x0C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1120, blendsWrites: false,
         hasNextBusSlots: false, chipInBoardSpace: false,
         systemControl1: 0xF000_4000, scr2Reset: 0x0000_1080,

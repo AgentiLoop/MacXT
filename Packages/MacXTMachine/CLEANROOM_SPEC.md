@@ -437,8 +437,8 @@ Colour and turbo (asked by the decode on every access) and the board's `BoardFac
 only); colour video bytes (3); SCR2 (4 bytes); event counter (4 bytes) and its start time;
 twisted-pair selection; interrupt status and mask; a count of SCSI services; device
 microseconds and the next retrace.
-Devices: optical controller; hardclock; RTC (`RTCSerial`, built from the ROM, colour,
-turbo); KMS; serial ports (3.6); DMA controller; ESP (NCR 53C90A, with the SCSI targets);
+Devices: optical controller; hardclock; RTC (`RTCSerial`, its RAM the start image for the
+facts' `memoryCode`: Clock specification, 3.2); KMS; serial ports (3.6); DMA controller; ESP (NCR 53C90A, with the SCSI targets);
 Ethernet; printer; TMC (turbo memory controller; station = colour; `displaySize` = screen
 size unless standard); ADB; Bt463 RAMDAC; DSP board (3.7; made with turbo and
 `cpuFrequencyMHz`); the floppy controller (`Floppy`), made with a drive when the machine has

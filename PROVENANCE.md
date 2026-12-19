@@ -55,6 +55,7 @@ was removed; what they need is kept with the measurement written beside it.
 | Check bytes of an optical block | Block layer written again; what the ROM's test settles (36 x 36, the count of 36) is separated from what it does not (field polynomial, roots, where the check bytes lie) | `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md`, Part 4 |
 | NCR 53C90A SCSI controller (`ESP.swift`) | Written again from NCR's data manual, NetBSD's register headers and the logged traffic: the commands the guests give, the board's two registers as plain bytes with four working bits. The DMA status toggle, the registers reading 1, the mirrors, the hold after a reset, the queued second command, the FIFO's part in DMA transfers and the time-out that grew with the clock factor are gone; an unanswered selection takes 250 ms on every board | `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, Part 4 |
 | Intel 82077 floppy controller (`Floppy.swift`) | Written again from Intel's data sheet, NeXT's media codes and the logged traffic: the ten commands the guests give, with a drive or with none (`DrivelessFloppy` is gone). Results follow the data sheet: seek end after an implied seek, missing address mark after two turns at a wrong data rate or with no disk, the polling interrupt after a reset, status register A's drive lines, the input register. The other commands, drives 1 to 3 and FIFO bytes during a command halt instead of being answered; the register mirror and the reset bit of the board's register are gone | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 4 |
+| NVRAM image a machine starts with (clock chip RAM, `NVRAM.swift`) | Now what the ROMs write to a blank chip (measured on the four boards), with MacXT's boot command, "verbose test mode" and no "DRAM tests". Gone: the copy of the Ethernet address in bytes 4–9 (the field is not that, and frames carry the ROM's address without it), the "SCSI tests" bit, byte 17's console-slot and new-clock-chip bits. The memory bytes are board facts, measured | `Packages/MacXTChips/Clock/CLEANROOM_SPEC.md`, 3.2 and Part 5 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -74,7 +75,6 @@ be done, rule by rule:
 - DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
   the Ethernet channel.
 - ADB, printer interface, hardclock, NextBus interface chip.
-- Clock chip (`RTCSerial.swift`): the NVRAM image a machine starts with.
 - DSP board glue (`DSPBoard.swift`), MB8795 (`Ethernet.swift`), KMS apart from the attenuator.
 - Board registers (`BoardRegisters.swift`, `BoardRegisterIO.swift`) and the per-board values
   (`CubeBoard.swift`, `StationBoard.swift`).
@@ -107,6 +107,12 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   registers, resets, commands and status bytes of the floppy controller.
 - NeXT's `bsd/dev/fd_extern.h` on the OPENSTEP 4.2 Developer disk: the media codes the board's
   floppy register gives (`FD_MID_...`).
+- NeXT's `struct nvram_info`, in the debugging symbols of two programs on the NeXTSTEP 3.3
+  disk: every field of the ROM's NVRAM with its bit position and width.
+- The ROM's own `p` command: it names each setting kept in NVRAM and shows how it stands, so a
+  machine started with one bit set tells what the bit is.
+- A blank clock chip: the ROM tests it and writes its own defaults, the board's memory code
+  among them.
 
 ## How to re-derive a rule
 

@@ -65,7 +65,7 @@ header, no version, no name of the machine.
 
 How the application uses it (`EmulatorSession`, the windowless runner; MacXTPlus
 `README.md`, "NVRAM file"): with a file chosen, `load` at Start, and bytes that load are
-given to the machine in place of the chip's cold-start contents before the boot settings
+given to the machine in place of the chip's start image before the boot settings
 of that Start are applied; `save` of the machine's 32 bytes when the machine is switched
 off, when the guest powers down and at quit.
 

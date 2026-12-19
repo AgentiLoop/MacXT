@@ -82,7 +82,7 @@ struct BoardRegisters {
     static let retraceIRQ: UInt32 = Bit.colorRetrace
 
     init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
-         rom: [UInt8]? = nil, scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
+         scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         (self.color, self.turbo) = (color, turbo)
         facts = MachineType(color: color, turbo: turbo).facts
         dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.cpuFrequencyMHz(turbo: turbo))
@@ -94,7 +94,7 @@ struct BoardRegisters {
         ethernet.reset(interrupts: &discarded)
         tmc = TMC(station: color, color: color)
         tmc.displaySize = screen == .standard ? nil : (screen.width, screen.height)
-        rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
+        rtc = RTCSerial(memoryCode: facts.memoryCode)
         esp = ESP(targets: scsiTargets)
         systemControl2 = scr2AtReset
         dspBoard.memoryEnable(scr2Byte3: systemControl2[3])

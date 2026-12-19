@@ -44,6 +44,7 @@ labels and no defaults.
 | `turbo` | `Bool` | A turbo board. |
 | `boardMHz` | `Int` | The clock of the real board's 68040. |
 | `mainMemoryBytes` | `Int` | Main memory the machine is built with. |
+| `memoryCode` | `UInt16` | How the board's ROM writes that memory down in bytes 10 and 11 of the clock chip's RAM. |
 | `videoMemoryBytes` | `Int` | Video memory for the standard 1120 × 832 screen. |
 | `videoAddress` | `UInt32` | Where video memory answers. |
 | `videoWindowBytes` | `UInt32?` | How many bytes from `videoAddress` answer as video memory; nil = exactly the video memory. In a longer window the memory repeats. |

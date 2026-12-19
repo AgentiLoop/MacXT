@@ -1,5 +1,5 @@
 // The clock chip's 32 bytes of RAM, which the NeXT ROM uses as NVRAM (boot command, verbose
-// switch, memory description, brightness, Ethernet address copy), kept in a file between
+// switch, memory description, brightness), kept in a file between
 // runs. Without a file MacXT starts every machine from its defaults; with one, what the
 // guest itself changed (at the ROM's NeXT> prompt, say) is there at the next Start.
 // The file is the 32 bytes as the chip holds them, checksum included, nothing else.

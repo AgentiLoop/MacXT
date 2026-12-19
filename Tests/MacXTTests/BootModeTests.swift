@@ -19,7 +19,7 @@ private func bootNVRAM(_ rtc: inout RTCSerial) throws -> [UInt8] {
 
 @Test(arguments: MachineType.allCases)
 func bootModePreservesNVRAMAndChecksum(board: MachineType) throws {
-    var rtc = RTCSerial(rom: [UInt8](repeating: 0, count: 14), color: board.isColor, turbo: board.isTurbo)
+    var rtc = RTCSerial(memoryCode: board.facts.memoryCode)
     let initial = try bootNVRAM(&rtc)
     #expect(rtc.verboseBoot)
     for verbose in [false, true, false] {
@@ -28,7 +28,7 @@ func bootModePreservesNVRAMAndChecksum(board: MachineType) throws {
         #expect(rtc.verboseBoot == verbose)
         let bytes = try bootNVRAM(&rtc)
         for index in 0..<30 where index != 14 { #expect(bytes[index] == initial[index]) }
-        #expect(bytes[14] == (verbose ? 0x0B : 0x03))
+        #expect(bytes[14] == (verbose ? 0x09 : 0x01))
         var sum = stride(from: 0, to: 32, by: 2).reduce(0) { $0 + Int(bytes[$1]) * 256 + Int(bytes[$1 + 1]) }
         while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
         #expect(sum == 0xFFFF)

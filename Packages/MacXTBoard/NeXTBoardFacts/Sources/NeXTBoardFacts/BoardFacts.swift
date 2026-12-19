@@ -27,6 +27,8 @@ public struct BoardFacts: Equatable, Sendable {
 
     // Memory
     public let mainMemoryBytes: Int
+    /// How the board's ROM writes that memory down in the clock chip's RAM (bytes 10 and 11).
+    public let memoryCode: UInt16
     /// Video memory for the standard 1120 × 832 screen.
     public let videoMemoryBytes: Int
     /// Where video memory answers, and over how many bytes; nil = exactly the video memory
@@ -56,7 +58,7 @@ public struct BoardFacts: Equatable, Sendable {
     public let retraceSource: RetraceSource
 
     public init(boardName: String, color: Bool, turbo: Bool, boardMHz: Int,
-                mainMemoryBytes: Int, videoMemoryBytes: Int, videoAddress: UInt32, videoWindowBytes: UInt32?,
+                mainMemoryBytes: Int, memoryCode: UInt16, videoMemoryBytes: Int, videoAddress: UInt32, videoWindowBytes: UInt32?,
                 standardRowPixels: Int, blendsWrites: Bool, hasNextBusSlots: Bool, chipInBoardSpace: Bool,
                 systemControl1: UInt32, scr2Reset: UInt32,
                 floppyRegister3: UInt8, floppyRegister6: UInt8, kmsRevision: UInt8, retraceSource: RetraceSource) {
@@ -65,6 +67,7 @@ public struct BoardFacts: Equatable, Sendable {
         self.turbo = turbo
         self.boardMHz = boardMHz
         self.mainMemoryBytes = mainMemoryBytes
+        self.memoryCode = memoryCode
         self.videoMemoryBytes = videoMemoryBytes
         self.videoAddress = videoAddress
         self.videoWindowBytes = videoWindowBytes

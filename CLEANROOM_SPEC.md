@@ -86,22 +86,24 @@ complement the 16-bit result, store high byte then low byte. Repair happens even
 same-value assignment. The folded sum including checksum must be $FFFF.
 Evidence: `NeXTBus.swift:221–224` at the time (the file is now
 `Packages/MacXTMachine/Sources/MacXTMachine/NeXTBus.swift`);
-`Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift:42–56`.
+`Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift:42–56` (now `NVRAM.swift`
+of that module, specified in its `CLEANROOM_SPEC.md` 3.2).
 
-ROM-backed construction starts byte 14 at $0B (verbose); graphical changes it to $03 if
-other bits are unchanged. No-ROM construction retains zero RAM (getter false). RTC reset
+A machine's chip starts with byte 14 at $09 (verbose); graphical changes it to $01 if
+other bits are unchanged. A chip made blank retains zero RAM (getter false). RTC reset
 and interface reset preserve RAM; guest serial RAM writes remain raw stores without host
 checksum repair. Never implement the setting by recreating all NVRAM or by changing
 unrelated clock/timing behavior.
-Evidence: `Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`.
+Evidence: `Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`
+(the byte's value before December 2026 was $0B/$03: the "SCSI tests" bit is no longer set).
 
 ### Regression acceptance
 
-Preserve the existing `Tests/MacXTTests/BootModeTests.swift` unchanged. Run the root test
+`Tests/MacXTTests/BootModeTests.swift`. Run the root test
 target filtered to `bootMode`; Clock package-only tests do not cover application integration.
 
-1. Lines 8–34: all machine types, ROM-backed initial verbose, false/true/false transitions
-   with reset, serially observed byte 14 = $03/$0B/$03, other payload bytes unchanged,
+1. Lines 8–34: all machine types, initial verbose, false/true/false transitions
+   with reset, serially observed byte 14 = $01/$09/$01, other payload bytes unchanged,
    and folded checksum $FFFF.
 2. Lines 36–55: fresh-session verbose default, graphical last-session and named-machine
    restoration, and legacy nil setup restoring verbose.
@@ -592,7 +594,7 @@ environment variable need private images and are skipped otherwise.
 | BoardRegisterTests | SCR1/slot ID immutability, BMAP lanes, bounded mapping, SCR2 software interrupts and lanes, interrupt priority, level-7 edge rule, reset keeps RAM/VRAM, memory timing, hardclock, event counter |
 | BrightnessTests, VideoDMATests, DMATests, NBICTests, DeviceMirrorTests, ShortROMTests | brightness lanes/reset; video DMA pointers and armed retrace; DMA channel storage, CSR commands, Ethernet saved start; NBIC lanes, reserved bytes, slot space, bus error vectors; the BMAP mirror; zero-filled ROM upper half |
 | KMSTests, GuestKeyTests | KMS commands, records, poll mask, magic keys, mouse records, input queueing, mouse steps never overshoot, sound buffer; GuestView releasing keys/modifiers on menu, resign and focus loss |
-| SCCTests, PrinterTests, RTCSerialTests, NVRAMTests, NVRAMROMTests | Z8530 glue and resets, printer loopback, RTC serial protocol and host time, NVRAM layout/checksum (at the baseline also Cube030Tests: 68030-board quirks, since removed) |
+| SCCTests, PrinterTests, RTCSerialTests, NVRAMTests, NVRAMROMTests | Z8530 glue and resets, printer loopback, RTC serial protocol and host time, the NVRAM start image and checksum, opt-in the ROMs writing a blank chip (at the baseline also Cube030Tests: 68030-board quirks, since removed) |
 | FloppyTests | the floppy controller on the board: its addresses, a board with no drive, the polling interrupt, reads, writes and a format through the DMA channel, a command no guest gives, media changes |
 | ESPTests, ESPSelectionTimingTests, ESPTargetTests, SCSIDMATests, SCSITargetTests, SCSIWriteTests, CDROMDriveTests, DiskClockTests | SCSI controller, DMA bursts, targets, writable disks, CD drive and host discs, clock-time rewrite of stale file systems |
 | EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |

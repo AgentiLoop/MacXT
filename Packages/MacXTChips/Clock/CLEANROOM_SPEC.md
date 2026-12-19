@@ -6,10 +6,14 @@ serial pins, bit-serial at the interface level.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
-Scope of evidence: derived by reading `Sources/MC68HC68T1Clock/RTCSerial.swift` (MacXT HEAD
-b59304c) and the package's test file. Register map, burst wrap and BCD encoding are from
-Motorola's data sheet MC68HC68T1/D (Table 1 p. 10, serial protocol p. 18); NeXT's wiring and
-RAM contents are what the ROM and NeXTSTEP read back. Policy choices are marked **[compat]**.
+Scope of evidence: the chip (3.1, 3.3 to 3.9) was derived by reading
+`Sources/MC68HC68T1Clock/RTCSerial.swift` (MacXT HEAD b59304c) and the package's test file;
+register map, burst wrap and BCD encoding are from Motorola's data sheet MC68HC68T1/D (Table 1
+p. 10, serial protocol p. 18). Policy choices are marked **[compat]**.
+
+What NeXT's ROM keeps in the chip's RAM, and the bytes a machine starts with (3.2), were
+re-derived in December 2026 from NeXT's own material and from measurement; Part 5 has the
+evidence, and each rule of 3.2 says what it rests on.
 
 Notation: bit 0 is least significant. BCD(n) = ((n / 10) mod 10) << 4 | (n mod 10).
 
@@ -21,10 +25,12 @@ Notation: bit 0 is least significant. BCD(n) = ((n / 10) mod 10) << 4 | (n mod 1
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `MC68HC68T1Clock` and test target `MC68HC68T1ClockTests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
 | `LICENSE` | 21 | MIT licence. |
-| `NOTICE.md` | 3 | Legacy-extraction notice (not clean-room). |
+| `NOTICE.md` | 5 | Where the two source files come from (neither is clean-room). |
 | `EXTRACTION.json`, `PROVENANCE.json` | — | Source/extracted hashes. |
-| `Sources/MC68HC68T1Clock/RTCSerial.swift` | 243 | The `RTCSerial` value type: cold-start RAM image, serial shift state machine, register/RAM map, host-time clock with guest offset, BCD/12-hour encoding, calendar conversion. Imports Foundation (for the host clock only). |
-| `Tests/MC68HC68T1ClockTests/RTCSerialTests.swift` | 226 | Swift Testing; see Part 4. |
+| `Sources/MC68HC68T1Clock/RTCSerial.swift` | 189 | The `RTCSerial` value type: the chip. Serial shift state machine, register/RAM map, host-time clock with guest offset, BCD/12-hour encoding, calendar conversion. Imports Foundation (for the host clock only). |
+| `Sources/MC68HC68T1Clock/NVRAM.swift` | 74 | An extension of `RTCSerial`: what NeXT's ROM keeps in the RAM, the bytes a machine starts with, the boot settings and the checksum (3.2). |
+| `Tests/MC68HC68T1ClockTests/RTCSerialTests.swift`, `LatchTests.swift` | 240, 109 | Swift Testing; see Part 4. |
+| `Tests/MC68HC68T1ClockTests/NVRAMTests.swift` | 88 | Swift Testing; see Part 4. |
 
 ---
 
@@ -33,38 +39,11 @@ Notation: bit 0 is least significant. BCD(n) = ((n / 10) mod 10) << 4 | (n mod 1
 | Member | Behaviour |
 |---|---|
 | `public struct RTCSerial` | One chip. |
-| `public init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false)` | 3.2. |
-| `public var verboseBoot: Bool` | Read/write boot selection; mandatory additive contract below. |
+| `public init()` | A chip whose RAM is 32 zero bytes. |
+| `public init(memoryCode: UInt16)` | A chip whose RAM holds the start image of 3.2. |
+| `public var clockRAM: [UInt8]` | Get: the 32 RAM bytes as they stand. Set: exactly 32 bytes replace them as given (no checksum is made); any other count is ignored. |
+| `public var verboseBoot: Bool`, `bootDrive: String`, `bootCommand: String` | The boot settings of 3.2. |
 | `public var seconds: Int` | Get: the override if one was assigned, else host UTC seconds since 1970 (truncated). Set: installs a deterministic override. |
-
-### Boot-mode extension (post-baseline, mandatory for Clean Room I)
-
-This additive contract preserves verbose and graphical boot beyond the historical evidence
-revision above. It does not require changing the package manifest or existing tests.
-
-The `verboseBoot` getter returns whether RAM byte 14 (address $0E) has bit $08 set.
-The setter changes only that bit: true sets it (verbose), false clears it (graphical).
-Preserve all other bits and payload bytes; recompute the checksum on every assignment,
-including assignment of the current value. Sum bytes 0–29 as fifteen big-endian 16-bit
-words, fold end-around carries until the result fits 16 bits, complement it, and store
-high/low bytes at 30/31. The folded sum of all 32 bytes as words is then $FFFF.
-Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:42–56`.
-
-ROM-backed initialization keeps byte 14 = $0B and starts verbose. With the other bits
-unchanged, graphical gives $03 and verbose gives $0B. No-ROM initialization remains
-all-zero RAM (getter false). Both `reset()` and `resetInterface()` preserve the mode and
-RAM. Guest serial RAM writes do not automatically repair the checksum; they must not be
-routed through the host boot-mode setter.
-Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`.
-
-Application integration is also mandatory: the root `CLEANROOM_SPEC.md` boot-mode addendum
-specifies the Boot menu, next-Start/not-Reset behavior, bus forwarding, and backward-compatible
-last-session/named-machine persistence. Root `Tests/MacXTTests/BootModeTests.swift:8–67`
-pins NVRAM preservation/checksum, persistence/legacy defaults, and reset survival for every
-machine type. Its opt-in real-boot cases (lines 69–109) require `MACXT_BOOT_MODE_HD` and
-`MACXT_BOOT_MODE_ROM`, use a temporary disk copy, and require OCR `File Viewer` in both
-modes within 240 seconds and two billion instructions; skipped cases are not boot evidence.
-Optional Turbo, wide-screen and PV SSD inputs are specified in the root addendum.
 
 ### Remaining public members
 
@@ -89,7 +68,7 @@ per falling clock edge with the data-out bit, latching the returned bit into SCR
 
 | Item | Initial |
 |---|---|
-| RAM | 32 bytes, zero (or cold-start image 3.2) |
+| RAM | 32 bytes, zero (or the start image 3.2) |
 | time registers T0…T6 | 7 bytes zero: seconds, minutes, hours, day of week, date, month, year |
 | status | 0 |
 | clock control | $80 (START set) |
@@ -101,26 +80,49 @@ per falling clock edge with the data-out bit, latching the returned bit into SCR
 Note: `init` does not latch the time; time registers read 0 until `reset()` or
 `startInterface()` latches. **[compat]**
 
-### 3.2 Cold-start RAM (when `rom` is supplied)
+### 3.2 What the ROM keeps in the RAM
 
-Requires `rom.count ≥ 14` (precondition failure otherwise). Bytes not listed are 0.
+The chip knows nothing of this: to it the 32 bytes are RAM. NeXT's ROM and systems keep the
+machine's settings there, as NeXT's `struct nvram_info` lays them out (5.1). The bytes this
+module reads or writes:
 
-| RAM byte | Value |
-|---|---|
-| 0 | $94 (reset signature 9, allow eject) |
-| 1 | $0F |
-| 2 | $40 (brightness, volume zero) |
-| 4–9 | rom[8…13] (copied) |
-| 10 | turbo: $02; else color: $F2; else $FB |
-| 11 | turbo or color: $49; else $6D (parity flags + four 3-bit SIMM codes) |
-| 14 | $0B (power-on, extended SCSI, verbose tests; no loop) |
-| 17 | turbo: $A0; else $20 (console slot 0; new-clock-chip bit on turbo) |
-| 18, 19 | $73, $64 ("sd" boot device; then NULs) |
-| 30, 31 | checksum (below) |
+| RAM byte | Field | What it is |
+|---|---|---|
+| 0–3 | `ni_reset` (4 bits), `ni_alt_cons`, `ni_allow_eject`, `ni_vol_r` (6), `ni_brightness` (6), `ni_hw_pwd` (4), `ni_vol_l` (6), `ni_spkren`, `ni_lowpass`, `ni_boot_any`, `ni_any_cmd` | most significant bit first |
+| 4–9 | `ni_ep` | six bytes; not the Ethernet address (5.5) |
+| 10–11 | `ni_simm` | how the ROM writes the board's memory down |
+| 12–13 | `ni_adobe` | |
+| 14–16 | `ni_pot` | the tests at power-on; byte 14's bits in 5.3 |
+| 17 | `ni_new_clock_chip` ($80), `ni_auto_poweron` ($40), `ni_use_console_slot` ($20), `ni_console_slot` ($18), `ni_use_parity_mem` ($04) | |
+| 18–29 | `ni_bootcmd` | the boot command, NUL-terminated |
+| 30–31 | `ni_cksum` | checksum |
 
-Checksum: sum = 0; for i = 0, 2, …, 28: sum += (RAM[i] << 8 | RAM[i+1]); then fold
-sum := (sum AND $FFFF) + (sum >> 16) after each addition. Checksum = NOT sum, low 16 bits;
-RAM[30] = high byte, RAM[31] = low byte.
+**Checksum** [measured, 5.2]: sum = the fifteen big-endian 16-bit words of bytes 0–29 added
+with end-around carry (after the additions, sum := (sum AND $FFFF) + (sum >> 16) until it
+fits 16 bits). Bytes 30, 31 = NOT sum, high byte first. All sixteen words then add to $FFFF.
+
+**Start image** — `init(memoryCode:)`. What the ROM writes to a blank chip [measured, 5.2],
+with three choices of MacXT's. Bytes not listed are 0.
+
+| RAM byte | Value | Basis |
+|---|---|---|
+| 0, 1, 2 | $94, $0F, $40 | the ROM's: `ni_reset` 9, `ni_allow_eject`, `ni_brightness` 61 |
+| 10, 11 | `memoryCode`, high byte first | the ROM's for the board's memory: $FB6D with the NeXTcube's 64 MiB, $F249 with the NeXTstation Color's 32 MiB, $0249 with the turbo boards' 128 MiB. The values are board facts; the machine passes them in |
+| 14 | $09 | MacXT's: "perform power-on system test" as the ROM has it, "verbose test mode" on, "DRAM tests" off. The ROM's is $11 (5.4) |
+| 18, 19 | "sd" | MacXT's: start from the SCSI disk. The ROM's is "en", the network |
+| 30, 31 | checksum | |
+
+**Boot settings.** Each changes its field and remakes the checksum, also when the value
+given is the one already there; nothing else changes.
+
+- `verboseBoot`: bit $08 of byte 14 ("verbose test mode").
+- `bootDrive`: bytes 18 and 19 as text; setting takes exactly two letters (anything else is a
+  programming error and traps).
+- `bootCommand`: bytes 18–29 up to the first NUL, as text; setting stores up to 11 characters
+  and fills the rest of the twelve bytes with NUL; longer text is not stored.
+
+A guest's own writes to the RAM go through the serial interface and are kept as written: the
+guest makes its own checksum. `reset()` and `resetInterface()` do not touch the RAM.
 
 ### 3.3 Address map (7-bit address after the command byte)
 
@@ -214,7 +216,118 @@ Mode is T2 bit 7 as currently stored (1 = 12-hour).
 | `rtcUsesLiveHostClock` | Without override, latches the live host time; `advanceSecond` does nothing; `seconds` tracks the host. |
 | `rtcGuestOffsetSurvivesResetAndLatches` | Guest date offset survives `reset()`; time is frozen while the interface is active and re-latched on reset. |
 | `rtcPartialWritesAreDiscarded` | 0–7 bits of an interrupted byte change nothing. |
+| `LatchTests.swift` | The latch is reused while the instant is unchanged; every write to a time register makes the next latch a fresh one. |
+| `blankChipHasBlankRAM` | `init()`: 32 zero bytes. |
+| `startImageIsTheROMsButForThreeChoices` | The start image against the three images the ROMs were measured to write (5.2): equal but for bytes 14, 18, 19 and the checksum. |
+| `checksumIsTheOneTheROMWrites` | The module's checksum over the ROM's bytes is the ROM's. |
+| `bootSettingsChangeTheirFieldAndTheChecksumOnly` | `verboseBoot`, `bootDrive`, `bootCommand`: the field, the checksum, nothing else; 11 characters at most. |
+| `keptBytesAreTakenAsGiven` | `clockRAM` takes 32 bytes as given and nothing else; resets keep them. |
 
-## Part 5 — Not modelled
+In the application's tests, `romWritesABlankChipAsMacXTStartsOne` (opt-in: it needs the ROM
+files) starts each of the four boards on a blank chip and compares what the ROM then writes
+with the start image.
+
+---
+
+## Part 5 — What the ROM keeps in the RAM: evidence
+
+Measured on MacXT in December 2026 by logging every transfer with the chip (address, value,
+time) with ROM Rev 2.5 v66 (NeXTcube, NeXTstation Color) and Rev 3.3 v74 (the two turbo
+boards), NeXTSTEP 3.3 and OPENSTEP 4.2, and by starting machines on RAM bytes chosen for the
+run.
+
+### 5.1 The layout
+
+The debugging symbols of two programs on the NeXTSTEP 3.3 disk carry NeXT's `struct
+nvram_info`, 32 bytes, each field with its bit position (from the most significant bit of
+byte 0) and width:
+
+`ni_reset` 0, 4 · `ni_alt_cons` 4, 1 · `ni_allow_eject` 5, 1 · `ni_vol_r` 6, 6 ·
+`ni_brightness` 12, 6 · `ni_hw_pwd` 18, 4 · `ni_vol_l` 22, 6 · `ni_spkren` 28, 1 ·
+`ni_lowpass` 29, 1 · `ni_boot_any` 30, 1 · `ni_any_cmd` 31, 1 · `ni_ep` 32, 48 ·
+`ni_simm` 80, 16 · `ni_adobe` 96, 16 · `ni_pot` 112, 24 · `ni_new_clock_chip` 136, 1 ·
+`ni_auto_poweron` 137, 1 · `ni_use_console_slot` 138, 1 · `ni_console_slot` 139, 2 ·
+`ni_use_parity_mem` 141, 1 · `ni_bootcmd` 144, 96 · `ni_cksum` 240, 16.
+
+### 5.2 A blank chip
+
+Started on 32 zero bytes, each ROM reads them, then writes and reads back each bit of each
+byte (1, 2, 4 … $80 to every address), tests the memory, and writes all 32 bytes anew:
+
+| Board | Written |
+|---|---|
+| NeXTcube (64 MiB) | `94 0F 40 00` · six `00` · `FB 6D` · `00 00` · `11 00 00` · `00` · `65 6E` ("en") and ten `00` · `BA 13` |
+| NeXTstation Color (32 MiB) | the same with `F2 49` for the memory and `C3 37` at the end |
+| NeXTcube Turbo, NeXTstation Turbo Color (128 MiB) | the same with `02 49` and `B3 38` |
+
+It then starts from the network ("Loading from network…"). The last two bytes are the sum of
+3.2 in all three. Started on the same bytes with a boot command and a right checksum, the ROM
+changes nothing and starts from the disk.
+
+With the memory bytes 0 and a right checksum the ROM reports each group of sockets (on the
+NeXTcube: "Memory sockets 0-3 configured for no SIMMs but have 16MB parity page mode SIMMs
+installed", and so for 4-7, 8-11 and 12-15), writes the right bytes itself and goes on. So
+the image carries each board's own, and the ROM says nothing.
+
+### 5.3 The bits of byte 14
+
+The ROM's `p` command asks about each setting and shows how it stands. Started with one bit
+of byte 14 set at a time, it showed "yes" for exactly one question:
+
+| Bit | The ROM's question |
+|---|---|
+| $01 | perform power-on system test |
+| $02 | SCSI tests |
+| $04 | loop until keypress |
+| $08 | verbose test mode |
+| $10 | DRAM tests |
+| $20 | boot extended diagnostics |
+| $40 | sound out tests |
+| $80 | none |
+
+### 5.4 What the tests cost
+
+Guest seconds from power-on until the kernel first reads the chip, NeXTSTEP 3.3 from the hard
+disk, the rest of the bytes as the ROM writes them:
+
+| Byte 14 | NeXTcube | NeXTstation Color | NeXTcube Turbo | NeXTstation Turbo Color |
+|---|---|---|---|---|
+| $11, the ROM's own | 16.4 | 34.2 | over 36 | over 36 |
+| $01 | 16.4 | 17.1 | 9.9 | 11.9 |
+| $09, MacXT's | 16.9 | 19.9 | 10.7 | 12.7 |
+| $0B, MacXT's before | 17.0 | 20.0 | 10.7 | 12.7 |
+
+"DRAM tests" takes 17 to 26 seconds on three of the boards for memory that cannot fail, so
+MacXT leaves it off. "SCSI tests" adds the two lines "Starting Extended Self Test…" and
+"Extended SCSI Test" and 8 to 23 ms; MacXT now leaves it as the ROM has it, off. "verbose
+test mode" is MacXT's Boot Mode setting.
+
+### 5.5 What the earlier image had and no guest needs
+
+The image MacXT started with before had three things the ROM's does not:
+
+| Earlier | Tried without | Result |
+|---|---|---|
+| Bytes 4–9 a copy of the Ethernet address in the ROM (its bytes 8–13) | zero, with the network on | every frame sent carries the ROM's address as before (NeXTSTEP 3.3 on the NeXTcube and the NeXTstation Turbo Color, OPENSTEP 4.2 on the NeXTcube); the ROM shows the same "Ethernet address". The field is `ni_ep`, beside `ni_hw_pwd` |
+| Byte 17 = $20 (`ni_use_console_slot`), on the turbo boards $A0 (and `ni_new_clock_chip`) | 0 | the same pictures on the main screen and on the NeXTdimension's, NeXTSTEP 3.3 with the board in the NeXTcube and the NeXTcube Turbo, 1200 million instructions. On the turbo boards the kernel itself reads the chip's status register and writes the byte back without $80 |
+| Byte 14 = $0B | $09 | 5.4 |
+
+### 5.6 The start image against the earlier one
+
+900 million instructions, both systems on the four boards, pictures compared: six of the
+eight are the same pixel for pixel; NeXTSTEP on the NeXTstation Color differs in 15 pixels and
+OPENSTEP on it in 25, each in one small spot. A start from the floppy disk reaches the same
+prompt, and a start from the OPENSTEP 4.2 CD-ROM on the NeXTstation Turbo Color the same
+picture and registers.
+
+### 5.7 What the guests do with the chip
+
+The ROMs read and write one byte to a transfer; the kernels use bursts, of the 32 RAM bytes
+from address 0 and of eight bytes from $20, and no burst was seen to run past the end of
+either block. Addresses used: $00–$1F, $20–$27, $30 (read), $31 and $32 (written).
+
+---
+
+## Part 6 — Not modelled
 Interrupt pin, alarm (writes ignored), periodic interrupt, watchdog, power sense, power-down,
 the clock-out pin, the turbo board's MCCS1850 clock chip.

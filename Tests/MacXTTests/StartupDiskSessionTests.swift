@@ -17,7 +17,7 @@ private func nvram(_ rtc: inout RTCSerial) throws -> [UInt8] {
 
 @Test(arguments: MachineType.allCases)
 func startupDiskSetsOnlyTheBootDriveAndKeepsTheChecksum(board: MachineType) throws {
-    var rtc = RTCSerial(rom: [UInt8](repeating: 0, count: 14), color: board.isColor, turbo: board.isTurbo)
+    var rtc = RTCSerial(memoryCode: board.facts.memoryCode)
     let initial = try nvram(&rtc)
     #expect(rtc.bootDrive == "sd")
     for disk in [StartupDisk.floppy, .cd, .floppy, .hd] {
@@ -72,7 +72,7 @@ func startupDiskSetsOnlyTheBootDriveAndKeepsTheChecksum(board: MachineType) thro
 }
 
 @Test func bootCommandFillsTheNVRAMFieldWithItsChecksum() throws {
-    var rtc = RTCSerial(rom: [UInt8](repeating: 0, count: 14))
+    var rtc = RTCSerial(memoryCode: 0xFB6D)
     rtc.bootCommand = "sd -s"
     let bytes = try nvram(&rtc)
     #expect(Array(bytes[18..<30]) == Array("sd -s".utf8) + [UInt8](repeating: 0, count: 7))

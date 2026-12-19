@@ -1,7 +1,7 @@
 // Manual: Motorola MC68HC68T1/D data sheet: Table 1 p. 10 (register map: RAM 00h-1Fh, clock
 //   registers 20h-26h, clock control 31h, interrupt control 32h) and p. 18 (serial protocol).
 // What the module does, with what the manual does not give marked [compat], is specified in
-//   this module's CLEANROOM_II.md.
+//   this module's CLEANROOM_II.md. What NeXT's ROM keeps in the chip's RAM is in NVRAM.swift.
 
 import Foundation
 
@@ -17,7 +17,7 @@ public struct RTCSerial {
         }
     }
     public static let followTicks = 8
-    private var ram = [UInt8](repeating: 0, count: 32)
+    var ram = [UInt8](repeating: 0, count: 32)
     private var time = [UInt8](repeating: 0, count: 7)
     private var control: UInt8 = 0x80
     private var interruptControl: UInt8 = 0
@@ -31,63 +31,14 @@ public struct RTCSerial {
     private var bits = 0
     private var shift: UInt8 = 0
 
-    public init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false) {
-        if let rom {
-            ram[0] = 0x94; ram[1] = 0x0F; ram[2] = 0x40
-            for index in 0..<6 { ram[index + 4] = rom[index + 8] }
-            ram[10] = turbo ? 2 : (color ? 0xF2 : 0xFB)
-            ram[11] = turbo || color ? 0x49 : 0x6D
-            ram[14] = 0x0B
-            ram[17] = turbo ? 0xA0 : 0x20
-            ram[18] = 0x73; ram[19] = 0x64
-            updateChecksum()
-        }
-    }
+    /// A chip whose RAM is blank.
+    public init() {}
 
-    public var verboseBoot: Bool {
-        get { ram[14] & 0x08 != 0 }
-        set {
-            ram[14] = newValue ? ram[14] | 0x08 : ram[14] & ~0x08
-            updateChecksum()
-        }
-    }
-
-    /// The chip's 32 RAM bytes as they stand, checksum included, to keep between runs.
+    /// The chip's 32 RAM bytes as they stand, to keep between runs.
     /// Setting takes exactly 32 bytes and keeps them as given; anything else is ignored.
     public var clockRAM: [UInt8] {
         get { ram }
         set { if newValue.count == 32 { ram = newValue } }
-    }
-
-    /// The ROM's boot device, RAM bytes 18 and 19 ("sd" from the cold-start RAM): two letters.
-    public var bootDrive: String {
-        get { String(decoding: ram[18..<20], as: UTF8.self) }
-        set {
-            let letters = Array(newValue.utf8)
-            precondition(letters.count == 2, "a boot drive is two letters")
-            ram[18] = letters[0]; ram[19] = letters[1]
-            updateChecksum()
-        }
-    }
-
-    /// The ROM's whole boot command, RAM bytes 18-29: up to 11 characters and a NUL, as the
-    /// ROM's `p` command stores it ("sd", "fd", "sd -s"). Longer text is not stored.
-    public var bootCommand: String {
-        get { String(decoding: ram[18..<30].prefix { $0 != 0 }, as: UTF8.self) }
-        set {
-            let letters = Array(newValue.utf8)
-            guard letters.count <= 11 else { return }
-            ram.replaceSubrange(18..<30, with: letters + [UInt8](repeating: 0, count: 12 - letters.count))
-            updateChecksum()
-        }
-    }
-
-    private mutating func updateChecksum() {
-        var sum = 0
-        for index in stride(from: 0, to: 30, by: 2) { sum += Int(ram[index]) * 256 + Int(ram[index + 1]) }
-        while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
-        let checksum = UInt16(sum) ^ 0xFFFF
-        ram[30] = UInt8(checksum >> 8); ram[31] = UInt8(checksum & 255)
     }
 
     public var seconds: Int {

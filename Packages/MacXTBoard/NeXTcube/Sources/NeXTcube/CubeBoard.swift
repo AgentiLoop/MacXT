@@ -14,7 +14,7 @@ public enum CubeBoard {
 
     private static let plainBoard = BoardFacts(
         boardName: "NeXTcube", color: false, turbo: false, boardMHz: 25,
-        mainMemoryBytes: 64 * megabyte, videoMemoryBytes: megabyte / 4,
+        mainMemoryBytes: 64 * megabyte, memoryCode: 0xFB6D, videoMemoryBytes: megabyte / 4,
         videoAddress: 0x0B00_0000, videoWindowBytes: nil, standardRowPixels: 1152, blendsWrites: true,
         hasNextBusSlots: true, chipInBoardSpace: true,
         systemControl1: 0x0001_2052, scr2Reset: 0,
@@ -22,7 +22,7 @@ public enum CubeBoard {
 
     private static let turboBoard = BoardFacts(
         boardName: "NeXTcube Turbo", color: false, turbo: true, boardMHz: 33,
-        mainMemoryBytes: 128 * megabyte, videoMemoryBytes: megabyte / 4,
+        mainMemoryBytes: 128 * megabyte, memoryCode: 0x0249, videoMemoryBytes: megabyte / 4,
         videoAddress: 0x0C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1120, blendsWrites: false,
         hasNextBusSlots: true, chipInBoardSpace: false,
         systemControl1: 0x0000_4000, scr2Reset: 0x0000_1080,

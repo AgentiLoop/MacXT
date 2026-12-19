@@ -7,6 +7,13 @@
 | Supersedes | `CLEANROOM_SPEC.md` (Clean Room I). Do not use the Clean Room I document when reimplementing. |
 | Audience | An implementer who has not read and will not read the module's current or earlier sources, `CLEANROOM_SPEC.md`, or any `_org` copy |
 
+> **19 December 2026.** What this document said about the contents of the chip's RAM (the
+> bytes a machine starts with, and the boot settings kept there) is withdrawn: it described
+> the earlier code's image. That part was re-derived from NeXT's own material and from
+> measurement and is specified in `CLEANROOM_SPEC.md` of this folder, section 3.2, with the
+> evidence in its Part 5. Where this document touched it (sections 3, 4.8, 6 and 8.1) it now
+> points there. The chip itself (sections 2 and 4.1 to 4.7) is as before.
+
 ## 1. Rules for the implementer
 
 1. Work only from this document, the public interface in section 3, and the hardware facts in
@@ -29,8 +36,8 @@ keeps seconds, minutes, hours (12- or 24-hour form), day of week, date, month an
 packed BCD, and has status, clock-control and interrupt-control registers.
 
 On NeXT machines the chip is reached through three bits of the system control register 2;
-the ROM keeps its configuration (boot device, Ethernet address copy, memory description,
-switches) in the RAM, protected by a checksum, and NeXTSTEP reads the date at boot and
+the ROM keeps its configuration (boot command, memory description, switches) in the RAM,
+protected by a checksum, and NeXTSTEP reads the date at boot and
 writes it when the user sets the time. Writing the power-down bit is how the machine
 switches itself off.
 
@@ -47,9 +54,13 @@ public struct RTCSerial {
         case powerDown
         public var description: String
     }
-    public init(rom: [UInt8]? = nil, color: Bool = false, turbo: Bool = false)
+    public init()
+    public init(memoryCode: UInt16)                 // CLEANROOM_SPEC.md 3.2
     public static let followTicks = 8
-    public var verboseBoot: Bool { get set }
+    public var clockRAM: [UInt8] { get set }        // the 32 RAM bytes; set takes exactly 32
+    public var verboseBoot: Bool { get set }        // CLEANROOM_SPEC.md 3.2
+    public var bootDrive: String { get set }        // CLEANROOM_SPEC.md 3.2
+    public var bootCommand: String { get set }      // CLEANROOM_SPEC.md 3.2
     public var seconds: Int { get set }
     public mutating func advanceSecond()
     public mutating func reset()
@@ -201,28 +212,12 @@ UTC time in whole seconds since 1970, truncated.
 
 ### 4.8 Power-on and reset
 
-**`init(rom:color:turbo:)`**: RAM all zero, time registers all zero (no latch is done; they
+**`init()`**: RAM all zero, time registers all zero (no latch is done; they
 read zero until the first latch), status 0, clock control $80, interrupt control 0, offset 0,
 no fixed time, no anchor, ready for a command byte.
 
-If `rom` is given (it must have at least 14 bytes; fewer is outside the domain and traps),
-the RAM is preloaded with NeXT's factory configuration:
-
-| RAM byte | Contents |
-|---|---|
-| 0, 1, 2 | $94, $0F, $40 |
-| 4…9 | copy of rom bytes 8…13 |
-| 10 | turbo → $02; otherwise color → $F2; otherwise $FB |
-| 11 | turbo or color → $49; otherwise $6D |
-| 14 | $0B |
-| 17 | turbo → $A0; otherwise $20 |
-| 18, 19 | $73, $64 (ASCII "sd") |
-| 30, 31 | checksum, high byte first |
-| all others | 0 |
-
-Checksum: take bytes 0…29 as fifteen big-endian 16-bit words, add them with end-around
-carry (ones'-complement addition, as in the Internet checksum), and store the bitwise
-complement of the 16-bit result.
+**`init(memoryCode:)`**: the same, with the RAM holding the start image of
+`CLEANROOM_SPEC.md` 3.2.
 
 **`reset()`**: clock control becomes $80 (running), the time is latched with the existing
 offset (so a stopped clock that the guest had loaded with new values discards them), and the
@@ -231,8 +226,7 @@ fixed time are kept.
 
 ## 5. How MacXT uses it
 
-`BoardRegisters` owns one `RTCSerial`, created with the machine's ROM image and its color /
-turbo flags. Byte 2 of system control register 2 carries the serial pins:
+`BoardRegisters` owns one `RTCSerial`, created with the memory code of the board's facts. Byte 2 of system control register 2 carries the serial pins:
 bit 0 chip enable, bit 1 clock, bit 2 data. When a write leaves chip enable clear the board
 calls `resetInterface()`. When chip enable goes from clear to set it calls
 `startInterface()`. While enabled, a write that takes the clock bit from 1 to 0 calls
@@ -250,9 +244,9 @@ Notation: "read A×n" = `resetInterface()`, command A, then n bytes clocked out;
 
 | # | Steps | Expected |
 |---|---|---|
-| 1 | `init(rom:)` with rom[i] = i×$11, neither color nor turbo; read $00×32 | `94 0F 40 00 88 99 AA BB CC DD FB 6D 00 00 0B 00 00 20 73 64` then ten `00`, then `B1 CA` |
-| 2 | same rom, color only; bytes 10, 11, 17, 30, 31 | `F2 49 20 BA EE` |
-| 3 | same rom, turbo (color either way); bytes 10, 11, 17, 30, 31 | `02 49 A0 AA 6F` |
+| 1 | `init(memoryCode: $FB6D)`; read $00×32 | `94 0F 40 00`, six `00`, `FB 6D 00 00 09 00 00 00 73 64`, ten `00`, `B4 1D` |
+| 2 | `init(memoryCode: $F249)`; bytes 10, 11, 30, 31 | `F2 49 BD 41` |
+| 3 | `init(memoryCode: $0249)`; bytes 10, 11, 30, 31 | `02 49 AD 42` |
 | 4 | `init()`; read $20×7; read $30×3 | `00×7`; `00 80 00` |
 | 5 | seconds = 1_796_304_645; `reset()`; read $20×7 | `45 30 13 05 03 12 C6` |
 | 6 | after 5: read $30×4 | `00 80 00 45` (wrap $32→$20) |
@@ -290,20 +284,11 @@ The complete boot-mode contract is supplied here without relying on Clean Room I
 
 ### 8.1 RTC behavior
 
-The public read/write Boolean `verboseBoot` reads bit $08 of RAM byte 14 (address $0E).
-True selects verbose; false selects graphical. Setting it changes only that bit, preserves
-all other payload bits and bytes, and recomputes the checksum even when the value is
-unchanged. Sum bytes 0–29 as fifteen big-endian 16-bit words, repeatedly fold carries into
-the low 16 bits, complement the result, and store high/low bytes at 30/31. The folded sum
-including the checksum is $FFFF. Do not recreate factory RAM when changing the mode.
-Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:42–56`.
-
-ROM-backed initialization remains verbose ($0B at byte 14); graphical yields $03 and
-verbose again yields $0B if other bits are unchanged. Without a ROM, RAM starts zero and
-the getter is false; the application's verbose default must not change this distinction.
-Both RTC reset operations preserve RAM and the mode. Guest serial writes remain raw RAM
-writes, without automatic checksum repair.
-Evidence: `Sources/MC68HC68T1Clock/RTCSerial.swift:15,29–56,125–135,150–163`.
+`verboseBoot` is specified in `CLEANROOM_SPEC.md` 3.2 (bit $08 of RAM byte 14, the ROM's
+"verbose test mode"; the checksum is remade on every assignment). A chip made with
+`init(memoryCode:)` starts verbose ($09 at byte 14); graphical gives $01. A chip made with
+`init()` has blank RAM and the getter is false. Both RTC reset operations preserve RAM and
+the mode. Guest serial writes remain raw RAM writes, without automatic checksum repair.
 
 ### 8.2 Application integration
 
@@ -331,11 +316,11 @@ Source paths below are relative to `Packages/MacXTCore/Sources/MacXTCore/` at re
 
 ### 8.3 Acceptance coverage
 
-Keep the existing root `Tests/MacXTTests/BootModeTests.swift` unchanged:
+The root `Tests/MacXTTests/BootModeTests.swift`:
 
-1. `bootModePreservesNVRAMAndChecksum` (lines 8–34): every machine type; fourteen-zero-byte
-   ROM; starts verbose. Select false, true, false with RTC reset each time. Serial reads
-   return byte 14 = $03, $0B, $03; other payload bytes unchanged; folded checksum sum $FFFF.
+1. `bootModePreservesNVRAMAndChecksum`: every machine type, the chip made with the board's
+   memory code; starts verbose. Select false, true, false with RTC reset each time. Serial reads
+   return byte 14 = $01, $09, $01; other payload bytes unchanged; folded checksum sum $FFFF.
 2. `bootModePersistsAndRestoresLegacyDefault` (lines 36–55): fresh session verbose;
    graphical survives last-session restoration and named-machine selection; empty setup
    Codable round trip retains nil and restores verbose.

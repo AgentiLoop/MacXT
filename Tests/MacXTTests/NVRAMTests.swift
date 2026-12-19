@@ -26,24 +26,20 @@ private func nvramSum(_ bytes: [UInt8]) -> UInt32 {
     return (folded & 0xFFFF) + (folded >> 16)
 }
 
-@Test func nvramDefaultsLayoutAndChecksum() throws {
-    for identity in [[UInt8](repeating: 0, count: 6), [0, 0, 15, 18, 52, 86], [UInt8](repeating: 255, count: 6)] {
-        var rom = [UInt8](repeating: 0, count: 14)
-        rom.replaceSubrange(8..<14, with: identity)
-        var rtc = RTCSerial(rom: rom)
-        let bytes = try nvramContents(&rtc)
-        #expect(Array(bytes[0..<4]) == [0x94, 0x0F, 0x40, 0])
-        #expect(Array(bytes[4..<10]) == identity)
-        #expect(Array(bytes[10..<18]) == [0xFB, 0x6D, 0, 0, 0x0B, 0, 0, 0x20])
-        #expect(Array(bytes[18..<30]) == [0x73, 0x64] + [UInt8](repeating: 0, count: 10))
-        #expect(nvramSum(bytes) == 0xFFFF)
-        let simms = UInt16(bytes[10]) << 8 | UInt16(bytes[11])
-        for bank in 0..<4 { #expect((simms >> (bank * 3)) & 7 == 5) }
-    }
+@Test(arguments: MachineType.allCases)
+func nvramStartsAsTheROMLeavesABlankChipWithMacXTsBootChoices(board: MachineType) throws {
+    var rtc = RTCSerial(memoryCode: board.facts.memoryCode)
+    let bytes = try nvramContents(&rtc)
+    #expect(Array(bytes[0..<4]) == [0x94, 0x0F, 0x40, 0])
+    #expect(Array(bytes[4..<10]) == [UInt8](repeating: 0, count: 6))
+    let memory: [UInt8] = board.isTurbo ? [0x02, 0x49] : (board.isColor ? [0xF2, 0x49] : [0xFB, 0x6D])
+    #expect(Array(bytes[10..<18]) == memory + [0, 0, 0x09, 0, 0, 0])
+    #expect(Array(bytes[18..<30]) == [0x73, 0x64] + [UInt8](repeating: 0, count: 10))
+    #expect(nvramSum(bytes) == 0xFFFF)
 }
 
 @Test func nvramResetPreservesGuestWritesAndChecksum() throws {
-    var rtc = RTCSerial(rom: [UInt8](repeating: 0, count: 14))
+    var rtc = RTCSerial(memoryCode: 0xFB6D)
     let initial = try nvramContents(&rtc)
     rtc.resetInterface()
     _ = try nvramByte(0x92, rtc: &rtc)
@@ -54,7 +50,7 @@ private func nvramSum(_ bytes: [UInt8]) -> UInt32 {
     #expect(Array(changed[18..<20]) == [0x65, 0x6E])
     #expect(Array(changed[30..<32]) == Array(initial[30..<32])) // guest owns checksum updates
     #expect(nvramSum(changed) != 0xFFFF)
-    var cold = RTCSerial(rom: [UInt8](repeating: 0, count: 14))
+    var cold = RTCSerial(memoryCode: 0xFB6D)
     #expect(try nvramContents(&cold) == initial)
 }
 
@@ -77,7 +73,8 @@ func nvramColdStartAndResetThroughSCR2(model: CPUModel) throws {
     try machine.bus.writeByte(1, at: 0x0200_D002)
     _ = try nvramBusByte(0, bus: &machine.bus)
     let bytes = try (0..<32).map { _ in try nvramBusByte(0, bus: &machine.bus) }
-    #expect(Array(bytes[4..<10]) == Array(rom[8..<14]))
+    // The six bytes after the first four are not the ROM's Ethernet address.
+    #expect(Array(bytes[4..<10]) == [UInt8](repeating: 0, count: 6))
     #expect(Array(bytes[18..<20]) == [0x73, 0x64])
     #expect(nvramSum(bytes) == 0xFFFF)
     try machine.bus.writeByte(0, at: 0x0200_D002)
@@ -88,4 +85,29 @@ func nvramColdStartAndResetThroughSCR2(model: CPUModel) throws {
     _ = try nvramBusByte(0x12, bus: &machine.bus)
     #expect(try nvramBusByte(0, bus: &machine.bus) == 0x65)
     #expect(try nvramBusByte(0, bus: &machine.bus) == 0x6E)
+}
+
+// Opt-in, with the ROMs themselves: MACXT_DIAG_ROM is Rev 2.5 v66, MACXT_DIAG_TURBO_ROM
+// Rev 3.3 v74. Each board is started on a blank chip; after its memory test the ROM writes
+// the chip, and what it writes is MacXT's start image but for the boot command and the tests.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_DIAG_ROM"] != nil
+               || ProcessInfo.processInfo.environment["MACXT_DIAG_TURBO_ROM"] != nil),
+      arguments: MachineType.allCases)
+func romWritesABlankChipAsMacXTStartsOne(board: MachineType) throws {
+    let variable = board.isTurbo ? "MACXT_DIAG_TURBO_ROM" : "MACXT_DIAG_ROM"
+    guard let path = ProcessInfo.processInfo.environment[variable] else { return }
+    let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: path)), model: .m68040, machine: board)
+    machine.clockRAM = [UInt8](repeating: 0, count: 32)
+    var ran = 0
+    while machine.clockRAM[0] != 0x94 && ran < 700_000_000 {
+        try machine.run(instructions: 1_000_000)
+        ran += 1_000_000
+    }
+    try machine.run(instructions: 1_000_000)
+    let written = machine.clockRAM
+    let ours = RTCSerial(memoryCode: board.facts.memoryCode).clockRAM
+    for index in 0..<30 where ![14, 18, 19].contains(index) { #expect(written[index] == ours[index], "byte \(index)") }
+    #expect(written[14] == 0x11)
+    #expect(Array(written[18..<30]) == Array("en".utf8) + [UInt8](repeating: 0, count: 10))
+    #expect(nvramSum(written) == 0xFFFF)
 }

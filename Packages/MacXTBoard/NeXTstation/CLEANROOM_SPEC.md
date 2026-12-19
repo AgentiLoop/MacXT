@@ -63,6 +63,7 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `turbo` | false | true | Selects the turbo devices: memory controller, ADB, the turbo forms of the DMA and Ethernet registers; no BMAP. |
 | `boardMHz` | 25 | 33 | The speed the guest's kernel records for the board (GuestPatches `BoardClock`). |
 | `mainMemoryBytes` | 32 MiB | 128 MiB | Main memory from $04000000. |
+| `memoryCode` | $F249 | $0249 | Bytes 10 and 11 of the clock chip's RAM at Start. Measured, not **[compat]**: what each board's ROM writes to a blank chip for this memory (`Packages/MacXTChips/Clock/CLEANROOM_SPEC.md`, 5.2). |
 | `videoMemoryBytes` | 2 MiB | 2 MiB | |
 | `videoAddress` | $2C000000 | $0C000000 | |
 | `videoWindowBytes` | $01000000 | $01000000 | 16 MiB: the memory repeats. |

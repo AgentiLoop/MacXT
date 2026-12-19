@@ -208,7 +208,7 @@ struct NeXTBus: M68KBus {
         chipInBoardSpace = facts.chipInBoardSpace
         foldsMirror = model == .m68040
         timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo))
-        board = BoardRegisters(color: color, turbo: turbo, screen: screen, rom: self.rom,
+        board = BoardRegisters(color: color, turbo: turbo, screen: screen,
                                scsiTargets: targets, floppyDrive: floppyDrive)
     }
 

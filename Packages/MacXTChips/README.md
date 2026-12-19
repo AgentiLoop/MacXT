@@ -13,7 +13,7 @@ the same as when each was a package of its own.
 | --- | --- | --- | --- | --- |
 | `OpticalECC` | `OpticalECC/` | The check bytes of an optical storage processor block (Reed-Solomon, 36 x 36) | — | — |
 | `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
-| `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
+| `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM, and what NeXT's ROM keeps in them (the NVRAM a machine starts with) | — | — |
 | `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller with one image-backed drive or with none, and the register NeXT's boards put beside it | — | `EmulatorMedia` (MacXTHost) |
 | `NCR53C90SCSI` | `SCSI/` | NCR 53C90A SCSI controller (ESP) as initiator, with the two registers NeXT's boards put beside it | `SCSITargetKit` | — |
 | `SCSITargetKit` | `Storage/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
