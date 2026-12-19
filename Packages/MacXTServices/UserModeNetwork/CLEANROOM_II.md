@@ -225,9 +225,9 @@ Requests shorter than 236 bytes or not starting `01 01 06` are dropped. The 4 by
   many bytes inside the request, and option 53 must have length 1. Any violation drops the
   request. The message type is option 53's value (0 if absent). V = the cookie, then
   `35 01 02` (offer) for type 1 (discover) or `35 01 05` (ack) for type 3 (request) and no
-  type option for any other type, then `36 04 0A 00 02 02`, `01 04 FF FF FF 00`,
-  `03 04 0A 00 02 02`, `06 04 0A 00 02 03`, `33 04 00 01 51 80` (one day), `0C 04 6E 65 78 74`
-  (`next`), `FF`.
+  type option for any other type, then `01 04 FF FF FF 00`, `03 04 0A 07 04 01`,
+  `06 04 0A 07 04 35`, `0C 04 6E 65 78 74` (`next`), `33 04 00 01 51 80` (one day),
+  `36 04 0A 07 04 01`, `FF` (the options in the order of RFC 2132's option numbers).
 - anything else (including no cookie): V is empty.
 
 The reply: `02 01 06 00`, the request's bytes 4–7 (xid), eight zero bytes, yiaddr 10.7.4.20,
@@ -481,57 +481,57 @@ For a service that greets on `opened`, answers each message and finally replies 
 
 ## 6. Test vectors
 
-**Changed 19 December 2026.** The network plan is now 10.7.4.0/24 (gateway .1, name server .53, guest .20, gateway MAC 02:4D:58:54:00:01). The addresses in the text of these vectors were changed; the hexadecimal byte strings, their checksums and the PTR label bytes were taken with the earlier plan (10.0.2.x) and are not to be reproduced as they stand.
+**Changed 19 December 2026.** The network plan is now 10.7.4.0/24 (gateway .1, name server .53, guest .20, gateway MAC 02:4D:58:54:00:01). Every address and every byte string below was regenerated from the running code with this plan (checksums included).
 
-All verified against the checkpoint build, each with a fresh `UserNetwork(nameServer:
+All verified against the build of 19 December 2026, each with a fresh `UserNetwork(nameServer:
 "127.0.0.1")`, the guest MAC 02:00:00:00:00:01 and the frame as the first one transmitted, so
 the reply carries IP identification 0002 (the timer's first RIP announcement, id 0003, may
 follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
 
 1. ARP request (broadcast) from 10.7.4.20 for 10.7.4.1 →
-   `02 00 00 00 00 01 52 54 00 12 35 02 08 06 00 01 08 00 06 04 00 02 52 54 00 12 35 02 0A 00 02 02 02 00 00 00 00 01 0A 00 02 0F …`
+   `02 00 00 00 00 01 02 4D 58 54 00 01 08 06 00 01 08 00 06 04 00 02 02 4D 58 54 00 01 0A 07 04 01 02 00 00 00 00 01 0A 07 04 14 …`
 2. ARP request from 10.7.4.20 for 10.7.4.20 → nothing.
 3. ICMP echo `08 00 <ck> 12 34 00 01 61 62 63 64` to 10.7.4.1 →
-   `02 00 00 00 00 01 52 54 00 12 35 02 08 00 45 00 00 20 00 02 00 00 40 01 62 CB 0A 00 02 02 0A 00 02 0F 00 00 29 04 12 34 00 01 61 62 63 64 …`.
+   `02 00 00 00 00 01 02 4D 58 54 00 01 08 00 45 00 00 20 00 02 00 00 40 01 5E B9 0A 07 04 01 0A 07 04 14 00 00 29 04 12 34 00 01 61 62 63 64 …`.
    The same echo sent to 10.7.4.255 gives the identical frame (answered from 10.7.4.1). With
    flags/offset $2000 it is dropped; with $4000 (DF) it is answered identically.
 4. ICMP mask request `11 00 <ck> 00 07 00 09 00 00 00 00` from 0.0.0.0 to 255.255.255.255 →
-   `… 08 00 45 00 00 20 00 02 00 00 40 01 6E DA 0A 00 02 02 FF FF FF FF 12 00 EE EE 00 07 00 09 FF FF FF 00 …`
+   `… 08 00 45 00 00 20 00 02 00 00 40 01 6C D4 0A 07 04 01 FF FF FF FF 12 00 EE EE 00 07 00 09 FF FF FF 00 …`
 5. DNS query id ABCD flags 0100 for `NeXT` A IN, to 10.7.4.53:53 from port 1030 →
-   `… 45 00 00 42 00 02 00 00 40 11 62 98 0A 00 02 03 0A 00 02 0F 00 35 04 06 00 2E 1A 1B AB CD 85 80 00 01 00 01 00 00 00 00 04 4E 65 58 54 00 00 01 00 01 C0 0C 00 01 00 01 00 00 0E 10 00 04 0A 00 02 0F`
+   `… 45 00 00 42 00 02 00 00 40 11 5E 53 0A 07 04 35 0A 07 04 14 00 35 04 06 00 2E 13 CA AB CD 85 80 00 01 00 01 00 00 00 00 04 4E 65 58 54 00 00 01 00 01 C0 0C 00 01 00 01 00 00 0E 10 00 04 0A 07 04 14`
 6. `localName` of PTR `1.4.7.10.in-addr.arpa` →
-   `AB CD 85 80 00 01 00 01 00 00 00 00 01 32 01 32 01 30 02 31 30 07 69 6E 2D 61 64 64 72 04 61 72 70 61 00 00 0C 00 01 C0 0C 00 0C 00 01 00 00 0E 10 00 05 03 6D 61 63 00`;
-   PTR `20.4.7.10…` → name `04 6E 65 78 74 00`; PTR `+1.4.7.10…` → answered as for `2`;
+   `AB CD 85 80 00 01 00 01 00 00 00 00 01 31 01 34 01 37 02 31 30 07 69 6E 2D 61 64 64 72 04 61 72 70 61 00 00 0C 00 01 C0 0C 00 0C 00 01 00 00 0E 10 00 05 03 6D 61 63 00`;
+   PTR `20.4.7.10…` → name `04 6E 65 78 74 00`; PTR `+1.4.7.10…` → answered as for `1`;
    A `next.local`, AAAA `mac`, and A `mac` with flags $8100 → nil.
 7. BOOTP (300 bytes: `01 01 06 00 DE AD BE EF`, chaddr 02:00:00:00:00:01, file `mach`, vendor
    `NeXT 01`) from 0.0.0.0:68 to 255.255.255.255:67 → one 342-byte frame to 10.7.4.20:68,
-   UDP checksum D056, payload `02 01 06 00 DE AD BE EF` + 8 zeros + `0A 00 02 0F 0A 00 02 02 0A 00 02 02`
+   UDP checksum C62C, payload `02 01 06 00 DE AD BE EF` + 8 zeros + `0A 07 04 14 0A 07 04 01 0A 07 04 01`
    + chaddr (16 bytes) + `6D 61 63` + 61 zeros + `6D 61 63 68` + 124 zeros + `4E 65 58 54 01`
    + zeros to 300.
 8. DHCP request (240 bytes, xid 01020304, cookie, options `35 01 03 FF`) → vendor area
-   `63 82 53 63 35 01 05 36 04 0A 00 02 02 01 04 FF FF FF 00 03 04 0A 00 02 02 06 04 0A 00 02 03 33 04 00 01 51 80 0C 04 6E 65 78 74 FF`,
-   reply 300 bytes, UDP checksum 76B2. A DHCP type 8 (inform) is answered with the same
+   `63 82 53 63 35 01 05 01 04 FF FF FF 00 03 04 0A 07 04 01 06 04 0A 07 04 35 0C 04 6E 65 78 74 33 04 00 01 51 80 36 04 0A 07 04 01 FF`,
+   reply 300 bytes, UDP checksum 54B7. A DHCP type 8 (inform) is answered with the same
    options but no `35` option.
 9. RIP request (`01 01 00 00` + 20 zeros) from 10.7.4.20:520 to 10.7.4.255:520 →
-   `… 45 00 00 34 00 02 00 00 40 11 62 A7 0A 00 02 02 0A 00 02 0F 02 08 02 08 00 20 E1 89 02 01 00 00 00 02 00 00` + 12 zeros + `00 00 00 01`.
+   `… 45 00 00 34 00 02 00 00 40 11 5E 95 0A 07 04 01 0A 07 04 14 02 08 02 08 00 20 DD 77 02 01 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01`.
 10. RPC GETPORT (xid 1234, program 100000 v2 proc 3, null auth, args 200100001, 1, 17, 0) to
     10.7.4.1:111 from port 700 →
-    `… 45 00 00 38 00 02 00 00 40 11 62 A3 0A 00 02 02 0A 00 02 0F 00 6F 02 BC 00 24 CE 5B 00 00 12 34 00 00 00 01` + 16 zeros + `00 00 03 DA`.
+    `… 45 00 00 38 00 02 00 00 40 11 5E 91 0A 07 04 01 0A 07 04 14 00 6F 02 BC 00 24 CA 49 00 00 12 34 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 DA`
 11. TCP SYN (seq 1000) from 10.7.4.20:1028 to 10.7.4.77:80 →
-    `… 45 00 00 28 00 02 00 00 40 06 62 73 0A 00 02 4D 0A 00 02 0F 00 50 04 04 00 00 00 00 00 00 03 E9 50 14 00 00 8F 38 00 00 …`
-12. TCP ACK (seq 1000, ack 55667788) to the same → RST `00 50 04 04 55 66 77 88 00 00 00 00 50 04 00 00 C6 42 00 00`;
+    `… 08 00 45 00 00 28 00 02 00 00 40 06 5E 60 0A 07 04 4D 0A 07 04 14 00 50 04 04 00 00 00 00 00 00 03 E9 50 14 00 00 8B 25 …`
+12. TCP ACK (seq 1000, ack 55667788) to the same → RST `00 50 04 04 55 66 77 88 00 00 00 00 50 04 00 00 C2 2F 00 00`;
     FIN with 3 payload bytes, no ACK → RST|ACK with acknowledgement `00 00 03 EC`; a RST → nothing.
 13. TCP SYN (seq 01020304, MSS 512) to 10.7.4.1:7000 with a registered service → after the peer
     is ready, one 60-byte frame: source port 1B58, destination 0410, acknowledgement
     `01 02 03 05`, data offset/flags `60 12`, window `FF FF`, urgent 0, options `02 04 05 B4`
     (sequence number random).
 14. `emitIP(17, from: gateway, 1481 × AB)` on a fresh network (guest MAC unknown) → two frames:
-    1,514 bytes with header `FF FF FF FF FF FF 52 54 00 12 35 02 08 00 45 00 05 DC 00 02 20 00 40 11 3C FF 0A 00 02 02 0A 00 02 0F`,
-    and 60 bytes with `… 45 00 00 15 00 02 00 B9 40 11 62 0D 0A 00 02 02 0A 00 02 0F`.
+    1,514 bytes with header `FF FF FF FF FF FF 02 4D 58 54 00 01 08 00 45 00 05 DC 00 02 20 00 40 11 38 ED 0A 07 04 01 0A 07 04 14`,
+    and 60 bytes with `… 45 00 00 15 00 02 00 B9 40 11 5D FB 0A 07 04 01 0A 07 04 14`.
 15. `checksum`: `00 01 F2 03 F4 F5 F6 F7` → 220D; empty → FFFF; `FF` → 00FF; `12 34` with
-    initial $10000 → EDCA. `pseudoSum(10.7.4.1, 10.7.4.20, 6, 20)` → 24967 ($6187).
+    initial $10000 → EDCA. `pseudoSum(10.7.4.1, 10.7.4.20, 6, 20)` → 7229 ($1C3D).
 16. `NetInfoServer` (next/10.7.4.20/mac/10.7.4.1/10.7.4.53), calls with xid 7, null auth:
-    - WHOAMI → `00 00 00 07 00 00 00 01` + 16 zeros + `00 00 00 04 6E 65 78 74 00 00 00 00 00 00 00 01 00 00 00 0A 00 00 00 00 00 00 00 02 00 00 00 02`
+    - WHOAMI → `00 00 00 07 00 00 00 01` + 16 zeros + `00 00 00 04 6E 65 78 74 00 00 00 00 00 00 00 01 00 00 00 0A 00 00 00 07 00 00 00 04 00 00 00 01`
     - GETPORT 200100000 → status 0, port `00 00 00 00`
     - CALLIT (100000, 2, 3, args = 200100001) → status 0, `00 00 00 6F 00 00 00 04 00 00 03 DA`
     - LISTREG → status 0, `00 00 00 00 00 00 00 01 00 00 00 07 6E 65 74 77 6F 72 6B 00 00 00 03 DB 00 00 03 DB 00 00 00 00`
