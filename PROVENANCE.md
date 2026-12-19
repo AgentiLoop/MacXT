@@ -154,7 +154,7 @@ in one of these classes, with its source:
 | Calendar and time arithmetic (`1900`, `3600`, `86400`, `719468`, `146097`, `36524`, `1460`) | The civil-from-days algorithm (Howard Hinnant, public domain) and the clock chip's year-since-1900 field (Motorola MC68HC68T1 data sheet, not held; measured) |
 | Media sizes and timings (`737280`, `1474560`, `2949120` floppy sizes; `200000` one revolution at 300 rpm; `500000`; `44100`; `1000000`) | Intel 82077SL data sheet and NeXT's `fd_extern.h` (sizes, rates); 60 s / 300 rpm; the CD-DA sample rate |
 | Standards and magics (`$EDB88320` CRC-32, `$11954` FFS magic, `$5000_0000` KMS "nothing answered") | IEEE 802.3 (CRC-32); the BSD fast file system (`fs.h`, the magic of the disks NeXT uses); the KMS word is measured (`NeXTKMS/CLEANROOM_SPEC.md` Part 4) |
-| Test patterns and sizes (`$01234567`, `$12345678`, `$89ABCDEF`, `2000`, `30000`, `65534`, `$11954`) | Arbitrary, used by test tools and window placement; no source needed |
+| Test patterns and sizes (`$01234567`, `$12345678`, `$89ABCDEF`, `2000`, `30000`, `65534`) | Arbitrary, used by test tools and window placement; no source needed |
 
 Some values sit in two classes.
 
