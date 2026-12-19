@@ -5,7 +5,7 @@ MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
 Swift packages are by Todd Bruss.
 
 How each part of MacXT works, what was measured, and what is not done. This is the
-development log that used to be in [README.md](README.md), unchanged: the newest work is
+development log that used to be in [README.md](../README.md), unchanged: the newest work is
 first, and each section describes the state at its cycle, so an older section can say
 that something is missing which a newer one adds.
 
@@ -246,7 +246,7 @@ The limits are worth knowing:
   at most, which is a screen 2032 pixels wide. 1920 x 1080 is the only other size
   offered so far.
 
-The code for all of this is in one file, [`Sources/MacXT/ScreenSize.swift`](Sources/MacXT/ScreenSize.swift).
+The code for all of this is in one file, [`Sources/MacXT/ScreenSize.swift`](../Sources/MacXT/ScreenSize.swift).
 
 ### The NeXTcube and the NeXTstation Color at 1920 by 1080 (cycle 65)
 

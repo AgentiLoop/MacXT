@@ -18,7 +18,7 @@
 // Which rule rests on which, and what was measured, is in this module's CLEANROOM_SPEC.md.
 // The DSP is not on the sound output path (that is the sound out DMA channel): it is a
 // processor the guest loads programs into, to unpack compressed sounds among other things
-// (DSP_EMULATION.md).
+// (Documentation/DSP_EMULATION.md).
 
 import DSP
 import EmulatorAudio

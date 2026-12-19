@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Flags for the release build only (APP_HARDENING.md): no local symbols in the symbol
+// Flags for the release build only (Documentation/APP_HARDENING.md): no local symbols in the symbol
 // table, no debugging symbols.
 let releaseOnly = BuildSettingCondition.when(configuration: .release)
 let releaseHardening: [SwiftSetting] = [

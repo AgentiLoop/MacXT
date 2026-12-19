@@ -39,7 +39,7 @@ cp .build/checkouts/M68K/LICENSE "$app/Contents/Resources/Licenses/M68K-LICENSE.
 cp .build/checkouts/I860/LICENSE "$app/Contents/Resources/Licenses/I860-LICENSE.txt"
 cp .build/checkouts/I860/NOTICE "$app/Contents/Resources/Licenses/I860-NOTICE.txt"
 cp .build/checkouts/DSP/LICENSE "$app/Contents/Resources/Licenses/DSP56001-LICENSE.txt"
-# Hardening (APP_HARDENING.md): strip before signing so the code signature covers the stripped file.
+# Hardening (Documentation/APP_HARDENING.md): strip before signing so the code signature covers the stripped file.
 # strip -x keeps the 6 undefined imports (libSystem symbols the loader needs); everything else goes.
 if [[ -n "$sign_id" && "$sign_id" != "-" ]]; then
     strip -x "$app/Contents/MacOS/MacXT"

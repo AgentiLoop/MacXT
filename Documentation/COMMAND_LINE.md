@@ -122,7 +122,7 @@ open -n /Applications/MacXT.app --args --rom ~/NeXT/Rev_2.5_v66.BIN --hd ~/NeXT/
 ```
 
 In the window, click the guest screen to give it the keyboard and capture the mouse;
-**Escape releases the mouse**. Command keys go to the guest, except Command-Q. Option is
+**Escape releases the mouse**. While the mouse is captured every key goes to the guest, Command-Q included. Option is
 the NeXT Alternate key.
 
 The toolbar's first menu, which is also the top of the **Machine** menu, chooses the

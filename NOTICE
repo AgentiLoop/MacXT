@@ -64,7 +64,7 @@ described in the comments of each file, which cite what they were written from:
 
 How the code came about, the comparison made with the Previous emulator's source in December
 2026, what has been re-derived from measurement since and what is still open are in
-PROVENANCE.md.
+Documentation/PROVENANCE.md.
 
 Where no manual for a device is held by this project, the source file says so plainly
 and describes only what NeXTSTEP and the boot ROM ask of the device, with a test

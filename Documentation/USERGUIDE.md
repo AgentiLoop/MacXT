@@ -58,7 +58,7 @@ by step.
 5. Press **Start**. **Pause** and **Reset** are beside it.
 
 Click the screen to give it the keyboard and capture the mouse. **Escape releases the
-mouse.** Command keys go to the NeXT system, except Command-Q, and Option is the NeXT
+mouse.** While the mouse is captured every key goes to the NeXT system, Command-Q included (with the mouse released, Command-Q quits MacXT), and Option is the NeXT
 Alternate key.
 
 Shut the system down from its Workspace before you quit. While it shuts down, which
@@ -245,7 +245,7 @@ Two of WebBrowser's menus set how the page looks:
 **SystemInfo.app** is on the MacXT Tools disk too. It shows what the machine that is
 running has: the processor and the board, the memory, the
 FPU, the video memory, each screen's size and colors, the network link's speed, and the
-NeXTdimension board if there is one. The network must be on.
+NeXTdimension board if there is one, with its i860 model (XR or XP). The network must be on.
 
 - **Refresh** (Command-R) reads it again. It is of the machine that runs, not of what
   you have chosen for the next Start.
@@ -364,7 +364,7 @@ That statement is not a claim of a new long-duration test in this documentation 
 
 ## More
 
-- [README.md](README.md): what MacXT is, in short, with the credits and the license.
+- [README.md](../README.md): what MacXT is, in short, with the credits and the license.
 - [COMMAND_LINE.md](COMMAND_LINE.md): getting and building MacXT, every option, the
   network, the web browser and System Info in full.
 - [DSP_EMULATION.md](DSP_EMULATION.md): the DSP and the ATC Sound Fix.

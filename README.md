@@ -21,7 +21,7 @@ Todd Bruss**, a separate Swift package distributed under the MIT License.
 <img width="1986" height="1200" alt="image" src="https://github.com/user-attachments/assets/08c30466-48e4-4a82-a692-9e6028ec43d2" />
 
 
-New to MacXT? The [user guide](USERGUIDE.md) starts from nothing: what you need, starting
+New to MacXT? The [user guide](Documentation/USERGUIDE.md) starts from nothing: what you need, starting
 a machine, installing each system, and the menus.
 
 Website: [macxt.xcf.ai](https://macxt.xcf.ai). Sister projects:
@@ -41,7 +41,7 @@ Quadra 700).
 - **The command line alone.** `swift build -c release` makes `.build/release/MacXT`
   without a bundle.
 
-[COMMAND_LINE.md](COMMAND_LINE.md) has each of the three step by step.
+[COMMAND_LINE.md](Documentation/COMMAND_LINE.md) has each of the three step by step.
 
 
 ### Supported systems
@@ -52,7 +52,7 @@ Quadra 700).
   68k machines. The tool accepts only the verified 512,180,224-byte User CD layout,
   with its expected backup disk label and m68k boot loader. Your image is not changed.
 
-The [user guide](USERGUIDE.md) has the steps for both.
+The [user guide](Documentation/USERGUIDE.md) has the steps for both.
 
 Bootstrap + SSD pairing
 
@@ -97,7 +97,7 @@ guest before quitting or switching disks. SSD startup remains experimental.
   SuperDrive recognized by macOS, without first making an image. Insert the disc, then
   choose **Disk > Use CD-ROM Drive** and the drive's entry. The guest sees a read-only
   CD-ROM. Eject in the guest's Workspace before changing discs; physical ejection is a
-  separate macOS operation. See [the SuperDrive guide](USERGUIDE.md#apple-superdrive-and-physical-cd-roms)
+  separate macOS operation. See [the SuperDrive guide](Documentation/USERGUIDE.md#apple-superdrive-and-physical-cd-roms)
   for setup, limits and troubleshooting.
 - **Sound.** What NeXTSTEP plays is heard on the Mac. The machine has its DSP (a Motorola DSP56001),
   which NeXTSTEP uses to decompress sounds, and the ATC Sound Fix for the ones NeXT's
@@ -112,19 +112,19 @@ guest before quitting or switching disks. SSD startup remains experimental.
   of the Mac's smoothing of text is kept.
 - **System Info for NeXTSTEP** (`Guest/SystemInfo`), on the MacXT Tools disk too. It
   shows the running machine's processor, board, memory, FPU,
-  video memory, screens with their colors and network link speed, and its Copy command
+  video memory, screens with their colors (and the NeXTdimension's i860 XR or XP) and network link speed, and its Copy command
   puts the report on the NeXT pasteboard and on the Mac's clipboard.
 - **Verbose or graphical boot.** The Boot menu shows the system's startup as text
   (Verbose, the default) or as NeXT's startup panel (Graphical), on NeXTSTEP 3.3 and
   OPENSTEP 4.2. It is kept in the machine's NVRAM and applies at the next Start. The
   Super Charger setting is gone: it got in the way of the graphical boot. See
-  [the user guide](USERGUIDE.md#verbose-or-graphical-boot).
+  [the user guide](Documentation/USERGUIDE.md#verbose-or-graphical-boot).
 - **JIT.** On Apple silicon Macs, MacXT can run the 68040's integer instructions as
   compiled AArch64 code: **Boot > Compiled 68040 Code (JIT)**, kept with the machine and applied
   at the next Start (or `--jit` on the command line). The machine behaves the same: the same picture and registers as interpreting on every boot checked. NeXTSTEP 3.3
   and OPENSTEP 4.2 started about 1.7 times as fast with it (OPENSTEP 4.2 from the SSD:
-  11.6 s of Mac time against 19.4 s). See [COMMAND_LINE.md](COMMAND_LINE.md#the-jit)
-  for the figures and how they were taken, and [JIT.md](JIT.md) for what is compiled.
+  11.6 s of Mac time against 19.4 s). See [COMMAND_LINE.md](Documentation/COMMAND_LINE.md#the-jit)
+  for the figures and how they were taken, and [JIT.md](Documentation/JIT.md) for what is compiled.
 - **Faster boards.** The non-Turbo boards run at a 50 MHz equivalent and the Turbo boards at
   66 MHz, and NeXTSTEP 3.3 and OPENSTEP 4.2 report those speeds. The Rev 2.5 boot ROM still
   runs its self test at 25 MHz, which it needs. Real Speed is gone: the machine runs flat out,
@@ -132,7 +132,7 @@ guest before quitting or switching disks. SSD startup remains experimental.
 - **Startup disk.** The toolbar's Startup menu starts from the hard disk, the SSD, a CD-ROM
   image (the drive moves to SCSI ID 0) or the floppy disk (the ROM's boot command becomes
   `fd`); `--startup hd|ssd|cd|iso|floppy` on the command line. See
-  [the user guide](USERGUIDE.md#startup-disk).
+  [the user guide](Documentation/USERGUIDE.md#startup-disk).
 - **i860 clock.** The NeXTdimension's i860 XR runs at 50 MHz and the XP at 66 MHz (both ran
   at 33 MHz before).
 - **MacXTPlus.** MacXT's own additions (guest printing, the web browser's Mac side, System Info, the guest patches, the startup disk and more) live in their own package,
@@ -150,16 +150,16 @@ guest before quitting or switching disks. SSD startup remains experimental.
   line sets too: `--color`, `--turbo`, `--dimension`, `--screen 1920x1080`,
   `--network-speed`, `--no-network`, `--no-sound`, `--no-atc-fix` and `--no-cd-drive`,
   with `--rom`, `--hd`, `--cd` and `--floppy` for the files.
-  [COMMAND_LINE.md](COMMAND_LINE.md) has a table of each menu item with its option.
+  [COMMAND_LINE.md](Documentation/COMMAND_LINE.md) has a table of each menu item with its option.
 
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
-mouse**. Command keys go to NeXTSTEP except Command-Q, and Option is the NeXT Alternate
-key. Shut the system down from its Workspace before you quit: the right end of the
+mouse**. While the mouse is captured every key goes to NeXTSTEP, Command-Q included, and Option is the NeXT
+Alternate key; with the mouse released, Command-Q quits MacXT. Shut the system down from its Workspace before you quit: the right end of the
 toolbar says **Please wait for system shutdown...** while it does, and then **Safe to
 quit MacXT**.
 
 How the ATC Sound Fix, the NeXTdimension board and the 1920 by 1080 screen came about
-is told at length at the top of [DEVELOPMENT_DETAILS.md](DEVELOPMENT_DETAILS.md).
+is told at length at the top of [DEVELOPMENT_DETAILS.md](Documentation/DEVELOPMENT_DETAILS.md).
 
 ### Build
 
@@ -173,16 +173,16 @@ Bundle/make-app.sh        # .build/MacXT.app
 
 ### More
 
-- [USERGUIDE.md](USERGUIDE.md): the user guide. What you need, starting a machine,
+- [USERGUIDE.md](Documentation/USERGUIDE.md): the user guide. What you need, starting a machine,
   installing NeXTSTEP 3.3 and OPENSTEP 4.2, and the menus.
-- [COMMAND_LINE.md](COMMAND_LINE.md): downloading the signed app, compiling on the
+- [COMMAND_LINE.md](Documentation/COMMAND_LINE.md): downloading the signed app, compiling on the
   command line and building the app; the options and the menus; the MacXT Tools disk
   with the web browser and System Info; and the steps to install NeXTSTEP 3.3 on a new
   hard disk image. The MacXT Tools disk image is included; NeXT ROMs and operating
   system images are not.
-- [DSP_EMULATION.md](DSP_EMULATION.md): the DSP56001 emulator (package DSP) and the ATC Sound Fix, with what
+- [DSP_EMULATION.md](Documentation/DSP_EMULATION.md): the DSP56001 emulator (package DSP) and the ATC Sound Fix, with what
   was measured.
-- [DEVELOPMENT_DETAILS.md](DEVELOPMENT_DETAILS.md): the stories of the ATC Sound Fix,
+- [DEVELOPMENT_DETAILS.md](Documentation/DEVELOPMENT_DETAILS.md): the stories of the ATC Sound Fix,
   the NeXTdimension board and the 1920 by 1080 screen; how each part works, what was
   measured and what is not done; the hardware reference; and the development log cycle
   by cycle.

@@ -82,6 +82,6 @@ superseded by module specifications and where the text is known to lag the code.
 
 `swift test` here runs 34 tests in `Tests/MacXTMachineTests` (conversions, write-function
 aliases, the event counter, the input queue, interrupt priority, device-time scheduling, the
-screen ROM checksum, and each board's facts as the guest finds them on the bus). Opt-in benchmarks are listed in `../../CORE_OPTIMIZATION.md`. Most of
+screen ROM checksum, and each board's facts as the guest finds them on the bus). Opt-in benchmarks are listed in `../../Documentation/CORE_OPTIMIZATION.md`. Most of
 the machine's behaviour is tested through the bus by the app's tests: `swift test` at the top
 of the repository.

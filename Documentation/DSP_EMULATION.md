@@ -159,7 +159,7 @@ is recorded through the SSI.
 The board's side (`DSPBoard.swift`, the `NeXTDSP` module of MacXTBoard) was written for
 MacXT from the sources its header names; the particulars no documentation specifies
 (above) were learned from what NeXTSTEP writes and then relies on, each pinned by a test
-and set down in `Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md`. See [NOTICE](NOTICE).
+and set down in `Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md`. See [NOTICE](../NOTICE).
 
 The ATC Sound Fix (`ATCFrameCounts.swift`) is by Todd Bruss, written from NeXT's
 decoder source (SoundKit `atd_dsp`, in Apple's Darwin 0.1 release) and from the sound

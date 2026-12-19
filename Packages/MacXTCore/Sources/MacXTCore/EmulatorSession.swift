@@ -142,7 +142,7 @@ final class EmulatorSession: ObservableObject {
     @Published var atcSoundFix = true { didSet { remember() } }
 
     /// Boot > Compiled 68040 Code (JIT), or `--jit`: the 68040 runs compiled blocks (M68K
-    /// `MC68040BlockCache`, JIT.md); the result is the same as interpreting. Applies at the
+    /// `MC68040BlockCache`, Documentation/JIT.md); the result is the same as interpreting. Applies at the
     /// next Start and is kept with the machine. Off by default.
     @Published var compiledCode = false { didSet { remember() } }
 
