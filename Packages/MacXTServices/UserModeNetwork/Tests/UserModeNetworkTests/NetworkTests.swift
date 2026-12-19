@@ -5,8 +5,8 @@ import UserModeNetwork
     let network = UserNetwork(nameServer: "127.0.0.1")
     defer { network.stop() }
     let mac: [UInt8] = [2, 0, 0, 0, 0, 1]
-    let guest: [UInt8] = [10, 0, 2, 15]
-    let gateway: [UInt8] = [10, 0, 2, 2]
+    let guest: [UInt8] = [10, 7, 4, 20]
+    let gateway: [UInt8] = [10, 7, 4, 1]
     let request = [UInt8](repeating: 255, count: 6) + mac + [8, 6]
         + [0, 1, 8, 0, 6, 4, 0, 1] + mac + guest + [UInt8](repeating: 0, count: 6) + gateway
     network.transmit(request)

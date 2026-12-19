@@ -175,10 +175,10 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
 }
 
 @Test func networkConfigurationPolicyAndPaddedDHCP() throws {
-    #expect(UserNetwork.network == 0x0A00_0200 && UserNetwork.mask == 0xFFFF_FF00)
-    #expect(UserNetwork.gateway == 0x0A00_0202 && UserNetwork.nameServer == 0x0A00_0203)
-    #expect(UserNetwork.guest == 0x0A00_020F && UserNetwork.broadcast == 0x0A00_02FF)
-    #expect(UserNetwork.gatewayMAC == [0x52, 0x54, 0, 0x12, 0x35, 2])
+    #expect(UserNetwork.network == 0x0A07_0400 && UserNetwork.mask == 0xFFFF_FF00)
+    #expect(UserNetwork.gateway == 0x0A07_0401 && UserNetwork.nameServer == 0x0A07_0435)
+    #expect(UserNetwork.guest == 0x0A07_0414 && UserNetwork.broadcast == 0x0A07_04FF)
+    #expect(UserNetwork.gatewayMAC == [0x02, 0x4D, 0x58, 0x54, 0, 1])
     let network = UserNetwork()
     defer { network.stop() }
     var request = [UInt8](repeating: 0, count: 236)
@@ -192,9 +192,9 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     #expect(Array(reply[4..<8]) == [0x12, 0x34, 0x56, 0x78])
     #expect(Array(reply[236..<243]) == [99, 130, 83, 99, 53, 1, 2])
     #expect(long(reply, 245) == 0xFFFF_FF00)
-    #expect(long(reply, 251) == 0x0A00_0202)
-    #expect(long(reply, 257) == 0x0A00_0203)
-    #expect(long(reply, 275) == 0x0A00_0202)
+    #expect(long(reply, 251) == 0x0A07_0401)
+    #expect(long(reply, 257) == 0x0A07_0435)
+    #expect(long(reply, 275) == 0x0A07_0401)
 }
 
 @Test func networkRejectsMalformedDHCPOptionsAndRecovers() throws {
@@ -270,12 +270,12 @@ private func query(_ name: String, type: UInt16) -> [UInt8] {
     #expect(Array(answer[0..<12]) == [0xAB, 0xCD, 0x85, 0x80, 0, 1, 0, 1, 0, 0, 0, 0])
     #expect(Array(answer[12..<own.count]) == Array(own[12...]))
     #expect(Array(answer[own.count...]) == [0xC0, 12, 0, 1, 0, 1, 0, 0, 0x0E, 0x10, 0, 4] + bytes(UserNetwork.guest))
-    let reverse = query("2.2.0.10.in-addr.arpa", type: 12)
+    let reverse = query("1.4.7.10.in-addr.arpa", type: 12)
     network.transmit(udpFrame(port: 1030, to: UserNetwork.nameServer, port: 53, reverse))
     answer = try #require(try nextPacket(network, 17, port: 53)).udpPayload
     #expect(Array(answer[(reverse.count + 10)...]) == [0, 5, 3] + Array("mac".utf8) + [0])
     guard bound else { return }
-    // Another name goes to the Mac's server, and its answer comes back from 10.0.2.3.
+    // Another name goes to the Mac's server, and its answer comes back from 10.7.4.53.
     let other = query("example.com", type: 1)
     network.transmit(udpFrame(port: 1031, to: UserNetwork.nameServer, port: 53, other))
     var buffer = [UInt8](repeating: 0, count: 512)

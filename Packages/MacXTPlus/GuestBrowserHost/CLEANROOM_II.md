@@ -24,7 +24,7 @@
 ## 2. What the component is
 
 The guest runs a small NeXTSTEP application, WebBrowser, that has no web engine of its own.
-It opens one TCP connection per window to port 3333 on the gateway (10.0.2.2) of the
+It opens one TCP connection per window to port 3333 on the gateway (10.7.4.1) of the
 user-mode network. On the Mac side this module renders the real page with WebKit in a window
 nobody sees, photographs it about sixty times a second, converts the picture to the guest's
 pixel format, and sends only the rectangles that changed. The guest sends back mouse, wheel,

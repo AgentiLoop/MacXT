@@ -12,7 +12,7 @@ func rpcCall(_ transaction: UInt32 = 0x1234_5678, program: UInt32, version: UInt
     long(transaction) + long(0) + long(2) + long(program) + long(version) + long(procedure) + long(0) + long(0) + long(0) + long(0) + arguments
 }
 
-private let server = NetInfoServer(machine: "next", address: 0x0A00_020F, gatewayName: "mac", gateway: 0x0A00_0202, nameServer: 0x0A00_0203)
+private let server = NetInfoServer(machine: "next", address: 0x0A07_0414, gatewayName: "mac", gateway: 0x0A07_0401, nameServer: 0x0A07_0435)
 // What every accepted reply to transaction $12345678 starts with, and "success" after it.
 private let accepted = long(0x1234_5678) + long(1) + long(0) + long(0) + long(0)
 private let success = accepted + long(0)
@@ -26,11 +26,11 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     // "Who am I?", by broadcast through the port mapper's indirect call.
     let whoAmI = rpcCall(program: 100_000, version: 2, procedure: 5,
                          long(100_026) + long(1) + long(1) + long(20) + long(1) + long(10) + long(0) + long(2) + long(15))
-    #expect(server.reply(to: whoAmI) == success + long(111) + long(32) + string("next") + string("") + long(1) + long(10) + long(0) + long(2) + long(2))
+    #expect(server.reply(to: whoAmI) == success + long(111) + long(32) + string("next") + string("") + long(1) + long(10) + long(7) + long(4) + long(1))
     // "Is my parent domain here?", the same way: yes for "network", silence for another.
     func bind(_ tag: String) -> [UInt8] {
         rpcCall(program: 100_000, version: 2, procedure: 5,
-                long(200_100_001) + long(1) + long(8) + long(UInt32(4 + 12 + 4 + (tag.utf8.count + 3) / 4 * 4)) + long(0x0A00_020F) + string("local") + string(tag))
+                long(200_100_001) + long(1) + long(8) + long(UInt32(4 + 12 + 4 + (tag.utf8.count + 3) / 4 * 4)) + long(0x0A07_0414) + string("local") + string(tag))
     }
     #expect(server.reply(to: bind("network")) == success + long(986) + long(4) + long(0))
     #expect(server.reply(to: bind("elsewhere")) == nil)
@@ -56,15 +56,15 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     #expect(netInfo(4, id(0)) == long(11))
     // The root's properties and children.
     #expect(netInfo(7, id(0)) == long(0) + id(0) + long(2) + string("master") + long(1) + string("mac/network")
-            + string("trusted_networks") + long(1) + string("10.0.2"))
+            + string("trusted_networks") + long(1) + string("10.7.4"))
     #expect(netInfo(9, id(0)) == long(0) + long(3) + long(1) + long(4) + long(7) + id(0))
     #expect(netInfo(17, id(0)) == long(0) + long(2) + string("master") + string("trusted_networks") + id(0))
     // /machines, by name; the machine in it, by name and by address.
     #expect(netInfo(10, id(0) + string("name") + string("machines")) == long(0) + long(1) + long(4) + id(0))
-    #expect(netInfo(10, id(4) + string("ip_address") + string("10.0.2.15")) == long(0) + long(1) + long(5) + id(4))
+    #expect(netInfo(10, id(4) + string("ip_address") + string("10.7.4.20")) == long(0) + long(1) + long(5) + id(4))
     #expect(netInfo(4, id(5)) == long(0) + long(4) + id(5))
     #expect(netInfo(28, id(4) + string("name") + string("next")) == long(0) + id(5) + long(3) + string("name") + long(1) + string("next")
-            + string("ip_address") + long(1) + string("10.0.2.15") + string("serves") + long(1) + string("next/local"))
+            + string("ip_address") + long(1) + string("10.7.4.20") + string("serves") + long(1) + string("next/local"))
     #expect(netInfo(14, id(5) + long(2)) == long(0) + long(1) + string("next/local") + id(5))
     #expect(netInfo(14, id(5) + long(3)) == long(6))
     // Every machine with what it serves.
@@ -72,7 +72,7 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
             + long(6) + long(1) + long(1) + string("./network") + id(4))
     // The name server NeXTSTEP is to ask.
     #expect(netInfo(28, id(1) + string("name") + string("resolver")) == long(0) + id(3) + long(2) + string("name") + long(1) + string("resolver")
-            + string("nameserver") + long(1) + string("10.0.2.3"))
+            + string("nameserver") + long(1) + string("10.7.4.53"))
     // What is not there: no such directory, no such ID; nothing can be written.
     #expect(netInfo(10, id(0) + string("name") + string("users")) == long(5))
     #expect(netInfo(7, id(99)) == long(1))

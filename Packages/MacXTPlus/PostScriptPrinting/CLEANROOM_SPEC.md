@@ -24,7 +24,7 @@ Notation: LPD codes are the first byte of a line ending in LF (10). "ack" = send
 | File | Lines | Responsibility |
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `PostScriptPrinting` and test target `PostScriptPrintingTests` of `Packages/MacXTPlus/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
-| `README.md` | 69 | User documentation: guest printer setup (remote host 10.0.2.2, queue `lp`, LPD/515), host queue requirement. |
+| `README.md` | 69 | User documentation: guest printer setup (remote host 10.7.4.1, queue `lp`, LPD/515), host queue requirement. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/PostScriptPrinting/PostScriptPrinting.swift` | 299 | `PostScriptJob` (internal), `PostScriptPrintService` (LPD), `RawPostScriptPrintService` (JetDirect), `HostPostScriptPrinter` (internal, runs `lp`). |
 | `Tests/PostScriptPrintingTests/PostScriptPrintingTests.swift` | 207 | Swift Testing, using `@testable` access to the internal submit hook; see Part 4. |

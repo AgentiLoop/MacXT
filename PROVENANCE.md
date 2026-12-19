@@ -158,11 +158,13 @@ in one of these classes, with its source:
 
 Some values sit in two classes.
 
-**Open decision.** The user-mode network's plan (10.0.2.0/24, gateway .2, name server .3, guest
-.15, gateway MAC `52:54:00:12:35:02`) is the plan QEMU's user networking documents, and
-Previous's slirp uses the same. No NeXT manual gives it; any private network would do. It was
-kept because it is a published convention (QEMU's documentation, BSD-licensed slirp), but a
-different plan would remove the match; say if it should change.
+**Network plan changed.** The user-mode network's plan was 10.0.2.0/24 with gateway .2, name server
+.3, guest .15 and gateway MAC `52:54:00:12:35:02`: the plan QEMU's user networking documents, which
+Previous's slirp also uses, and which no NeXT manual gives. It is now 10.7.4.0/24 (a private
+range, RFC 1918) with gateway .1, name server .53, guest .20 and the locally administered gateway
+MAC `02:4D:58:54:00:01` (RFC 7042 for the local bit). The addresses are MacXT's own choice; nothing
+depends on them but the guest tools, whose compiled copies of the gateway address were changed
+in `Guest/MacXTTools.img` to match their sources.
 
 **Rule from now on.** A hardware or protocol value is cited to a manual or standard, or to a
 permissively licensed source (NetBSD, BSD-licensed; MIT repositories), in a comment at the point

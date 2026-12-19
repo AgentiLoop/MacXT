@@ -24,16 +24,16 @@
 ## 2. What the component is
 
 The emulated NeXT has an Ethernet controller. This module is the "wire" it is plugged into: a
-private IPv4 network 10.0.2.0/24 whose other end is the Mac, needing no privileges and no
+private IPv4 network 10.7.4.0/24 whose other end is the Mac, needing no privileges and no
 virtual network device. Frames the guest transmits are interpreted; frames for the guest are
 put in a queue the controller drains.
 
 | Address | Role |
 |---|---|
-| 10.0.2.2 | the gateway — the Mac itself. MAC address 52:54:00:12:35:02. Name `mac`. |
-| 10.0.2.3 | the name server (DNS forwarded to the Mac's own name server) |
-| 10.0.2.15 | the guest. Name `next`. |
-| 10.0.2.255 | the subnet broadcast |
+| 10.7.4.1 | the gateway — the Mac itself. MAC address 02:4D:58:54:00:01. Name `mac`. |
+| 10.7.4.53 | the name server (DNS forwarded to the Mac's own name server) |
+| 10.7.4.20 | the guest. Name `next`. |
+| 10.7.4.255 | the subnet broadcast |
 
 The gateway answers by itself: ARP (RFC 826) for every address but the guest's own; ICMP echo
 (RFC 792) for local addresses and ICMP address-mask requests (RFC 950); BOOTP (RFC 951) in the
@@ -78,10 +78,10 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     public func stop()
 
     // Internal, reached by tests through @testable import:
-    static let network: UInt32 = 0x0A00_0200, mask: UInt32 = 0xFFFF_FF00
-    static let gateway: UInt32 = 0x0A00_0202, nameServer: UInt32 = 0x0A00_0203
-    static let guest: UInt32 = 0x0A00_020F, broadcast: UInt32 = 0x0A00_02FF
-    static let gatewayMAC: [UInt8] = [0x52, 0x54, 0x00, 0x12, 0x35, 0x02]
+    static let network: UInt32 = 0x0A07_0400, mask: UInt32 = 0xFFFF_FF00
+    static let gateway: UInt32 = 0x0A07_0401, nameServer: UInt32 = 0x0A07_0435
+    static let guest: UInt32 = 0x0A07_0414, broadcast: UInt32 = 0x0A07_04FF
+    static let gatewayMAC: [UInt8] = [0x02, 0x4D, 0x58, 0x54, 0x00, 0x01]
     static let guestName = "next", gatewayName = "mac"
     let queue: DispatchQueue                                   // the network's serial queue
     static func checksum<Bytes: Sequence>(_ data: Bytes, sum initial: UInt32 = 0) -> UInt16
@@ -126,10 +126,10 @@ on the network's serial queue.
 - `settle()`: returns once everything already queued has run (frames transmitted before the
   call have been handled). Host sockets may still answer later.
 - `addService(port:_:)`: on the queue, before returning, makes `make` the factory for guest
-  TCP connections to that port at 10.0.2.2, replacing any earlier one (including the
+  TCP connections to that port at 10.7.4.1, replacing any earlier one (including the
   built-in NetInfo service on 111/986/987). Each connection calls `make` once.
 - `init(nameServer:gatewayHost:)`: the host name server is `nameServer`, else
-  `systemNameServer()`, else `"1.1.1.1"`. `gatewayHost` is where connections to 10.0.2.2 go.
+  `systemNameServer()`, else `"1.1.1.1"`. `gatewayHost` is where connections to 10.7.4.1 go.
   The NetInfo service (4.12) is registered on ports 111, 986 and 987. Nothing starts until the
   first frame arrives.
 - `systemNameServer()`: the second word of the first line of `/etc/resolv.conf` (words
@@ -142,12 +142,12 @@ on the network's serial queue.
 ### 4.2 Frames to the guest
 
 Every frame for the guest is: destination MAC (normally the guest's learned MAC, initially
-FF:FF:FF:FF:FF:FF), source MAC 52:54:00:12:35:02, the 2-byte type, the payload, then zero
+FF:FF:FF:FF:FF:FF), source MAC 02:4D:58:54:00:01, the 2-byte type, the payload, then zero
 bytes up to a length of 60 if shorter. It is appended to the guest's queue only if fewer than
 512 frames are waiting; otherwise it is silently lost. **[compat]**
 
 **IP packets** to the guest (destination defaults to the current guest address, initially
-10.0.2.15): a 16-bit identification counter, starting at 1, is incremented once per packet
+10.7.4.20): a 16-bit identification counter, starting at 1, is incremented once per packet
 (wrapping) and its new value used — so the first packet a fresh network sends carries 2.
 Payloads longer than 1,480 bytes are fragmented into pieces of 1,480 (the last smaller); an
 empty payload still makes one packet. Each piece has the header `45 00`, total length (20 +
@@ -175,18 +175,18 @@ is answered too. **[compat]**
 
 **IPv4.** Needs at least 20 bytes, version 4, header length ≥ 20, header length ≤ total length
 ≤ bytes present, and no fragmentation (flags/offset AND $3FFF must be 0; DF alone is fine) —
-anything else is dropped. If the source address is inside 10.0.2.0/24 and is neither .2 nor
+anything else is dropped. If the source address is inside 10.7.4.0/24 and is neither .2 nor
 .3, it becomes the guest address (replies then go to it). The body is the bytes between the
 header and the total length; protocol 1 is ICMP, 6 TCP, 17 UDP, others are dropped. "Local"
-below means inside 10.0.2.0/24 or exactly 255.255.255.255.
+below means inside 10.7.4.0/24 or exactly 255.255.255.255.
 
 ### 4.4 ICMP
 
 Messages shorter than 8 bytes are dropped.
 
 - **Echo request (8) to a local address**: answered with an echo reply — type 0, code 0,
-  bytes 4 onward copied, new checksum — from the address that was pinged, or from 10.0.2.2 when
-  the ping went to 255.255.255.255 or 10.0.2.255, to the sender. Any local address answers,
+  bytes 4 onward copied, new checksum — from the address that was pinged, or from 10.7.4.1 when
+  the ping went to 255.255.255.255 or 10.7.4.255, to the sender. Any local address answers,
   even ones nobody holds. **[compat]**
 - **Echo request elsewhere**: on first use an unprivileged ICMP datagram socket is opened (if
   that fails, pings are silently dropped); the message is sent unchanged to the destination.
@@ -195,7 +195,7 @@ Messages shorter than 8 bytes are dropped.
   as an ICMP packet from the reply's source address, carrying everything from the ICMP
   header on.
 - **Address mask request (17)**, at least 12 bytes, to a local address: reply type 18, code
-  0, bytes 4–7 copied, mask 255.255.255.0, new checksum; from 10.0.2.2 to the sender, or to
+  0, bytes 4–7 copied, mask 255.255.255.0, new checksum; from 10.7.4.1 to the sender, or to
   255.255.255.255 when the sender is 0.0.0.0.
 - Everything else is dropped.
 
@@ -210,8 +210,8 @@ applies:
 | 67, any address | BOOTP/DHCP (4.6) |
 | 520, local | if the payload is ≥ 4 bytes and byte 0 is 1 (request): announce the route to the sender's address and port. Nothing else either way. |
 | 123, local | NTP (4.8) |
-| 111, 986 or 987, and the address is 10.0.2.2 or ends in .255 (low byte $FF, any network) | NetInfo RPC (4.12); a reply, if any, goes from 10.0.2.2 and the same port to the sender |
-| 53 at 10.0.2.3 | a local DNS answer (4.9) from 10.0.2.3:53 to the sender if there is one, else forwarded as below |
+| 111, 986 or 987, and the address is 10.7.4.1 or ends in .255 (low byte $FF, any network) | NetInfo RPC (4.12); a reply, if any, goes from 10.7.4.1 and the same port to the sender |
+| 53 at 10.7.4.53 | a local DNS answer (4.9) from 10.7.4.53:53 to the sender if there is one, else forwarded as below |
 | anything else | forwarded (4.10) |
 
 ### 4.6 BOOTP and DHCP **[compat]**
@@ -230,15 +230,15 @@ Requests shorter than 236 bytes or not starting `01 01 06` are dropped. The 4 by
   (`next`), `FF`.
 - anything else (including no cookie): V is empty.
 
-The reply: `02 01 06 00`, the request's bytes 4–7 (xid), eight zero bytes, yiaddr 10.0.2.15,
-siaddr 10.0.2.2, giaddr 10.0.2.2, the request's bytes 28–43 (chaddr), sname `mac` padded with
+The reply: `02 01 06 00`, the request's bytes 4–7 (xid), eight zero bytes, yiaddr 10.7.4.20,
+siaddr 10.7.4.1, giaddr 10.7.4.1, the request's bytes 28–43 (chaddr), sname `mac` padded with
 zeros to 64 bytes, the request's bytes 108–235 (file), V, then zeros up to 300 bytes if
-shorter. It is sent from 10.0.2.2:67 to 10.0.2.15:68 (always that address, whatever the guest
+shorter. It is sent from 10.7.4.1:67 to 10.7.4.20:68 (always that address, whatever the guest
 uses), and the next route announcement is made due immediately.
 
 ### 4.7 RIP
 
-A route announcement is a UDP datagram from 10.0.2.2:520 — to 255.255.255.255:520 when made
+A route announcement is a UDP datagram from 10.7.4.1:520 — to 255.255.255.255:520 when made
 by the timer, to the asker when answering a request — whose 24-byte payload is
 `02 01 00 00` (response, version 1), `00 02 00 00` (family IP), twelve zero bytes (destination
 0.0.0.0) and `00 00 00 01` (metric 1): "the gateway is the default route".
@@ -251,7 +251,7 @@ Requests shorter than 48 bytes are dropped. With T the host's current time as se
 warning), stratum 1, the request's poll byte, precision $EC, root delay and dispersion 0,
 reference id `LOCL`, reference time T, originate time = request bytes 40–47, receive time T,
 transmit time T. It is sent from the address asked when that is local and does not end in .255,
-else from 10.0.2.2, port 123, to the sender.
+else from 10.7.4.1, port 123, to the sender.
 
 ### 4.9 Local DNS names **[compat]**
 
@@ -261,9 +261,9 @@ else from 10.0.2.2, port 123, to the sender.
 - a name of labels starting at byte 12, each shorter than 64 and followed by at least one more
   byte, ended by a zero byte, after which type and class must be complete, class 1;
 - type 1 (A) for exactly one label equal, case-insensitively, to `next` or `mac` → data
-  10.0.2.15 or 10.0.2.2;
-- type 12 (PTR) for exactly `<n>.2.0.10.in-addr.arpa` (case-insensitive) where `<n>` parses as
-  a decimal integer 0–255 (a leading `+` or zeros are accepted) and 10.0.2.n is one of those
+  10.7.4.20 or 10.7.4.1;
+- type 12 (PTR) for exactly `<n>.4.7.10.in-addr.arpa` (case-insensitive) where `<n>` parses as
+  a decimal integer 0–255 (a leading `+` or zeros are accepted) and 10.7.4.n is one of those
   two addresses → data = that name as one label plus a zero byte.
 
 Anything else returns nil (and is then forwarded). The answer: the query id, `85 80` (response,
@@ -275,7 +275,7 @@ data.
 
 A UDP flow is identified by (guest source port, destination address, destination port). For a
 known flow, the payload is sent on its socket and its last-use time refreshed. For a new flow,
-the destination maps to a host: 10.0.2.2 → `gatewayHost`; 10.0.2.3 → the host name server; any
+the destination maps to a host: 10.7.4.1 → `gatewayHost`; 10.7.4.53 → the host name server; any
 other local address → nowhere (dropped); otherwise the same IPv4 address. A UDP socket to that
 host and port is opened on the queue, starts listening, and the payload is sent. Each
 non-empty datagram it receives while it is still the flow's socket refreshes the last-use time
@@ -309,7 +309,7 @@ the IDs whose parent is this one, ascending.
 
 Where this layout comes from: CLEANROOM_SPEC.md, "NetInfo domain: evidence".
 
-The network uses m = `next`, a = 10.0.2.15, g = `mac`, G = 10.0.2.2, N = 10.0.2.3.
+The network uses m = `next`, a = 10.7.4.20, g = `mac`, G = 10.7.4.1, N = 10.7.4.53.
 
 **XDR.** Every item is a multiple of 4 bytes, big-endian. A *long* is 4 bytes. *Opaque* data /
 a *string* (UTF-8) is a long byte count, the bytes, and zero padding to a multiple of 4. When
@@ -381,7 +381,7 @@ offset below 20 or beyond the segment are dropped. If a connection exists, the s
 it — unless it is a SYN without ACK while the connection is established or closed, in which case
 that connection is closed silently and the SYN is treated as new. RST segments without a
 connection are ignored. A SYN without ACK opens a connection if a peer can be found:
-- destination 10.0.2.2 with a registered service for the port → that service (a fresh object);
+- destination 10.7.4.1 with a registered service for the port → that service (a fresh object);
 - otherwise the destination's host (as in 4.10; local addresses other than .2/.3 have none) →
   a host TCP connection with no-delay and a 30 s connect timeout.
 Without a peer, or for any other segment, a reset is sent: with ACK set, RST with sequence =
@@ -481,28 +481,30 @@ For a service that greets on `opened`, answers each message and finally replies 
 
 ## 6. Test vectors
 
+**Changed 19 December 2026.** The network plan is now 10.7.4.0/24 (gateway .1, name server .53, guest .20, gateway MAC 02:4D:58:54:00:01). The addresses in the text of these vectors were changed; the hexadecimal byte strings, their checksums and the PTR label bytes were taken with the earlier plan (10.0.2.x) and are not to be reproduced as they stand.
+
 All verified against the checkpoint build, each with a fresh `UserNetwork(nameServer:
 "127.0.0.1")`, the guest MAC 02:00:00:00:00:01 and the frame as the first one transmitted, so
 the reply carries IP identification 0002 (the timer's first RIP announcement, id 0003, may
 follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
 
-1. ARP request (broadcast) from 10.0.2.15 for 10.0.2.2 →
+1. ARP request (broadcast) from 10.7.4.20 for 10.7.4.1 →
    `02 00 00 00 00 01 52 54 00 12 35 02 08 06 00 01 08 00 06 04 00 02 52 54 00 12 35 02 0A 00 02 02 02 00 00 00 00 01 0A 00 02 0F …`
-2. ARP request from 10.0.2.15 for 10.0.2.15 → nothing.
-3. ICMP echo `08 00 <ck> 12 34 00 01 61 62 63 64` to 10.0.2.2 →
+2. ARP request from 10.7.4.20 for 10.7.4.20 → nothing.
+3. ICMP echo `08 00 <ck> 12 34 00 01 61 62 63 64` to 10.7.4.1 →
    `02 00 00 00 00 01 52 54 00 12 35 02 08 00 45 00 00 20 00 02 00 00 40 01 62 CB 0A 00 02 02 0A 00 02 0F 00 00 29 04 12 34 00 01 61 62 63 64 …`.
-   The same echo sent to 10.0.2.255 gives the identical frame (answered from 10.0.2.2). With
+   The same echo sent to 10.7.4.255 gives the identical frame (answered from 10.7.4.1). With
    flags/offset $2000 it is dropped; with $4000 (DF) it is answered identically.
 4. ICMP mask request `11 00 <ck> 00 07 00 09 00 00 00 00` from 0.0.0.0 to 255.255.255.255 →
    `… 08 00 45 00 00 20 00 02 00 00 40 01 6E DA 0A 00 02 02 FF FF FF FF 12 00 EE EE 00 07 00 09 FF FF FF 00 …`
-5. DNS query id ABCD flags 0100 for `NeXT` A IN, to 10.0.2.3:53 from port 1030 →
+5. DNS query id ABCD flags 0100 for `NeXT` A IN, to 10.7.4.53:53 from port 1030 →
    `… 45 00 00 42 00 02 00 00 40 11 62 98 0A 00 02 03 0A 00 02 0F 00 35 04 06 00 2E 1A 1B AB CD 85 80 00 01 00 01 00 00 00 00 04 4E 65 58 54 00 00 01 00 01 C0 0C 00 01 00 01 00 00 0E 10 00 04 0A 00 02 0F`
-6. `localName` of PTR `2.2.0.10.in-addr.arpa` →
+6. `localName` of PTR `1.4.7.10.in-addr.arpa` →
    `AB CD 85 80 00 01 00 01 00 00 00 00 01 32 01 32 01 30 02 31 30 07 69 6E 2D 61 64 64 72 04 61 72 70 61 00 00 0C 00 01 C0 0C 00 0C 00 01 00 00 0E 10 00 05 03 6D 61 63 00`;
-   PTR `15.2.0.10…` → name `04 6E 65 78 74 00`; PTR `+2.2.0.10…` → answered as for `2`;
+   PTR `20.4.7.10…` → name `04 6E 65 78 74 00`; PTR `+1.4.7.10…` → answered as for `2`;
    A `next.local`, AAAA `mac`, and A `mac` with flags $8100 → nil.
 7. BOOTP (300 bytes: `01 01 06 00 DE AD BE EF`, chaddr 02:00:00:00:00:01, file `mach`, vendor
-   `NeXT 01`) from 0.0.0.0:68 to 255.255.255.255:67 → one 342-byte frame to 10.0.2.15:68,
+   `NeXT 01`) from 0.0.0.0:68 to 255.255.255.255:67 → one 342-byte frame to 10.7.4.20:68,
    UDP checksum D056, payload `02 01 06 00 DE AD BE EF` + 8 zeros + `0A 00 02 0F 0A 00 02 02 0A 00 02 02`
    + chaddr (16 bytes) + `6D 61 63` + 61 zeros + `6D 61 63 68` + 124 zeros + `4E 65 58 54 01`
    + zeros to 300.
@@ -510,16 +512,16 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
    `63 82 53 63 35 01 05 36 04 0A 00 02 02 01 04 FF FF FF 00 03 04 0A 00 02 02 06 04 0A 00 02 03 33 04 00 01 51 80 0C 04 6E 65 78 74 FF`,
    reply 300 bytes, UDP checksum 76B2. A DHCP type 8 (inform) is answered with the same
    options but no `35` option.
-9. RIP request (`01 01 00 00` + 20 zeros) from 10.0.2.15:520 to 10.0.2.255:520 →
+9. RIP request (`01 01 00 00` + 20 zeros) from 10.7.4.20:520 to 10.7.4.255:520 →
    `… 45 00 00 34 00 02 00 00 40 11 62 A7 0A 00 02 02 0A 00 02 0F 02 08 02 08 00 20 E1 89 02 01 00 00 00 02 00 00` + 12 zeros + `00 00 00 01`.
 10. RPC GETPORT (xid 1234, program 100000 v2 proc 3, null auth, args 200100001, 1, 17, 0) to
-    10.0.2.2:111 from port 700 →
+    10.7.4.1:111 from port 700 →
     `… 45 00 00 38 00 02 00 00 40 11 62 A3 0A 00 02 02 0A 00 02 0F 00 6F 02 BC 00 24 CE 5B 00 00 12 34 00 00 00 01` + 16 zeros + `00 00 03 DA`.
-11. TCP SYN (seq 1000) from 10.0.2.15:1028 to 10.0.2.77:80 →
+11. TCP SYN (seq 1000) from 10.7.4.20:1028 to 10.7.4.77:80 →
     `… 45 00 00 28 00 02 00 00 40 06 62 73 0A 00 02 4D 0A 00 02 0F 00 50 04 04 00 00 00 00 00 00 03 E9 50 14 00 00 8F 38 00 00 …`
 12. TCP ACK (seq 1000, ack 55667788) to the same → RST `00 50 04 04 55 66 77 88 00 00 00 00 50 04 00 00 C6 42 00 00`;
     FIN with 3 payload bytes, no ACK → RST|ACK with acknowledgement `00 00 03 EC`; a RST → nothing.
-13. TCP SYN (seq 01020304, MSS 512) to 10.0.2.2:7000 with a registered service → after the peer
+13. TCP SYN (seq 01020304, MSS 512) to 10.7.4.1:7000 with a registered service → after the peer
     is ready, one 60-byte frame: source port 1B58, destination 0410, acknowledgement
     `01 02 03 05`, data offset/flags `60 12`, window `FF FF`, urgent 0, options `02 04 05 B4`
     (sequence number random).
@@ -527,8 +529,8 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
     1,514 bytes with header `FF FF FF FF FF FF 52 54 00 12 35 02 08 00 45 00 05 DC 00 02 20 00 40 11 3C FF 0A 00 02 02 0A 00 02 0F`,
     and 60 bytes with `… 45 00 00 15 00 02 00 B9 40 11 62 0D 0A 00 02 02 0A 00 02 0F`.
 15. `checksum`: `00 01 F2 03 F4 F5 F6 F7` → 220D; empty → FFFF; `FF` → 00FF; `12 34` with
-    initial $10000 → EDCA. `pseudoSum(10.0.2.2, 10.0.2.15, 6, 20)` → 24967 ($6187).
-16. `NetInfoServer` (next/10.0.2.15/mac/10.0.2.2/10.0.2.3), calls with xid 7, null auth:
+    initial $10000 → EDCA. `pseudoSum(10.7.4.1, 10.7.4.20, 6, 20)` → 24967 ($6187).
+16. `NetInfoServer` (next/10.7.4.20/mac/10.7.4.1/10.7.4.53), calls with xid 7, null auth:
     - WHOAMI → `00 00 00 07 00 00 00 01` + 16 zeros + `00 00 00 04 6E 65 78 74 00 00 00 00 00 00 00 01 00 00 00 0A 00 00 00 00 00 00 00 02 00 00 00 02`
     - GETPORT 200100000 → status 0, port `00 00 00 00`
     - CALLIT (100000, 2, 3, args = 200100001) → status 0, `00 00 00 6F 00 00 00 04 00 00 03 DA`

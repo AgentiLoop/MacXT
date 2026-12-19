@@ -5,7 +5,7 @@
  *
  * The page is rendered by WebKit on the Mac (MacXT's WebBrowserHost.swift) and shown
  * here; the mouse and the keys go back to it. The two talk over a TCP connection to
- * port 3333 of the host "mac" (10.0.2.2, the gateway of MacXT's network). The messages
+ * port 3333 of the host "mac" (10.7.4.1, the gateway of MacXT's network). The messages
  * are listed in WebBrowserHost.swift.
  *
  * Build, with the NEXTSTEP 3.3 Developer tools (the Workspace starts only programs
@@ -779,7 +779,7 @@ static void socketReady(int fd, void *userData)
     address.sin_port = htons(PORT);
     host = gethostbyname("mac");
     if (host) bcopy(host->h_addr, (char *)&address.sin_addr, host->h_length);
-    else address.sin_addr.s_addr = inet_addr("10.0.2.2");
+    else address.sin_addr.s_addr = inet_addr("10.7.4.1");
     sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock >= 0) {
         setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char *)&size, sizeof size);

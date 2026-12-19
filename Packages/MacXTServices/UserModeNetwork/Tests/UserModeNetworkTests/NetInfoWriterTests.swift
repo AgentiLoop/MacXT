@@ -19,10 +19,10 @@ private func response(_ body: [UInt8]) -> [UInt8] { words([0xFEDC_BA98, 1, 0, 0,
 private func framed(_ bytes: [UInt8]) -> [UInt8] { words([0x8000_0000 | UInt32(bytes.count)]) + bytes }
 
 private func fixtures(_ machine: String) -> [(call: [UInt8], reply: [UInt8])] {
-    let who = text(machine) + text("") + words([1, 10, 0, 2, 2])
+    let who = text(machine) + text("") + words([1, 10, 7, 4, 1])
     let properties = words([0, 5, 1, 3])
         + text("name") + words([1]) + text(machine)
-        + text("ip_address") + words([1]) + text("10.0.2.15")
+        + text("ip_address") + words([1]) + text("10.7.4.20")
         + text("serves") + words([1]) + text("\(machine)/local")
     let indirect = words([100_026, 1, 1, 0])
     return [
@@ -35,8 +35,8 @@ private func fixtures(_ machine: String) -> [(call: [UInt8], reply: [UInt8])] {
 
 @Test func netInfoWriterPreservesUTF8PaddingAndOwnedReplies() {
     for machine in ["", "a", "ab", "abc", "abcd", "é", "雪", "🖥️", String(repeating: "x", count: 257)] {
-        let server = NetInfoServer(machine: machine, address: 0x0A00_020F,
-                                   gatewayName: "mac", gateway: 0x0A00_0202, nameServer: 0x0A00_0203)
+        let server = NetInfoServer(machine: machine, address: 0x0A07_0414,
+                                   gatewayName: "mac", gateway: 0x0A07_0401, nameServer: 0x0A07_0435)
         let cases = fixtures(machine)
         let replies = cases.map { server.reply(to: $0.call) }
         for (index, fixture) in cases.enumerated() { #expect(replies[index] == fixture.reply) }
@@ -59,8 +59,8 @@ func netInfoWriterBenchmark() {
     let rounds = 4096
     for length in [4, 257] {
         let machine = String(repeating: "x", count: length)
-        let server = NetInfoServer(machine: machine, address: 0x0A00_020F,
-                                   gatewayName: "mac", gateway: 0x0A00_0202, nameServer: 0x0A00_0203)
+        let server = NetInfoServer(machine: machine, address: 0x0A07_0414,
+                                   gatewayName: "mac", gateway: 0x0A07_0401, nameServer: 0x0A07_0435)
         let cases = fixtures(machine)
         for batched in [false, true] {
             let calls = (0..<rounds).flatMap { framed(cases[$0 % cases.count].call) }

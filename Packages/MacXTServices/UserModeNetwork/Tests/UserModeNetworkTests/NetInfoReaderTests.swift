@@ -10,8 +10,8 @@ private func opaque(_ bytes: [UInt8]) -> [UInt8] {
     word(UInt32(bytes.count)) + bytes + Array(repeating: 0, count: (4 - bytes.count % 4) % 4)
 }
 
-private let readerServer = NetInfoServer(machine: "next", address: 0x0A00_020F,
-                                        gatewayName: "mac", gateway: 0x0A00_0202, nameServer: 0x0A00_0203)
+private let readerServer = NetInfoServer(machine: "next", address: 0x0A07_0414,
+                                        gatewayName: "mac", gateway: 0x0A07_0401, nameServer: 0x0A07_0435)
 
 private func call(_ xid: UInt32, credential: [UInt8], verifier: [UInt8], indirect: Bool) -> [UInt8] {
     let header = [xid, 0, 2, indirect ? 100_000 : 200_100_000, 2, indirect ? 5 : 0].flatMap { word($0) }

@@ -35,7 +35,7 @@ static int request(int port, const char *command, char *reply, int capacity)
     bzero((char *)&address, sizeof address);
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
-    address.sin_addr.s_addr = inet_addr("10.0.2.2");
+    address.sin_addr.s_addr = inet_addr("10.7.4.1");
     if (connect(fd, (struct sockaddr *)&address, sizeof address) < 0) {
         if (errno != EINPROGRESS) goto failed;
         FD_ZERO(&ready); FD_SET(fd, &ready);
@@ -325,7 +325,7 @@ static void ready(int fd, void *context) { [(id)context readSocket]; }
     bzero((char *)&address, sizeof address);
     address.sin_family = AF_INET;
     address.sin_port = htons(3334);
-    address.sin_addr.s_addr = inet_addr("10.0.2.2");
+    address.sin_addr.s_addr = inet_addr("10.7.4.1");
     if (connect(sock, (struct sockaddr *)&address, sizeof address) < 0) {
         if (errno != EINPROGRESS) goto failed;
         FD_ZERO(&writes); FD_SET(sock, &writes);

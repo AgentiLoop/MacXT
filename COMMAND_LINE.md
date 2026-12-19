@@ -248,9 +248,9 @@ no privileges: NeXTSTEP 3.3 with its factory settings configures itself when it 
 
 | Address | What it is |
 | --- | --- |
-| `10.0.2.15` | The machine, named `next`. |
-| `10.0.2.2` | The gateway, named `mac`. A connection to it reaches the Mac itself (its loopback address), so `telnet mac 8080` talks to a server running on the Mac. |
-| `10.0.2.3` | The name server, which passes queries on to the Mac's. |
+| `10.7.4.20` | The machine, named `next`. |
+| `10.7.4.1` | The gateway, named `mac`. A connection to it reaches the Mac itself (its loopback address), so `telnet mac 8080` talks to a server running on the Mac. |
+| `10.7.4.53` | The name server, which passes queries on to the Mac's. |
 
 TCP connections, UDP and `ping` work from the machine outward. Nothing outside can
 connect to the machine, and other machines on the Mac's own network do not see it.
@@ -300,7 +300,7 @@ MacXT. It is write-protected: it is the application's own copy.
 
 Start them from the disk or copy them to your Apps folder first. Both talk to MacXT over
 the machine's network, so **Machine > Network** must be on. A machine started with its
-network on finds three services of MacXT at the gateway, `mac` (10.0.2.2): port 3333 for
+network on finds three services of MacXT at the gateway, `mac` (10.7.4.1): port 3333 for
 the web browser, 3334 for System Info's report and 3335 for its Copy, host monotonic
 timing and bounded isolated benchmark requests.
 

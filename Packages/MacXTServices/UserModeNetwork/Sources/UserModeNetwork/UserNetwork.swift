@@ -7,16 +7,16 @@ import MB8795Ethernet
 import Foundation
 import Network
 
-/// A private 10.0.2.0/24 network behind a NAT that is this Mac, needing no privileges.
+/// A private 10.7.4.0/24 network behind a NAT that is this Mac, needing no privileges.
 ///
-/// The gateway (10.0.2.2) answers ARP, ping, BOOTP/DHCP, RIP, NTP, NetInfo and the names
+/// The gateway (10.7.4.1) answers ARP, ping, BOOTP/DHCP, RIP, NTP, NetInfo and the names
 /// "next" and "mac" itself; the guest's other TCP connections and UDP datagrams leave through
 /// ordinary host sockets. Frames are handled on a serial queue.
 public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     // The network's fixed plan.
-    static let network: UInt32 = 0x0A00_0200, mask: UInt32 = 0xFFFF_FF00
-    static let gateway = network | 2, nameServer = network | 3, guest = network | 15, broadcast = network | 0xFF
-    static let gatewayMAC: [UInt8] = [0x52, 0x54, 0x00, 0x12, 0x35, 0x02]
+    static let network: UInt32 = 0x0A07_0400, mask: UInt32 = 0xFFFF_FF00
+    static let gateway = network | 1, nameServer = network | 53, guest = network | 20, broadcast = network | 0xFF
+    static let gatewayMAC: [UInt8] = [0x02, 0x4D, 0x58, 0x54, 0x00, 0x01]
     static let guestName = "next", gatewayName = "mac"
 
     struct FlowKey: Hashable {

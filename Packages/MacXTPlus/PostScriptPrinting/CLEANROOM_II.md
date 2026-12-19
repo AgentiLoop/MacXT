@@ -235,8 +235,8 @@ The service keeps a job buffer and a "failed" flag.
 `EmulatorSession` registers both services on the session's `UserNetwork`:
 `gateway.addService(port: PostScriptPrintService.port) { PostScriptPrintService() }` and
 `gateway.addService(port: RawPostScriptPrintService.port) { RawPostScriptPrintService() }`.
-Each guest TCP connection to 10.0.2.2:515 or :9100 gets a fresh service object. The guest is
-configured (see the package README) to print to remote host 10.0.2.2, queue `lp`. No app test
+Each guest TCP connection to 10.7.4.1:515 or :9100 gets a fresh service object. The guest is
+configured (see the package README) to print to remote host 10.7.4.1, queue `lp`. No app test
 reaches into the module; the package tests use the internal `init(submit:)`,
 `PostScriptJob`, `printer`, `maximumJobBytes` and `HostPostScriptPrinter.arguments`.
 

@@ -1,6 +1,6 @@
 # PostScript printing to the host HP Color LaserJet
 
-MacXT exposes an LPD receive-job service at **10.0.2.2:515** when the emulated
+MacXT exposes an LPD receive-job service at **10.7.4.1:515** when the emulated
 machine starts with networking enabled. It submits the original PostScript to
 the local macOS queue **HP_Color_Laser_PS**, using `/usr/bin/lp -o raw`.
 There is no PDF conversion, preview dependency, or Acrobat requirement.
@@ -14,7 +14,7 @@ remote Unix/LPD printer in the guest's printer administration utility:
 | Setting | Value |
 | --- | --- |
 | Display name | HP Color LaserJet |
-| Remote host | 10.0.2.2 |
+| Remote host | 10.7.4.1 |
 | Remote queue | lp |
 | Protocol / port | LPD / 515 |
 | Printer description | A compatible color PostScript PPD |

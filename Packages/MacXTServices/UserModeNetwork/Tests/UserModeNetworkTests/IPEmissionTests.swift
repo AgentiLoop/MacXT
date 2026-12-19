@@ -15,7 +15,7 @@ private func expectedIPFrames(_ payload: [UInt8], id: UInt16, proto: UInt8 = 17,
         for i in stride(from: 0, to: 20, by: 2) { sum += Int(header[i]) * 256 + Int(header[i + 1]) }
         while sum > 65535 { sum = (sum & 65535) + (sum >> 16) }
         header.replaceSubrange(10..<12, with: word(sum ^ 65535))
-        var frame = [UInt8](repeating: 255, count: 6) + [0x52, 0x54, 0, 0x12, 0x35, 2, 8, 0] + header
+        var frame = [UInt8](repeating: 255, count: 6) + [0x02, 0x4D, 0x58, 0x54, 0, 1, 8, 0] + header
         frame += payload[start..<end]
         frame += repeatElement(0, count: max(0, 60 - frame.count))
         return frame

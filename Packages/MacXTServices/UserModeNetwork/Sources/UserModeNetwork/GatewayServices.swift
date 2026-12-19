@@ -100,7 +100,7 @@ extension UserNetwork {
             guard labels.count == 1, let address = names.first(where: { $0.value == labels[0] })?.key else { return nil }
             data = bytes(address)
         case 12:
-            guard labels.count == 6, Array(labels[1...]) == ["2", "0", "10", "in-addr", "arpa"],
+            guard labels.count == 6, Array(labels[1...]) == ["4", "7", "10", "in-addr", "arpa"],
                   let last = Int(labels[0]), (0...255).contains(last),
                   let name = names[network | UInt32(last)] else { return nil }
             data = [UInt8(name.utf8.count)] + Array(name.utf8) + [0]

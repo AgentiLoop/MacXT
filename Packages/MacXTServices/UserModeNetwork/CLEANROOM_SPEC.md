@@ -14,7 +14,7 @@ the source: BOOTP RFC 951/1497, DHCP option encoding RFC 2132, ICMP mask reply R
 RFC 1058, NTP RFC 1305, Sun RPC/XDR RFC 1057/1014. Addresses, names, timers and the NetInfo
 domain contents are guest-compatibility policy and marked **[compat]**.
 
-Notation: all wire fields are big-endian. "Local" address = in 10.0.2.0/24 or
+Notation: all wire fields are big-endian. "Local" address = in 10.7.4.0/24 or
 255.255.255.255. "Emit X" = queue a frame for the guest (3.2). Checksums of guest packets are
 never verified.
 
@@ -62,8 +62,8 @@ All four are called on the network's serial queue.
 | `public func settle()` | Returns once all earlier transmitted frames were processed (a synchronous empty task on the queue). Host-socket replies may still be outstanding. |
 | `public func stop()` | 3.12. Also called on deinit. |
 
-Internal constants: network 10.0.2.0, mask 255.255.255.0, gateway 10.0.2.2, name server
-10.0.2.3, guest 10.0.2.15, broadcast 10.0.2.255, gateway MAC 52:54:00:12:35:02, guest name
+Internal constants: network 10.7.4.0, mask 255.255.255.0, gateway 10.7.4.1, name server
+10.7.4.53, guest 10.7.4.20, broadcast 10.7.4.255, gateway MAC 02:4D:58:54:00:01, guest name
 "next", gateway name "mac". **[compat]**
 
 `systemNameServer()`: read /etc/resolv.conf as UTF-8; for each line split on spaces/tabs, the
@@ -74,7 +74,7 @@ first line with ≥ 2 words whose first word is "nameserver" gives word 2.
 ## Part 3 — Detailed behaviour: UserNetwork
 
 State (queue-only unless noted): guest MAC (initially FF×6), guest address (initially
-10.0.2.15), IP identification (initially 1), TCP layer, UDP flow table, service table, NetInfo
+10.7.4.20), IP identification (initially 1), TCP layer, UDP flow table, service table, NetInfo
 server, timer, route-announcement due time (initially "now"), ICMP echo socket, stopped flag.
 Lock-protected: inbound frame queue, sent/received counts.
 
@@ -112,12 +112,12 @@ MAC, target IP, requester MAC, sender IP. Every other address is answered with t
 ### 3.5 IP
 Require ≥ 20 bytes, version 4, IHL × 4 ≥ 20, header length ≤ total length ≤ available bytes.
 Drop if flags/offset AND $3FFF ≠ 0 (any fragment; DF alone is fine). If the source is in
-10.0.2.0/24 and is neither gateway nor name server, it becomes the guest address. Body =
+10.7.4.0/24 and is neither gateway nor name server, it becomes the guest address. Body =
 bytes from IHL to total length. Protocol 1 → ICMP, 6 → TCP (Part 4), 17 → UDP, else drop.
 
 ### 3.6 ICMP (message ≥ 8 bytes)
 - Type 8 to a local destination: reply type 0 code 0, bytes 4… copied, checksum; source =
-  gateway if destination is 255.255.255.255 or 10.0.2.255, else the destination; to the
+  gateway if destination is 255.255.255.255 or 10.7.4.255, else the destination; to the
   sender. (Any local address answers.)
 - Type 8 elsewhere: lazily open an unprivileged ICMP datagram socket (AF_INET, SOCK_DGRAM,
   IPPROTO_ICMP) with a read source on the queue; send the whole message to the destination.
@@ -157,8 +157,8 @@ Require ≥ 236 bytes starting 01 01 06. cookie = bytes 236–239.
   86,400 s, 12 host name "next" (each tag, length, value), then 255.
 - Other cookie: vendor empty.
 Reply length max(300, 236 + vendor): 02 01 06, hops 0, xid (4–7) copied, secs/flags/ciaddr
-zero, yiaddr 10.0.2.15, siaddr gateway, giaddr gateway, chaddr (28–43) copied, sname "mac"
-(zero padded), file (108–235) copied, vendor at 236. emitUDP gateway:67 → 10.0.2.15:68. Then
+zero, yiaddr 10.7.4.20, siaddr gateway, giaddr gateway, chaddr (28–43) copied, sname "mac"
+(zero padded), file (108–235) copied, vendor at 236. emitUDP gateway:67 → 10.7.4.20:68. Then
 route announcement due := now. **[compat]**
 
 ### 3.9 RIP, NTP, local DNS
@@ -173,8 +173,8 @@ route announcement due := now. **[compat]**
 - Local DNS answer: require > 16 bytes, (byte 2 AND $F8) = 0, QDCOUNT = 1. Labels from offset
   12 until a 0 byte; each length < 64 and must leave a byte after it; lowercased. Then need 4
   more bytes after the terminator with class 1. Type 1 with one label "next"/"mac" → 4-byte
-  address 10.0.2.15 / 10.0.2.2. Type 12 with labels X.2.0.10.in-addr.arpa, X a decimal number
-  and 10.0.2.X one of those two → name as one label + 0. Otherwise no local answer. Reply: id,
+  address 10.7.4.20 / 10.7.4.1. Type 12 with labels X.4.7.10.in-addr.arpa, X a decimal number
+  and 10.7.4.X one of those two → name as one label + 0. Otherwise no local answer. Reply: id,
   $85 $80, QD 1, AN 1, NS 0, AR 0, the question bytes, answer C0 0C, type, class 1, TTL 3600,
   data length, data.
 
@@ -390,7 +390,7 @@ $80000000) + reply) and consume it. Consumed bytes are removed; a partial record
 
 | Test | Behaviour pinned |
 |---|---|
-| `arpThroughPublicFrameInterface` | ARP request for 10.0.2.2 from 10.0.2.15 gets an ARP reply (op 2) with sender IP 10.0.2.2, target MAC/IP the requester; sent count 1. |
+| `arpThroughPublicFrameInterface` | ARP request for 10.7.4.1 from 10.7.4.20 gets an ARP reply (op 2) with sender IP 10.7.4.1, target MAC/IP the requester; sent count 1. |
 | `netInfoIsFoundTheWayNeXTSTEPLooksForIt` | CALLIT WHOAMI reply bytes; CALLIT BIND "network" answered, other tag and unknown program silent; GETPORT 986 and 0; GETREGISTER; non-calls nil; program unavailable, no procedure, garbage codes. |
 | `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS checksum "36", independent of names. |
 | `netInfoDomainRelationshipsAndConfiguration` | Eight directories, child lists, parent links, values for a custom configuration. |
