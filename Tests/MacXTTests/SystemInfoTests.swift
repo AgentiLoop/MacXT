@@ -45,7 +45,7 @@ func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: .m68040,
                                   dimensionROM: Data(repeating: 0, count: 128 * 1024), dimensionScreen: .hd)
     let report = SystemInfoReport(machine: machine)
-    #expect(report.text.contains("NeXTdimension: Intel i860\n"))
+    #expect(report.text.contains("NeXTdimension: Intel i860 XR\n"))
     #expect(report.text.contains("NeXTdimension video RAM: \((try #require(machine.bus.dimension)).board.vramBytes / 1024) KiB"))
     #expect(report.text.contains("NeXTdimension screen: 1920 x 1080\n"))
     #expect(report.text.contains("NeXTdimension colors: 16,777,216 colors (24-bit)\n"))

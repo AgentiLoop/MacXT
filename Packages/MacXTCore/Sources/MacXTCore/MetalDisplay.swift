@@ -221,6 +221,7 @@ final class GuestView: MTKView {
     private var ledger = KeyLedger()
     private var carry = MotionCarry()
     private var pointerArea: NSTrackingArea?
+    private var keyboardMonitor: Any?
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -252,7 +253,7 @@ final class GuestView: MTKView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self,
               event.modifierFlags.contains(.command),
-              event.keyCode != KeyLayout.quitKey,
+              captured || event.keyCode != KeyLayout.quitKey,
               let code = KeyLayout.nextCode(for: event.keyCode) else { return false }
         let byte = KeyLayout.modifierByte(event.modifierFlags)
         emit(.key(code, modifiers: byte, down: true), .key(code, modifiers: byte, down: false))
@@ -332,7 +333,25 @@ final class GuestView: MTKView {
         let hub = NotificationCenter.default
         hub.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         Self.keyboardThieves.forEach { hub.removeObserver(self, name: $0, object: nil) }
+        if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
+        keyboardMonitor = nil
         guard let host = window else { return }
+        // While the pointer is captured, every key belongs to the guest: host menu shortcuts
+        // (Command-Q included) never see it. Escape releases the capture.
+        keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
+            let consumed = MainActor.assumeIsolated {
+                guard let self, let window = self.window, window.isKeyWindow, self.captured,
+                      (event.window ?? NSApp.keyWindow) === window, window.firstResponder === self else { return false }
+                switch event.type {
+                case .keyDown: self.keyDown(with: event)
+                case .keyUp: self.keyUp(with: event)
+                case .flagsChanged: self.flagsChanged(with: event)
+                default: break
+                }
+                return true
+            }
+            return consumed ? nil : event
+        }
         host.backgroundColor = .black
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.isOpaque = true

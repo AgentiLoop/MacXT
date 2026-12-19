@@ -15,6 +15,8 @@ import Testing
     let board = Dimension(rom: Data(repeating: 0, count: 128 * 1024))
     N10Clock.fit(board, model: .n11)
     #expect(board.instructionsPerMicrosecond == 66)
+    #expect(board.cpu.model == .n11 && board.cpu.compilesTraces)
     N10Clock.fit(board, model: .n10)
     #expect(board.instructionsPerMicrosecond == 50)
+    #expect(board.cpu.model == .n10 && board.cpu.compilesTraces)
 }

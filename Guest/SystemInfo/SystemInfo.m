@@ -412,8 +412,8 @@ failed:
 }
 - appDidInit:sender
 {
-    NXRect frame = {{120, 40}, {640, 692}};
-    NXRect row = {{16, 657}, {608, 22}};
+    NXRect frame = {{120, 40}, {465, 692}};
+    NXRect row = {{16, 657}, {433, 22}};
     NXRect buttonFrame = {{16, 12}, {100, 28}};
     NXRect copyFrame = {{128, 12}, {100, 28}};
     NXRect benchFrame = {{240, 12}, {200, 28}};

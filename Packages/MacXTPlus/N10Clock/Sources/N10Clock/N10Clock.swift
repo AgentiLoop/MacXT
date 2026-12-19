@@ -15,9 +15,11 @@ public enum N10Clock {
         (model == .n11 ? "i860 XP" : "i860 XR") + " (\(megahertz(model)) MHz)"
     }
 
-    /// Resets the board's processor as `model` and runs it at that model's clock.
+    /// Resets the board's processor as `model`, runs it at that model's clock and turns on
+    /// native traces (compiled per model, so XR and XP each run their own).
     public static func fit(_ board: Dimension, model: I860Model) {
         board.cpu.reset(model: model)
+        board.cpu.compilesTraces = true
         board.instructionsPerMicrosecond = megahertz(model)
     }
 }

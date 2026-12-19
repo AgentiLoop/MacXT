@@ -4,6 +4,7 @@
 import Foundation
 import GuestScreen
 import MacXTMachine
+import N10Clock
 import NeXTdimension
 import SystemInfoHost
 
@@ -33,7 +34,7 @@ struct SystemInfoReport: Sendable {
         sheet.add("Device timing", "1 microsecond ticks")
         if let dimension = machine.dimension {
             let board = dimension.board
-            sheet.add("NeXTdimension", "Intel i860")
+            sheet.add("NeXTdimension", dimension.instructionsPerMicrosecond == N10Clock.megahertz(.n11) ? "Intel i860 XP" : "Intel i860 XR")
             sheet.add("NeXTdimension clock", "\(dimension.instructionsPerMicrosecond) MHz equivalent")
             sheet.add("NeXTdimension video RAM", "\(board.vramBytes >> 10) KiB")
             sheet.add("NeXTdimension screen", Self.size(board.screen))
