@@ -89,13 +89,14 @@ public struct SCSITarget {
         senseAddress = address.map { UInt32(truncatingIfNeeded: $0) }
         return Reply(status: 2, data: Data())
     }
-    public mutating func write(_ block: [UInt8]) -> Bool {
-        guard writable, media!.write(block, at: writePosition * blockSize) else {
+    /// One or more whole blocks of a WRITE's data, at the next position, in one host write.
+    public mutating func write(_ wholeBlocks: [UInt8]) -> Bool {
+        guard writable, media!.write(wholeBlocks, at: writePosition * blockSize) else {
             _ = failure(3, key: 3, address: writePosition)
             return false
         }
         if writePosition == 0 { searchedSuperblock = false; superblock = nil }
-        writePosition += 1
+        writePosition += wholeBlocks.count / blockSize
         return true
     }
     private static func bytes(_ value: Int, count: Int) -> [UInt8] {

@@ -97,6 +97,7 @@ public struct ESP {
 
     /// The board's reset: the chip and the board's two registers as at power-on, the targets reset.
     public mutating func reset(interrupts: inout UInt32) {
+        writeGatheredBlocks()
         var fresh = ESP(targets: devices)
         for id in fresh.devices.keys { fresh.devices[id]?.reset() }
         self = fresh
@@ -306,16 +307,28 @@ public struct ESP {
         signal(Self.disconnect, &interrupts)
     }
 
+    /// Data-out bytes gathered before they go to the target in one host write: one write per
+    /// transfer (the counter holds at most 64 KiB) instead of one per 512-byte block.
+    private static let hostWriteBatchBytes = 65_536
+
     /// A data-out byte for the target, which takes whole blocks.
     private mutating func deliver(_ byte: UInt8) {
         gathered.append(byte)
         owed -= 1
-        guard gathered.count == blockBytes else { return }
+        if owed == 0 || gathered.count >= Self.hostWriteBatchBytes { writeGatheredBlocks() }
+    }
+
+    /// Every whole block gathered so far, to the target in one write; a part block stays.
+    /// A host write that fails ends the data with CHECK CONDITION, as one failed block did.
+    private mutating func writeGatheredBlocks() {
+        let wholeBlockBytes = blockBytes > 0 ? gathered.count - gathered.count % blockBytes : 0
+        guard wholeBlockBytes > 0 else { return }
         if let id = answering, var target = devices[id] {
-            if !target.write(gathered) { refuseData() }
+            let blocks = wholeBlockBytes == gathered.count ? gathered : Array(gathered[..<wholeBlockBytes])
+            if !target.write(blocks) { refuseData() }
             devices[id] = target
         } else { refuseData() }
-        gathered.removeAll(keepingCapacity: true)
+        if wholeBlockBytes == gathered.count { gathered.removeAll(keepingCapacity: true) } else { gathered.removeFirst(wholeBlockBytes) }
     }
     /// The target wants no more data and ends with CHECK CONDITION.
     private mutating func refuseData() {
@@ -324,6 +337,9 @@ public struct ESP {
     }
 
     private mutating func disconnectBus() {
+        // Blocks a transfer cut short had already passed to the target are kept, as before
+        // they were gathered into one write.
+        writeGatheredBlocks()
         answering = nil
         inbound.removeAll(keepingCapacity: true)
         taken = 0
@@ -354,6 +370,7 @@ public struct ESP {
     /// reset and interrupts for it, unless configuration 1 says not to report resets: then the
     /// interrupt register keeps no trace of it (CLEANROOM_SPEC.md, 4.3).
     private mutating func resetBus(_ interrupts: inout UInt32) {
+        writeGatheredBlocks()
         for id in devices.keys { devices[id]?.reset() }
         disconnectBus()
         command = 0
