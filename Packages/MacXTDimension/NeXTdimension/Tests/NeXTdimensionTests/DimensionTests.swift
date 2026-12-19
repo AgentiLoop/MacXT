@@ -157,10 +157,10 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     #expect(board.longRead(at: 0xFF00_0350) == 0 && board.longRead(at: 0xFF00_0200) == 0)
     // The Bt463's four registers, each the byte at its address: address low, high, registers, palette.
     board.writeByte(0x00, at: 0xFF20_0000)
-    board.writeByte(0x02, at: 0xFF20_0004)
-    #expect(board.readByte(at: 0xFF20_0008) == 0x2A) // ID register at $200
-    board.writeLong(0x2000_0000, at: 0xFF20_0000)
-    #expect(board.longRead(at: 0xFF20_0008) == 0x0A00_0000) // revision at $220
+    board.writeByte(0x01, at: 0xFF20_0004)          // address $100: the first cursor colour
+    for byte: UInt8 in [0x12, 0x34, 0x56] { board.writeByte(byte, at: 0xFF20_0008) }
+    board.writeByte(0x00, at: 0xFF20_0000)
+    #expect(board.readByte(at: 0xFF20_0008) == 0x12 && board.readByte(at: 0xFF20_0000) == 0x00)
     #expect(board.readByte(at: 0xFF20_0009) == 0 && board.readByte(at: 0xFF20_0010) == 0)
 }
 

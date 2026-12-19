@@ -127,10 +127,7 @@ With the pointer not 0 the write goes to the register it selects, and the pointe
 to 0 (before any error below):
 - **WR1**: if bit 7 (wait/request enable) is set, the only accepted setting is channel A
   with bits 7–5 = 110; anything else throws `Unsupported.dmaRequest` and stores nothing.
-  Otherwise, before storing: if Tx interrupt enable (bit 1) is off, the channel's
-  transmit-pending bit is cleared; if both receive-interrupt mode bits (4–3) are 0, the
-  receive-pending bit is cleared; if external interrupt enable (bit 0) is off, the
-  external/status pending bit is cleared. Then WR1 is stored.
+  Otherwise WR1 is stored and no pending bit changes (see CLEANROOM_SPEC.md Part 6).
 - **WR9** (shared): stored. Then its top two bits are a command: 10 resets channel A, 01
   resets channel B (channel resets), 11 performs a hardware reset after which WR9 becomes the
   written value without bit 5 (so a software reset takes master enable, status-high and

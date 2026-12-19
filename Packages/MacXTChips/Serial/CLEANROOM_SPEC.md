@@ -116,9 +116,8 @@ If the pointer is 0, the byte is a WR0 command:
 
 Otherwise: register := pointer; pointer := 0; then:
 - WR1: if bit 7 (W/REQ enable) is set and NOT (channel = A and bits 7..5 = 110): throw
-  `dmaRequest` (nothing stored, pointer already 0). Otherwise: if bit 1 (Tx int enable)
-  clear, clear this channel's Tx pending bit; if bits 4..3 both clear, clear its Rx pending
-  bit; if bit 0 (ext int enable) clear, clear its ext/status pending bit. Store WR1.
+  `dmaRequest` (nothing stored, pointer already 0). Otherwise store WR1; no pending bit is
+  cleared by the write (changed December 2026, Part 6).
 - WR9 (shared): store into channel A's WR9 regardless of `channel`. Then by bits 7..6: 10 →
   channel reset A; 01 → channel reset B; 11 → hardware reset, then WR9 := value AND NOT $20
   (software reset takes MIE, status-high and DLC from the command); 00 → nothing.
@@ -179,3 +178,27 @@ Clear RR0 bit 0 and the channel's Rx pending bit; return the stored data byte.
 Real serial timing, baud-rate generator, external lines (modem status, sync/abort), receive
 from outside the chip, FIFOs, error conditions, any DMA request mode other than channel A
 transmit, external/status interrupts beyond pending-bit bookkeeping.
+
+## Part 6 — Evidence (December 2026)
+
+A side-by-side reading against Previous's `scc.c` found one rule of this module that no manual
+gives and that Previous also has, with Previous's own doubt written beside it ("FIXME: check
+if this is correct"): a write of WR1 cleared the channel's pending Tx, Rx and external/status
+bits whose enable bit it left clear. It was not taken from a manual: the Z8530 technical
+manual (Zilog 00-2057-03, Sep 1986) names what clears an interrupt pending bit — the Reset Tx
+Interrupt Pending command, reading the data register, Error Reset, Reset External/Status
+Interrupts, and a channel or hardware reset — and a write of WR1 is not among them.
+The write now only stores (and throws for the DMA request modes it does not model).
+
+What the guests do with the chip was logged on the four boards (ROM Rev 2.5 v66 and Rev 3.3
+v74 at the monitor and under NeXTSTEP 3.3 and OPENSTEP 4.2, 1,500 M instructions each, twelve
+runs): both channels, each, WR9 = $CA (hardware reset with master enable and no vector), the
+pointer commands for WR3, WR4, WR5, WR10–WR15, WR14 = $10 then $11 (baud rate generator
+and local loopback), WR3 = $C1, WR5 = $EA, one byte to the data register, RR0 read ($45
+afterwards: character available), the data register read, then WR9 = 2, WR0 commands $30
+and $10, WR3 = $C0, WR5 = $60 and $00, WR14 = 0, 2, 3. No guest wrote WR1 or WR2, read RR1,
+RR2, RR3 or RR12–RR15, or had a pending bit set at any access; none used the DMA request
+mode. The reset values (`clear`), the vector's status bits (Table 4-2, status low in bits
+3–1, high in bits 4–6; RR2 of channel B carries them whatever VIS says) and the pending
+bit priority are the manual's. Rules the guests never reach (interrupt priority, the vector,
+the DMA request) are kept as the manual gives them.

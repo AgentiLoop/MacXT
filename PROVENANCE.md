@@ -67,6 +67,9 @@ was removed; what they need is kept with the measurement written beside it.
 | Printer interface (`Printer.swift`) | Written again from NeXT's kernel: `lpr_send` is the monitor's `mon_send` at this address, and the printer driver (`np_attach`, `np_power_on`, `np_recv`) shows each bit it uses. With no printer: the power bit and the line's enable are kept, a command goes nowhere, nothing is received, no interrupt. Gone: the replies the earlier module made up for a looped-back line (commands $C4, $E7, $0F, $07), which no guest uses, with their status bits and interrupt; the reset on disable; the repeats of the registers | `Packages/MacXTBoard/NeXTPrinterInterface/CLEANROOM_SPEC.md`, Part 4 |
 | NextBus interface chip of the NeXTcube (`InterfaceChip.swift`) | Written again from NeXT's *NextBus Interface Chip Specification*: the Control register (IGNSID0, STFWD, RMCOL; STFWD set at power up) and the write-only ID register on the board's bus, and over the NextBus the Interrupt register, the Interrupt Mask and the ID a byte to a word. The ROMs' and the kernel's probe ("NBIC present") is the check. The Control register was 0 at power up and kept all 32 bits; the chip answered bus errors through 64 KiB, now it is its two words | `Packages/MacXTBoard/NeXTInterfaceChip/CLEANROOM_SPEC.md`, Part 4 |
 | DMA controller (`DMA.swift`; `SCSIDMA.swift` is gone) | Written again from NetBSD's cpu.h and nextdmareg.h, which carries NeXT's own dma.h (the channel's registers as struct dma_dev, the CSR bits, a buffer beginning on a long and ending on a quad longword), from NeXT's kernel (`dma_start`, `dma_intr`, the SCSI driver's eight flushes on the older chip and one on the turbo boards) and from the logged traffic. The channels are named by NetBSD and keyed by their interrupt bits; the registers follow struct dma_dev for every channel. The SCSI channel moves a line (to the next 16-byte boundary) at a time; the older chip's flush writes a long, the turbo boards' the rest of the line. CLRCOMPLETE leaves a stopped channel complete on both chips (measured: on the older chip both systems need it). READ shows in the CSR. Sound out hands over the whole buffer. Gone: the 16-byte burst queue and its offset, the per-service burst count, the bit-12 alias, the saved-next copy on Ethernet transmit, the 64 KiB cap and the stripping of bit 30 from the transmit limit, the 2048-byte sound pieces, the start rule for the memory channels | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, Part 4 |
+| Bt463 RAMDAC host interface (`Bt463.swift`) | Written again from NetBSD's `bt463reg.h` (the four ports, each register's address and number of cycles, 528 palette entries) and the logged traffic of ten runs (the two colour stations and the NeXTdimension, both systems and the ROMs). The guests write the address, palette, command, mask and window registers and read back only the test register, once. Gone, and Previous's: the ID ($2A) and revision ($0A) values nobody reads, and the window type entry held back until its third byte. Same registers and same picture, pixel for pixel, in all ten runs | `Packages/MacXTChips/RAMDAC/CLEANROOM_SPEC.md`, Part 4 |
+| Z8530 SCC: a write of WR1 clearing pending interrupt bits (`SCC.swift`) | Removed. It matched Previous's `scc_write_mode`, which carries the comment "FIXME: check if this is correct", and Zilog's technical manual (00-2057-03) does not give it: a pending bit is cleared by the Reset Tx Interrupt Pending command, a read of the data register, Error Reset, Reset External/Status Interrupts, or a channel or hardware reset. The guests (twelve runs) never write WR1 | `Packages/MacXTChips/Serial/CLEANROOM_SPEC.md`, Part 6 |
+| DHCP option order (`GatewayServices.swift`) | The replies list their options in the order of RFC 2132's option numbers (mask, router, DNS, host name, lease, server identifier). The earlier order (server identifier first, the lease before the host name) was Previous's `bootp.c`'s; a client may not depend on an order | `Tests/MacXTTests/NetworkTests.swift` |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.7 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -82,15 +85,58 @@ block.
 
 None left: the last of them, the DMA controller, was re-derived on 19 December 2026.
 
-Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the memory map
-(`BusMemory.swift`, `NeXTBus.swift`).
+Isolated resemblances only: the memory map (`BusMemory.swift`, `NeXTBus.swift`). The Z8530
+(`SCC.swift`, `SerialPorts.swift`) and the Bt463 were read side by side on 19 December 2026 (below).
+
+## Side-by-side readings of 19 December 2026
+
+Made with Previous trunk r1870 open beside MacXT at `bec47b5`. An engineering comparison, not
+legal advice.
+
+- **`GatewayServices.swift` (BOOTP/DHCP, RIP, NTP, local names).** Written differently
+  (Swift byte arrays against C structs and mbufs). What matched: the order of the DHCP options
+  (an arbitrary choice: now changed, table above); a lease of 24 hours; the "NeXT" cookie
+  echoed with version 1; RIP as one broadcast of a default route with metric 1; NTP stratum 1,
+  version 1. The last four are what the NeXT systems and RFCs 1058 and 1305 call for. NTP's
+  precision byte ($EC, Previous $EE), reference identifier ("LOCL", Previous "PREV") and
+  timestamps differ; Previous's invented reference time and drift are not in MacXT.
+- **`NetInfo.swift`.** The program numbers (100026, 200100000, 200100001), ports 986 and 987
+  and procedure numbers are NeXT's protocol. The directory content overlaps Previous's
+  `netinfobind.c` (`master`, `trusted_networks`, machines with `ip_address` and `serves`,
+  `mounts`, `locations/resolver` and `locations/ntp` with `server` and `host`); these are the
+  names NeXTSTEP asked for in the logged lookups (`522569a`). MacXT's order differs (locations,
+  machines, mounts against machines, mounts, locations), as do what the gateway serves
+  ("./network" only) and the checksum (a count, 36, where Previous sums the strings). Left as
+  it is: the key names are what the guests look up.
+- **Z8530.** The reset values, the vector's status bits and the pending-bit priority are
+  Zilog's (Table 4-2 and the register chapters of the technical manual) and are the same in
+  any emulator. One arbitrary rule matched and was removed (table above). A trace of twelve
+  runs shows the guests use only the hardware reset, WR3 to WR5 and WR9 to WR15, a loopback
+  byte on each channel, RR0 and the data register.
+- **Bt463.** The register map is NetBSD's `bt463reg.h`; the arbitrary parts that matched
+  Previous (ID and revision values, the held window entry) were removed (table above).
+- **M68K (MIT repository, `6cf38e8`).** Four places cited MAME's `m68kfpu.cpp` and
+  `m68ki_exception_address_error` instead of a manual. Now from Motorola's own: the 32 floating-point predicates
+  (M68000PRM, Table 3-23, every equation checked against the code); the FDBcc displacement
+  base ("the address of the displacement word", M68000PRM); the MC68881 and MC68882 idle
+  frame (MC68881/MC68882 User's Manual 6.4.2.2 and Figures 6-4 to 6-6: the BIU flags are
+  now $7C00FFFF, from the manual's bit definitions, where MAME's $78000000 had bit 26 clear,
+  which the manual calls an operand transfer pending); and the MC68020/MC68030 address error
+  frame (MC68030UM 8.1.3 and 8.2.1: the fault bits clear and the rerun bit RC set, SSW $2000,
+  where the code had a data read of program space, $0066). The 68040's frame is checked
+  against MC68040UM 8.2.2. The M68K tests that read the SingleStepTests data (generated with
+  MAME's 68000) use its output as test vectors and contain no MAME code.
+- **Automated pass again** (`/tmp/prev-cmp/audit3`): 0 identical files, 0 structure matches
+  at 16 tokens; 101 shared identifiers (generic words and ISA names), 16 constant runs
+  (small ascending tables), 26 comment shingles (manual wording), 53 shared strings (UI words,
+  NeXT paths, NetInfo keys), 152 rare constants (not gone through one by one).
 
 ## Not compared side by side
 
-- `GatewayServices.swift` (BOOTP, RIP, NTP, local names).
-- The M68K, I860 and DSP packages, which are separate repositories. They had the automated
-  checks only (shared files, names, comments, strings, number tables, token structure). I860's
-  own documentation records that it once had a C ancestor and was rewritten.
+- The I860 and DSP packages, which are separate repositories. They had the automated checks
+  only (shared files, names, comments, strings, number tables, token structure). I860's own
+  documentation records that it once had a C ancestor and was rewritten; the identifier
+  search it describes was not rerun on 19 December 2026.
 - Anything before 10 December 2026, which is not in this repository's history.
 
 ## Sources found on the way
@@ -192,6 +238,18 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   `m68k-elf-objdump` of its text shows what it maps, what it compares the ID with and how it
   resets the board. The system log (`/private/adm/messages` on the disk image, read with
   `boot/harness/ufs.py`) carries what the driver reports of the board after each run.
+
+- Zilog's *Z8030 Z-BUS SCC, Z8530 SCC Serial Communications Controller Technical Manual*
+  (00-2057-03, September 1986, from the bitsavers collection): what clears each interrupt
+  pending bit, the vector's status encoding, RR2 and RR3.
+- NetBSD's `sys/dev/ic/bt463reg.h`: the Bt463's host ports, register addresses and cycles.
+- Motorola's *M68000 Family Programmer's Reference Manual* (1992), *MC68881/MC68882 Floating-
+  Point Coprocessor User's Manual* (first edition, 1987), *MC68030 User's Manual* (third
+  edition, 1990) and *MC68040 User's Manual* (1993), from the bitsavers collection or the
+  Internet Archive's copy of it: the floating-point conditional tests, FDBcc, the idle state
+  frame and its BIU flags, the bus fault frame and its special status word, the 68040's
+  address error frame.
+- RFC 2132: the option numbers whose order the DHCP replies follow.
 
 ## How to re-derive a rule
 

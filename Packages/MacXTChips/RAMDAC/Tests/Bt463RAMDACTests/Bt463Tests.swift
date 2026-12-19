@@ -1,49 +1,72 @@
 import Testing
 import Bt463RAMDAC
 
-// Brooktree 1991 databook, Bt463 MPU interface, pp. 4-281–4-282.
-@Test func bt463AddressCyclesAndPaletteBoundary() {
-    var chip = Bt463()
-    func address(_ chip: inout Bt463, _ value: Int) {
-        chip.writeByte(UInt8(truncatingIfNeeded: value), register: 0)
-        chip.writeByte(UInt8(truncatingIfNeeded: value >> 8), register: 1)
-    }
-    address(&chip, 0x20F)
-    for byte: UInt8 in [1, 2, 3, 4, 5, 6] { chip.writeByte(byte, register: 3) }
-    #expect(chip.readByte(0) == 0x11 && chip.readByte(1) == 2)
-    address(&chip, 0x20F)
-    #expect((0..<3).map { _ in chip.readByte(3) } == [1, 2, 3])
-    #expect((0..<3).map { _ in chip.readByte(3) } == [0, 0, 0])
-    address(&chip, 0xFFF)
-    for _ in 0..<3 { chip.writeByte(0xFF, register: 3) }
-    #expect(chip.readByte(0) == 0 && chip.readByte(1) == 0)
-    address(&chip, 0)
-    for byte: UInt8 in [11, 22, 33] { chip.writeByte(byte, register: 3) }
-    address(&chip, 0)
-    #expect(chip.readByte(3) == 11)
-    #expect(chip.readByte(1) == 0) // Address reads restart the RGB sequence.
-    #expect((0..<3).map { _ in chip.readByte(3) } == [11, 22, 33])
-    chip.writeByte(0xF2, register: 1)
-    #expect(chip.readByte(1) == 2) // Only twelve address bits exist.
+// The register map is NetBSD's bt463reg.h (Brooktree's data sheet): the address register
+// pair, the indirect registers with their cycles, 528 palette entries of three bytes.
+private func select(_ chip: inout Bt463, _ address: Int) {
+    chip.writeByte(UInt8(truncatingIfNeeded: address), register: 0)
+    chip.writeByte(UInt8(truncatingIfNeeded: address >> 8), register: 1)
 }
 
-@Test func bt463CursorAndWindowTransactions() {
+@Test func bt463AddressCyclesAndPaletteBoundary() {
     var chip = Bt463()
-    func address(_ chip: inout Bt463, _ value: Int) {
-        chip.writeByte(UInt8(truncatingIfNeeded: value), register: 0)
-        chip.writeByte(UInt8(value >> 8), register: 1)
+    select(&chip, 0x20F)
+    for byte: UInt8 in [1, 2, 3, 4, 5, 6] { chip.writeByte(byte, register: 3) }
+    #expect(chip.readByte(0) == 0x11 && chip.readByte(1) == 2) // the address moves on after each entry
+    select(&chip, 0x20F)
+    #expect((0..<3).map { _ in chip.readByte(3) } == [1, 2, 3])
+    #expect((0..<3).map { _ in chip.readByte(3) } == [0, 0, 0]) // entry 0x210 does not exist
+    select(&chip, 0xFFF)
+    for _ in 0..<3 { chip.writeByte(0xFF, register: 3) }
+    #expect(chip.readByte(0) == 0 && chip.readByte(1) == 0)     // twelve address bits
+    select(&chip, 0)
+    for byte: UInt8 in [11, 22, 33] { chip.writeByte(byte, register: 3) }
+    select(&chip, 0)
+    #expect((0..<3).map { _ in chip.readByte(3) } == [11, 22, 33])
+}
+
+@Test func bt463RegistersTakeTheirNumberOfCycles() {
+    var chip = Bt463()
+    // Three cycles: the cursor colours, the output signature and the window type table.
+    for address in [0x100, 0x101, 0x20F, 0x300, 0x30F] {
+        select(&chip, address)
+        for byte: UInt8 in [0xAB, 0xCD, 0xEF] { chip.writeByte(byte, register: 2) }
+        #expect(chip.readByte(0) == UInt8(truncatingIfNeeded: address + 1))
+        select(&chip, address)
+        #expect((0..<3).map { _ in chip.readByte(2) } == [0xAB, 0xCD, 0xEF])
     }
-    address(&chip, 0x100)
-    for byte: UInt8 in [1, 2, 3, 4, 5, 6] { chip.writeByte(byte, register: 2) }
-    #expect(chip.readByte(0) == 2 && chip.readByte(1) == 1)
-    address(&chip, 0x100)
-    #expect((0..<6).map { _ in chip.readByte(2) } == [1, 2, 3, 4, 5, 6])
-    address(&chip, 0x30F)
-    for byte: UInt8 in [0xAB, 0xCD, 0xEF] { chip.writeByte(byte, register: 2) }
-    #expect(chip.readByte(0) == 0x10 && chip.readByte(1) == 3)
-    address(&chip, 0x30F)
-    chip.writeByte(0x12, register: 2)
-    chip.writeByte(0x34, register: 2)
-    address(&chip, 0x30F) // An interrupted write must not replace the entry.
-    #expect((0..<3).map { _ in chip.readByte(2) } == [0xAB, 0xCD, 0xEF])
+    // One cycle: the command, read mask, blink mask and test registers.
+    for address in [0x201, 0x203, 0x205, 0x20C, 0x20D] {
+        select(&chip, address)
+        chip.writeByte(UInt8(address & 0xFF), register: 2)
+        #expect(chip.readByte(0) == UInt8(truncatingIfNeeded: address + 1))
+        select(&chip, address)
+        #expect(chip.readByte(2) == UInt8(address & 0xFF))
+    }
+    // Where there is no register nothing is kept and the address stays.
+    select(&chip, 0x204)
+    chip.writeByte(0x55, register: 2)
+    #expect(chip.readByte(0) == 0x04 && chip.readByte(2) == 0)
+}
+
+@Test func bt463IDAndRevisionAreReadOnly() {
+    var chip = Bt463()
+    for address in [0x200, 0x220] {
+        select(&chip, address)
+        chip.writeByte(0xFF, register: 2)
+        select(&chip, address)
+        #expect(chip.readByte(2) == 0)
+        #expect(chip.readByte(0) == UInt8(truncatingIfNeeded: address + 1))
+    }
+}
+
+@Test func bt463LoadingTheAddressRestartsTheThreeCycles() {
+    var chip = Bt463()
+    select(&chip, 0x100)
+    chip.writeByte(1, register: 2)
+    chip.writeByte(2, register: 2)
+    select(&chip, 0x100)
+    for byte: UInt8 in [7, 8, 9] { chip.writeByte(byte, register: 2) }
+    select(&chip, 0x100)
+    #expect((0..<3).map { _ in chip.readByte(2) } == [7, 8, 9])
 }

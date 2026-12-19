@@ -103,9 +103,6 @@ public struct SCC {
         }
         if register == 1 {
             if value & 0x80 != 0 && !(port == 0 && value & 0xE0 == 0xC0) { throw Unsupported.dmaRequest }
-            if value & 2 == 0 { pending &= ~(port == 0 ? 0x10 : 2) }
-            if value & 0x18 == 0 { pending &= ~(port == 0 ? 0x20 : 4) }
-            if value & 1 == 0 { pending &= ~(port == 0 ? 8 : 1) }
         }
         if register == 9 {
             master = value

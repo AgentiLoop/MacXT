@@ -24,6 +24,12 @@ described in the comments of each file, which cite what they were written from:
     for the Ethernet controller; Intel's i860 Microprocessor Programmer's Reference
     Manual (240329-003) for the NeXTdimension board;
 
+  - Zilog's Z8530 SCC Serial Communications Controller Technical Manual (00-2057-03) for the
+    serial controller; NetBSD's sys/dev/ic/bt463reg.h for the host interface of the
+    Brooktree Bt463 RAMDAC (BSD licence); Motorola's M68000 Family Programmer's Reference
+    Manual and the MC68881/MC68882, MC68030 and MC68040 User's Manuals for the processor
+    packages' floating-point conditional tests, coprocessor state frames and exception frames;
+
   - the SCSI-2 standard (ANSI X3.131-1994) for the commands and mode pages of the
     disks and the CD-ROM drive;
 

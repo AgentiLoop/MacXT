@@ -107,16 +107,16 @@ private func colorROM() -> Data {
         try bus.writeByte(UInt8(truncatingIfNeeded: value), at: low)
         try bus.writeByte(UInt8(value >> 8), at: high)
     }
-    // ID register $200 reads $2A and steps to command register 0.
+    // ID register $200 is read only, reads 0 (no guest reads it) and steps to command register 0.
     try address(0x0200)
-    #expect(try bus.readByte(at: register) == 0x2A)
+    #expect(try bus.readByte(at: register) == 0)
     #expect(try bus.readByte(at: low) == 0x01 && bus.readByte(at: high) == 0x02)
     try bus.writeByte(0x48, at: register) // command register 0, then on to register 1
     #expect(try bus.readByte(at: low) == 0x02)
     try address(0x0201)
     #expect(try bus.readByte(at: register) == 0x48)
     try address(0x0220)
-    #expect(try bus.readByte(at: register) == 0x0A) // revision
+    #expect(try bus.readByte(at: register) == 0) // revision: read only, reads 0
 
     // Palette entries are three bytes; the address steps after the third.
     try address(0x0010)
@@ -129,11 +129,11 @@ private func colorROM() -> Data {
     try address(0x0210)
     #expect(try bus.readByte(at: palette) == 0)
 
-    // Window type table entries are 24 bits, low byte first, stored on the third write.
+    // Window type table entries are 24 bits, low byte first, each byte kept as it arrives.
     try address(0x0305)
     for value: UInt8 in [0xAA, 0xBB] { try bus.writeByte(value, at: register) }
     try address(0x0305)
-    #expect(try (0..<3).map { _ in try bus.readByte(at: register) } == [0, 0, 0])
+    #expect(try (0..<3).map { _ in try bus.readByte(at: register) } == [0xAA, 0xBB, 0])
     try address(0x0305)
     for value: UInt8 in [0xAA, 0xBB, 0xCC] { try bus.writeByte(value, at: register) }
     try address(0x0305)
@@ -155,5 +155,5 @@ private func colorROM() -> Data {
     try bus.writeByte(0xFF, at: register)
     #expect(try bus.readByte(at: low) == 0x21)
     try address(0x0220)
-    #expect(try bus.readByte(at: register) == 0x0A)
+    #expect(try bus.readByte(at: register) == 0)
 }

@@ -1,58 +1,51 @@
-// Manual: Brooktree Bt463 RAMDAC data sheet: the address register pair, control registers, color
-//   palette RAM and window type table.
-// What the module does, with what the manual does not give marked [compat], is specified in
-//   this module's CLEANROOM_II.md.
+// Manual: the Bt463's host interface as NetBSD's bt463reg.h gives it from Brooktree's data
+//   sheet (the four ports, the register addresses and their numbers of cycles, 528 palette
+//   entries). What a guest does with the chip was measured (this module's CLEANROOM_SPEC.md,
+//   "Bt463: evidence"): the ROMs and both systems write the address, the palette, the
+//   command and mask registers, the window type table and the cursor colours, and read
+//   back only the test register, once, in the NeXTdimension's ROM.
 
 public struct Bt463 {
     private var address = 0
-    private var component = 0
-    private var controls = [UInt8](repeating: 0, count: 0x310 * 3)
+    private var cycle = 0
+    private var registers = [UInt8](repeating: 0, count: 0x310 * 3)
     private var palette = [UInt8](repeating: 0, count: 528 * 3)
-    private var windowLatch = [UInt8](repeating: 0, count: 3)
 
     public init() {}
 
-    private var controlWidth: Int {
+    /// The number of byte cycles one access to the register at the address takes; 0 where
+    /// there is no register. The ID (0x200) and the revision (0x220) are read only.
+    private var cycles: Int {
         switch address {
-        case 0x100...0x101, 0x20E...0x20F, 0x300...0x30F: return 3
-        case 0x200...0x203, 0x205...0x20D, 0x220: return 1
-        default: return 0
+        case 0x100, 0x101, 0x20E, 0x20F, 0x300...0x30F: 3
+        case 0x200...0x203, 0x205...0x20D, 0x220: 1
+        default: 0
         }
     }
 
-    private mutating func advance(_ width: Int) {
-        component += 1
-        if component >= width {
-            component = 0
+    private var readOnly: Bool { address == 0x200 || address == 0x220 }
+
+    private mutating func advance(past cycles: Int) {
+        cycle += 1
+        if cycle == cycles {
+            cycle = 0
             address = (address + 1) & 0xFFF
         }
     }
 
     public mutating func readByte(_ register: UInt32) -> UInt8 {
         switch register & 3 {
-        case 0:
-            component = 0
-            return UInt8(truncatingIfNeeded: address)
-        case 1:
-            component = 0
-            return UInt8(address >> 8)
+        case 0: return UInt8(truncatingIfNeeded: address)
+        case 1: return UInt8(address >> 8)
         case 2:
-            let width = controlWidth
-            guard width != 0 else { return 0 }
-            let value: UInt8
-            if address == 0x200 { value = 0x2A }
-            else if address == 0x220 { value = 0x0A }
-            else if address >= 0x300 {
-                if component == 0 {
-                    for byte in 0..<3 { windowLatch[byte] = controls[address * 3 + byte] }
-                }
-                value = windowLatch[component]
-            } else { value = controls[address * 3 + (width == 1 ? 0 : component)] }
-            advance(width)
+            let count = cycles
+            guard count != 0 else { return 0 }
+            let value = readOnly ? 0 : registers[address * 3 + cycle]
+            advance(past: count)
             return value
         default:
-            let value = address < 528 ? palette[address * 3 + component] : 0
-            advance(3)
+            let value = address < 528 ? palette[address * 3 + cycle] : 0
+            advance(past: 3)
             return value
         }
     }
@@ -61,26 +54,18 @@ public struct Bt463 {
         switch register & 3 {
         case 0:
             address = (address & 0xF00) | Int(value)
-            component = 0
+            cycle = 0
         case 1:
-            address = (address & 0xFF) | (Int(value & 15) << 8)
-            component = 0
+            address = (address & 0x0FF) | (Int(value & 15) << 8)
+            cycle = 0
         case 2:
-            let width = controlWidth
-            guard width != 0 else { return }
-            if address >= 0x300 {
-                if component == 0 { windowLatch = [value, 0, 0] }
-                else { windowLatch[component] = value }
-                if component == 2 {
-                    for byte in 0..<3 { controls[address * 3 + byte] = windowLatch[byte] }
-                }
-            } else if address != 0x200 && address != 0x220 {
-                controls[address * 3 + (width == 1 ? 0 : component)] = value
-            }
-            advance(width)
+            let count = cycles
+            guard count != 0 else { return }
+            if !readOnly { registers[address * 3 + cycle] = value }
+            advance(past: count)
         default:
-            if address < 528 { palette[address * 3 + component] = value }
-            advance(3)
+            if address < 528 { palette[address * 3 + cycle] = value }
+            advance(past: 3)
         }
     }
 }
