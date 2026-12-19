@@ -7,12 +7,12 @@
   "Sources/MacXTMachine/BoardRegisters.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift (MacXT d81a4fd)",
     "sha256": "b160a7aa02a3745787f4b05fd0312d89df900cc58c571fd1aff6e74671f96ecb",
-    "kind": "moved source"
+    "kind": "moved source; the glue registers re-derived December 2026 (interrupt levels from NeXT's m68k/intr.h, SCR2 bits by the ROM monitor's names, colour video command by NeXT's C16_CMD bits, retrace; CLEANROOM_SPEC.md Part 6)"
   },
   "Sources/MacXTMachine/BoardRegisterIO.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/BoardRegisterIO.swift (MacXT d81a4fd)",
     "sha256": "d5db9b7a0ac6a0da6e6775b2b4828fa486e91d59fb3a9737469910f5eab56c04",
-    "kind": "moved source"
+    "kind": "moved source; the glue registers re-derived December 2026 (event counter from the ROM's test, slot ID, brightness, BMAP byte $34, interrupt status read-only, exact addresses; CLEANROOM_SPEC.md Part 6)"
   },
   "Sources/MacXTMachine/BusTiming.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/BusTiming.swift (MacXT d81a4fd)",

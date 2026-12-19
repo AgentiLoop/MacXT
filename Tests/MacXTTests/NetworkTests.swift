@@ -687,10 +687,10 @@ private func ethernetROM() -> Data {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68040, turbo: turbo)
     bus.networkSpeed = speed
     let network = RecordingNetwork()
-    // Without a network the board reports no twisted-pair link, with one it does.
-    if !turbo { #expect(try bus.readByte(at: 0x020C_0034) & 0x30 == 0x20) }
+    // Bit $20 of BMAP byte $34 reads 1 while nothing is attached to the network connector.
+    if !turbo { #expect(try bus.readByte(at: 0x020C_0034) & 0x20 == 0x20) }
     bus.network = network
-    if !turbo { #expect(try bus.readByte(at: 0x020C_0034) & 0x30 == 0x10) }
+    if !turbo { #expect(try bus.readByte(at: 0x020C_0034) & 0x20 == 0) }
     let outgoing: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + guestMAC + (0..<50).map { UInt8($0) }
     for (index, byte) in outgoing.enumerated() { try bus.writeByte(byte, at: 0x0400_1000 + UInt32(index)) }
     for (index, byte) in guestMAC.enumerated() { try bus.writeByte(byte, at: 0x0200_6008 + UInt32(index)) }

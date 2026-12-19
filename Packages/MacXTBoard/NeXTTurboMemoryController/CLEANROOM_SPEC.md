@@ -90,6 +90,16 @@ Turbo Color, 600 million instructions each, comparing the registers and the pict
   5-4, the board code in bits 15-12) are the ones the boards have always started with here;
   what each code means to the ROM has not been worked out. The monochrome station's code was
   not run: MacXT builds no such board.
+- Since then (December 2026, with the board registers) NeXT's own names for the fields were
+  found: the Rev 3.3 ROM's monitor holds a table for this register, which its `s` command
+  shows as `scr1` on a turbo board (it reads $02200000 when bits 15:12 of the long at
+  $0200C000 are 4). The fields: "sid" bits 31:28, "machine" 15:12, "rev" 11:8, "vmss" 7:6,
+  "mmss" 5:4, "cspd" 2:0. The monitor shows `00008017<sid=0,machine=8,rev=0,vmss=0,mmss=1,
+  cspd=7>` on the NeXTcube Turbo and `00005017<…machine=5…>` on the NeXTstation Turbo Color,
+  and the ROM's banner for these values is "CPU MC68040 33 MHz, memory 70 nS". The machine
+  numbers are those of NetBSD's `next68k/nextrom.h` (`NeXT_CUBE_TURBO` 8, `NeXT_TURBO_COLOR`
+  5, `NeXT_TURBO_MONO` 4). So the nine bits that matter are the machine, the memory speed
+  and the clock speed, and the board codes kept here are NeXT's machine types.
 
 ### 3.3 Address decode
 

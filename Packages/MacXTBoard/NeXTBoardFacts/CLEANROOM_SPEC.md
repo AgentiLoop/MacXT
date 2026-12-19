@@ -26,8 +26,8 @@ modules' specifications.
 | `LICENSE` | 21 | MIT licence. |
 | `NOTICE.md` | 3 | Where the type came from. |
 | `PROVENANCE.json` | 12 | The files whose branches on colour and turbo it replaces, and their SHA-256. |
-| `Sources/NeXTBoardFacts/BoardFacts.swift` | 91 | The `BoardFacts` value type. |
-| `Tests/NeXTBoardFactsTests/BoardFactsTests.swift` | 31 | Swift Testing; see Part 4. |
+| `Sources/NeXTBoardFacts/BoardFacts.swift` | 86 | The `BoardFacts` value type. |
+| `Tests/NeXTBoardFactsTests/BoardFactsTests.swift` | 30 | Swift Testing; see Part 4. |
 
 ---
 
@@ -54,13 +54,12 @@ labels and no defaults.
 | `chipInBoardSpace` | `Bool` | The NextBus interface chip's control and ID registers answer at $02020000 (NeXTInterfaceChip 3.3). |
 | `systemControl1` | `UInt32` | What system control register 1 ($0200C000) reads. |
 | `scr2Reset` | `UInt32` | System control register 2 after a reset; its four bytes, most significant first. |
-| `floppyRegister3`, `floppyRegister6` | `UInt8` | What registers 3 and 6 of the floppy controller's block read on this board. |
 | `kmsRevision` | `UInt8` | The revision the keyboard, mouse and sound chip reports. |
 | `retraceSource` | `RetraceSource` | What paces the 68 Hz vertical retrace interrupt (MacXTMachine 3.4.8). |
 
 `public enum BoardFacts.RetraceSource: Equatable, Sendable` — `videoDMA` (the video channel
 of the DMA chip), `memoryController` (the turbo memory controller), `colorVideo` (the colour
-board's video command byte, armed for one interrupt at a time).
+board's video command byte and its interrupt enable).
 
 `public static func shownPixels(rowPixels: Int, width: Int, height: Int) -> Int` — 3.2.
 

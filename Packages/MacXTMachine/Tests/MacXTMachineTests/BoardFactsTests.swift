@@ -37,8 +37,9 @@ func busIsBuiltFromTheBoardsFacts(type: MachineType) throws {
     } else {
         #expect(throws: (any Error).self) { try bus.longRead(at: behind) }
     }
-    // System control 1, and the slot ID register beside it.
+    // System control 1, and the slot ID register beside it: slot 0 on every board.
     #expect(try bus.longRead(at: 0x0200_C000) == facts.systemControl1)
+    #expect(try bus.longRead(at: 0x0200_C800) == 0)
     // System control 2 as a reset leaves it.
     #expect(try bus.longRead(at: 0x0200_D000) == facts.scr2Reset)
     // The interrupt mask reads back what was written.
@@ -46,12 +47,11 @@ func busIsBuiltFromTheBoardsFacts(type: MachineType) throws {
     #expect(try bus.longRead(at: 0x0200_7800) == 0)
     try bus.writeLong(.max, at: 0x0200_7800)
     #expect(try bus.longRead(at: 0x0200_7800) == .max)
-    // The floppy block's identity bytes, with and without a drive.
-    #expect(try bus.readByte(at: 0x0201_4103) == facts.floppyRegister3)
-    #expect(try bus.readByte(at: 0x0201_4106) == facts.floppyRegister6)
+    // Offsets 3 and 6 of the floppy block are no registers of the controller: no guest reads
+    // them, and they read 0 with and without a drive.
+    #expect(try bus.readByte(at: 0x0201_4103) == 0 && bus.readByte(at: 0x0201_4106) == 0)
     var withDrive = try NeXTBus(rom: testROM(), machine: type, floppyDrive: true)
-    #expect(try withDrive.readByte(at: 0x0201_4103) == facts.floppyRegister3)
-    #expect(try withDrive.readByte(at: 0x0201_4106) == facts.floppyRegister6)
+    #expect(try withDrive.readByte(at: 0x0201_4103) == 0 && withDrive.readByte(at: 0x0201_4106) == 0)
 }
 
 @Test(arguments: MachineType.allCases)

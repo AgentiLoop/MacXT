@@ -34,7 +34,7 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `NOTICE.md` | 3 | Where the values and code came from. |
 | `PROVENANCE.json` | 12 | The files they were taken from and their SHA-256. |
 | `Sources/NeXTstation/StationBoard.swift` | 95 | `StationBoard`: the two boards' facts; the colour register decode; the colour picture. |
-| `Tests/NeXTstationTests/StationBoardTests.swift` | 74 | Swift Testing; see Part 4. |
+| `Tests/NeXTstationTests/StationBoardTests.swift` | 73 | Swift Testing; see Part 4. |
 
 ---
 
@@ -71,34 +71,37 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `blendsWrites` | false | false | No memory-write-function aliases. |
 | `hasNextBusSlots` | false | false | No slot space and no NeXTdimension: outside $02000000–$0201FFFF every device address is a bus error. |
 | `chipInBoardSpace` | false | false | No NextBus interface chip. |
-| `systemControl1` | $00013052 | $F0004000 | Read at $0200C000. On the Turbo Color $0200C800 reads the same value; on the Color it reads 0. |
-| `scr2Reset` | $00000000 | $00001080 | |
-| `floppyRegister3`, `floppyRegister6` | $03, $41 | $03, $C0 | Read at $02014103 and $02014106, with or without a floppy drive. |
+| `systemControl1` | $00003002 | $00004000 | Read at $0200C000. Not **[compat]**: 3.5. |
+| `scr2Reset` | $00000000 | $00001000 | Not **[compat]**: 3.5. |
 | `kmsRevision` | 0 | 1 | |
 | `retraceSource` | `colorVideo` | `memoryController` | |
 
 ### 3.2 The colour registers: `colorRegister(at: address, turbo:)`
 `address` is a device address (after the machine's mirror fold).
 
-**Turbo Color.** Every address in $0201C000–$0201DFFF is a Bt463 register: `dac(address AND
-3)`. Anything else: nil. There are no video bytes.
+**Turbo Color.** $0201C000–$0201C003 are the Bt463's four registers: `dac(address AND 3)`.
+Anything else: nil. There are no video bytes. [measured: the Rev 3.3 ROM and both kernels
+write these four addresses and no other of the block; MacXTMachine 6.2]
 
-**Color.** Outside $02018000–$02019FFF: nil. Inside, let d = (address − $02000000) AND
-$1E1FF (address bits 9 to 12 are not decoded, so what follows repeats every 512 bytes
-through the window):
+**Color.** NetBSD's seven addresses (next68k `cpu.h`: `NEXT_P_C16_DAC_0` … `_3`,
+`NEXT_P_C16_CMD_REG`, `NEXT_P_DRAM_TIMING`, `NEXT_P_VRAM_TIMING`; "All COLOR_FB registers are
+1 byte wide"):
 
-| d | Register |
+| Address | Register |
 |---|---|
-| $18100–$18103 | `dac(address AND 3)` |
-| $18180 | `videoByte(0)`: the video command |
-| $18190 | `videoByte(1)`: DRAM timing |
-| $18198 | `videoByte(2)`: VRAM timing |
+| $02018100–$02018103 | `dac(address AND 3)` |
+| $02018180 | `videoByte(0)`: the video command |
+| $02018190 | `videoByte(1)`: the memory controller's DRAM timing |
+| $02018198 | `videoByte(2)`: its VRAM timing |
 | anything else | nil |
 
+The guests use these addresses and no repeat of them [measured, MacXTMachine 6.2]; the
+earlier code answered every 512 bytes through the 8 KiB block.
+
 What the registers do is not this module's: the Bt463's four registers are `Bt463RAMDAC`'s;
-the three bytes are stored and read back by the machine, and the video command byte also
-arms and acknowledges the retrace interrupt (MacXTMachine's specification, 3.4.8 and
-3.5.3). On the Color board the serial controller's eight bytes are in the same 8 KiB window
+the three bytes are stored by the machine, and the video command byte also
+enables and clears the retrace interrupt, by NeXT's `C16_CMD_INTRENA` and `C16_CMD_CLRINTR`
+(MacXTMachine's specification, 3.4.8, 3.5.3 and 6.1). On the Color board the serial controller's eight bytes are in the same 8 KiB window
 (offsets below 8 of every 512; NeXTSerial 3.1); the two do not overlap, and the machine
 asks for a colour register first.
 
@@ -128,6 +131,22 @@ board) the ADB and memory controller have not claimed. The machine's `rgba` and
 height and the row pitch: `standardRowPixels` on the standard screen, the screen's width on
 a larger one.
 
+### 3.5 The two system control registers
+The fields are named by the ROMs' own monitor, and the values are what the guests were
+measured to need (`Packages/MacXTMachine/CLEANROOM_SPEC.md`, 6.1 and 6.3).
+
+- **NeXTstation Color, SCR1 $00003002.** "CPUrev" (bits 15:8) = $30: with the NeXTcube's $20
+  the ROM drives that board's devices and the machine halts. "ccms" (bits 1:0) = 2: the ROM
+  prints "CPU MC68040 25 MHz". The other fields are 0; OPENSTEP starts the same with
+  "DMArev" 0 as with the earlier value's 1 ($00013052).
+- **NeXTstation Turbo Color, SCR1 $00004000**, as on the NeXTcube Turbo: 4 in bits 15:12
+  sends the Rev 3.3 ROM to the memory controller's register (machine 5 there). The earlier
+  value had $F in the top four bits ("sid") as well; both systems start the same without
+  it, and on the NeXTcube Turbo an $F there halts the machine.
+- **SCR2 after a reset.** Color: 0; the ROM writes it (its monitor then shows `00000880`).
+  Turbo Color: $00001000, the ROM's "vmode" (bit 12): with it clear neither system starts.
+  The earlier value also had bit 7 ("local"), which nothing needs.
+
 ---
 
 ## Part 4 — Test file
@@ -136,8 +155,8 @@ a larger one.
 |---|---|
 | `theNeXTstationColorsFacts` | Every member of `facts(turbo: false)`. |
 | `theNeXTstationTurboColorsFacts` | Every member of `facts(turbo: true)`; it differs from the other. |
-| `colourRegistersOfTheNonTurboBoard` | The four RAMDAC addresses and the three video bytes; their repetition through the window; nine addresses that are no register. |
-| `colourRegistersOfTheTurboBoardAreTheRAMDACAlone` | Six addresses of the window by their low two bits; five addresses outside it, among them the Color board's. |
+| `colourRegistersOfTheNonTurboBoard` | The four RAMDAC addresses and the three video bytes; eleven addresses that are no register, among them two that were repeats. |
+| `colourRegistersOfTheTurboBoardAreTheRAMDACAlone` | The four addresses; eight that are no register, among them the rest of the block and the Color board's. |
 | `videoMemoryHoldsTheStandardPicture` | The two standard picture sizes of 3.3 and that they fit; no rows. |
 | `twelveBitColourInBigEndianWordsEachLevelTimesSeventeen` | A 3 × 2 picture in rows 4 apart: primaries, white, mixed levels, the unused low bits; bytes behind the picture are not read; an empty picture. |
 

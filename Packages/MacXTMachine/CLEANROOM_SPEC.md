@@ -39,7 +39,7 @@ specification governs and the text here is kept as the record it was written fro
 | The floppy controller, with a drive or without, in 3.4.10, 3.5.2 (step 1) and 3.5.3 (step 1) | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md` |
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
-| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
+| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`; the type that carries them: `Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md` |
 | The NeXTdimension seam: which host addresses are the board's, which of them are registers and which the slot's chip, byte access to them and what a refusal is (3.2.3 step 4, 3.2.4 step 4, the word and long rules after them); how far the i860 runs for the host's instructions, the batch limit and what counts as rest (3.8.5); why a machine cannot take the board (3.2.1 step 3) and why it stops when the board's kernel refuses a screen (3.8.5) | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_SPEC.md`, 3.14–3.16: `DimensionBoard.address(forHost:)`, `isRegister`, `isSlotChip`, `hostByte`, `setHostByte`; `DimensionPace`; `Dimension.fitted`, `DimensionUnfit`. The machine keeps its own part: `needsAttention`, `dimensionIdle`, `memoryWrites`, `NeXTBusError`, and the texts of `needsCube` and `dimensionScreenUnsupported` |
 | Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
 | The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
@@ -66,14 +66,23 @@ What was found to differ when the code was moved, and what became of it:
    `codeVersion(at:)` for compiled code (3.11); guest loops run as host code (3.12); the
    transform applied to every disk read, the board speed the kernel reports, and the SSD
    kernel patch hook (3.13).
-6. **Still not in the text:** compiled blocks (`NeXTMachine.blocks`; the cache is the `M68K`
+6. **The glue registers were re-derived in December 2026**: the interrupt levels, the two
+   system control registers and the slot ID register, the event counter, brightness, the
+   NeXTstation Color's video command, BMAP byte $34, the turbo boards' read of the Ethernet
+   saved limit, the retrace's first time and the floppy block's offsets 3 and 6 (3.4.1–3.4.3,
+   3.4.6, 3.4.8, 3.4.10, 3.5). Each rule there now says what it rests on: NeXT's own headers,
+   the tables of the ROMs' monitor, the ROM's own tests, or a measurement of Part 6.
+7. **Still not in the text:** compiled blocks (`NeXTMachine.blocks`; the cache is the `M68K`
    package's, the machine only passes it to the processor); the PV disk at $40000000 (the
    bus's side is specified in `Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md`, 3.8); the boot
    command, boot drive and clock-RAM accessors (2.4 lists them).
 
 Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the sources state;
 register *behaviour* not documented there was fitted to what the NeXT ROMs, NeXTSTEP 3.3 and
-OPENSTEP 4.2 read back, and is marked **[compat]**. Guest-binary byte patterns that the
+OPENSTEP 4.2 read back, and is marked **[compat]**. In the sections re-derived in December
+2026 a rule carries its basis instead: **[NeXT]** one of NeXT's own headers or the ROM
+monitor's tables (6.1), **[ROM test]** the ROM's code for a power-on test (6.4),
+**[measured]** a section of Part 6, **[assumed]** where none of these settles it. Guest-binary byte patterns that the
 emulator searches for and patches are facts about third-party binaries and are reproduced
 exactly.
 
@@ -95,8 +104,8 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/NeXTBus.swift` | 679 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
 | `Sources/MacXTMachine/BusMemory.swift` | 109 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
 | `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, quiet-time fast-forward. | 3.3 |
-| `Sources/MacXTMachine/BoardRegisters.swift` | 443 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
-| `Sources/MacXTMachine/BoardRegisterIO.swift` | 337 | Byte read and write decode of the board register space. | 3.5 |
+| `Sources/MacXTMachine/BoardRegisters.swift` | 491 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
+| `Sources/MacXTMachine/BoardRegisterIO.swift` | 297 | Byte read and write decode of the board register space. | 3.5 |
 | `Sources/MacXTMachine/NeXTMachine.swift` | 493 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
 | `Sources/MacXTMachine/LargerScreen.swift` | 32 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9, 3.13 |
@@ -434,8 +443,9 @@ one full tick. The result must equal n single ticks.
 
 #### 3.4.1 Contents
 Colour and turbo (asked by the decode on every access) and the board's `BoardFacts`; BMAP
-(64 bytes); memory timing (5 bytes at $02006010); brightness (4 bytes at $02010000; stored
-only); colour video bytes (3); SCR2 (4 bytes); event counter (4 bytes) and its start time;
+(64 bytes); memory timing (5 bytes at $02006010); brightness (1 byte at $02010000); the
+NeXTstation Color's video command byte and two memory-controller timing bytes; SCR2
+(4 bytes); the event counter's latch (20 bits);
 twisted-pair selection; interrupt status and mask; a count of SCSI services; device
 microseconds and the next retrace.
 Devices: optical controller; hardclock; RTC (`RTCSerial`, its RAM the start image for the
@@ -447,25 +457,39 @@ a floppy drive and with none otherwise.
 At construction: DMA and Ethernet told turbo; KMS revision from the facts; Ethernet reset;
 SCR2 := the facts' reset value; DSP memory switch from SCR2 byte 3.
 
-SCR2 reset value **[compat]**: the facts' (`scr2Reset`: turbo [0, 0, $10, $80], else zeros).
-
 The interrupt mask is a plain 32-bit register on every board: it reads back what was written.
 Evidence (December 2026, ROM 3.3 v74 with NeXTSTEP 3.3 and OPENSTEP 4.2 on both turbo boards):
 the turbo kernel writes the bits it wants itself ($FDC1F78F was seen under NeXTSTEP 3.3); with a
 plain register the 600-million-instruction starts end with the same registers and picture as
 with twelve of its bits always set and read as 0 (what MacXT did before), and a start with the network serves the same NetInfo calls.
 
-#### 3.4.2 SCR1 / slot ID **[compat]**
-SCR1 (long, $0200C000) = the facts' `systemControl1`: $00012052 NeXTcube, $00013052
-NeXTstation Color, $00004000 NeXTcube Turbo, $F0004000 NeXTstation Turbo Color. $0200C800:
-turbo → a copy of SCR1; else 0.
+The interrupt status is the devices': they set and clear its bits, and a write to it by the
+guest changes nothing. No guest writes it [measured, 6.2].
 
-#### 3.4.3 Interrupt level (pending = status AND mask)
-7 if pending AND $C0000000; 7 if pending AND $20000000 and SCR2 byte 2 bit 7; 6 if AND
-$3FFC0000; 5 if AND $00038000; 4 if AND $00004000; 3 if AND $00003FFC; 2 if bit 1; 1 if
-bit 0; else 0.
-Named bits: remote (NextBus) interrupt $00010000 (level 5); DSP level 3 $40; DSP level 4
-$4000; colour video retrace $2000; floppy $80; SCC $00020000.
+#### 3.4.2 SCR1, SCR2 and the slot ID register
+The fields of the two system control registers are named by the ROMs' own monitor [NeXT, 6.1].
+
+- **SCR1** (long, $0200C000, read only) = the facts' `systemControl1`; the values and what
+  each rests on are in the NeXTcube and NeXTstation specifications.
+- **SCR2** (long, $0200D000) after a reset = the facts' `scr2Reset`. The bits the machine acts
+  on, by the monitor's names: "softint1", "softint2" (bits 24, 25), "rpi" (26), "timeripl7"
+  (15), "rtdata", "rtclk", "rtce" (10, 9, 8), and the DSP's (3.7). The rest is stored.
+- **Slot ID** (long, $0200C800, read only) = 0 on every board: the board's slot in its most
+  significant four bits, slot 0. [measured, 6.3: the non-turbo ROM reads it once and prints
+  "Backplane slot #0"; with 2 there it does not start. The turbo ROM and kernels never read
+  it; the earlier code gave them a copy of SCR1 there.]
+
+#### 3.4.3 Interrupt level (pending = status AND mask) [NeXT]
+NeXT's `m68k/intr.h` gives the status word as seven fields, one a level, from its most
+significant bit down: 2 bits of level 7, 12 of level 6, 3 of level 5, 1 of level 4, 12 of
+level 3, 1 of level 2, 1 of level 1 (`I_IPL7_BASE 0`, `I_IPL7_BITS 2` … `I_IPL1_BASE 31`,
+`I_IPL1_BITS 1`). The level is that of the most significant pending bit; 0 with none.
+One exception: with SCR2's "timeripl7" set, a pending system timer (`I_TIMER`, bit 29) is
+level 7. The bit's name is the ROM's; no guest sets it in any run [6.2], so the rule rests on
+the name alone.
+Named bits (intr.h and the monitor's table agree): remote (NextBus) interrupt $00010000
+(`I_REMOTE`, level 5); DSP level 4 $4000; the NeXTstation Color's video $2000 (`I_C16_VIDEO`);
+floppy $80; DSP level 3 $40; SCC $00020000.
 
 #### 3.4.4 DSP interrupts
 After any DSP-affecting access: clear $40 and $4000, then set per `DSPBoard.cpuInterrupts(
@@ -477,8 +501,9 @@ ADB long write: only turbo, an ADB address, aligned; refused → bus error. KMS 
 packages.
 
 #### 3.4.6 DMA register access
-- 32-bit read: turbo and device address in $02000000–$0201FFFF with ((D − $02000000) AND
-  $1EFFF) = $4050 → Ethernet saved limit; else the DMA package's register decode → its long.
+- 32-bit read: on a turbo board the long at $02004050 → the Ethernet receive channel's saved
+  limit [measured, 6.2: the turbo kernels read it there and at no repeat of it]; else the DMA
+  package's register decode → its long.
 - 32-bit write: DMA register decode → DMA long write; after one to a register of channel 2
   the optical controller is told (`channelChanged`).
 - There is no byte access to DMA registers.
@@ -494,10 +519,12 @@ is `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, 3.9.)
 
 #### 3.4.8 Microseconds
 `advanceMicrosecond()`: microseconds += 1; every 1,000,000 → RTC advances a second.
-Vertical retrace at 68 Hz (every ⌊10^6/68⌋ µs, first 1,000 µs after reset), by the facts'
+Vertical retrace 68 times a second (every ⌊10^6/68⌋ µs, the first one period after a
+reset; "the vertical blank rate is 68 hertz" is NeXT's documentation, 6.1), by the facts'
 retrace source: memory controller (turbo boards) → TMC retrace; video DMA (NeXTcube) → DMA
-video retrace; colour video (NeXTstation Color) → if colour video byte 0 bit 1 (armed): set
-$2000 and disarm (one per arming). Then ESP and hardclock advance.
+video retrace; colour video (NeXTstation Color) → if the video command byte has
+`C16_CMD_INTRENA` (bit 1): set $2000 [NeXT, 6.1; measured, 6.5]. Then ESP and hardclock
+advance.
 `quietMicroseconds` = µs until the earliest of: next retrace, next whole second, sound
 output's next request (if active), next µs if DSP or SCC DMA active, the floppy
 controller's deadline, hardclock deadline, ESP selection remaining; at least 1.
@@ -517,8 +544,9 @@ returns µs to the next pass or nil.
 Floppy controller reset; BMAP, memory timing, brightness zeroed;
 optical controller reset; hardclock reset; SCR2 := reset value; RTC interface reset (battery
 RAM kept); KMS, DMA reset; interrupt status := 0; SCC, ESP, printer reset; retrace due :=
-now + 1,000 µs; colour video byte 0 := 0; TMC reset; fresh ADB; Ethernet reset; twisted pair
-off; mask := 0; DSP board reset with SCR2 byte 3. Microseconds are not reset.
+now + one period; the video command byte := 0; TMC reset; fresh ADB; Ethernet reset; twisted pair
+off; mask := 0; DSP board reset with SCR2 byte 3. Microseconds are not reset, and the event
+counter goes on counting.
 
 ### 3.5 BoardRegisterIO (byte access)
 Four entries: `readByte` and `writeByte` halt `unmapped(A, read/write)` for an address that
@@ -535,7 +563,7 @@ The first of these that fits, in this order (D is the device address):
 | 3 | the printer's (`Printer.register`) | printer |
 | 4 | the ESP's (`ESP.register`) | SCSI controller |
 | 5 | the Ethernet chip's for this board (`Ethernet.register(_, turbo:)`) | Ethernet |
-| 6 | $0201A000–$0201BFFF | event counter, byte D AND 3 |
+| 6 | $0201A000–$0201A003 | event counter, byte D AND 3 |
 | 7 | the hardclock's (`Hardclock.register`) | hardclock |
 | 8 | $02012000–$02012016 (`OpticalController.register`) | optical controller, register D − $02012000 |
 | 9 | turbo only: the ADB's (`ADB.contains`) | ADB |
@@ -543,7 +571,7 @@ The first of these that fits, in this order (D is the device address):
 | 11 | colour only: `StationBoard.colorRegister(at:turbo:)` (NeXTstation specification 3.2) | RAMDAC register, or colour video byte 0–2 |
 | 12 | $0200E000–$0200EFFF | KMS |
 | 13 | the serial ports' (`SerialPorts.contains`, 3.6) | SCC |
-| 14 | $02010000–$02010003 | brightness byte |
+| 14 | $02010000 | brightness |
 | 15 | $02006010–$02006014 | memory timing byte |
 | 16 | $02007000–$02007003 | interrupt status, big-endian byte |
 | 17 | $02007800–$02007803 | interrupt mask, big-endian byte |
@@ -552,49 +580,59 @@ The first of these that fits, in this order (D is the device address):
 | 20 | $0200C800–$0200C803 | slot ID, big-endian byte |
 | 21 | not turbo: (D AND $7FFFFFFF) in $020C0000–$020C003F | BMAP byte (so also at $820C0000) |
 
-Anything else is no register.
+Anything else is no register. The addresses of rows 6, 14–20 are NetBSD's
+(`NEXT_P_EVENTC`, `NEXT_P_BRIGHTNESS`, `NEXT_P_MEMTIMING`, `NEXT_P_INTRSTAT`,
+`NEXT_P_INTRMASK`, `NEXT_P_SCR2`, `NEXT_P_SCR1`, `NEXT_P_SID`); how far each reaches is
+measured [6.2]: the guests use the four bytes of the event counter and no repeat of them, the
+one byte of brightness, five bytes of memory timing. BMAP at $820C0000 as well: the
+non-turbo kernels write its bytes $20–$2F there [6.2].
 
 #### 3.5.2 Reads
-1. Floppy: registers 3 and 6 read the board's identity, the facts' `floppyRegister3` and
-   `floppyRegister6` **[compat]**, with or without a drive. Other registers: `Floppy.read`
-   (Floppy specification, 3.2).
+1. Floppy: `Floppy.read` (Floppy specification, 3.2). Offsets 3 and 6 are no register of the
+   controller and read 0: no guest reads them, with a disk or without, starting from the
+   floppy disk or not [measured, 6.2]. (The earlier code gave each board two identity bytes
+   there.)
 2. DSP host port → `readHostPort`, then DSP interrupt update (3.4.4).
 3. Printer; ESP; Ethernet (the chip's bus errors are
    thrown again as `NeXTBusError` with their address and direction).
-4. Event counter: reading byte 0 latches (microseconds − start) AND $FFFFF big-endian into
-   all four bytes; return the byte asked for.
+4. Event counter [ROM test, 6.4]: 20 bits of microseconds. Reading byte 0 latches the count
+   (device microseconds AND $FFFFF) and gives 0; bytes 1, 2 and 3 give the latched count,
+   most significant first.
 5. Hardclock (with the current microsecond). Optical controller → its `readByte(register)`.
 6. ADB: the long read of D AND $FC (nil → bus error), then its byte lane. TMC. RAMDAC or
-   colour video byte.
-7. KMS; SCC; brightness; memory timing; interrupt status byte; interrupt mask byte (the
-   stored mask without the forced bits); SCR2 byte; SCR1 byte; slot ID byte (3.4.2).
-8. BMAP byte; offset $34 reads with bits $30 replaced: $10 when a network is attached, else
-   $20 **[compat]**.
+   colour video byte (the stored byte; NeXT calls the command register write-only and no
+   guest reads any of the three).
+7. KMS; SCC; brightness (the stored byte; no guest reads it); memory timing (likewise);
+   interrupt status byte; interrupt mask byte; SCR2 byte; SCR1 byte; slot ID byte (3.4.2).
+8. BMAP byte; byte $34 reads with bit $20 set while no network is attached and clear while
+   one is [measured, 6.6].
 
 #### 3.5.3 Writes
 1. Floppy: `Floppy.write` (value, register, the current microsecond); what the controller
-   does not model halts with its own error (Floppy specification, 3.5). The identity
-   registers are not special for writes.
+   does not model halts with its own error (Floppy specification, 3.5).
 2. DSP host port → `writeHostPort`, DSP interrupt update.
 3. Printer, ESP, Ethernet.
-4. Event counter: store the byte; byte 0 also restarts the count (start := now).
+4. Event counter: ignored. No guest writes it [measured, 6.2]; the earlier code restarted
+   the count.
 5. Hardclock. Optical controller → its `writeByte(value, register)`.
 6. ADB byte write → bus error. TMC write.
-7. RAMDAC write; or colour video byte: store, and byte 0 written with bit 0 set clears
-   $2000.
-8. KMS; SCC; brightness; memory timing; interrupt status byte (merged into the long);
-   interrupt mask byte (merged, then OR the forced bits).
-9. SCR2 byte 0: bit $04 (remote interrupt) halts with "Unimplemented SCR2 control: remote
-   interrupt"; bits 0–1 (software interrupts) copied to status bits 0–1 when they change;
+7. RAMDAC write; or colour video byte: store; the command byte written with
+   `C16_CMD_CLRINTR` (bit 0) clears $2000 [NeXT, 6.1].
+8. KMS; SCC; brightness; memory timing; interrupt status: ignored (3.4.1);
+   interrupt mask byte (merged into the long).
+9. SCR2 byte 0: "rpi" ($04, the remote interrupt) halts with "Unimplemented SCR2 control:
+   remote interrupt" (no guest sets it); "softint1" and "softint2" (bits 0–1) copied to
+   status bits 0–1 when they change;
    DSP control write (3.7.2); store; DSP interrupt update. Byte 1 on turbo: store, DSP
-   interrupt update. Byte 2 (RTC serial): bit 0 clear → RTC interface reset; else start the
-   interface on a 0→1 edge of bit 0, and on a falling edge of bit 1 (clock) exchange one
-   bit: bit 2 sent, received bit replaces bit 2 in the stored value. Byte 3: DSP memory
+   interrupt update. Byte 2: the clock chip's serial lines, driven as NetBSD's next68k
+   `rtc.c` drives them: "rtce" (bit 0) clear → RTC interface reset; else start the
+   interface on a 0→1 edge of it, and on a falling edge of "rtclk" (bit 1) exchange one
+   bit: "rtdata" (bit 2) sent, received bit replaces it in the stored value. Byte 3: DSP memory
    switch, store, DSP interrupt update. Byte 1 on other boards: store.
 10. SCR1 and the slot ID: the write is ignored.
-11. BMAP: offset $34 with either of bits $90 changing → both set selects twisted pair, both
-    clear selects thin wire, one of each changes nothing; store; offset $0C → DSP interrupt
-    update.
+11. BMAP: store. Byte $34: twisted pair is selected when the byte written has bits $90 both
+    set, and not otherwise [measured, 6.6: the kernels write $90 for it, $00 or $20 for the
+    other connector]. Byte $0C → DSP interrupt update.
 
 ### 3.6 SCC glue
 Decode: $02018000–$02019FFF with (A AND $1FF) < 8. Offsets (A AND $1FF): 0 → channel B
@@ -943,7 +981,8 @@ software in memory, never to a disk.
 
 ## Part 4 — Not modelled (machine core)
 Cycle-accurate CPU/bus timing (fixed 4 clocks per instruction); memory timing registers'
-effects; brightness; the $02200000 window's real device; NBIC interrupt status; SCR2's
+effects; brightness; the fields of SCR1 no guest shows or needs (they read 0, 6.3); writes
+to the interrupt status and the event counter; the $02200000 window's real device; NBIC interrupt status; SCR2's
 remote interrupt (halts); the floppy controller's commands no guest was seen to give
 (halt; Floppy specification, 3.5); machines with any processor but the 68040
 (refused; nothing of the 68030 boards is modelled); an optical drive (the controller
@@ -961,9 +1000,9 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 | `ColorConversionTests.swift` | `colorConversionMatchesEveryWord`; opt-in benchmark (`MACXT_COLOR_BENCHMARK=1`) | 12-bit colour video → RGBA for all 65,536 pixel words, at both row pitches. |
 | `DisplayConversionTests.swift` | `monochromeConversionMatchesEveryPackedByte`; opt-in benchmark (`MACXT_DISPLAY_BENCHMARK=1`) | 2-bit monochrome video → RGBA for all 256 byte values, at both row pitches. |
 | `CoreHotPathTests.swift` | `blendOracle`, `aliasWideWritesMatchOrderedBytes`, `aliasBoundaryWritesMatchOrderedBytes`, `aliasWritesPreserveCopiedMemory`, `aliasGuestExecutionMatchesStepwise`, `unchangedVideoAliasesKeepSharedStorage`, `mouseRecordsMatchSearch`, `mouseRecordsMatchSearchAtLargeDistances`; four opt-in benchmarks | Memory-write-function aliases (word and long writes equal ordered byte writes, across boundaries, without disturbing copies of memory; batched execution equals stepwise); the mouse record chosen for a movement equals an exhaustive search. |
-| `EventCounterTests.swift` | `eventCounterLatchesWrapsAndMirrors`, `eventCounterCopiesAndResetPreserveLatchSemantics`; opt-in benchmark | The event counter of 3.5. |
+| `EventCounterTests.swift` | `eventCounterIsTwentyBitsOfMicrosecondsLatchedByItsFirstByte`, `eventCounterPassesTheROMsThreeChecks`, `eventCounterIsNotWrittenAndAnswersAtItsFourBytesOnly` | The event counter of 3.5, with the ROM's three checks of 6.4 replayed. |
 | `InputQueueTests.swift` | `queuedInputPreservesOrderAndBackpressure`, `queuedInputResetDiscardsPartiallyConsumedBacklog`; opt-in benchmark | The input queue of 3.8.2. |
-| `InterruptPriorityTests.swift` | `interruptPriorityMatchesOrderedRules`; opt-in benchmark | The CPU level for every interrupt status against the ordered rules of 3.4. |
+| `InterruptPriorityTests.swift` | `interruptPriorityMatchesOrderedRules`; opt-in benchmark | The CPU level for every interrupt status against the rules of 3.4.3. |
 | `ROMChecksumTests.swift` | `screenROMChecksumMatchesIndependentCRC`; opt-in benchmark | The ROM checksum after the screen patch (3.9.2) against zlib's CRC-32. |
 | `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the interrupt mask reading back, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
 | `ClockAndBatchTests.swift` | `boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn`, `deviceTimeFollowsTheClockInUse`, `machineLeavesTheROMsClockOnlyWhenTheProcessorLeavesTheROM`, `deviceAccessInsideABatchSeesTheTimeOfItsInstruction`, `resetInsideABatchIsDoneBeforeItsInstructionsOwnTime`, `onlyThe68040IsAModel` | The clocks of 3.1 on the four boards, a machine's ROM clock at start, after reset and while the processor stays in the ROM; a device access inside a batch reads what it reads one instruction at a time and its time is not passed twice, a memory access moves no device time (3.2.5); a reset inside a batch is done at catch-up; `CPUModel` (2.1). |
@@ -973,3 +1012,136 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 Most of the machine's behaviour is pinned through `NeXTBus` and `NeXTMachine` by the
 application's tests in `Tests/MacXTTests`, which import this module with `@testable`. They
 are surveyed in Part 9 of the repository's top-level `CLEANROOM_SPEC.md`.
+
+---
+
+## Part 6 — The glue registers: evidence
+
+Measured on MacXT in December 2026 by logging every byte read from or written to SCR1, SCR2,
+the slot ID register, the interrupt status and mask, the event counter, brightness, memory
+timing, the floppy block's offsets 3 and 6, the colour registers and BMAP, each distinct
+access with its count; and by running with one rule or value changed and comparing the
+picture after 900 million instructions. ROM Rev 2.5 v66 (NeXTcube, NeXTstation Color) and
+Rev 3.3 v74 (NeXTcube Turbo, NeXTstation Turbo Color); NeXTSTEP 3.3 and OPENSTEP 4.2.
+
+### 6.1 NeXT's own descriptions
+
+- **`m68k/intr.h`** (© 1991 NeXT, "Split out from cpu.h"; NeXTSTEP 3.3 Developer disc): the
+  status word's fields by level (`I_IPL7_BASE`, `I_IPL7_BITS` …) and every bit's name, level
+  and position (`I_TIMER I(6,0,29)`, `I_REMOTE I(5,1,16)`, `I_C16_VIDEO I(3,0,13)` …).
+- **The ROM monitor's `s` command** ("Open System Register", described in NeXT's developer
+  documentation: "intrstat, intrmask, scr1, scr2 … The values of register bit fields are
+  displayed symbolically"). Both ROMs hold a table of the four registers with their addresses
+  ($02007000, $02007800, $0200C000, $0200D000) and, for each, the fields with bit position
+  and width. Read out of the ROMs:
+
+  | Register | Fields (bits) |
+  |---|---|
+  | SCR1, Rev 2.5 | sid 31:28 · DMArev 23:16 · CPUrev 15:8 · vmss 7:6 · mmss 5:4 · ccms 1:0 |
+  | SCR1, Rev 3.3 on a turbo board | sid 31:28 · machine 15:12 · rev 11:8 · vmss 7:6 · mmss 5:4 · cspd 2:0 |
+  | SCR2, Rev 2.5 | DSPreset 31 (shown when 0) · DSPblock 30 · DSPunpk 29 · DSPb 28 · DSPa 27 · rpi 26 · softint2 25 · softint1 24 · mem256K/4M 23:20 · mem1M/4M 19:16 · timeripl7 15 · ROMwait 14:12 · rtdata 10 · rtclk 9 · rtce 8 · ROMovly 7 (shown when 0) · ekgLED 0 |
+  | SCR2, Rev 3.3 on a turbo board | DSPreset 31 (shown when 0) · DSPblock 30 · DSPunpk 29 · DSPb 28 · DSPa 27 · rpi 26 · softint2 25 · softint1 24 · DSPtxdint 23 · vmode 12 · rtdata 10 · rtclk 9 · rtce 8 · local 7 · DSPmemen 5 · ekgLED 0 |
+
+  The interrupt table names the 32 status bits as intr.h does.
+- **NeXT's `m68k/dev` video header** (© 1989 NeXT, same disc): "Bits for the write-only
+  P_C16_CMD_REG register (Warp9C only)": `C16_CMD_CLRINTR 1`, `C16_CMD_INTRENA 2`,
+  `C16_CMD_UNBLANK 4`, `C16_CMD_FASTWRITE 8`.
+- **The vertical blank rate**: "If the vertical blank rate is 68 hertz, it is useless to pump
+  out more than 68 animation frames every second" (README of the BackSpace example, same
+  disc).
+- NetBSD's next68k `rtc.c`: the three clock lines of SCR2 and how a byte is clocked through
+  them; its `cpu.h`: the register addresses.
+
+### 6.2 What the guests access
+
+Both systems from the hard disk on the four boards, with and without a network; with a
+floppy disk in the drive and starting from it; the ROM alone at its monitor.
+
+| Register | Seen |
+|---|---|
+| SCR1 | read on every board, as a long and byte 2 alone |
+| slot ID | one long read by the Rev 2.5 ROM; never on a turbo board |
+| SCR2 | read and written a byte at a time. Byte 0: bits 7, 4, 1 and 0. Byte 1: $FF, $00, $11, $33, $77 on the NeXTcube (the ROM sizing memory), $00 elsewhere. Byte 2: the clock lines, with $08 beside them on the non-turbo boards and $10 on the turbo boards; bit 7 ("timeripl7") never set. Byte 3: $80, $C0, $A0, $E0, $81, $00, $20 |
+| interrupt status | read (tens of thousands of times); never written |
+| interrupt mask | written and read back |
+| event counter | read only, always the four bytes $0201A000–3 in order (4 to 14 million long reads a run); never written |
+| brightness | $50 written to $02010000 by the NeXTcube's guests; never read; the other three bytes never touched |
+| memory timing | five bytes written twice by the Rev 2.5 ROM on the NeXTcube ($07 $64 $60 $10 $00, then $1A $78 $60 $10 $00); never read |
+| floppy block, offsets 3 and 6 | never read or written, on any board |
+| NeXTstation Color | $02018100–3 (RAMDAC) written; $02018180 written $06 and $05 in turn (2800 times each), $04, $00; $02018190 written $0A, $0B; none read; no other address of the block |
+| NeXTstation Turbo Color | $0201C000–3 (RAMDAC) written; no other address of the block |
+| BMAP (non-turbo) | all 64 bytes written at $020C0000; bytes $20–$2F also at $820C0020; byte $34 read as a long some 900 times a second while no network is attached, 450 times in a whole run with one |
+| $02004050 (turbo) | the Ethernet saved limit: 626 long reads with the network on, at that address only |
+
+### 6.3 SCR1, SCR2 and the slot ID: what is needed
+
+| Changed | Result |
+|---|---|
+| NeXTcube SCR1 with CPUrev $00 instead of $20 | the machine halts in code loaded from the disk, at an instruction ($F039) the 68040 does not have |
+| NeXTcube with the Color's $30, the Color with the cube's $20 | the machine halts: the ROM writes to a register of the other board ($02118190), or to its own ROM |
+| NeXTcube ccms 0, 1, 2, 3 | the ROM prints "CPU MC68040 16 MHz", "20 MHz", "25 MHz", "33 MHz" |
+| NeXTcube mmss 0, 1, 2, 3 | the ROM prints "memory 100 nS", "100 nS", "80 nS", "60 nS" |
+| DMArev 0, 1, 2; vmss 0, 2, 3; CPUrev's lower digit 1 | the same banner. With DMArev 0, and with vmss and mmss 0, NeXTSTEP starts to the same picture; OPENSTEP on the Color with DMArev 0 likewise |
+| turbo SCR1 with 0 instead of 4 in bits 15:12 | nothing appears on the screen in 900 million instructions |
+| turbo SCR1 $00004FFF | same pictures |
+| NeXTstation Turbo Color with $00004000 instead of $F0004000 | same pictures, both systems |
+| NeXTcube Turbo with $F0004000 | the ROM writes to an address that is no device and the machine halts |
+| slot ID register $20000000 on the NeXTcube | the machine halts after 4742 instructions, the ROM writing where nothing is |
+| slot ID register 0 on the turbo boards instead of a copy of SCR1 | same pictures; it is not read |
+| turbo SCR2 reset $00000000, $00001000, $00000080 instead of $00001080 | NeXTcube Turbo: same pictures with all three. NeXTstation Turbo Color: same with $1000; with "vmode" clear both systems fail to start |
+
+The turbo ROM's monitor shows why 4: its code for `s` takes SCR1 from $02200000, the memory
+controller, when bits 15:12 of the long at $0200C000 are 4, and prints that one with the
+turbo fields (machine 8 for the NeXTcube Turbo, 5 for the NeXTstation Turbo Color).
+
+So the values: the type digit each board's guests need, the clock select for the board's
+25 MHz, and nothing else; the other fields read 0.
+
+### 6.4 The event counter in the ROM's own test
+
+NeXT's system test codes: "d1 Event counter didn't tick after 2 microseconds. d2 Event counter
+isn't accurate. d3 Event counter isn't ticking smoothly." The Rev 2.5 ROM's code for them
+reads the byte at $0201A000 and drops it, then puts the bytes at $0201A001, 2 and 3 together
+as (b1 << 16 | b2 << 8 | b3) AND $FFFFF; after a wait of 1 the count must have changed; after
+a wait of 1000 the difference, taken modulo 2^20, must be 900 to 1100; a hundred readings in a
+row must go up evenly. Its clock routine extends the 20 bits itself. NeXT's kernel names the
+four bytes `eventc_latch`, `eventc_h`, `eventc_m` and `eventc_l`.
+With the count not cut to 20 bits the guests start the same: they mask it themselves.
+
+### 6.5 The NeXTstation Color's video command
+
+The kernel writes $06 (unblank, interrupt enabled) and at each interrupt $05 (clear, enable
+off) and $06 again. The earlier code took the enable away at each retrace; with the enable
+left as written the pictures are the same, both systems.
+
+### 6.6 BMAP byte $34
+
+| | Read | The kernel then writes |
+|---|---|---|
+| no network, bit $20 reading 1 (as before and now) | $20 | $20; starts without a network |
+| no network, the byte read as stored | $00 | $90, twisted pair; NeXTSTEP then stops at "No response from network configuration server. Type Control-C to start up computer without a network connection." |
+| network attached, the earlier code ($10 put in) | $10, then $90 | $90 |
+| network attached, the byte read as stored (now) | $00, then $90 | $90; the same frames are sent (215 and 214 in two runs) |
+| network attached, the selection ignored | | nine frames in the whole run |
+
+The ROM reads the byte once and writes $00 whatever it reads.
+
+### 6.7 The retrace's first time, and the keyboard chip's revision
+
+- The first retrace one period after a reset instead of 1 ms: the same pictures but for one
+  spot of 15 pixels in one run.
+- `kmsRevision` exchanged between the boards (1 on the NeXTcube, 0 on the turbo boards): the
+  same pictures, and a line typed at the single-user shell arrives the same. What the revision
+  changes is in the keyboard chip's own specification (NeXTKMS); it was not re-derived here.
+
+### 6.8 The earlier code and this one
+
+Both systems from the hard disk on the four boards, 900 million instructions: seven pictures
+the same pixel for pixel, one (NeXTSTEP on the NeXTstation Color) different in a spot of 15
+pixels. With the network on, pictures differ in a few hundred pixels and the frames sent by
+one or two, as two runs of the same code do. Starting from the floppy disk (NeXTstation
+Color, NeXTcube Turbo): the same pictures. With a NeXTdimension in the NeXTcube: both screens
+the same. The ROMs' system tests pass on the four boards, and their monitors now show
+`scr1: 00002002<sid=0,DMArev=0,CPUrev=20,vmss=0,mmss=0,ccms=2>` (NeXTcube), `00003002` with
+`CPUrev=30` (NeXTstation Color), and `scr2: 00000000<DSPreset>` (NeXTcube Turbo) and
+`00001000<DSPreset,vmode>` (NeXTstation Turbo Color) at the turbo boards' prompt.

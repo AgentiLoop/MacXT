@@ -1,7 +1,11 @@
 // NeXT motherboard state: on-board devices, interrupt status/mask and CPU level,
-// SCR1/SCR2, BMAP, device time and reset, written from CLEANROOM_SPEC.md (3.4) only.
-// Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses, interrupt bits
-//   and levels); MC68040UM section 8 (interrupt levels).
+// SCR1/SCR2, BMAP, device time and reset, written from CLEANROOM_SPEC.md (3.4).
+// Manual: for the interrupt bits and the level each belongs to, NeXT's m68k/intr.h (1991, on
+//   the NeXTSTEP 3.3 Developer disc); for the fields of the two system control registers, the
+//   tables of the ROMs' own monitor (its `s` command); for the NeXTstation Color's video
+//   command register, NeXT's m68k/dev video header (C16_CMD_...); for register addresses,
+//   NetBSD sys/arch/next68k/include/cpu.h; MC68040UM section 8 (interrupt levels). What the
+//   guests were measured to use of the glue registers: CLEANROOM_SPEC.md Part 6.
 
 import Bt463RAMDAC
 import EmulatorAudio
@@ -35,11 +39,12 @@ struct BoardRegisters {
     // Plain latches
     var bmap = Self.zeros(64)
     var memoryTiming = Self.zeros(5)
-    var brightness = Self.zeros(4)
+    var brightness: UInt8 = 0
+    /// The NeXTstation Color's video command and its memory controller's two timing bytes.
     var colorVideo = Self.zeros(3)
     var systemControl2 = Self.zeros(4)
-    var eventCounter = SIMD4<UInt8>(repeating: 0)
-    var eventCounterStart: UInt64 = 0
+    /// The event counter as its first byte last latched it: 20 bits of microseconds.
+    var eventLatch: UInt32 = 0
     var twistedPair = false
 
     // Interrupt registers
@@ -50,7 +55,7 @@ struct BoardRegisters {
 
     // Device time
     var microseconds: UInt64 = 0
-    private var nextRetrace: UInt64 = Timing.firstRetrace
+    private var nextRetrace: UInt64 = Timing.retracePeriod
 
     // Devices
     var optical = OpticalController()
@@ -113,27 +118,34 @@ private enum Bit {
 }
 
 private enum Timing {
-    static let firstRetrace: UInt64 = 1_000
+    /// The display's 68 pictures a second.
     static let retracePeriod: UInt64 = 1_000_000 / 68
     static let second: UInt64 = 1_000_000
 }
 
-/// Which pending bits give which CPU level, highest first.
-private struct LevelRule {
-    let bits: UInt32
-    let level: Int
-    let needsSCR2Enable: Bool
+/// NeXT's m68k/intr.h: the status word is seven fields, one a level, from its most
+/// significant bit down (I_IPL7_BASE 0, I_IPL7_BITS 2; I_IPL6_BASE 2, I_IPL6_BITS 12; ...).
+private enum InterruptLevels {
+    private static let fields: [(level: UInt8, bits: Int)] = [(7, 2), (6, 12), (5, 3), (4, 1), (3, 12), (2, 1), (1, 1)]
 
-    static let table = [
-        LevelRule(bits: 0xC000_0000, level: 7, needsSCR2Enable: false),
-        LevelRule(bits: 0x2000_0000, level: 7, needsSCR2Enable: true),
-        LevelRule(bits: 0x3FFC_0000, level: 6, needsSCR2Enable: false),
-        LevelRule(bits: 0x0003_8000, level: 5, needsSCR2Enable: false),
-        LevelRule(bits: 0x0000_4000, level: 4, needsSCR2Enable: false),
-        LevelRule(bits: 0x0000_3FFC, level: 3, needsSCR2Enable: false),
-        LevelRule(bits: 0x0000_0002, level: 2, needsSCR2Enable: false),
-        LevelRule(bits: 0x0000_0001, level: 1, needsSCR2Enable: false),
-    ]
+    /// The level of each bit, by how many zero bits lie above it; the last entry is for no
+    /// bit at all.
+    static let byLeadingZeros: [UInt8] = fields.flatMap { [UInt8](repeating: $0.level, count: $0.bits) } + [0]
+
+    /// I_TIMER, I(6,0,29).
+    static let timer: UInt32 = 1 << 29
+}
+
+/// Bits of system control register 2 by the names the ROMs' monitor gives them.
+enum SCR2 {
+    /// "timeripl7", bit 15: the system timer interrupts at level 7 instead of 6.
+    static let timerOnLevel7: UInt8 = 0x80      // of byte 2
+    /// "rtce", "rtclk", "rtdata", bits 8 to 10: the clock chip's serial lines.
+    static let clockEnable: UInt8 = 0x01, clockClock: UInt8 = 0x02, clockData: UInt8 = 0x04     // of byte 2
+    /// "softint1", "softint2", bits 24 and 25.
+    static let softwareInterrupts: UInt8 = 0x03 // of byte 0
+    /// "rpi", bit 26: the remote (NextBus) interrupt.
+    static let remoteInterrupt: UInt8 = 0x04    // of byte 0
 }
 
 // MARK: - Identity and interrupts
@@ -147,11 +159,8 @@ extension BoardRegisters {
 
     var interruptLevel: Int {
         let pending = interruptStatus & irqMask
-        let nmiEnabled = systemControl2[2] & 0x80 != 0
-        let hit = LevelRule.table.first { rule in
-            pending & rule.bits != 0 && (!rule.needsSCR2Enable || nmiEnabled)
-        }
-        return hit?.level ?? 0
+        if pending & InterruptLevels.timer != 0 && systemControl2[2] & SCR2.timerOnLevel7 != 0 { return 7 }
+        return Int(InterruptLevels.byLeadingZeros[pending.leadingZeroBitCount])
     }
 
     var remoteInterrupt: Bool {
@@ -212,8 +221,8 @@ extension BoardRegisters {
     }
 
     func readDMALong(at address: UInt32) -> UInt32? {
-        let offset = address &- 0x0200_0000
-        if turbo, offset < 0x2_0000, offset & 0x1_EFFF == 0x4050 { return dma.rxLimit }
+        // The turbo kernels read the Ethernet receive channel's saved limit here.
+        if turbo, address == 0x0200_4050 { return dma.rxLimit }
         guard let slot = DMAController.register(at: address) else { return nil }
         return dma.longRead(channel: slot.channel, register: slot.register)
     }
@@ -447,9 +456,8 @@ extension BoardRegisters {
         case .videoDMA:
             dma.videoRetrace(interrupts: &interruptStatus)
         case .colorVideo:
-            guard colorVideo[0] & 0x02 != 0 else { return }
-            interruptStatus |= Bit.colorRetrace
-            colorVideo[0] &= 0xFD
+            // NeXT's C16_CMD_INTRENA.
+            if colorVideo[0] & 0x02 != 0 { interruptStatus |= Bit.colorRetrace }
         }
     }
 }
@@ -459,7 +467,7 @@ extension BoardRegisters {
 extension BoardRegisters {
     mutating func reset() {
         floppy.reset(interrupts: &interruptStatus)
-        (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), Self.zeros(4))
+        (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), 0)
         optical.reset()
         hardclock.reset()
         systemControl2 = scr2AtReset
@@ -470,7 +478,7 @@ extension BoardRegisters {
         scc.reset(interrupts: &interruptStatus)
         esp.reset(interrupts: &interruptStatus)
         printer.reset(interrupts: &interruptStatus)
-        nextRetrace = microseconds + Timing.firstRetrace
+        nextRetrace = microseconds + Timing.retracePeriod
         colorVideo[0] = 0
         tmc.reset()
         adb = ADB()

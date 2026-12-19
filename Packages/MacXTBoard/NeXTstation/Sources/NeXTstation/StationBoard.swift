@@ -6,7 +6,9 @@
 //   Bt463 (its data sheet, through the Bt463RAMDAC module of MacXTChips). Every value and
 //   address here is what the NeXT ROMs (Rev 2.5 v66 for the Color, Rev 3.3 v74 for the Turbo
 //   Color), NeXTSTEP 3.3 and OPENSTEP 4.2 read back or rely on, set down in CLEANROOM_SPEC.md
-//   3.1-3.4 and marked [compat] there.
+//   3.1-3.4 and marked [compat] there. Exceptions: the system control registers' fields are
+//   named by the ROMs' own monitor and their values measured (CLEANROOM_SPEC.md 3.5); the
+//   NeXTstation Color's register addresses are NetBSD's (next68k cpu.h, NEXT_P_C16_...).
 
 import NeXTBoardFacts
 
@@ -19,16 +21,16 @@ public enum StationBoard {
         mainMemoryBytes: 32 * megabyte, memoryCode: 0xF249, videoMemoryBytes: 2 * megabyte,
         videoAddress: 0x2C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1152, blendsWrites: false,
         hasNextBusSlots: false, chipInBoardSpace: false,
-        systemControl1: 0x0001_3052, scr2Reset: 0,
-        floppyRegister3: 0x03, floppyRegister6: 0x41, kmsRevision: 0, retraceSource: .colorVideo)
+        // CPUrev's upper digit 3: the colour station. ccms 2: 25 MHz.
+        systemControl1: 0x0000_3002, scr2Reset: 0, kmsRevision: 0, retraceSource: .colorVideo)
 
     private static let turboColorBoard = BoardFacts(
         boardName: "NeXTstation Turbo Color", color: true, turbo: true, boardMHz: 33,
         mainMemoryBytes: 128 * megabyte, memoryCode: 0x0249, videoMemoryBytes: 2 * megabyte,
         videoAddress: 0x0C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1120, blendsWrites: false,
         hasNextBusSlots: false, chipInBoardSpace: false,
-        systemControl1: 0xF000_4000, scr2Reset: 0x0000_1080,
-        floppyRegister3: 0x03, floppyRegister6: 0xC0, kmsRevision: 1, retraceSource: .memoryController)
+        // SCR2 bit 12 is the ROM's "vmode"; this board's ROM and kernels need it set.
+        systemControl1: 0x0000_4000, scr2Reset: 0x0000_1000, kmsRevision: 1, retraceSource: .memoryController)
 
     public static func facts(turbo: Bool) -> BoardFacts { turbo ? turboColorBoard : colorBoard }
 
@@ -38,21 +40,19 @@ public enum StationBoard {
     public enum ColorRegister: Equatable, Sendable {
         /// One of the Bt463's four registers.
         case dac(UInt32)
-        /// One of the three video bytes: 0 the video command, 1 the DRAM timing byte, 2 the
-        /// VRAM timing byte.
+        /// One of the three video bytes: 0 the video command, 1 the memory controller's DRAM
+        /// timing byte, 2 its VRAM timing byte.
         case videoByte(Int)
     }
 
     /// The colour register a device address selects on this kind of board, if any.
     @inlinable public static func colorRegister(at address: UInt32, turbo: Bool) -> ColorRegister? {
-        if turbo { return address &- 0x0201_C000 < 0x2000 ? .dac(address & 3) : nil }
-        guard address &- 0x0201_8000 < 0x2000 else { return nil }
-        let decoded = (address - 0x0200_0000) & 0x1_E1FF
-        if (0x1_8100...0x1_8103).contains(decoded) { return .dac(address & 3) }
-        switch decoded {
-        case 0x1_8180: return .videoByte(0)
-        case 0x1_8190: return .videoByte(1)
-        case 0x1_8198: return .videoByte(2)
+        switch address {
+        case 0x0201_C000...0x0201_C003 where turbo: return .dac(address & 3)
+        case 0x0201_8100...0x0201_8103 where !turbo: return .dac(address & 3)
+        case 0x0201_8180 where !turbo: return .videoByte(0)
+        case 0x0201_8190 where !turbo: return .videoByte(1)
+        case 0x0201_8198 where !turbo: return .videoByte(2)
         default: return nil
         }
     }

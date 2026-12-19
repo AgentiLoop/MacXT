@@ -17,12 +17,14 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
 @Test func turboIdentityAndMemoryMap() throws {
     var cube = try NeXTBus(rom: turboROM(), turbo: true)
     var station = try NeXTBus(rom: turboROM(), machine: .colorStation, turbo: true)
-    // SCR1 and its second copy report system type 4; the TMC holds the full identity.
-    #expect(try cube.longRead(at: 0x0200_C000) == 0x0000_4000 && cube.longRead(at: 0x0200_C800) == 0x0000_4000)
-    #expect(try station.longRead(at: 0x0200_C000) == 0xF000_4000)
+    // SCR1 has 4 where the other boards have their type: the ROM then takes the memory
+    // controller's register for it. The slot ID register reads slot 0.
+    #expect(try cube.longRead(at: 0x0200_C000) == 0x0000_4000 && cube.longRead(at: 0x0200_C800) == 0)
+    #expect(try station.longRead(at: 0x0200_C000) == 0x0000_4000)
     #expect(try cube.longRead(at: 0x0220_0000) == 0x0000_8017)
     #expect(try station.longRead(at: 0x0220_0000) == 0x0000_5017)
-    #expect(try cube.longRead(at: 0x0200_D000) == 0x0000_1080)
+    // SCR2 at reset: the ROM's "vmode" bit on the colour board, nothing on the cube.
+    #expect(try cube.longRead(at: 0x0200_D000) == 0 && station.longRead(at: 0x0200_D000) == 0x0000_1000)
 
     // Four 32 MiB banks, which cover the non-turbo video address.
     try cube.writeByte(0x5A, at: 0x0BFF_FFFF)
@@ -227,15 +229,13 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try bus.readByte(at: 0x0200_6000) & 0x82 == 0x82)
 }
 
-// The turbo boards' monitor interface and floppy control byte.
-@Test func turboKeyboardChipRevisionAndFloppyIdentity() throws {
-    for (machine, revision, identity) in [(MachineType.cube, UInt32(0), [UInt8(0x03), 0x41]), (.cubeTurbo, 1, [0, 0xF0]),
-                                          (.colorStationTurbo, 1, [0x03, 0xC0])] {
+// The turbo boards' monitor interface.
+@Test func turboKeyboardChipRevision() throws {
+    for (machine, revision) in [(MachineType.cube, UInt32(0)), (.cubeTurbo, 1), (.colorStationTurbo, 1)] {
         var bus = try NeXTBus(rom: turboROM(), machine: machine)
         try bus.writeByte(0x02, at: 0x0200_E002) // enable
         try bus.writeByte(0xC5, at: 0x0200_E003) // access keyboard/mouse register
         try bus.writeLong(0xF000_0000, at: 0x0200_E004) // version of device 0
         #expect(try bus.longRead(at: 0x0200_E008) == 0x2000_0101 | revision << 16)
-        #expect(try [bus.readByte(at: 0x0201_4103), bus.readByte(at: 0x0201_4106)] == identity)
     }
 }

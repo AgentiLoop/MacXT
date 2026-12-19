@@ -5,8 +5,7 @@ private func sample(retrace: BoardFacts.RetraceSource = .videoDMA, window: UInt3
     BoardFacts(boardName: "Sample", color: false, turbo: true, boardMHz: 33,
                mainMemoryBytes: 1 << 20, memoryCode: 0xFB6D, videoMemoryBytes: 1 << 18, videoAddress: 0x0B00_0000, videoWindowBytes: window,
                standardRowPixels: 1152, blendsWrites: true, hasNextBusSlots: true, chipInBoardSpace: false,
-               systemControl1: 0x1234_5678, scr2Reset: 0x0000_1080,
-               floppyRegister3: 3, floppyRegister6: 0x41, kmsRevision: 1, retraceSource: retrace)
+               systemControl1: 0x1234_5678, scr2Reset: 0x0000_1080, kmsRevision: 1, retraceSource: retrace)
 }
 
 @Test func factsKeepWhatTheyAreGivenAndCompareByValue() {
@@ -16,7 +15,7 @@ private func sample(retrace: BoardFacts.RetraceSource = .videoDMA, window: UInt3
     #expect(facts.videoAddress == 0x0B00_0000 && facts.videoWindowBytes == nil && facts.standardRowPixels == 1152)
     #expect(facts.blendsWrites && facts.hasNextBusSlots && !facts.chipInBoardSpace)
     #expect(facts.systemControl1 == 0x1234_5678 && facts.scr2Reset == 0x1080)
-    #expect(facts.floppyRegister3 == 3 && facts.floppyRegister6 == 0x41 && facts.kmsRevision == 1)
+    #expect(facts.kmsRevision == 1)
     #expect(facts.retraceSource == .videoDMA)
     #expect(facts == sample())
     #expect(facts != sample(retrace: .memoryController) && facts != sample(window: 0x0100_0000))

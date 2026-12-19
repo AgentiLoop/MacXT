@@ -85,15 +85,13 @@ private struct FloppyHost {
 @Test(arguments: MachineType.allCases)
 func floppyRegistersAnswerAtTheirAddresses(board: MachineType) throws {
     var bus = try NeXTBus(rom: floppyROM(), machine: board, floppyDrive: true)
-    let facts = board.facts
     #expect(try bus.readByte(at: 0x0201_4100) == 0x06)
     #expect(try bus.readByte(at: 0x0201_4101) == 0xC0)
     #expect(try bus.readByte(at: 0x0201_4104) == 0x00)
     #expect(try bus.readByte(at: 0x0201_4107) == 0x78)
     #expect(try bus.readByte(at: 0x0201_4108) == 0x00)
-    // Registers 3 and 6 of the block are the board's, not the chip's.
-    #expect(try bus.readByte(at: 0x0201_4103) == facts.floppyRegister3)
-    #expect(try bus.readByte(at: 0x0201_4106) == facts.floppyRegister6)
+    // Offsets 3 and 6 of the block are none of the chip's registers; no guest reads them.
+    #expect(try bus.readByte(at: 0x0201_4103) == 0 && bus.readByte(at: 0x0201_4106) == 0)
     // The ROMs of the non-turbo boards reach device space at $021xxxxx too.
     try bus.writeByte(0x14, at: 0x0211_4102)
     #expect(try bus.readByte(at: 0x0201_4102) == 0x14 && bus.readByte(at: 0x0211_4101) == 0xC1)

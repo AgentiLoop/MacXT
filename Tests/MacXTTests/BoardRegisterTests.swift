@@ -13,9 +13,10 @@ private func boardTestROM() -> Data {
 
 @Test(arguments: CPUModel.allCases) func boardIdentificationIsImmutable(model: CPUModel) throws {
     var bus = try NeXTBus(rom: boardTestROM(), model: model)
-    let identity: UInt32 = 0x0001_2052
+    // The ROM's fields: CPUrev $20 (the 68040 cube), ccms 2 (25 MHz).
+    let identity: UInt32 = 0x0000_2002
     #expect(try bus.longRead(at: 0x0200_C000) == identity)
-    #expect(try bus.readWord(at: 0x0200_C000) == 1)
+    #expect(try bus.readWord(at: 0x0200_C002) == 0x2002)
     for lane in UInt32(0)..<4 {
         #expect(try bus.readByte(at: 0x0200_C000 + lane)
             == UInt8(truncatingIfNeeded: identity >> ((3 - lane) * 8)))
@@ -32,8 +33,8 @@ private func boardTestROM() -> Data {
     for register in UInt32(0)..<16 {
         let address = 0x020C_0000 + register * 4
         let status: UInt32 = register == 13 ? 0x2000_0000 : 0
-        // DATA_RW reads heartbeat set and ILBC (bit 28) clear.
-        let visible = { (value: UInt32) in register == 13 ? value & ~0x3000_0000 | status : value }
+        // Byte $34 reads bit $20 set while nothing is attached to the network connector.
+        let visible = { (value: UInt32) in value | status }
         #expect(try bus.longRead(at: address) == status)
         try bus.writeLong(0x1234_5678, at: address)
         #expect(try bus.longRead(at: address) == visible(0x1234_5678))
@@ -45,7 +46,7 @@ private func boardTestROM() -> Data {
         try bus.writeWord(0xFEDC, at: address)
         #expect(try bus.longRead(at: address) == visible(0xFEDC_CDEF))
     }
-    // Ethernet is disconnected: heartbeat input cannot be cleared by a register write.
+    // Nothing attached: the bit cannot be cleared by a register write.
     try bus.writeLong(0, at: 0x020C_0034)
     #expect(try bus.longRead(at: 0x020C_0034) == 0x2000_0000)
     #expect(try bus.readByte(at: 0x020C_0034) == 0x20)
@@ -80,13 +81,16 @@ private func boardTestROM() -> Data {
     try bus.writeByte(0, at: 0x0200_D000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
     #expect(bus.interruptLevel == 0)
-    for address: UInt32 in [0x0200_7000, 0x0200_7800] {
-        try bus.writeLong(0x1234_5678, at: address)
-        #expect(try bus.readWord(at: address) == 0x1234)
-        #expect(try bus.readByte(at: address + 3) == 0x78)
-        try bus.writeWord(0xABCD, at: address + 2)
-        #expect(try bus.longRead(at: address) == 0x1234_ABCD)
-    }
+    // The mask is a register; the status is the devices' and takes no write.
+    try bus.writeLong(0x1234_5678, at: 0x0200_7800)
+    #expect(try bus.readWord(at: 0x0200_7800) == 0x1234)
+    #expect(try bus.readByte(at: 0x0200_7803) == 0x78)
+    try bus.writeWord(0xABCD, at: 0x0200_7802)
+    #expect(try bus.longRead(at: 0x0200_7800) == 0x1234_ABCD)
+    try bus.writeLong(0x1234_5678, at: 0x0200_7000)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    bus.interruptStatus = 0x1234_ABCD
+    #expect(try bus.readWord(at: 0x0200_7000) == 0x1234 && bus.readByte(at: 0x0200_7003) == 0xCD)
     try bus.writeLong(0x0012_8601, at: 0x0200_D000) // Idle configuration; no RTC CE.
     #expect(try bus.longRead(at: 0x0200_D000) == 0x0012_8601)
     bus.resetDevices()
@@ -99,12 +103,17 @@ private func boardTestROM() -> Data {
 @Test func interruptPriorityAndTimerRouting() throws {
     var bus = try NeXTBus(rom: boardTestROM())
     try bus.writeLong(.max, at: 0x0200_7800)
+    // NeXT's intr.h: two bits of level 7 from the top, twelve of 6, three of 5, one of 4,
+    // twelve of 3, one of 2, one of 1.
     for bit in 0..<32 {
-        try bus.writeLong(UInt32(1) << bit, at: 0x0200_7000)
+        bus.interruptStatus = UInt32(1) << bit
         let level = bit < 2 ? bit + 1 : bit < 14 ? 3 : bit == 14 ? 4 : bit < 18 ? 5 : bit < 30 ? 6 : 7
         #expect(bus.interruptLevel == level)
     }
-    try bus.writeLong(0x2000_0003, at: 0x0200_7000)
+    bus.interruptStatus = 0
+    #expect(bus.interruptLevel == 0)
+    // The ROM's "timeripl7": the system timer at level 7.
+    bus.interruptStatus = 0x2000_0003
     #expect(bus.interruptLevel == 6)
     try bus.writeByte(0x80, at: 0x0200_D002)
     #expect(bus.interruptLevel == 7)
@@ -186,16 +195,16 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
 @Test(arguments: CPUModel.allCases) func levelSevenRequiresNewTransition(model: CPUModel) throws {
     let machine = try NeXTMachine(rom: interruptTestROM(mask: 0x27, clearSoftwareInterrupt: false), model: model)
     try machine.run(instructions: 1)
-    try machine.bus.writeLong(0x8000_0000, at: 0x0200_7000)
+    machine.bus.interruptStatus = 0x8000_0000
     try machine.bus.writeLong(0x8000_0000, at: 0x0200_7800)
     try machine.run(instructions: 1)
     #expect(machine.cpu.programCounter == 0x202)
     try machine.run(instructions: 1)
     #expect(machine.cpu.programCounter == 0x104) // No repeated NMI while line remains high.
-    try machine.bus.writeLong(0, at: 0x0200_7000)
+    machine.bus.interruptStatus = 0
     try machine.run(instructions: 1)
     #expect(machine.cpu.isStopped)
-    try machine.bus.writeLong(0x8000_0000, at: 0x0200_7000)
+    machine.bus.interruptStatus = 0x8000_0000
     try machine.run(instructions: 1)
     #expect(machine.cpu.programCounter == 0x202 && !machine.cpu.isStopped)
 }
@@ -215,7 +224,7 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     #expect(machine.instructions == 1)
     #expect(machine.cpu.programCounter == 0x102)
     #expect(try machine.bus.longRead(at: 0x020C_0020) == 0)
-    #expect(try machine.bus.longRead(at: 0x0200_C000) == 0x0001_2052)
+    #expect(try machine.bus.longRead(at: 0x0200_C000) == 0x0000_2002)
     #expect(try machine.bus.longRead(at: NeXTBus.ramBase) == 0x8765_4321)
     #expect(machine.bus.video[0] == 0x1B)
 }
@@ -328,12 +337,12 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
     var bus = try NeXTBus(rom: rom, model: .m68040)
-    try bus.writeByte(0, at: 0x0211_A000) // restart through the mirror
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 300) { try bus.tick() }
-    let count = try bus.longRead(at: 0x0201_A004)
+    let count = try bus.longRead(at: 0x0211_A000) // through the device-space mirror, as the ROM reads it
     #expect((299...301).contains(count))
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 10) { try bus.tick() }
     #expect(try bus.readByte(at: 0x0201_A003) == UInt8(truncatingIfNeeded: count)) // still the latch
-    try bus.writeByte(0x5A, at: 0x0201_A002)
-    #expect(try bus.readByte(at: 0x0201_A002) == 0x5A)
+    try bus.writeByte(0x5A, at: 0x0201_A002) // no guest writes it; nothing changes
+    #expect(try bus.readByte(at: 0x0201_A002) == UInt8(truncatingIfNeeded: count >> 8))
+    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0201_A004) }
 }

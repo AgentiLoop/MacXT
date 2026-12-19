@@ -13,8 +13,8 @@ private func colorROM() -> Data {
 @Test func colorStationIdentityAndMemoryMap() throws {
     var bus = try NeXTBus(rom: colorROM(), machine: .colorStation)
     var cube = try NeXTBus(rom: colorROM())
-    #expect(try bus.longRead(at: 0x0200_C000) == 0x0001_3052)
-    #expect(try cube.longRead(at: 0x0200_C000) == 0x0001_2052)
+    #expect(try bus.longRead(at: 0x0200_C000) == 0x0000_3002)
+    #expect(try cube.longRead(at: 0x0200_C000) == 0x0000_2002)
 
     // Four 8 MiB banks: 32 MiB of RAM, nothing above it.
     try bus.writeByte(0x5A, at: 0x05FF_FFFF)
@@ -66,25 +66,33 @@ private func colorROM() -> Data {
     }
     try bus.writeLong(0x0000_2000, at: 0x0200_7800) // unmask the color video interrupt
     try advance(&bus, microseconds: 20_000)
-    #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 == 0) // not armed
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 == 0) // not enabled
 
-    try bus.writeByte(0x06, at: 0x0201_8180) // unblank and arm
-    #expect(try bus.readByte(at: 0x0201_8180) == 0x06)
+    // NeXT's C16_CMD bits: 1 clears the interrupt, 2 enables it, 4 unblanks. The kernel
+    // writes 6, and at each interrupt 5 and then 6 again.
+    try bus.writeByte(0x06, at: 0x0201_8180)
     try advance(&bus, microseconds: 15_000) // 68 Hz: one retrace within 14.7 ms
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 != 0)
     #expect(bus.interruptLevel == 3)
-    #expect(try bus.readByte(at: 0x0201_8180) == 0x04) // armed for one retrace only
 
-    try bus.writeByte(0x05, at: 0x0201_8180) // clear
+    try bus.writeByte(0x05, at: 0x0201_8180) // clear, and not enabled
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 == 0)
     #expect(bus.interruptLevel == 0)
     try advance(&bus, microseconds: 30_000)
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 == 0)
+    try bus.writeByte(0x06, at: 0x0201_8180)
+    try advance(&bus, microseconds: 15_000)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 != 0)
+    try bus.writeByte(0x07, at: 0x0201_8180) // cleared; still enabled for the next one
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 == 0)
+    try advance(&bus, microseconds: 15_000)
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x2000 != 0)
 
-    // The register repeats every $200 bytes and through the $02100000 mirror; the two
+    // The register answers at its own address and through the $02100000 mirror; the two
     // memory timing bytes are plain storage.
-    try bus.writeByte(0x04, at: 0x0211_9380)
+    try bus.writeByte(0x04, at: 0x0211_8180)
     #expect(try bus.readByte(at: 0x0201_8180) == 0x04)
+    #expect(throws: MachineError.self) { try bus.writeByte(0x04, at: 0x0201_8380) }
     try bus.writeByte(0xA5, at: 0x0201_8190)
     try bus.writeByte(0x5A, at: 0x0201_8198)
     #expect(try bus.readByte(at: 0x0201_8190) == 0xA5 && bus.readByte(at: 0x0201_8198) == 0x5A)

@@ -41,7 +41,7 @@ NeXTdimension, the guest patches, the PV disk).
 What differs between the NeXTcube, NeXTcube Turbo, NeXTstation Color and NeXTstation Turbo
 Color is not written here: `MachineType.facts` takes it from MacXTBoard's `NeXTcube` and
 `NeXTstation` modules as one `BoardFacts` value (memory, video address and window, SCR1,
-the SCR2 reset value, the floppy identity bytes, the retrace source, whether there are
+the SCR2 reset value, the retrace source, whether there are
 NextBus slots, and so on). The bus and the board registers read it once when they are made.
 The colour register decode and the two picture conversions are those modules' too. What
 stays here is what is on the path of the guest's drawing: the memory-write functions of the

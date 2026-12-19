@@ -57,8 +57,9 @@ public struct Floppy {
 }
 ```
 
-`offset` is 0 to 8 within the board's floppy block at $02014100; offsets 3 and 6 are the
-board's own and never reach the module. `interrupts` is the board's interrupt status word; the
+`offset` is 0 to 8 within the board's floppy block at $02014100; offsets 3 and 6 are none
+of the chip's registers in this register set and read 0 (no guest reads them: MacXTMachine
+specification, 6.2). `interrupts` is the board's interrupt status word; the
 module sets and clears only its own bit. `now` is device time. The consumer calls `event` when
 device time has reached `deadline`.
 

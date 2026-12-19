@@ -8,8 +8,9 @@ import NeXTstation
     #expect(color.mainMemoryBytes == 32 << 20 && color.memoryCode == 0xF249 && color.videoMemoryBytes == 2 << 20)
     #expect(color.videoAddress == 0x2C00_0000 && color.videoWindowBytes == 0x0100_0000 && color.standardRowPixels == 1152)
     #expect(!color.blendsWrites && !color.hasNextBusSlots && !color.chipInBoardSpace)
-    #expect(color.systemControl1 == 0x0001_3052 && color.scr2Reset == 0)
-    #expect(color.floppyRegister3 == 0x03 && color.floppyRegister6 == 0x41 && color.kmsRevision == 0)
+    // CPUrev $30 (the colour station) and ccms 2 (25 MHz).
+    #expect(color.systemControl1 == 0x0000_3002 && color.scr2Reset == 0)
+    #expect(color.kmsRevision == 0)
     #expect(color.retraceSource == .colorVideo)
 }
 
@@ -19,8 +20,9 @@ import NeXTstation
     #expect(turbo.mainMemoryBytes == 128 << 20 && turbo.memoryCode == 0x0249 && turbo.videoMemoryBytes == 2 << 20)
     #expect(turbo.videoAddress == 0x0C00_0000 && turbo.videoWindowBytes == 0x0100_0000 && turbo.standardRowPixels == 1120)
     #expect(!turbo.blendsWrites && !turbo.hasNextBusSlots && !turbo.chipInBoardSpace)
-    #expect(turbo.systemControl1 == 0xF000_4000 && turbo.scr2Reset == 0x0000_1080)
-    #expect(turbo.floppyRegister3 == 0x03 && turbo.floppyRegister6 == 0xC0 && turbo.kmsRevision == 1)
+    // The same SCR1 as the turbo cube; SCR2 starts with "vmode" (bit 12) set.
+    #expect(turbo.systemControl1 == 0x0000_4000 && turbo.scr2Reset == 0x0000_1000)
+    #expect(turbo.kmsRevision == 1)
     #expect(turbo.retraceSource == .memoryController)
     #expect(turbo != StationBoard.facts(turbo: false))
 }
@@ -32,21 +34,18 @@ import NeXTstation
     #expect(StationBoard.colorRegister(at: 0x0201_8180, turbo: false) == .videoByte(0))
     #expect(StationBoard.colorRegister(at: 0x0201_8190, turbo: false) == .videoByte(1))
     #expect(StationBoard.colorRegister(at: 0x0201_8198, turbo: false) == .videoByte(2))
-    // Address bits 9 to 12 are not decoded: the registers repeat through the 8 KiB window.
-    #expect(StationBoard.colorRegister(at: 0x0201_9F02, turbo: false) == .dac(2))
-    #expect(StationBoard.colorRegister(at: 0x0201_8380, turbo: false) == .videoByte(0))
-    // Nothing else in the window, and nothing outside it.
+    // NetBSD's seven addresses and no others: the guests use no repeat of them.
     for address: UInt32 in [0x0201_8000, 0x0201_8104, 0x0201_8181, 0x0201_8188, 0x0201_8199,
-                            0x0201_7F00, 0x0201_A100, 0x0201_C000, 0] {
+                            0x0201_9F02, 0x0201_8380, 0x0201_7F00, 0x0201_A100, 0x0201_C000, 0] {
         #expect(StationBoard.colorRegister(at: address, turbo: false) == nil)
     }
 }
 
 @Test func colourRegistersOfTheTurboBoardAreTheRAMDACAlone() {
-    for address: UInt32 in [0x0201_C000, 0x0201_C001, 0x0201_C002, 0x0201_C003, 0x0201_C107, 0x0201_DFFE] {
+    for address: UInt32 in [0x0201_C000, 0x0201_C001, 0x0201_C002, 0x0201_C003] {
         #expect(StationBoard.colorRegister(at: address, turbo: true) == .dac(address & 3))
     }
-    for address: UInt32 in [0x0201_BFFF, 0x0201_E000, 0x0201_8100, 0x0201_8180, 0] {
+    for address: UInt32 in [0x0201_BFFF, 0x0201_C004, 0x0201_C107, 0x0201_DFFE, 0x0201_E000, 0x0201_8100, 0x0201_8180, 0] {
         #expect(StationBoard.colorRegister(at: address, turbo: true) == nil)
     }
 }

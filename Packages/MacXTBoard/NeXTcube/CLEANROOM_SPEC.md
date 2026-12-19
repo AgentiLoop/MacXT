@@ -65,9 +65,8 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `blendsWrites` | true | false | 3.2. |
 | `hasNextBusSlots` | true | true | Slot space answers; a NeXTdimension can be fitted in slot 2. |
 | `chipInBoardSpace` | true | false | The interface chip's control and ID registers at $02020000. On the Turbo those addresses are bus errors; the slot registers at $F0FFFFE8 answer on both. |
-| `systemControl1` | $00012052 | $00004000 | Read at $0200C000. On the Turbo $0200C800 reads the same value; on the NeXTcube it reads 0. |
-| `scr2Reset` | $00000000 | $00001080 | |
-| `floppyRegister3`, `floppyRegister6` | $03, $41 | $00, $F0 | Read at $02014103 and $02014106, with or without a floppy drive. |
+| `systemControl1` | $00002002 | $00004000 | Read at $0200C000. Not **[compat]**: 3.5. |
+| `scr2Reset` | $00000000 | $00000000 | Not **[compat]**: 3.5. |
 | `kmsRevision` | 0 | 1 | |
 | `retraceSource` | `videoDMA` | `memoryController` | |
 
@@ -104,6 +103,24 @@ are these functions, called with the screen's width and height and the row pitch
 
 ---
 
+### 3.5 The two system control registers
+The fields are named by the ROMs' own monitor, and the values are what the guests were
+measured to need (`Packages/MacXTMachine/CLEANROOM_SPEC.md`, 6.1 and 6.3).
+
+- **NeXTcube, SCR1 $00002002.** "CPUrev" (bits 15:8) = $20: with $00 the system stops at an
+  instruction of another processor, with the NeXTstation Color's $30 the ROM drives that
+  board's registers. "ccms" (bits 1:0) = 2: the ROM prints "CPU MC68040 25 MHz" (0, 1 and 3
+  give 16, 20 and 33). The other fields ("sid", "DMArev", "vmss", "mmss") are 0: nothing a
+  guest shows or does changes with them (with "mmss" 0 or 1 the ROM prints "memory 100 nS").
+  The earlier value, $00012052, also had DMArev 1, vmss 1 and mmss 1.
+- **NeXTcube Turbo, SCR1 $00004000.** 4 in bits 15:12 is what the Rev 3.3 ROM looks for: it
+  then takes the memory controller's register at $02200000 for SCR1 (machine 8, the NeXTcube
+  Turbo: NeXTTurboMemoryController). Without the 4 the ROM does not start; nothing else in
+  the long is needed.
+- **SCR2 after a reset: 0 on both.** The Rev 2.5 ROM writes the register itself (its monitor
+  then shows `00ff0880`). The NeXTcube Turbo starts the same with $00000000 as with the
+  earlier $00001080; its monitor shows `00000000<DSPreset>`.
+
 ## Part 4 — Test file
 
 | Test | Behaviour pinned |
@@ -120,5 +137,5 @@ bus), `DisplayConversionTests`, and the application's `MacXTTests`, `NBICTests`,
 
 ## Part 5 — Not modelled
 The 68030 NeXT Computer and NeXTcube (MacXT builds 68040 boards only), memory sizes other
-than the two given, the monochrome NeXTstation boards, and the meaning of the individual
-bits of system control register 1.
+than the two given, the monochrome NeXTstation boards, and the fields of system control
+register 1 that no guest shows or needs (3.5).

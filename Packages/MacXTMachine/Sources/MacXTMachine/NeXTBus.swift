@@ -346,6 +346,13 @@ var verboseBoot: Bool {
     // MARK: - Interrupts
 
     var interruptLevel: Int { board.interruptLevel }
+
+    /// The interrupt status word. The devices set and clear its bits and a guest can only read
+    /// it; the tests put requests here that no device of theirs would raise.
+    var interruptStatus: UInt32 {
+        get { board.interruptStatus }
+        set { board.interruptStatus = newValue }
+    }
     var scsiServices: Int { board.scsiServices }
     mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
 

@@ -1,6 +1,10 @@
 // Byte read/write decode of the NeXT board register space, written from
-// CLEANROOM_SPEC.md (3.5) only.
-// Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses).
+// CLEANROOM_SPEC.md (3.5).
+// Manual: NetBSD sys/arch/next68k/include/cpu.h lines 126-223 (register addresses). The
+//   event counter is as the ROM's own test reads it (system test codes d1 to d3); the fields
+//   of system control register 2 are named by the ROMs' monitor; the NeXTstation Color's
+//   video command bits are NeXT's (C16_CMD_...). The rest is what the guests were measured to
+//   do with each register: CLEANROOM_SPEC.md Part 6.
 
 import Intel82077
 import MB8795Ethernet
@@ -53,6 +57,7 @@ private enum Port {
     case esp
     case ethernet
     case eventCounter(Int)
+    case brightness
     case hardclock(Int)
     case optical(Int)
     case adb
@@ -61,7 +66,6 @@ private enum Port {
     case colorVideo(Int)
     case kms
     case scc
-    case brightness(Int)
     case memoryTiming(Int)
     case interruptStatus(UInt32)
     case irqMask(UInt32)
@@ -84,7 +88,7 @@ private enum Port {
         else if let r = Printer.register(a) { self = .printer(r) }
         else if ESP.register(a) != nil { self = .esp }
         else if Ethernet.register(a, turbo: turbo) != nil { self = .ethernet }
-        else if Self.within(a, 0x0201_A000, 0x2000) { self = .eventCounter(lane) }
+        else if Self.within(a, 0x0201_A000, 4) { self = .eventCounter(lane) }
         else if let r = Hardclock.register(a) { self = .hardclock(r) }
         else if let r = OpticalController.register(a) { self = .optical(r) }
         else if turbo, ADB.contains(a) { self = .adb }
@@ -97,7 +101,7 @@ private enum Port {
         }
         else if Self.within(a, 0x0200_E000, 0x1000) { self = .kms }
         else if SerialPorts.contains(a) { self = .scc }
-        else if Self.within(a, 0x0201_0000, 4) { self = .brightness(lane) }
+        else if a == 0x0201_0000 { self = .brightness }
         else if Self.within(a, 0x0200_6010, 5) { self = .memoryTiming(Int(a - 0x0200_6010)) }
         else if Self.within(a, 0x0200_7000, 4) { self = .interruptStatus(Self.shift(a)) }
         else if Self.within(a, 0x0200_7800, 4) { self = .irqMask(Self.shift(a)) }
@@ -123,7 +127,7 @@ private extension Port {
     func read(_ a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
         switch self {
         case .floppy(let r):
-            return try FloppyRegisters.read(r, at: a, &b)
+            return b.floppy.read(r, interrupts: &b.interruptStatus)
         case .dspHost:
             b.syncDSP()
             defer { b.updateDSPInterrupt() }
@@ -139,11 +143,9 @@ private extension Port {
                 throw NeXTBusError(address: fault.address, write: fault.write)
             }
         case .eventCounter(let lane):
-            if lane == 0 {
-                let elapsed = UInt32(truncatingIfNeeded: b.microseconds - b.eventCounterStart) & 0xF_FFFF
-                for i in 0..<4 { b.eventCounter[i] = UInt8(truncatingIfNeeded: elapsed >> (24 - 8 * i)) }
-            }
-            return b.eventCounter[lane]
+            // Reading the first byte latches the count; the three after it are its 20 bits.
+            if lane == 0 { b.eventLatch = UInt32(truncatingIfNeeded: b.microseconds) & 0xF_FFFF }
+            return lane == 0 ? 0 : UInt8(truncatingIfNeeded: b.eventLatch >> UInt32(24 - 8 * lane))
         case .hardclock(let r):
             return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.interruptStatus)
         case .optical(let r):
@@ -161,8 +163,8 @@ private extension Port {
             return b.kms.readByte(at: a, interrupts: &b.interruptStatus)
         case .scc:
             return b.scc.readByte(at: a, interrupts: &b.interruptStatus)
-        case .brightness(let i):
-            return b.brightness[i]
+        case .brightness:
+            return b.brightness
         case .memoryTiming(let i):
             return b.memoryTiming[i]
         case .interruptStatus(let s):
@@ -173,12 +175,13 @@ private extension Port {
             return b.systemControl2[i]
         case .scr1(let s):
             return UInt8(truncatingIfNeeded: b.systemControl1 >> s)
-        case .slotID(let s):
-            return b.turbo ? UInt8(truncatingIfNeeded: b.systemControl1 >> s) : 0
+        case .slotID:
+            // The board's slot in the most significant four bits: slot 0.
+            return 0
         case .bmap(let i):
+            // Bit $20 of byte $34 reads 1 while nothing is attached to the network connector.
             guard i == 0x34 else { return b.bmap[i] }
-            let link: UInt8 = b.ethernet.network == nil ? 0x20 : 0x10
-            return b.bmap[i] & 0xCF | link
+            return b.ethernet.network == nil ? b.bmap[i] | 0x20 : b.bmap[i] & ~0x20
         }
     }
 
@@ -193,7 +196,7 @@ private extension Port {
     func write(_ v: UInt8, _ a: UInt32, _ b: inout BoardRegisters) throws {
         switch self {
         case .floppy(let r):
-            try FloppyRegisters.write(v, to: r, at: a, &b)
+            try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.interruptStatus)
         case .dspHost:
             b.syncDSP()
             b.dspBoard.writeHostPort(v, address: a)
@@ -204,9 +207,8 @@ private extension Port {
             try b.esp.writeByte(v, at: a, interrupts: &b.interruptStatus)
         case .ethernet:
             b.ethernet.writeByte(v, at: a, interrupts: &b.interruptStatus)
-        case .eventCounter(let lane):
-            b.eventCounter[lane] = v
-            if lane == 0 { b.eventCounterStart = b.microseconds }
+        case .eventCounter:
+            break       // no guest writes it
         case .hardclock(let r):
             b.hardclock.writeByte(v, register: r, now: b.microseconds, interrupts: &b.interruptStatus)
         case .optical(let r):
@@ -219,17 +221,18 @@ private extension Port {
             b.ramdac.writeByte(v, register: r)
         case .colorVideo(let i):
             b.colorVideo[i] = v
+            // NeXT's C16_CMD_CLRINTR.
             if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.retraceIRQ }
         case .kms:
             try b.kms.writeByte(v, at: a, interrupts: &b.interruptStatus)
         case .scc:
             try b.scc.writeByte(v, at: a, interrupts: &b.interruptStatus)
-        case .brightness(let i):
-            b.brightness[i] = v
+        case .brightness:
+            b.brightness = v
         case .memoryTiming(let i):
             b.memoryTiming[i] = v
-        case .interruptStatus(let s):
-            b.interruptStatus = Self.merge(v, into: b.interruptStatus, at: s)
+        case .interruptStatus:
+            break       // the devices set and clear its bits; no guest writes it
         case .irqMask(let s):
             b.irqMask = Self.merge(v, into: b.irqMask, at: s)
         case .scr2(let lane):
@@ -237,13 +240,9 @@ private extension Port {
         case .scr1, .slotID:
             break
         case .bmap(let i):
-            if i == 0x34 {
-                switch (v ^ b.bmap[i]) & 0x90 == 0 ? nil : v & 0x90 {
-                case 0x90?: b.twistedPair = true
-                case 0?: b.twistedPair = false
-                default: break
-                }
-            }
+            // The kernels write $90 to byte $34 for the twisted-pair connector and $00 or $20
+            // for the other.
+            if i == 0x34 { b.twistedPair = v & 0x90 == 0x90 }
             b.bmap[i] = v
             if i == 0x0C { b.updateDSPInterrupt() }
         }
@@ -259,8 +258,8 @@ private enum SystemControl2 {
     static func write(_ v: UInt8, lane: Int, _ b: inout BoardRegisters) throws {
         switch lane {
         case 0:
-            guard v & 0x04 == 0 else { throw BoardRegisters.UnsupportedControl.remoteInterrupt }
-            let softBits = UInt32((b.systemControl2[0] ^ v) & 0x03)
+            guard v & SCR2.remoteInterrupt == 0 else { throw BoardRegisters.UnsupportedControl.remoteInterrupt }
+            let softBits = UInt32((b.systemControl2[0] ^ v) & SCR2.softwareInterrupts)
             b.interruptStatus = b.interruptStatus & ~softBits | UInt32(v) & softBits
             b.syncDSP()
             b.dspBoard.writeControl(v)
@@ -281,41 +280,18 @@ private enum SystemControl2 {
         }
     }
 
-    /// Bit 0 enables the serial interface, a falling bit 1 clocks one bit out of bit 2 and
-    /// the reply back into it. Returns what the lane then holds.
+    /// The clock chip's three lines, as NetBSD's next68k rtc.c drives them: "rtce" enables the
+    /// serial interface, a falling "rtclk" clocks one bit out of "rtdata" and the chip's reply
+    /// back into it. Returns what the lane then holds.
     private static func clockRTC(_ v: UInt8, before: UInt8, _ rtc: inout RTCSerial) throws -> UInt8 {
-        let enabled = v & 1 != 0
-        guard enabled else {
+        guard v & SCR2.clockEnable != 0 else {
             rtc.resetInterface()
             return v
         }
-        if before & 1 == 0 { rtc.startInterface() }
-        let clockFell = before & 2 != 0 && v & 2 == 0
+        if before & SCR2.clockEnable == 0 { rtc.startInterface() }
+        let clockFell = before & SCR2.clockClock != 0 && v & SCR2.clockClock == 0
         guard clockFell else { return v }
-        let reply = try rtc.exchange(v & 4 != 0)
-        return reply ? v | 4 : v & 0xFB
-    }
-}
-
-// MARK: - Floppy controller block
-
-private enum FloppyRegisters {
-    /// Registers 3 and 6 read the board's identity, not the controller.
-    private static func identity(_ r: UInt32, _ facts: BoardFacts) -> UInt8? {
-        switch r {
-        case 3: facts.floppyRegister3
-        case 6: facts.floppyRegister6
-        default: nil
-        }
-    }
-
-    /// The controller (`Floppy`, Intel82077), with its drive or with none.
-    static func read(_ r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
-        if let id = identity(r, b.facts) { return id }
-        return b.floppy.read(r, interrupts: &b.interruptStatus)
-    }
-
-    static func write(_ v: UInt8, to r: UInt32, at a: UInt32, _ b: inout BoardRegisters) throws {
-        try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.interruptStatus)
+        let reply = try rtc.exchange(v & SCR2.clockData != 0)
+        return reply ? v | SCR2.clockData : v & ~SCR2.clockData
     }
 }

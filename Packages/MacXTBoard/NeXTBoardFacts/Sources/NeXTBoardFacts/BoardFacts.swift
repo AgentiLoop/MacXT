@@ -13,7 +13,7 @@ public struct BoardFacts: Equatable, Sendable {
         case videoDMA
         /// The turbo boards' memory controller.
         case memoryController
-        /// The colour board's video command byte, armed for one interrupt at a time.
+        /// The colour board's video command byte, while its interrupt enable is set.
         case colorVideo
     }
 
@@ -47,12 +47,10 @@ public struct BoardFacts: Equatable, Sendable {
     public let chipInBoardSpace: Bool
 
     // Registers
+    /// System control register 1, which a guest can only read.
     public let systemControl1: UInt32
     /// System control register 2 after a reset, most significant byte first.
     public let scr2Reset: UInt32
-    /// What registers 3 and 6 of the floppy controller's block read: the board's identity.
-    public let floppyRegister3: UInt8
-    public let floppyRegister6: UInt8
     /// The revision the keyboard, mouse and sound chip reports.
     public let kmsRevision: UInt8
     public let retraceSource: RetraceSource
@@ -60,8 +58,7 @@ public struct BoardFacts: Equatable, Sendable {
     public init(boardName: String, color: Bool, turbo: Bool, boardMHz: Int,
                 mainMemoryBytes: Int, memoryCode: UInt16, videoMemoryBytes: Int, videoAddress: UInt32, videoWindowBytes: UInt32?,
                 standardRowPixels: Int, blendsWrites: Bool, hasNextBusSlots: Bool, chipInBoardSpace: Bool,
-                systemControl1: UInt32, scr2Reset: UInt32,
-                floppyRegister3: UInt8, floppyRegister6: UInt8, kmsRevision: UInt8, retraceSource: RetraceSource) {
+                systemControl1: UInt32, scr2Reset: UInt32, kmsRevision: UInt8, retraceSource: RetraceSource) {
         self.boardName = boardName
         self.color = color
         self.turbo = turbo
@@ -77,8 +74,6 @@ public struct BoardFacts: Equatable, Sendable {
         self.chipInBoardSpace = chipInBoardSpace
         self.systemControl1 = systemControl1
         self.scr2Reset = scr2Reset
-        self.floppyRegister3 = floppyRegister3
-        self.floppyRegister6 = floppyRegister6
         self.kmsRevision = kmsRevision
         self.retraceSource = retraceSource
     }

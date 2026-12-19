@@ -28,6 +28,9 @@ described in the comments of each file, which cite what they were written from:
   - NeXT's NextBus Interface Chip Specification (1990) for the registers a NextBus
     board shows its host in the last bytes of its slot space;
 
+  - NeXT's m68k/intr.h (1991) for the interrupt bits and their levels, and the tables
+    of the ROM monitor's own "s" command for the fields of the system control registers;
+
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
     document the addresses of the NeXT device registers and the DMA channels. NetBSD
     is distributed under the BSD licence;
