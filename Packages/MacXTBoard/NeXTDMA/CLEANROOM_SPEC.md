@@ -189,8 +189,21 @@ need beyond that was measured on MacXT itself (December 2026), logging every acc
 
 ### 3.8 Optical (channel 2)
 
-No data path: MacXT has no optical drive. The channel's registers are kept (3.3–3.6) so
-system software can program them.
+The optical storage processor's block store moves a block through this channel
+(`NeXTOpticalController/CLEANROOM_SPEC.md`, whose Part 4 is the evidence: the NeXTcube ROM's
+block test sets next and limit a block apart, 1024 or 1296 bytes, and enables the channel).
+
+**opticalBytes(count, ram)** → bytes: channel 2 not enabled, or next ≥ limit, or count ≤ 0 →
+none. length := min(count, limit − next). The bytes at next … next + length − 1 are returned
+and next += length; then the end-of-buffer rule (3.6). If they are not all in main memory:
+bus fault as for the other channels (COMPLETE and BUSEXC set, ENABLE cleared, the channel's
+interrupt), nothing returned, next unchanged.
+
+**opticalStore(bytes, ram)** → count: the same with the bytes written to main memory at next;
+returns length (0 where opticalBytes returns none) and counts as a store to main memory.
+
+The direction bit of the CSR is not looked at, and no alignment is asked for **[assumed]**:
+the ROM sets the direction to match and starts on 16-byte lines every time.
 
 ### 3.9 soundOut(ram) → Range
 

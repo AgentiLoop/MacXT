@@ -1,7 +1,5 @@
 {
-  "Sources\/OpticalECC\/ReedSolomon.swift" : {
-    "extracted_sha256" : "703bf44ce7f2ed7b6938702d6ba19f6d4d3b7259a9e2b5f00a09f2b1445d541d",
-    "sha256" : "30e3763de0e59a496c1087d6733cf667802bb6969248f1e21c537820bb70f241",
-    "source" : "Sources\/MacXT\/Optical.swift"
+  "Sources/OpticalECC/ReedSolomon.swift": {
+    "kind": "one codeword's arithmetic as extracted from Sources/MacXT/Optical.swift; the block layer (checked, plain(fromChecked:)) re-derived December 2026 from the NeXTcube ROM's block test (CLEANROOM_SPEC.md, Part 4)"
   }
 }

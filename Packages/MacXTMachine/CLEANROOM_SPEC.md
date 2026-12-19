@@ -58,8 +58,9 @@ What was found to differ when the code was moved, and what became of it:
    `CPUModel` has the one case). The variants are gone from 2.1, 3.2, 3.4, 3.5 and 3.7
    (3.7 is otherwise still the record NeXTDSP's specification was written from).
 4. **Optical registers.** The text said they read 0. The board holds an `OpticalController`
-   (`Packages/MacXTBoard/NeXTOpticalController`) and passes reads, writes, reset and its
-   error-correction steps to it. Now 3.3, 3.4.1, 3.4.10 and 3.5.
+   (`Packages/MacXTBoard/NeXTOpticalController`) and passes reads, writes, reset and the
+   moving of its block to it. Now 3.3, 3.4.1, 3.4.10 and 3.5 (written again in December 2026
+   with that module: its specification, Part 4, has the evidence).
 5. **Written since, as new sections** (3.10 is the application's and stays in the top-level
    document, so they begin at 3.11): the write counters and epoch of main memory and
    `codeVersion(at:)` for compiled code (3.11); guest loops run as host code (3.12); the
@@ -93,7 +94,7 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/MachineTypes.swift` | 97 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
 | `Sources/MacXTMachine/NeXTBus.swift` | 679 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
 | `Sources/MacXTMachine/BusMemory.swift` | 109 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
-| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, optical ECC steps, Ethernet passes, quiet-time fast-forward. | 3.3 |
+| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, quiet-time fast-forward. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 443 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 337 | Byte read and write decode of the board register space. | 3.5 |
 | `Sources/MacXTMachine/NeXTMachine.swift` | 493 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
@@ -395,8 +396,8 @@ monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byt
   255 − level × 85 (0 = white).
 
 ### 3.3 BusTiming (one `tick` per instruction)
-State: clocks now, SCSI credit, and when each duty is next owed — microsecond, Ethernet,
-optical (all 0); `baseCPUFrequencyMHz` (3.1), which may be changed while it runs.
+State: clocks now, SCSI credit, and when each duty is next owed — microsecond, Ethernet
+(both 0); `baseCPUFrequencyMHz` (3.1), which may be changed while it runs.
 Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
 1. SCSI: if the SCSI path is busy (not `scsiQuiet`): credit += k; when credit ≥ k, credit −= k
    and one SCSI DMA burst (3.4.7); if SCSI went quiet, credit := 0. So a busy SCSI path has
@@ -405,19 +406,20 @@ Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
 2. now += k. While now ≥ microsecond due: due += base; board microsecond (3.4.8); then, if
    active: sound output microsecond, DSP microsecond, SCC DMA microsecond; if the floppy
    drive's event is due, the floppy event.
-3. Optical: if now ≥ optical due and the optical controller has an error-correction step
-   pending: do one step (`OpticalController.eccStep` with the DMA controller and main
-   memory); optical due := now + 10 × base clocks (10 µs; `OpticalController.eccStepClocks`
-   = 250 clocks of the real 25 MHz).
+3. Optical: if the optical controller wants service (`OpticalController.wantsService`: a
+   command of its block store waits, and the command or a register of the optical DMA
+   channel was written since it was last served): `OpticalController.service` with the DMA
+   controller and main memory. There is no time of its own: a block moves at the first tick
+   after the channel allows it.
 4. Ethernet: if the board wants an early pass in s µs: Ethernet due := min(due, now + s ×
    base). If now ≥ Ethernet due: run an Ethernet pass; due := now + (returned µs, or 500 if
    nil) × base.
 
 `quietInstructions(outlook)`: how many instructions may pass with nothing owed but whole
 microseconds. until := min(Ethernet due, microsecond due + (outlook.quietMicroseconds − 1) ×
-base); with an optical step pending also ≤ optical due. ticks := ⌈(until − now) / k⌉; with
+base); with the optical controller wanting service, until := now. ticks := ⌈(until − now) / k⌉; with
 SCSI busy also ≤ ⌈(k − credit) / k⌉. Result = max(1, ticks) − 1. It is given the board's
-`outlook` (quietMicroseconds, SCSI quiet, optical step pending; quietMicroseconds is 1 while
+`outlook` (quietMicroseconds, SCSI quiet, optical controller wanting service; quietMicroseconds is 1 while
 SCSI is busy), never the board: a board passed by value, or asked through a non-mutating
 member from inside the bus, is copied whole (1.4 KB), and this runs before every batch.
 `outlook` is `mutating` for that reason only; it changes nothing.
@@ -477,7 +479,8 @@ packages.
 #### 3.4.6 DMA register access
 - 32-bit read: turbo and device address in $02000000–$0201FFFF with ((D − $02000000) AND
   $1EFFF) = $4050 → Ethernet saved limit; else the DMA package's register decode → its long.
-- 32-bit write: DMA register decode → DMA long write.
+- 32-bit write: DMA register decode → DMA long write; after one to a register of channel 2
+  the optical controller is told (`channelChanged`).
 - There is no byte access to DMA registers.
 
 #### 3.4.7 SCSI burst (`scsiIO`)
@@ -501,7 +504,7 @@ remaining; at least 1.
 `pass(quietMicroseconds: n)`: microseconds += n; ESP and sound output pass n.
 Active flags: sound output (KMS), DSP (`DSPBoard.isActive`), SCC DMA (SCC transmit request
 and DMA SCC data ready; one byte per µs moved from memory to the transmitter), floppy event
-due (the drive's deadline ≤ now), optical step pending (`OpticalController.eccPending`).
+due (the drive's deadline ≤ now), optical controller wanting service (`OpticalController.wantsService`).
 
 #### 3.4.9 Ethernet
 `ethernetPassWanted()`: if the DMA reports an Ethernet start or the chip a mode write,
@@ -534,7 +537,7 @@ The first of these that fits, in this order (D is the device address):
 | 5 | the Ethernet chip's for this board (`Ethernet.register(_, turbo:)`) | Ethernet |
 | 6 | $0201A000–$0201BFFF | event counter, byte D AND 3 |
 | 7 | the hardclock's (`Hardclock.register`) | hardclock |
-| 8 | $02012000–$02013FFF with (D AND $1F) ≤ $16 | optical controller, register D AND $1F |
+| 8 | $02012000–$02012016 (`OpticalController.register`) | optical controller, register D − $02012000 |
 | 9 | turbo only: the ADB's (`ADB.contains`) | ADB |
 | 10 | turbo only: the memory controller's (`TMC.register`) | TMC |
 | 11 | colour only: `StationBoard.colorRegister(at:turbo:)` (NeXTstation specification 3.2) | RAMDAC register, or colour video byte 0–2 |
@@ -576,8 +579,7 @@ Anything else is no register.
 2. DSP host port → `writeHostPort`, DSP interrupt update.
 3. Printer, ESP, Ethernet.
 4. Event counter: store the byte; byte 0 also restarts the count (start := now).
-5. Hardclock. Optical controller → its `writeByte(value, register)`; what it does not model
-   (`OpticalController.Unsupported`) stops the machine with that error.
+5. Hardclock. Optical controller → its `writeByte(value, register)`.
 6. ADB byte write → bus error. TMC write.
 7. RAMDAC write; or colour video byte: store, and byte 0 written with bit 0 set clears
    $2000.

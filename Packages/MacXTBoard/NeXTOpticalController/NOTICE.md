@@ -1,3 +1,3 @@
-# Legacy extraction
+# Re-derived
 
-Moved from MacXT's Optical.swift: the optical storage processor (OSP) registers at $02012000 with no drive connected and its two-buffer ECC engine. DMA is reached through the OpticalDMA protocol and the floppy-select control throws OpticalController.Unsupported.floppySelect instead of a board error, so the package depends only on OpticalECC. Only access control changed (public API for the board). Retains existing behavior and limitations; not a clean-room implementation. Original MIT copyright retained in LICENSE.
+Written again in December 2026 from what the guests do with the chip: the register and DMA traffic of the two ROMs (Rev 2.5 v66, Rev 3.3 v74), NeXTSTEP 3.3 and OPENSTEP 4.2 on the four boards, the code of the ROM's block test, and NeXT's "System Test Error Codes" (MO Drive ECC Tests, 81-86). CLEANROOM_SPEC.md, Part 4, has the measurements and marks what is assumed. The module it replaces had been moved from MacXT's Optical.swift and was not a clean-room implementation; this one was written by someone who had read that module and the Previous emulator's counterpart, so it is not one either. MIT copyright in LICENSE.

@@ -51,9 +51,17 @@ was removed; what they need is kept with the measurement written beside it.
 | Ethernet receive DMA | Only the saved limit is kept; saved next, the turbo rounding and nibble, and the mark in next are gone | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, "Ethernet receive: evidence" |
 | Video retrace on the NeXTcube | Fires when the video channel's limit is not 0 | same file, `videoRetrace` |
 | NetInfo domain | Directories from NeXT's own documentation and the guest's logged lookups, in MacXT's order; the `dns` machine entry is gone | `Packages/MacXTServices/UserModeNetwork/CLEANROOM_SPEC.md`, "NetInfo domain: evidence" |
+| Optical storage processor and its block store ("ECC engine") | Written again as 23 registers and a store for one block with two commands, from the NeXTcube ROM's block test (NeXT's system test codes 81–86) and the logged traffic of the four boards. The drive-side states, the second buffer, the step timing, the error codes, the interrupt and the register mirrors are gone | `Packages/MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`, Part 4 |
+| Check bytes of an optical block | Block layer written again; what the ROM's test settles (36 x 36, the count of 36) is separated from what it does not (field polynomial, roots, where the check bytes lie) | `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md`, Part 4 |
+| Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
+
+Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
+0 and 2, and neither turbo board's ROM or kernel was seen to give it a command.
 
 Left as assumptions and marked so in the specifications: the attenuator's step size and which
-of its two select bits is the left channel; the values of the nine identity bits of the TMC.
+of its two select bits is the left channel; the values of the nine identity bits of the TMC;
+the field polynomial and roots of the optical block's check bytes and where they lie in the
+block.
 
 ## Reviewed side by side; resemblance found; not yet re-derived
 
@@ -65,9 +73,8 @@ be done, rule by rule:
 - SCSI target (`SCSITarget.swift`): the MODE SENSE pages and the geometry they report.
 - Intel 82077 (`Floppy.swift`, `DrivelessFloppy.swift`): read/write prologue and per-sector
   loop, end-of-count status, the commands refused, timing constants.
-- DMA (`DMA.swift`, `SCSIDMA.swift`): the optical and SCSI burst loops and flushes, the
-  transmit side of the Ethernet channel.
-- Optical controller and its Reed-Solomon sector layout (`Optical.swift`, `ReedSolomon.swift`).
+- DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
+  the Ethernet channel.
 - ADB, printer interface, hardclock, NextBus interface chip.
 - Clock chip (`RTCSerial.swift`): the NVRAM image a machine starts with.
 - DSP board glue (`DSPBoard.swift`), MB8795 (`Ethernet.swift`), KMS apart from the attenuator.
@@ -85,6 +92,15 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   checks only (shared files, names, comments, strings, number tables, token structure). I860's
   own documentation records that it once had a C ancestor and was rewritten.
 - Anything before 10 December 2026, which is not in this repository's history.
+
+## Sources found on the way
+
+- NeXT's appendix "System Test Error Codes" (system administration documentation on the
+  NeXTSTEP 3.3 disk) says what each step of the ROM's power-on test checks, device by device:
+  FPU, SCC, SCSI, Ethernet, the optical block test, clock, the two-bit graphics functions,
+  system timer, event counter, sound out. With the ROM's code for a test it is a first-party
+  description of what that device must do.
+- NetBSD's `next68k/nextrom.h` names the ROM monitor's fields and the machine types.
 
 ## How to re-derive a rule
 

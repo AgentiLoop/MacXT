@@ -1,3 +1,3 @@
-# Legacy extraction
+# Re-derived
 
-ReedSolomon extracted from MacXT Optical.swift. Preserves the existing fixed optical sector format and decoder limitations; not a general-purpose configurable codec or a clean-room implementation. Original copyright retained in LICENSE.
+The block layer (`checked`, `plain(fromChecked:)`) was written again in December 2026 from what the NeXTcube's ROM requires of a block in its power-on test; CLEANROOM_SPEC.md, Part 4, says what that settles and what is assumed (the field's polynomial, the roots, where the check bytes lie). The arithmetic of one codeword is as it was: MacXT's own. Written by someone who had read the Previous emulator's counterpart: not a clean-room implementation. MIT copyright in LICENSE.

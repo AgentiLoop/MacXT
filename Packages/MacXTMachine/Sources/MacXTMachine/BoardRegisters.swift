@@ -222,6 +222,7 @@ extension BoardRegisters {
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
         guard let slot = DMAController.register(at: address) else { return false }
         try dma.writeLong(value, channel: slot.channel, register: slot.register, interrupts: &interruptStatus)
+        if slot.channel == 2 { optical.channelChanged() }
         return true
     }
 }
@@ -338,12 +339,11 @@ extension BoardRegisters {
         esp.dmaServiceComplete(filledBurst: burst, interrupts: &interruptStatus)
     }
 
-    var opticalECCPending: Bool { optical.eccPending }
+    /// The optical storage processor has a block to move and may now be able to.
+    var opticalWaiting: Bool { optical.wantsService }
 
-    mutating func opticalECCStep(ram: inout [UInt8]) throws -> Bool {
-        if !optical.eccPending { return false }
-        try optical.eccStep(dma: &dma, ram: &ram, interrupts: &interruptStatus)
-        return true
+    mutating func opticalService(ram: inout [UInt8]) {
+        optical.service(dma: &dma, ram: &ram, interrupts: &interruptStatus)
     }
 
     var floppyHasMedia: Bool? { floppy?.hasMedia }
@@ -414,7 +414,7 @@ extension BoardRegisters {
     struct Outlook {
         let quietMicroseconds: Int
         let scsiQuiet: Bool
-        var opticalECCPending: Bool = false
+        var opticalWaiting: Bool = false
     }
 
     /// Changes nothing. `mutating` so that it is reached in place: asked of the board
@@ -423,8 +423,8 @@ extension BoardRegisters {
     var outlook: Outlook {
         mutating get {
             // Busy SCSI requires the next instruction; other deadlines cannot shorten it.
-            guard scsiQuiet else { return Outlook(quietMicroseconds: 1, scsiQuiet: false, opticalECCPending: opticalECCPending) }
-            return Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: true, opticalECCPending: opticalECCPending)
+            guard scsiQuiet else { return Outlook(quietMicroseconds: 1, scsiQuiet: false, opticalWaiting: opticalWaiting) }
+            return Outlook(quietMicroseconds: quietMicroseconds, scsiQuiet: true, opticalWaiting: opticalWaiting)
         }
     }
 
@@ -469,7 +469,7 @@ extension BoardRegisters {
         floppy?.reset(interrupts: &interruptStatus)
         bareFloppy.reset(interrupts: &interruptStatus)
         (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), Self.zeros(4))
-        optical.reset(interrupts: &interruptStatus)
+        optical.reset()
         hardclock.reset()
         systemControl2 = scr2AtReset
         rtc.reset()

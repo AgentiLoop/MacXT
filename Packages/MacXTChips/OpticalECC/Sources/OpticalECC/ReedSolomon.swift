@@ -1,5 +1,6 @@
-// Manual: none held by the project for the NeXT optical sector code; Reed-Solomon behaviour is in
-//   this package's CLEANROOM_SPEC.md.
+// Manual: none held by the project for the check bytes of a NeXT optical block. The arithmetic is
+//   Reed-Solomon's over GF(2^8); what the NeXTcube's ROM settles of the block's layout, and what
+//   is assumed, is in this package's CLEANROOM_SPEC.md, "Evidence".
 
 public enum ReedSolomon {
     private static let powers: [UInt8] = {
@@ -72,26 +73,31 @@ public enum ReedSolomon {
         return 2
     }
 
-    public static func encodeSector(_ sector: inout [UInt8]) {
-        for row in stride(from: 31, through: 1, by: -1) {
-            for column in stride(from: 31, through: 0, by: -1) {
-                sector[row * 36 + column] = sector[row * 32 + column]
-            }
+    /// A block as the system has it is 32 rows of 32 bytes; with its check bytes, 36 rows of 36.
+    public static let plainBytes = 32 * 32, checkedBytes = 36 * 36
+
+    /// The block with its check bytes: each row of the block starts a row of 36, four check
+    /// bytes stand below each of the 32 columns, and four end each of the 36 rows.
+    public static func checked(_ plain: [UInt8]) -> [UInt8] {
+        precondition(plain.count == plainBytes)
+        var block = [UInt8](repeating: 0, count: checkedBytes)
+        for row in 0..<32 {
+            block.replaceSubrange((row * 36)..<(row * 36 + 32), with: plain[(row * 32)..<(row * 32 + 32)])
         }
-        for column in 0..<32 { encode(&sector, offset: column, step: 36) }
-        for row in 0..<36 { encode(&sector, offset: row * 36, step: 1) }
+        for column in 0..<32 { encode(&block, offset: column, step: 36) }
+        for row in 0..<36 { encode(&block, offset: row * 36, step: 1) }
+        return block
     }
 
-    public static func decodeSector(_ sector: inout [UInt8]) -> Int? {
-        var corrections = 0
-        for row in 0..<36 { corrections += decode(&sector, offset: row * 36, step: 1) ?? 0 }
-        for column in 0..<32 {
-            guard let count = decode(&sector, offset: column, step: 36) else { return nil }
-            corrections += count
-        }
-        for row in 1..<32 {
-            for column in 0..<32 { sector[row * 32 + column] = sector[row * 36 + column] }
-        }
-        return corrections
+    /// The block without its check bytes, after every row and then every column of the block
+    /// has been put right where its check bytes allow, and how many bytes that changed. A row
+    /// or column with more wrong than its check bytes can mend is left as it is.
+    public static func plain(fromChecked checked: [UInt8]) -> (block: [UInt8], corrected: Int) {
+        precondition(checked.count == checkedBytes)
+        var block = checked
+        var corrected = 0
+        for row in 0..<36 { corrected += decode(&block, offset: row * 36, step: 1) ?? 0 }
+        for column in 0..<32 { corrected += decode(&block, offset: column, step: 36) ?? 0 }
+        return ((0..<32).flatMap { block[($0 * 36)..<($0 * 36 + 32)] }, corrected)
     }
 }

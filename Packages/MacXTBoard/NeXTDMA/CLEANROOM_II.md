@@ -30,8 +30,8 @@ second buffer *start*/*stop* that the channel switches to by itself when the fir
 up ("chaining"), so the driver can keep a transfer running without gaps. Some channels also
 have a block of *saved* pointers that the hardware fills in at packet boundaries, and an
 *initial* alias of *next* used to start a buffer at an odd offset inside a 16-byte line.
-Transfers on the wide channels go through internal 16-byte burst buffers, which is why the
-SCSI and optical paths care about alignment and leave residual bytes.
+Transfers on the SCSI channel go through an internal 16-byte burst buffer, which is why that
+path cares about alignment and leaves residual bytes.
 
 In the emulator the controller is a value type with no clock. Devices call into it when they
 have or want data; it moves bytes between them and the guest RAM array, updates pointers and
@@ -47,15 +47,14 @@ bytes past it. Anything else is a bus error for the channel (4.4).
 import Intel82077             // FloppyDMA
 import MB8795Ethernet         // EthernetDMA
 import NeXTKMS                // SoundOutputDMA
-import NeXTOpticalController  // OpticalDMA, OpticalController.Buffer
+import NeXTOpticalController  // OpticalDMA
 
 public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     public enum Unsupported: Error, CustomStringConvertible {
-        case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
+        case memoryToMemory, unalignedEthernetReceive, unalignedSCSI
         public var description: String { get }
         // memoryToMemory           → "Unimplemented DMA memory-to-memory transfer"
         // unalignedEthernetReceive → "Unimplemented unaligned Ethernet receive DMA buffer"
-        // unalignedOptical         → "Unimplemented unaligned optical DMA buffer"
         // unalignedSCSI            → "Unimplemented unaligned SCSI DMA buffer"
     }
 
@@ -84,8 +83,8 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
                                          ram: inout [UInt8], interrupts: inout UInt32) throws
 
     // Optical (OpticalDMA)
-    public mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws
-    public mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws
+    public mutating func opticalBytes(_ count: Int, ram: [UInt8], interrupts: inout UInt32) -> [UInt8]
+    public mutating func opticalStore(_ bytes: ArraySlice<UInt8>, ram: inout [UInt8], interrupts: inout UInt32) -> Int
 
     // Sound out (SoundOutputDMA)
     public mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
@@ -207,7 +206,7 @@ Effects of one write, in an order that matters only where stated:
    SCC direction is recorded the same way.
 2. Reset channel clears enable, chain and complete. **[compat]** It does not clear bus error;
    only `reset()` does.
-3. Initialise buffer on channel 2 empties the optical burst buffer (4.8).
+3. (Initialise buffer has no effect on channel 2.)
 4. Arm chain sets chain.
 5. Set enable sets enable — except on a non-turbo board, channels 10/11 refuse when *next*
    equals *limit*.
@@ -232,7 +231,7 @@ re-enabled without clearing complete therefore raises its interrupt again at eac
 
 **`reset()`** (board reset): every status word becomes 0; the sound-out "buffer handed out"
 memory is forgotten; the SCSI burst buffer is emptied with offset 0 and both SCSI and SCC
-directions become "from memory". Pointers, saved words, the optical burst buffer,
+directions become "from memory". Pointers, saved words,
 `ethernetStarted`, `turbo` and `scsiBurstsPerService` are kept.
 
 ### 4.5 Sound out (channel 1)
@@ -269,25 +268,19 @@ part.
 
 ### 4.8 Optical (channel 2)
 
-The channel has its own 16-byte burst buffer, independent of SCSI's, with a fill level and a
-count of bytes still to deliver. Both directions first check: not enabled → return at once
-(no other effect); *limit* not a multiple of 16 or *next* not a multiple of 4 → throw
-`unalignedOptical`. Both finish with the end-of-buffer rule. Data moves in whole 16-byte
-bursts only.
+The optical storage processor's block store moves a block through this channel, a piece at a
+time if it must. There is no burst buffer and no alignment rule on this channel, and its
+direction bit is not looked at.
 
-**Memory → buffer (`opticalRead`).** While *next* < *limit*: top the burst buffer up to 16
-bytes, 4 at a time from RAM at *next* (*next* += 4 each; a word not in RAM → bus error and
-stop everything); if it did not reach 16, stop. Then hand its bytes, oldest first, to the
-`Buffer` at `data[size]`, `size` += 1, until the burst is empty or `size == limit`. If bytes
-remain in the burst, stop (they are delivered first next time). Otherwise empty it and loop.
+**`opticalBytes(count)`** — bytes of main memory for the block store: not enabled, or *next* ≥
+*limit*, or count ≤ 0 → none. Otherwise the min(count, *limit* − *next*) bytes at *next*;
+*next* moves past them; end-of-buffer rule. Bytes not all in RAM → bus error, none returned,
+*next* unchanged.
 
-**Buffer → memory (`opticalWrite`).** While *next* ≤ *limit* (note: also when equal): take
-bytes from the `Buffer` (from `data[limit − size]`, `size` −= 1) into the burst until it holds
-16 or the `Buffer` is empty; if it is not full, stop (the partial burst waits for more bytes).
-Then write it to RAM 4 bytes at a time at *next* (*next* += 4; out of RAM → bus error, stop
-everything) while *next* < *limit*. If any of it is left unwritten, stop; otherwise empty it
-and loop. **[compat]** Because of the "≤", once *next* has reached *limit* a call still takes
-up to 16 bytes out of the `Buffer` into the burst buffer, where they stay.
+**`opticalStore(bytes)`** — the block store's bytes into main memory, by the same rule;
+answers how many were taken (0 when none) and counts as a store to RAM.
+
+What this was measured from: `NeXTOpticalController/CLEANROOM_SPEC.md`, Part 4.
 
 ### 4.9 Ethernet (channels 7 and 8)
 
@@ -448,11 +441,10 @@ R = $04000000. "csr v" = write v to the channel's CSR. `interrupts` starts at 0 
 | 37 | ch 0 next R+2, limit R+32, enable; `scsiSend` | throws "Unimplemented unaligned SCSI DMA buffer" |
 | 38 | ch 0 initial R, limit R+32, csr $0001_0000; `floppyToMemory` with a source of 100 bytes | 48 bytes taken (16 left queued); next R+32; csr $0800_0000; `interrupts` $0400_0000; ram[32] untouched |
 | 39 | RAM 0…63; initial R, limit R+32, enable; `floppyFromMemory` accepting 20; then accepting all | 20 got (last 19), next R+32, csr $0800_0000; then 32 got (last 31) |
-| 40 | RAM 0…127; ch 2 next R, limit R+40 (not enabled): `opticalRead` into Buffer(limit 20) | nothing (size 0) |
-| 41 | limit R+48, csr $0001_0000; `opticalRead` (limit 20); then limit 1024 | size 20, data 0…19, next R+32, csr $0100_0000; then size 48, data[16…47]=16…47, next R+48, csr $0800_0000, `interrupts` $0200_0000 |
-| 42 | 64-byte RAM; ch 2 next R, limit R+32, enable; `opticalWrite` from a Buffer holding 100…139 (size = limit = 40) | buffer size 0; ram[0…31] = 100…131, ram[32…] 0; next R+32; csr $0800_0000; `interrupts` $0200_0000 |
-| 43 | ch 2 next R, limit R+40, enable; `opticalRead` | throws "Unimplemented unaligned optical DMA buffer" |
-| 44 | ch 2 next R, limit R+32, enable; write 10 bytes; csr $0021_0000; write 16 bytes 50…65 | first: size 0, next R; then ram[0…15] = 50…65, next R+16 |
+| 40 | RAM 0…63; ch 2 next R+16, limit R+48 (not enabled): `opticalBytes(16)` | none |
+| 41 | csr $0001_0000; `opticalBytes(24)`; again | 16…39, csr $0100_0000, no interrupt; then 40…47, csr $0800_0000, `interrupts` $0200_0000; a third call gives none |
+| 42 | csr $0010_0000; next R, limit R+4; csr $0005_0000; `opticalStore` of 6 bytes $A1…$A6; then of the last 2 | 4 taken, ram[0…5] = $A1 $A2 $A3 $A4 4 5; then 0 |
+| 43 | ch 2 next $0300_0000, limit +16, enable; `opticalBytes(16)` | none; csr $1800_0000; `interrupts` $0200_0000 |
 | 45 | package test `dmaTrafficChecksumIsStable` | 100 505 600 |
 
 ## 7. Not modelled

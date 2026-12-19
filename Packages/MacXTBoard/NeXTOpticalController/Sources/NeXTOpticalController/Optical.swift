@@ -1,208 +1,115 @@
 // Manual: none held: no NeXT or Canon manual for the optical storage processor is held by the
-//   project; behaviour is in this package's CLEANROOM_SPEC.md.
+//   project. What is here is what the NeXTcube's ROM asks of the chip in its power-on test
+//   (NeXT's "System Test Error Codes", MO Drive ECC Tests, codes 81-86) and what the ROMs and
+//   the kernels write to it with no drive attached. The measurements are in this package's
+//   CLEANROOM_SPEC.md, "Evidence".
 
 import OpticalECC
 
+/// The optical channel of the DMA controller, as the chip's block store uses it.
 public protocol OpticalDMA {
-    mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws
-    mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws
+    /// Up to `count` bytes from main memory, in order; fewer, or none, when the channel is not
+    /// enabled or has no more to give.
+    mutating func opticalBytes(_ count: Int, ram: [UInt8], interrupts: inout UInt32) -> [UInt8]
+    /// Puts bytes into main memory, in order, and answers how many the channel took.
+    mutating func opticalStore(_ bytes: ArraySlice<UInt8>, ram: inout [UInt8], interrupts: inout UInt32) -> Int
 }
 
+/// The optical storage processor of a NeXT CPU board with no drive attached: 23 byte registers
+/// and a store for one block, which it fills from memory or empties to memory through the
+/// optical DMA channel, adding the block's check bytes on the way out or using them to put the
+/// block right on the way in.
 public struct OpticalController {
-    public enum Unsupported: Error, CustomStringConvertible {
-        case eccBufferState, floppySelect
-        public var description: String {
-            switch self {
-            case .eccBufferState: return "Unimplemented optical ECC buffer state"
-            case .floppySelect: return "Unimplemented optical control: floppy select"
-            }
-        }
-    }
-    public static let interrupt: UInt32 = 0x0000_2000
-    public static let eccStepClocks = 250
-    public static let dataSize = 1024, diskSize = 1296
-    public struct Buffer {
-        public var data = [UInt8](repeating: 0, count: OpticalController.diskSize)
-        public var size = 0
-        public var limit = OpticalController.dataSize
-        public init() {}
-    }
-    public private(set) var eccPending = false
-    private enum Phase { case idle, loading, coding, unloading, parked }
-    private var phase = Phase.idle
-    private var registers = [UInt8](repeating: 0, count: 23)
-    private var sectors = 0
-    private var writing = false
-    private var another = false
-    private var intake = Buffer()
-    private var outlet = Buffer()
-    private var bypass: Bool { registers[6] & 0x40 != 0 }
-    private var diskSized: Bool { registers[6] & 0x20 != 0 }
-    private var doubleSector: Bool { registers[6] & 0x10 != 0 }
+    public static let registerCount = 23
+    /// Register 4: a 1 in bit 3 says the last command is done; writing a 1 to a bit clears it.
+    static let status = 4, done: UInt8 = 0x08
+    /// Register 6: bit 6 keeps a block between memory and the store (the only way a block can
+    /// go with no drive); bit 5 says that memory's side of it is the block with its check bytes.
+    static let mode = 6, storeOnly: UInt8 = 0x40, checkedInMemory: UInt8 = 0x20
+    /// Register 7: bit 6 fills the store from memory, bit 7 empties it to memory.
+    static let command = 7, fill: UInt8 = 0x40, empty: UInt8 = 0x80
+    /// Register 11: how many bytes the last block put right had wrong.
+    static let corrected = 11
+
+    private enum Work { case none, filling, emptying }
+
+    private var registers = [UInt8](repeating: 0, count: registerCount)
+    /// The block in the store, without check bytes.
+    private var block = [UInt8](repeating: 0, count: ReedSolomon.plainBytes)
+    /// The bytes on their way: gathered so far when filling, all to go out when emptying.
+    private var passing: [UInt8] = []
+    private var wanted = 0
+    private var stored = 0
+    private var work = Work.none
+    /// A command is waiting and something it waits for may have changed.
+    public private(set) var wantsService = false
 
     public init() {}
+
+    /// The register an address names: 0 to 22 at $02012000.
     public static func register(_ address: UInt32) -> Int? {
-        guard (0x0201_2000..<0x0201_4000).contains(address), address & 31 <= 22 else { return nil }
-        return Int(address & 31)
+        let offset = address &- 0x0201_2000
+        return offset < UInt32(registerCount) ? Int(offset) : nil
     }
-    public mutating func reset(interrupts: inout UInt32) {
-        self = Self()
-        interrupts &= ~Self.interrupt
-    }
-    public func readByte(_ register: Int) -> UInt8 {
-        precondition((0...22).contains(register))
-        return registers[register] & (register == 2 ? 0x0F : 0xFF)
-    }
-    private mutating func refresh(_ interrupts: inout UInt32) {
-        interrupts = (interrupts & ~Self.interrupt) | (registers[4] & registers[5] == 0 ? 0 : Self.interrupt)
-    }
-    private mutating func report(_ bits: UInt8, _ interrupts: inout UInt32) {
-        registers[4] |= bits
-        refresh(&interrupts)
-    }
-    private mutating func exchange() { swap(&intake, &outlet) }
-    private mutating func start(writing: Bool) {
-        guard phase == .idle else { return }
-        self.writing = writing
-        if doubleSector { another = true }
-        if writing {
-            intake.size = 0
-            intake.limit = Self.dataSize
-            phase = .loading
-        } else { phase = .coding }
-        eccPending = true
-    }
-    public mutating func writeByte(_ value: UInt8, register: Int, interrupts: inout UInt32) throws {
-        precondition((0...22).contains(register))
+
+    public mutating func reset() { self = Self() }
+
+    public func readByte(_ register: Int) -> UInt8 { registers[register] }
+
+    public mutating func writeByte(_ value: UInt8, register: Int) {
         switch register {
-        case 4:
-            guard value & 2 == 0 else { throw Unsupported.floppySelect }
-            registers[4] &= ~(value & 0xFC)
-        case 10, 11: break
-        default:
-            registers[register] = value
-            switch register {
-            case 3: sectors = value == 0 ? 256 : Int(value)
-            case 6:
-                if value & 4 != 0 { exchange() }
-                if value & 8 != 0 {
-                    intake.size = 0
-                    outlet.size = 0
-                    intake.limit = Self.dataSize
-                    outlet.limit = Self.dataSize
-                }
-            case 7:
-                if value == 0 {
-                    phase = .idle
-                    eccPending = false
-                    registers[10] = 0
-                    registers[11] = 0
-                }
-                if value & 0x80 != 0 { start(writing: false) }
-                if value & 0x40 != 0 { start(writing: true) }
-                if value & 0x20 != 0 {
-                    registers[8] = 0
-                    registers[9] = 0
-                }
-            default: break
+        case Self.status: registers[Self.status] &= ~value
+        case Self.command:
+            registers[Self.command] = value
+            begin(value)
+        default: registers[register] = value
+        }
+    }
+
+    private mutating func begin(_ command: UInt8) {
+        let checked = registers[Self.mode] & Self.checkedInMemory != 0
+        work = .none
+        if registers[Self.mode] & Self.storeOnly != 0 {
+            if command & Self.fill != 0 {
+                work = .filling
+                passing = []
+                wanted = checked ? ReedSolomon.checkedBytes : ReedSolomon.plainBytes
+            } else if command & Self.empty != 0 {
+                work = .emptying
+                passing = checked ? block : ReedSolomon.checked(block)
+                stored = 0
             }
         }
-        refresh(&interrupts)
+        wantsService = work != .none
     }
-    private mutating func encode() throws {
-        if bypass && diskSized {
-            if doubleSector && !another { exchange() }
-            return
-        }
-        guard intake.limit == Self.dataSize else { throw Unsupported.eccBufferState }
-        intake.size = Self.diskSize
-        intake.limit = Self.diskSize
-        ReedSolomon.encodeSector(&intake.data)
-        exchange()
+
+    /// Told that a register of the optical DMA channel was written.
+    public mutating func channelChanged() {
+        if work != .none { wantsService = true }
     }
-    private mutating func check(_ interrupts: inout UInt32) throws {
-        if bypass && !diskSized {
-            if doubleSector && another { exchange() }
-            return
-        }
-        guard intake.size == Self.diskSize else { throw Unsupported.eccBufferState }
-        intake.size = Self.dataSize
-        intake.limit = Self.dataSize
-        if let corrections = ReedSolomon.decodeSector(&intake.data) {
-            if registers[11] == 0 { registers[11] = UInt8(min(corrections, 255)) }
-        } else {
-            registers[10] = 1
-            report(0x80, &interrupts)
-        }
-        exchange()
-    }
-    private mutating func finish(_ interrupts: inout UInt32) {
-        if another {
-            another = false
-            if writing {
-                intake.size = 0
-                phase = .loading
-            } else { phase = .coding }
-            eccPending = true
-        } else {
-            phase = .idle
-            eccPending = false
-            if bypass { report(8, &interrupts) }
-        }
-    }
-    public mutating func eccStep<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) throws {
-        guard eccPending else { return }
-        eccPending = false
-        switch phase {
-        case .idle: break
-        case .loading:
-            if intake.size < intake.limit {
-                intake.limit = diskSized ? Self.diskSize : Self.dataSize
-                let before = intake.size
-                try dma.opticalRead(into: &intake, ram: ram, interrupts: &interrupts)
-                if intake.size == before {
-                    registers[10] = 8
-                    report(0x80, &interrupts)
-                }
-            }
-            if intake.size == intake.limit { phase = .coding }
-            eccPending = true
-        case .coding:
-            if writing {
-                if bypass {
-                    try check(&interrupts)
-                    finish(&interrupts)
-                } else {
-                    try encode()
-                    phase = .parked
-                    if sectors == 1 { report(8, &interrupts) }
-                    eccPending = true
-                }
+
+    /// Moves what the channel allows of the waiting command's block. With the whole block
+    /// moved the command is done.
+    public mutating func service<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) {
+        wantsService = false
+        switch work {
+        case .none: return
+        case .filling:
+            passing += dma.opticalBytes(wanted - passing.count, ram: ram, interrupts: &interrupts)
+            guard passing.count == wanted else { return }
+            if wanted == ReedSolomon.checkedBytes {
+                let result = ReedSolomon.plain(fromChecked: passing)
+                block = result.block
+                registers[Self.corrected] = UInt8(min(result.corrected, 255))
             } else {
-                if bypass {
-                    if doubleSector { intake.size = Self.dataSize; intake.limit = Self.dataSize }
-                    try encode()
-                    phase = .unloading
-                } else if intake.size == Self.diskSize {
-                    try check(&interrupts)
-                    if sectors == 0 { report(8, &interrupts) }
-                    phase = .unloading
-                }
-                eccPending = true
+                block = passing
             }
-        case .unloading:
-            let before = outlet.size
-            try dma.opticalWrite(from: &outlet, ram: &ram, interrupts: &interrupts)
-            if outlet.size == before { finish(&interrupts) }
-            if outlet.size == 0 {
-                try dma.opticalWrite(from: &outlet, ram: &ram, interrupts: &interrupts)
-                finish(&interrupts)
-            } else if outlet.size != before { eccPending = true }
-        case .parked:
-            if outlet.size == 0 {
-                finish(&interrupts)
-                if phase == .idle && sectors > 0 { start(writing: true) }
-            } else { eccPending = true }
+        case .emptying:
+            stored += dma.opticalStore(passing[stored...], ram: &ram, interrupts: &interrupts)
+            guard stored == passing.count else { return }
         }
+        work = .none
+        passing = []
+        registers[Self.status] |= Self.done
     }
 }

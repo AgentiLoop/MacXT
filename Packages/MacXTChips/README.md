@@ -11,7 +11,7 @@ the same as when each was a package of its own.
 
 | Module | Folder | What it is | Depends on, in MacXTChips | Depends on, other packages |
 | --- | --- | --- | --- | --- |
-| `OpticalECC` | `OpticalECC/` | The cross-interleaved Reed-Solomon code of NeXT magneto-optical disk sectors | — | — |
+| `OpticalECC` | `OpticalECC/` | The check bytes of an optical storage processor block (Reed-Solomon, 36 x 36) | — | — |
 | `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
 | `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
 | `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller: `Floppy` with one image-backed drive, `DrivelessFloppy` for a board with no drive | — | `EmulatorMedia` (MacXTHost) |

@@ -9,12 +9,11 @@ import NeXTOpticalController
 
 public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA {
     public enum Unsupported: Error, CustomStringConvertible {
-        case memoryToMemory, unalignedEthernetReceive, unalignedOptical, unalignedSCSI
+        case memoryToMemory, unalignedEthernetReceive, unalignedSCSI
         public var description: String {
             switch self {
             case .memoryToMemory: return "Unimplemented DMA memory-to-memory transfer"
             case .unalignedEthernetReceive: return "Unimplemented unaligned Ethernet receive DMA buffer"
-            case .unalignedOptical: return "Unimplemented unaligned optical DMA buffer"
             case .unalignedSCSI: return "Unimplemented unaligned SCSI DMA buffer"
             }
         }
@@ -66,7 +65,6 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         }
     }
     private var channels = [Channel](repeating: Channel(), count: 12)
-    private var optical = SCSIBurst()
     private var soundOutstanding = false
     private var sccToMemory = false
     private static let offsets: [UInt32] = [0x10, 0x40, 0x50, 0x80, 0x90, 0xC0, 0xD0, 0x110, 0x150, 0x180, 0x1C0, 0x1D0]
@@ -111,7 +109,6 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             }
             if channel == 5 { sccToMemory = value & 0x0004_0000 != 0 }
             if value & 0x0010_0000 != 0 { channels[channel].status &= ~0x0B00_0000 }
-            if channel == 2 && initialize { optical.restart(offset: 0) }
             if value & 0x0002_0000 != 0 { channels[channel].status |= 0x0200_0000 }
             if value & 0x0001_0000 != 0 && (turbo || channel < 10 || channels[channel].next != channels[channel].limit) {
                 channels[channel].status |= 0x0100_0000
@@ -238,50 +235,33 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         if !fault && position == packet.count { channels[8].saved[1] = channels[8].next }
         finishEthernet(8, fault: fault, interrupts: &interrupts)
     }
-    public mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws {
-        guard channels[2].enabled else { return }
-        guard channels[2].next & 3 == 0, channels[2].limit & 15 == 0 else { throw Unsupported.unalignedOptical }
-        transfer: while channels[2].next < channels[2].limit {
-            while !optical.ready && optical.count < 16 && channels[2].next < channels[2].limit {
-                guard let start = index(channels[2].next, count: 4, capacity: ram.count) else { channels[2].fault(); break transfer }
-                optical.appendWord(ram, at: start)
-                channels[2].next += 4
-            }
-            if !optical.ready {
-                guard optical.count == 16 else { break }
-                optical.ready = true
-            }
-            while !optical.isEmpty && buffer.size < buffer.limit {
-                buffer.data[buffer.size] = optical.removeFirst()
-                buffer.size += 1
-            }
-            if !optical.isEmpty { break }
-            optical.restart(offset: 0)
-        }
-        end(2, &interrupts)
+    /// The optical channel hands the storage processor up to `count` bytes of main memory.
+    /// What the channel is seen to do for it is in NeXTOpticalController's CLEANROOM_SPEC.md,
+    /// "Evidence".
+    public mutating func opticalBytes(_ count: Int, ram: [UInt8], interrupts: inout UInt32) -> [UInt8] {
+        guard let span = opticalSpan(count, capacity: ram.count, interrupts: &interrupts) else { return [] }
+        return Array(ram[span])
     }
-    public mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws {
-        guard channels[2].enabled else { return }
-        guard channels[2].next & 3 == 0, channels[2].limit & 15 == 0 else { throw Unsupported.unalignedOptical }
-        transfer: while channels[2].next <= channels[2].limit {
-            while !optical.ready && optical.count < 16 && buffer.size > 0 {
-                optical.append(buffer.data[buffer.limit - buffer.size])
-                buffer.size -= 1
-            }
-            if !optical.ready {
-                guard optical.count == 16 else { break }
-                optical.ready = true
-            }
-            while optical.count >= 4 && channels[2].next < channels[2].limit {
-                guard let start = index(channels[2].next, count: 4, capacity: ram.count) else { channels[2].fault(); break transfer }
-                optical.moveWord(into: &ram, at: start)
-                stored(at: start, count: 4)
-                channels[2].next += 4
-            }
-            if !optical.isEmpty { break }
-            optical.restart(offset: 0)
+    /// The optical channel takes bytes of the storage processor's into main memory.
+    public mutating func opticalStore(_ bytes: ArraySlice<UInt8>, ram: inout [UInt8], interrupts: inout UInt32) -> Int {
+        guard let span = opticalSpan(bytes.count, capacity: ram.count, interrupts: &interrupts) else { return 0 }
+        ram.replaceSubrange(span, with: bytes.prefix(span.count))
+        stored(at: span.lowerBound, count: span.count)
+        return span.count
+    }
+    /// The next bytes of main memory the optical channel is at, `count` of them at most, and
+    /// the channel moved past them; nil when it is not enabled or has none left.
+    private mutating func opticalSpan(_ count: Int, capacity: Int, interrupts: inout UInt32) -> Range<Int>? {
+        guard channels[2].enabled, channels[2].next < channels[2].limit, count > 0 else { return nil }
+        let length = min(count, Int(channels[2].limit - channels[2].next))
+        guard let start = index(channels[2].next, count: length, capacity: capacity) else {
+            channels[2].fault()
+            end(2, &interrupts)
+            return nil
         }
+        channels[2].next += UInt32(length)
         end(2, &interrupts)
+        return start..<(start + length)
     }
     private func checkSCSI() throws {
         guard channels[0].next & 3 == 0, channels[0].limit & 15 == 0 else { throw Unsupported.unalignedSCSI }

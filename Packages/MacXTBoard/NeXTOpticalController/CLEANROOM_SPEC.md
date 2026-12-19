@@ -1,144 +1,212 @@
-# NeXTOpticalController — Clean-Room Behavioural Specification
+# NeXTOpticalController — Behavioural Specification (re-derived December 2026)
 
-Subject: the Swift package at `Packages/MacXTBoard/NeXTOpticalController/` (library product
-`NeXTOpticalController`), the NeXT optical storage processor (OSP) registers at $02012000
-with no optical drive connected, and its two-buffer ECC engine.
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTOpticalController` of `Packages/MacXTBoard`: the optical storage
+processor of a NeXT CPU board, with no optical drive attached.
 
-Scope of evidence: derived by reading `Sources/NeXTOpticalController/Optical.swift` (MacXT
-HEAD f8d9567) and the package's test file. No NeXT or Canon manual for the OSP is held; only
-what NeXTSTEP's driver and the ROM self-test ask is modelled. With no drive, drive commands
-are ignored and only the memory-to-buffer ECC paths used by the ROM self-test complete.
-Policy choices are marked **[compat]**.
+This document replaces the specification that was taken from the earlier code. Nothing in it
+comes from that code or from another emulator: every rule below is tied to something a guest
+was seen to do, in "Evidence" (Part 4). No NeXT or Canon manual for the chip is held. A rule
+that no measurement settles is marked **[assumed]** and says what was assumed.
 
-Notation: bit 0 is least significant. "raise(b)" = status |= b, then update the line (3.3).
+Notation: bit 0 is the least significant. `$` marks hexadecimal.
 
 ---
 
-## Part 1 — File inventory
+## Part 1 — What the module is
 
-| File | Lines | Responsibility |
+| File | Responsibility |
+|---|---|
+| `Sources/NeXTOpticalController/Optical.swift` | The protocol `OpticalDMA` and the value type `OpticalController`: 23 byte registers and a store for one block. |
+| `Tests/NeXTOpticalControllerTests/OpticalTests.swift` | Part 5. |
+
+It depends on `OpticalECC` (MacXTChips) for a block's check bytes.
+
+## Part 2 — Public interface
+
+```
+public protocol OpticalDMA {
+    mutating func opticalBytes(_ count: Int, ram: [UInt8], interrupts: inout UInt32) -> [UInt8]
+    mutating func opticalStore(_ bytes: ArraySlice<UInt8>, ram: inout [UInt8], interrupts: inout UInt32) -> Int
+}
+
+public struct OpticalController {
+    public static let registerCount = 23
+    public private(set) var wantsService: Bool
+    public init()
+    public static func register(_ address: UInt32) -> Int?
+    public mutating func reset()
+    public func readByte(_ register: Int) -> UInt8
+    public mutating func writeByte(_ value: UInt8, register: Int)
+    public mutating func channelChanged()
+    public mutating func service<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32)
+}
+```
+
+- `opticalBytes` gives up to `count` bytes of main memory, in order, and fewer or none when the
+  optical DMA channel is not enabled or has no more to give. `opticalStore` puts bytes into
+  main memory and answers how many the channel took. `interrupts` is the board's interrupt
+  status word, for the channel's own interrupt; the controller never changes it.
+- `register(address)` is the address minus $02012000 when that is 0 to 22, otherwise nil.
+
+## Part 3 — Behaviour
+
+### 3.1 Registers
+
+Twenty-three byte registers, all 0 after `init()` and `reset()`. A register reads what was
+last written to it **[assumed]**, with these exceptions:
+
+| Register | Name here | Read | Write |
+|---|---|---|---|
+| 4 | status | bit 3: the last command is done | each bit written as 1 is cleared; nothing else |
+| 7 | command | what was written | stored, then 3.2 |
+| 11 | corrected | bytes put right in the last block that came in with check bytes (3.3); 255 at most | stored |
+
+Register 6 is the mode: bit 6 keeps a block between memory and the store; bit 5 says that
+memory's side of it is the block with its check bytes. No other bit of any register has an
+effect.
+
+### 3.2 Commands
+
+A write to register 7 drops any command that is waiting and then, only if bit 6 of the mode is
+set at that moment:
+
+- bit 6 of the value set: **fill**. The store is to be filled from memory with 1296 bytes if
+  mode bit 5 is set, otherwise with 1024.
+- else bit 7 set: **empty**. The store's block is to go to memory: as it is (1024 bytes) if
+  mode bit 5 is set, otherwise with its check bytes (1296 bytes, `ReedSolomon.checked`).
+- else: nothing waits.
+
+With mode bit 6 clear nothing waits either: the block's other end would be a drive, and there
+is none. `wantsService` becomes true when a command starts to wait.
+
+### 3.3 Moving the block
+
+`service` clears `wantsService` and moves as much of the waiting command's block as the
+channel allows: a fill asks `opticalBytes` for the bytes still missing, an empty offers
+`opticalStore` the bytes not yet taken. If the block is not complete the command goes on
+waiting. `channelChanged()` — called when a register of the optical DMA channel is written —
+sets `wantsService` again if a command waits.
+
+When the block is complete:
+
+- a fill of 1024 bytes: the store's block is those bytes;
+- a fill of 1296 bytes: the store's block is `ReedSolomon.plain(fromChecked:)` of them, and
+  register 11 is the number of bytes that changed (255 at most);
+- then, for either command: status bit 3 is set and nothing waits.
+
+The store's block is 1024 zero bytes until the first fill **[assumed]**.
+
+### 3.4 What the machine does with it
+
+Reads and writes of $02012000–$02012016 go to `readByte` and `writeByte` on every board. After
+a write to a register of the optical DMA channel the machine calls `channelChanged()`.
+While `wantsService` is true the machine calls `service` with the DMA controller and main
+memory at the next instruction's device tick. A board reset calls `reset()`.
+
+---
+
+## Part 4 — Evidence
+
+Measured on MacXT in December 2026 by logging every access to the 23 registers and to the
+optical DMA channel, on the four boards, with ROM Rev 2.5 v66 (NeXTcube, NeXTstation Color) and
+Rev 3.3 v74 (the two turbo boards), starting NeXTSTEP 3.3 and OPENSTEP 4.2 for 600 million
+instructions; by running with parts left out; and by reading the two ROMs' own code for the one
+routine that uses the store.
+
+### 4.1 Who uses it
+
+| Board | ROM | Kernel (both systems) |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTOpticalController` and test target `NeXTOpticalControllerTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `OpticalECC` (package `MacXTChips`). |
-| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTOpticalController/Optical.swift` | 275 | `OpticalDMA` protocol and the `OpticalController` value type: registers, interrupt line, ECC state machine using `ReedSolomon.encodeSector/decodeSector`. |
-| `Tests/NeXTOpticalControllerTests/OpticalTests.swift` | 78 | Swift Testing; see Part 4. |
+| NeXTcube | writes 1 and 0 to register 4; then the block test of 4.2; then $FC, 0, 0 to registers 4, 5, 7 | reads register 7 once (0, as last written); writes registers 4–7, 12–14, 16–22; reads register 4 some 65,000 times, always 0 |
+| NeXTstation Color | writes 1, 0 to register 4; $FC, 0, 0 to 4, 5, 7 | nothing (OPENSTEP: $FC, 0, 0 once more) |
+| NeXTcube Turbo | writes $88 to register 0, four times | nothing |
+| NeXTstation Turbo Color | nothing | nothing |
 
----
+**The turbo boards do not use the block store.** Both ROMs call their block test only when the
+monitor's machine type is 0 or 2 (Rev 3.3 v74 at $01005B38, Rev 2.5 v66 at $01004776). NetBSD's
+`nextrom.h` names the field (`mg_machine_type`) and its values: `NeXT_CUBE` 0, `NeXT_X15` 2,
+`NeXT_WARP9C` 3, `NeXT_TURBO_MONO` 4, `NeXT_TURBO_COLOR` 5, `NeXT_CUBE_TURBO` 8. With
+every read answered 0 and every write dropped, the six starts on the other three boards end
+with the same registers and picture; on the NeXTcube the ROM's test stops at its first step.
 
-## Part 2 — Public interface (must match exactly)
+No guest was seen to read a register other than 4, 7 and 11, to write bit 1 of register 4, or
+to enable an interrupt for status bit 3 while a block moved.
 
-### 2.1 `public protocol OpticalDMA`
-The board's optical DMA channel ($50); NeXTDMA's `DMAController` conforms.
-- `mutating func opticalRead(into buffer: inout OpticalController.Buffer, ram: [UInt8], interrupts: inout UInt32) throws` — memory → buffer: store bytes at `data[size]`, incrementing `size`, while `size < limit` and the channel has data.
-- `mutating func opticalWrite(from buffer: inout OpticalController.Buffer, ram: inout [UInt8], interrupts: inout UInt32) throws` — buffer → memory: take bytes from `data[limit − size]`, decrementing `size`, while `size > 0` and the channel has room.
+### 4.2 The ROM's block test
 
-### 2.2 `public struct OpticalController`
+NeXT's appendix "System Test Error Codes" (in the system administration documentation on the
+NeXTSTEP 3.3 disk; Release 3.3, 1994) lists it as the MO Drive ECC Tests:
 
-| Member | Behaviour |
+| Code | Meaning |
 |---|---|
-| `enum Unsupported: Error, CustomStringConvertible` | `eccBufferState` → "Unimplemented optical ECC buffer state"; `floppySelect` → "Unimplemented optical control: floppy select". |
-| `static let interrupt: UInt32 = 0x0000_2000` | Board interrupt bit. |
-| `static let eccStepClocks = 250` | CPU cycles between ECC steps the consumer schedules while `eccPending`. |
-| `static let dataSize = 1024`, `static let diskSize = 1296` | Sector data size; encoded sector size (36 × 36). |
-| `struct Buffer` | `var data: [UInt8]` (1296 zeros), `var size = 0`, `var limit = 1024`, `init()`. |
-| `private(set) var eccPending: Bool` | True while another ECC step must be scheduled. |
-| `init()` | 3.1. |
-| `static func register(_ address: UInt32) -> Int?` | address ∈ [$02012000, $02014000) and (address AND $1F) ≤ $16 → address AND $1F; else nil (block repeats every $20). |
-| `mutating func reset(interrupts:)` | Back to `init()` state; clear the line. |
-| `func readByte(_ register: Int) -> UInt8` | 3.2. |
-| `mutating func writeByte(_ value: UInt8, register: Int, interrupts:) throws` | 3.2. |
-| `mutating func eccStep<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts:) throws` | 3.5. |
+| 81 | DMA transfer of raw data to ECC failed. |
+| 82 | DMA read of encoded data from the ECC failed. |
+| 83 | DMA transfer of corrupted data back to ECC failed. |
+| 84 | ECC error count is incorrect. |
+| 85 | DMA transfer of corrected data from ECC failed. |
+| 86 | ECC corrected data isn't correct. |
 
----
+The routine (Rev 2.5 v66 at $0100381A; Rev 3.3 v74 has the same at $01004F12) fills 1024 bytes
+of memory with 0, 1, 2 … and then does this. "Channel" is the optical DMA channel: control
+register at $02000050, next and limit at $02004050 and $02004054.
 
-## Part 3 — Detailed behaviour (Optical.swift)
+1. Registers 16–22 := $35, 0, 0, $33, $44, $35, $33. Register 6 := 0; 4 := $FC; 5 := 0;
+   6 := $40.
+2. Channel: control := $300000, 0, 0; next := the 1024 bytes, limit := next + 1024.
+   **Register 7 := $40.** Only then channel control := $10000 (enable). Poll register 4 for
+   bit 3, 200,000 times at most → else code 81.
+3. Channel: control := $340000, 0, $40000; next := a second buffer, limit := next + 1296;
+   control := $50000. Register 4 := $FC; **7 := $80.** Poll for bit 3 → else code 82.
+4. It damages the 1296 bytes: single bytes at 1, 50, 100, 200, 777, 890, 1111 and 1290, and
+   the 32 bytes from 533 to 564.
+5. Channel as in 2 with the 1296 bytes. Register 4 := $FC; 6 := $60; **7 := $40.** Poll for
+   bit 3 → else code 83. Register 11 must read 36 → else code 84.
+6. Channel as in 3 with a third buffer of 1024 bytes. Register 4 := $FC; **7 := $80.** Poll for
+   bit 3 → else code 85. The 1024 bytes must equal the first → else code 86.
+7. Channel control := $300000, $340000.
 
-### 3.1 State (all zero after init/reset — **[compat]** not a documented reset value)
+What each rule of Part 3 rests on:
 
-Track high/low (regs 0, 1); sector (2); sector-count byte (3) and sector count (int, 0 after
-init); status (4); mask (5); control[17] for regs $06–$16: [0] CSR2, [1] CSR1, [2]/[3] drive
-command/status high/low ($08/$09), [4] error status ($0A, read-only), [5] ECC count ($0B,
-read-only), [6…16] init, format, mark, $0F, flags 0–6. Two buffers, input index 0, output
-index 1. Mode read/write (read). State done | filling | correcting | draining | waiting
-(done). repeatBlock false. eccPending false.
-
-Status bits: ECC done $08, data error $80. CSR2 bits: toggle $04, clear $08, blocks $10, mode
-$20 (encoded/disk-size data), ECC disabled $40.
-
-### 3.2 Registers
-
-**Read:** 0 track high; 1 track low; 2 sector AND $0F (increment nibble is write-only); 3
-sector-count byte; 4 status; 5 mask; $06–$16 control[reg − 6].
-
-**Write** (always followed by updating the line):
-- 0, 1: track high/low. 2: sector (whole byte). 5: mask.
-- 3: sector-count byte := value; sector count := 256 if value = 0, else value.
-- 4: value bit 1 (floppy select) → throw `floppySelect` (nothing changes). Else status &=
-  NOT (value AND $FC) (write 1 to clear bits 7–2; bit 0 RESET ignored — no drive).
-- 6 (CSR2): control[0] := value; toggle → swap input/output indices; clear → both buffers
-  size := 0, limit := 1024; status &= NOT 3 (drive selection connects nothing).
-- 7 (CSR1): control[1] := value; value = 0 → formatter reset: state done, eccPending false,
-  ECC count 0, error status 0. Bit 7 → start read (3.4). Bit 6 → start write. Bit 5 (Read
-  Status) → control[2] := control[3] := 0 (no drive). Applied in that order.
-- $0A, $0B: ignored (read-only).
-- other ($08, $09, $0C–$16): control[reg − 6] := value.
-
-### 3.3 Interrupt line
-Set `interrupt` if status AND mask ≠ 0, else clear it.
-
-### 3.4 Engine helpers
-
-- start write: only if state is done. mode write; state filling; if CSR2 blocks → repeatBlock
-  := true; input buffer size 0, limit 1024; eccPending true.
-- start read: only if done. mode read; state correcting; blocks → repeatBlock; eccPending.
-- sequence done: if repeatBlock: repeatBlock := false; write mode → input size 0, state
-  filling; read mode → state correcting; eccPending true; return. Else state done; if CSR2
-  disabled → raise(ECC done).
-- decode: if CSR2 disabled and mode bit clear: if blocks and repeatBlock, swap buffers. Else if
-  input size = 1296: input size := limit := 1024; corrected := ReedSolomon.decodeSector(input
-  data); success → if ECC count is 0, ECC count := min(corrected, 255); failure → error status
-  := $01, raise(data error); then swap buffers. Else throw `eccBufferState`.
-- encode: if CSR2 disabled and mode bit set: if blocks and NOT repeatBlock, swap buffers. Else
-  if input limit = 1024: input size := limit := 1296; ReedSolomon.encodeSector(input data);
-  swap. Else throw `eccBufferState`.
-
-### 3.5 eccStep
-
-If not eccPending: return. eccPending := false. By state:
-
-- **done**: return.
-- **filling**: if input size < limit: limit := 1296 if CSR2 mode bit else 1024; call
-  dma.opticalRead(input); if size did not change: error status := $08 (DMA starved),
-  raise(data error). Then if size = limit: state correcting. → eccPending := true.
-- **correcting**, write mode:
-  - CSR2 disabled: decode, sequence done, return.
-  - else: encode; state waiting; if sector count = 1, raise(ECC done). → eccPending true.
-- **correcting**, read mode:
-  - CSR2 disabled: if blocks: input size := limit := 1024. encode.
-  - else: if input size ≠ 1296, stay (eccPending true — a disk sector never arrives without a
-    drive). Else decode; if sector count = 0, raise(ECC done). **[compat]** (sector count is
-    never decremented; 0 only before register 3 is written.)
-  - state draining. → eccPending true.
-- **draining**: before := output size; dma.opticalWrite(output). Unchanged → sequence done,
-  return. Now 0 → call opticalWrite once more, sequence done, return. Else eccPending true.
-- **waiting**: if output size = 0: sequence done; if sector count > 0, start write; return.
-  Else eccPending true (waits for a disk write that never comes).
-
----
-
-## Part 4 — Test file (surveyed by name/comment)
-
-| Test | Behaviour pinned |
+| Rule | From |
 |---|---|
-| `opticalDecodesRegistersEveryThirtyTwoBytes` | $00, $16 decode; $17 not; repeat at $20; nil at $02014000. |
-| `opticalRegistersReadBackAndFloppySelectIsUnsupported` | Track and sector read-back (increment nibble hidden), error status read-only, floppy select throws, reset clears. |
-| `opticalMemoryToBufferPassRaisesECCDone` | With ECC disabled, a start-write pass fills from DMA once and raises ECC done with the interrupt masked in. |
-| `opticalEncodeWaitsForADriveThatNeverComes` | With ECC on, a write fills, encodes and waits indefinitely with no memory write and no interrupt. |
+| Command $40 fills from memory, $80 empties to memory | steps 2, 3, 5, 6: the channel's direction and the buffer it is given |
+| Mode bit 5: 1296 bytes in and 1024 out; clear: 1024 in and 1296 out | the limits the ROM sets with register 6 at $40 and at $60 |
+| A command waits for the channel | step 2 gives the command before it enables the channel |
+| Status bit 3 when the block has moved; cleared by writing $FC | the polls; a bit left from the command before would end the next poll at once |
+| Register 11 after a fill with check bytes | step 5 |
+| The count and the mending | steps 5, 6; `OpticalECC`'s specification says what they settle of the check bytes |
 
-MacXT's `OpticalStartupTests` cover the board integration.
+**[assumed]**, because the test does not settle it: that the commands do nothing with mode
+bit 6 clear (the ROM sets it in both of its modes, the kernel never gives a command); that a
+write-1 clears single bits of register 4 rather than all of it; that a new command drops a
+waiting one; how long a block takes (it moves as soon as the channel allows: the ROM only
+bounds the time from above).
 
-## Part 5 — Not modelled
-Any optical drive (seek, read, write, eject, status), the formatter's disk modes, floppy
-select on 68030 boards (throws), track/sector auto-increment.
+### 4.3 Checks made of this module
+
+- Replayed register write for register write by `opticalPassesTheROMsBlockTest` (this module)
+  and, through the bus and the DMA controller, by `opticalBlockTestOfTheROMPasses`
+  (`Tests/MacXTTests/OpticalWindowTests.swift`).
+- The NeXTcube's ROM passes its test with NeXTSTEP 3.3 and OPENSTEP 4.2 and both systems start
+  to the same picture as before (600 and 900 million instructions; with the NeXTdimension
+  board, NeXTSTEP 3.3 at 1200 and 1500 million and OPENSTEP 4.2 at 900 million). The cube's registers at a fixed instruction count differ
+  from before, because the test now takes less guest time. The other three boards end with the
+  same registers and picture.
+
+---
+
+## Part 5 — Tests
+
+| Test | What it fixes |
+|---|---|
+| `opticalRegistersAreTwentyThreeBytesAtTheirAddress` | `register(_:)`. |
+| `opticalRegistersGiveBackWhatWasWritten` | The values the kernel and the turbo ROM write; status stays 0 with no command; reset. |
+| `opticalPassesTheROMsBlockTest` | 4.2 with the ROM's values, damage included: the command that waits for the channel, 1296 bytes out, count 36, the block back. |
+| `opticalBlockMovesInAsManyPiecesAsTheChannelGives` | A block moved in two pieces each way; `channelChanged`. |
+| `opticalCommandsDoNothingWithoutTheStoreOnlyBit` | Mode bit 6; a command of 0 drops a waiting one. |
+
+## Part 6 — Not modelled
+
+A drive and everything a drive does (the kernel finds none because status stays 0); an
+interrupt of the controller's own; any effect of registers other than 4, 6, 7 and 11; time
+taken by a block; errors other than a count.
