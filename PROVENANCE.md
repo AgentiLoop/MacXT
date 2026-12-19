@@ -215,11 +215,36 @@ What was done, and how far it goes:
   - DSP data ROM (`Host.swift`, `DataROM`): the companding and sine tables are computed from the
     µ-law and A-law definitions and sin(); Previous holds literal 256-entry tables.
   - Condition codes, cycle counts and the addressing-mode order are the manuals'.
-- **Not read line by line:** the rest of the I860 floating-point and trace-compiler code, the
-  rest of the DSP decoder, parallel moves and phrase compiler, and Previous's `dsp.c`. Two
-  readers started on these and wrote nothing usable (their files are `/tmp/sbs`); what is
-  claimed for them is the automated result above and the structural difference found in every
-  place that was read. 78,000 lines were not each compared with their counterparts.
+- **Read afterwards, with the manual open (same day):**
+  - I860 multiplier and adder (`FloatingPointMultiplier.swift`, `FloatingPointAdder.swift`
+    against `insn_fmul`, `insn_fmlow`, `insn_fadd_sub`, `insn_famov`, `insn_ftrunc`, `insn_fix`):
+    the bypass of a source equal to `fdest` is the manual's (PRM 5124); `fmlow` follows the manual's
+    bit 53 (the product's top bit), where Previous puts the XOR of the signs; Previous's pipelined `fix`
+    and `ftrunc` write zeros ("FIXME"), MacXT's work.
+  - **One rule found that was Previous's and not the manual's, and fixed** (I860 `c7ba7f0`):
+    `frcp` and `frsqr` cut the operand and the quotient to their top 20 (double) or 17 (single)
+    bits, as Previous does with the masks `0xfffff000...` and `0xffff8000`. The manual says only
+    "1 / fsrc2 with maximum mantissa error < 2^-7"; they now return the correctly rounded
+    value, which is inside that bound.
+  - I860 graphics unit (`GraphicsInstructions.swift` against `insn_faddp`, `insn_faddz`,
+    `insn_fzchk`, `insn_form`): the MERGE shifts (8, 6, 8, 16 bits) and masks are Table 6-3 of the
+    manual and pages 7011-7094; the code is written with one lane-blending function where Previous
+    has four hand-written masks.
+  - The dual-operation table: **nothing to do.** The sixteen rows are the hardware's data paths
+    (Table 6-2); any correct emulator has them. `Tests/DualRoutingTests.swift` in the I860
+    repository checks all sixteen rows against a separate transcription of the table, so the
+    claim does not rest on this reading.
+  - DSP `DIV`, `NORM`, `Tcc`, bootstrap start (`$E000`, R1 = `$C000`), the four-instruction
+    gap between interrupts (UM 14180) and the constants `$84`-`$8C`, `$C7`: all the manual's
+    encodings and values.
+  - An automated cross-list of every number of 64 or more in the DSP sources against Previous's
+    DSP files found only those (opcode values, `$C000`, `$E000`, `$FFFF00`).
+  - I860 trace compiler: 8-token windows with numbers kept against Previous: only `x && y != 0
+    && z == y`-shaped fragments (the bypass test), nothing else.
+- **Not read statement by statement:** the ARM64 emission mechanics of the I860 trace compiler and
+  the DSP phrase compiler (neither has a counterpart in Previous, which interprets), the DSP
+  parallel moves and memory files, and Previous's `dsp.c`. Two background readers started on these
+  and wrote nothing usable; the automated results above are what stands for them.
 - **Memory map** (`BusMemory.swift`, `NeXTBus.swift`, against `memory.c`): ranges are
   NetBSD's `cpu.h`, which Previous's constants repeat; the mirror at `$02100000`, the undecoded
   block at `$02200000` and the video windows follow the ROM's addressing; the bus-error rules were
