@@ -27,7 +27,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <main class="guide">
 <div class="eyebrow">For MacXT 0.1.14</div>
 <h1>MacXT user guide</h1>
-<p>MacXT created by Todd Bruss.</p>
+<p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
 <p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP and System Info. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a> and <a href="#sysinfo">System Info</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
@@ -117,8 +117,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <pre><code>bsd(1,0,0)sdmach rootdev=sd1</code></pre>
 and Return. That starts OPENSTEP from the patched CD; install onto the hard disk from there.</li>
 </ol>
-<p>What the patch does: the copy gets a NeXT disk label at its very start, made from the backup label that is already on the CD, which names the CD's m68k boot loader and the kernel <code>sdmach</code>. Only the first 7,680 bytes of the copy differ from your image.</p>
-<p>The patch takes one image only, the OPENSTEP 4.2 User CD of 512,180,224 bytes with that backup label and that boot loader. Anything else is refused with "Unsupported CD image" and no file is written. It does not replace an existing file either.</p>
+<p>The patch takes the OPENSTEP 4.2 User CD image only. Anything else is refused with "Unsupported CD image" and no file is written. It does not replace an existing file either.</p>
 
 <h2 id="screen">A 1920 by 1080 screen</h2>
 <p><strong>Machine &gt; Screen Size &gt; 1920 × 1080</strong> gives the next machine started a 1920 by 1080 screen instead of NeXT's 1120 by 832, under NeXTSTEP 3.3 and OPENSTEP 4.2. Neither your disk image nor your ROM file is changed for it.</p>
@@ -149,7 +148,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <li>Before changing discs, select the CD in the guest's Workspace and choose <strong>Disk &gt; Eject</strong> there. Wait for MacXT's CD-ROM selection to clear. Then eject the physical disc from macOS, insert the next one, and select its entry in MacXT again. Do not remove the disc or unplug the drive while the guest is using it.</li>
 </ol>
 <p><strong>What the menu lists.</strong> Inserted optical media, not empty drive hardware. If it says <strong>No Disc in a Drive of This Mac</strong>, check that a disc is inserted and recognized by macOS, then allow the list to refresh. If MacXT reports an opening or reading error, check the disc and the selected device; an image file remains an alternative. Device identifiers can change, so select the current entry after reconnecting.</p>
-<p><strong>Limits.</strong> This is read-only data-disc support, not disc burning or USB passthrough. The reader handles 2048-byte data sectors and extracts data from 2352-byte Mode 1 sectors. The raw-sector decoder rejects Mode 2; the emulated CD-ROM has no audio-CD playback or track-table commands. Physical-drive support does not apply the OPENSTEP boot patch: <strong>Create Bootable OPENSTEP CD Copy…</strong> still uses an image file.</p>
+<p><strong>Limits.</strong> This is read-only data-disc support, not disc burning or USB passthrough. The emulated CD-ROM has no audio-CD playback. Physical-drive support does not apply the OPENSTEP boot patch: <strong>Create Bootable OPENSTEP CD Copy…</strong> still uses an image file.</p>
 <p>Other macOS optical drives work the same way.</p>
 
 <h2 id="sound">Sound</h2>
@@ -197,7 +196,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <li><strong>Refresh</strong> (Command-R) reads it again. It is of the machine that runs, not of what you have chosen for the next Start.</li>
 <li><strong>Copy</strong> (Command-C) puts the report on the NeXT pasteboard and on the Mac's clipboard.</li>
 </ul>
-<p>The numbers are the settings of the emulation, not measurements: the processor's MHz is what MacXT's timing amounts to, and the network speed is the link you chose.</p>
+<p>The numbers are the settings of the emulation, not measurements: the network speed is the link you chose.</p>
 
 <h2 id="speed">Speed</h2>
 <p>The machine runs as fast as the Mac lets it while it has work to do, and while a sound plays it keeps the sound's pace.</p>
@@ -225,12 +224,12 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><th>Menu</th><th>What is in it</th></tr>
 <tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
 <tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Network Connection</strong> (the private network, or bridged to a Mac interface), <strong>NVRAM File</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
-<tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above). <strong>Compiled 68040 Code (JIT)</strong>: run the 68040 as compiled code, about 1.7 times as fast on the starts measured, with the same picture and registers; kept with the machine, Apple silicon Macs only, off by default. <strong>Boot Command…</strong>: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: <code>sd -s</code> starts NeXTSTEP single-user. At most 11 characters; empty boots the Startup menu's disk.</td></tr>
+<tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above). <strong>Boot Command…</strong>: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: <code>sd -s</code> starts NeXTSTEP single-user. At most 11 characters; empty boots the Startup menu's disk.</td></tr>
 <tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
 <tr><td><strong>Window</strong></td><td>The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off.</td></tr>
 <tr><td><strong>Debug</strong></td><td><strong>Log Status</strong> writes the machine's state, and the reason if it halts, to <code>~/Library/Logs/MacXT/</code>.</td></tr>
 </table></div>
-<p><strong>Sound</strong> and <strong>Show Display</strong> act on the machine that runs. <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>ATC Sound Fix</strong>, <strong>Boot &gt; Verbose</strong> or <strong>Graphical</strong> and <strong>Boot &gt; Compiled 68040 Code (JIT)</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
+<p><strong>Sound</strong> and <strong>Show Display</strong> act on the machine that runs. <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>ATC Sound Fix</strong>, <strong>Boot &gt; Verbose</strong> or <strong>Graphical</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
 
 <h2 id="cli">The command line</h2>
 <p>The program inside the app takes options, and with a ROM named it starts the machine at once:</p>
@@ -254,7 +253,6 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--dimension PATH</code></td><td>NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. A 68040 NeXTcube or NeXTcube Turbo only.</td></tr>
 <tr><td><code>--screen 1920x1080</code></td><td>A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With <code>--dimension</code> it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832.</td></tr>
 <tr><td><code>--network-speed N</code></td><td>The speed of the Ethernet link in megabits a second: <code>10</code> (the real boards', and the default), <code>100</code>, <code>1000</code> or <code>2500</code>.</td></tr>
-<tr><td><code>--jit</code></td><td><strong>Boot &gt; Compiled 68040 Code (JIT)</strong>: run the 68040 as compiled code on an Apple silicon Mac, about 1.7 times as fast on the starts measured. A window opened with options needs this option itself.</td></tr>
 <tr><td><code>--no-network</code></td><td>Leave the Ethernet connector empty.</td></tr>
 <tr><td><code>--no-sound</code></td><td>Do not play the guest's sound.</td></tr>
 <tr><td><code>--no-atc-fix</code></td><td>Turn off <strong>Machine &gt; ATC Sound Fix</strong>, so ATC sounds with a zero frame count play silence, as NeXT's own decoder plays them.</td></tr>
@@ -263,16 +261,15 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p>The same options open the app from Terminal with <code>open</code>:</p>
 <pre><code>open -n /Applications/MacXT.app --args --rom ~/NeXT/Rev_2.5_v66.BIN --hd ~/NeXT/hd.img</code></pre>
 <h3 id="cli-windowless">Running a machine without a window</h3>
-<p><code>--windowless</code> builds the same machine as the window options and runs it from the terminal, as fast as the Mac allows, for a number of guest instructions or the length of a script of input, and writes the guest's screen to PNG files. Nothing opens on the screen and nothing is remembered.</p>
+<p><code>--windowless</code> builds the same machine as the window options and runs it from the terminal, for a number of guest instructions or the length of a script of input, and writes the guest's screen to PNG files. Nothing opens on the screen and nothing is remembered.</p>
 <pre><code>MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
       --instructions 1125000000 --screenshot desktop.png</code></pre>
 <div class="tablewrap"><table>
 <tr><th>Option</th><th>What it does</th></tr>
 <tr><td><code>--windowless</code></td><td>Run without a window. <code>--rom</code> is required.</td></tr>
-<tr><td><code>--instructions N</code></td><td>Stop after N guest instructions (6.25 million are one guest second on the non-turbo machines).</td></tr>
+<tr><td><code>--instructions N</code></td><td>Stop after N guest instructions.</td></tr>
 <tr><td><code>--script PATH</code></td><td>Run the commands in this file (below), then stop, or go on to <code>--instructions</code> if it is given. At least one of the two is required.</td></tr>
 <tr><td><code>--screenshot PATH</code></td><td>Write the screen to this PNG file when the run ends.</td></tr>
-<tr><td><code>--clock SECONDS</code></td><td>Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture.</td></tr>
 <tr><td><code>--hd</code>, <code>--cd</code>, <code>--no-cd-drive</code>, <code>--floppy</code>, <code>--floppy-locked</code>, <code>--startup</code> (not <code>ssd</code>), <code>--color</code>, <code>--turbo</code>, <code>--screen</code>, <code>--dimension</code>, <code>--i860</code>, <code>--no-atc-fix</code></td><td>As for the window. The hard disk is written in place: use a copy. There is no network and no sound.</td></tr>
 </table></div>
 <p>With a NeXTdimension board each picture is two files: the CPU board's screen under the name given, and the board's screen with <code>-dimension</code> before the extension.</p>
@@ -294,7 +291,7 @@ wait 500
 move 600 150
 wait 500
 snap before.png</code></pre>
-<p>It prints how the run ended, the instructions run in guest and host time, the registers, and each picture it wrote. Exit status: 0 when the budget or the script ran out or the guest switched the machine off, 1 for an option, script or file error, 2 when the machine halted.</p>
+<p>It prints how the run ended, the registers and each picture it wrote. Exit status: 0 when the budget or the script ran out or the guest switched the machine off, 1 for an option, script or file error, 2 when the machine halted.</p>
 <p>A window opened with options has what they say and nothing else: it does not take up the setup that MacXT remembers, and what you change in it is not remembered either. The ROM files and the saved machines are still in its menu.</p>
 
 <h2 id="open">Not there yet</h2>
