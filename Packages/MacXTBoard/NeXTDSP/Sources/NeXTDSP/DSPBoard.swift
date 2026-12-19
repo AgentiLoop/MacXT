@@ -1,51 +1,71 @@
-// The board side of the DSP56001: host port, SCR2 DSP bits, memory switch, DMA bytes and CPU
-// interrupt routing. Written from this module's CLEANROOM_SPEC.md (Part 3).
-// Manual: DSP56000/DSP56001 Digital Signal Processor User's Manual (Motorola 1990) section 10, host
-//   interface (10.2.3.2.6, DMA address counter); NeXT General Reference, Appendix E, "Details of
-//   the DSP" (external memory images); NetBSD next68k cpu.h (NEXT_P_DSP, NEXT_I_DSP_3,
-//   NEXT_I_DSP_4, NEXT_P_DSP_CSR). What the SCR2 and BMAP bits do, the sense of the memory
-//   switch, the DMA byte layout and MacXT's clock scaling are in none of them
-//   (CLEANROOM_SPEC.md 3.2-3.6, [compat]).
-// The DSP is not on the sound output path (that is the KMS sound-out DMA); it is a general
-// signal processor the guest loads programs into, for Music Kit, array processing or
-// serial-port hardware (DSP_EMULATION.md).
+// The board's side of its Motorola DSP56001: the host port at $02008000, the DSP's bits of
+// system control register 2, the switch of the DSP's own memory, DMA between main memory and
+// the host port, and the DSP's interrupt to the CPU.
+// Manual: Motorola, DSP56000/DSP56001 Digital Signal Processor User's Manual (1990): the host
+//   interface (section 10) — HREQ in interrupt and in DMA mode, the three DMA modes and which
+//   of the data registers each uses, TREQ and RREQ as the direction — and the operating modes
+//   the chip takes from MODA and MODB as its reset is released.
+// NeXT's own, for everything the board adds:
+//   - the names of the bits: the tables of the ROM monitor's `s` command (DSPreset, DSPblock,
+//     DSPunpk, DSPb, DSPa, and on a turbo board DSPtxdint and DSPmemen);
+//   - what is done with them: NeXT's kernel (NeXTSTEP 3.3 /sdmach, read with its own symbols):
+//     dsp_dev_reset_chip, the routine that enables and disables the DSP's interrupt
+//     ($04090DF8), the start of a DMA transfer ($040908BC) and the driver's protocols in
+//     dsp_dev_new_proto;
+//   - NeXT's documentation: "Details of the DSP" (8K words of private memory in two images,
+//     with an enable of its own in SCR2), DSP_MODE32 ("3 bytes per element, right-justified
+//     in 4"), and that booting the DSP leaves its external memory as it was.
+// Which rule rests on which, and what was measured, is in this module's CLEANROOM_SPEC.md.
+// The DSP is not on the sound output path (that is the sound out DMA channel): it is a
+// processor the guest loads programs into, to unpack compressed sounds among other things
+// (DSP_EMULATION.md).
 
 import DSP
 import EmulatorAudio
 import NeXTDMA
 
-/// The CPU board's half of the DSP56001 link: the host port window, the DSP bits of SCR2,
-/// the external memory switch, byte-wise DMA between RAM and the host port, and the two
-/// CPU interrupt lines the DSP can drive.
 public struct DSPBoard {
+    public enum Unsupported: Error, CustomStringConvertible {
+        case unpackedDMA
+        public var description: String {
+            "Unimplemented unpacked (32-bit) DSP DMA on a board that is not turbo: NeXT's kernel calls it broken there"
+        }
+    }
+
     public private(set) var dsp: DSP56K
+    /// MacXT's own filter on sound data going to the DSP (EmulatorAudio).
     public var atcFrameCounts = ATCFrameCounts()
 
     private let turbo: Bool
-    /// SCR2 byte 0 as the guest last wrote it.
-    private var control = ControlBits(rawValue: 0)
 
-    private struct ControlBits: OptionSet {
-        let rawValue: UInt8
-        static let running = ControlBits(rawValue: 0x80)
-        static let irqBAtBlockEnd = ControlBits(rawValue: 0x40)
-        static let unpacked = ControlBits(rawValue: 0x20)
-
-        /// MODB:MODA sit inverted in bits 4:3.
-        var startMode: UInt32 { UInt32(~(rawValue >> 3) & 3) }
+    /// The DSP's bits of system control register 2 by the names the ROM's monitor gives them,
+    /// as they lie in the register's top byte.
+    private enum Control {
+        /// Clear, the DSP is held in reset ("DSPreset" is shown while the bit is 0).
+        static let run: UInt8 = 0x80
+        /// "DSPblock": kept; the kernel sets it for the driver's simple DMA protocol.
+        static let block: UInt8 = 0x40
+        /// "DSPunpk": a 24-bit word travels as four bytes of main memory.
+        static let unpacked: UInt8 = 0x20
+        /// "DSPb" and "DSPa": the chip's MODB and MODA pins, pulled low by a set bit.
+        static let modeB: UInt8 = 0x10
+        static let modeA: UInt8 = 0x08
     }
+    private var control: UInt8 = 0
 
-    /// The real DSP56001 ran at 25 MHz with 8 DMA bytes a microsecond. MacXT raises both
-    /// by the same factor as the board clock (50 or 66 MHz).
-    private let dspClocksPerMicrosecond: Int
-    private let dmaBytesPerMicrosecond: Int
+    /// The private memory's words while the switch has it off.
+    private var keptMemory: [UInt32]?
+    private static let memoryWords = 8192
 
-    /// `clockMHz`: the board clock the machine runs, which the DSP's clock follows.
+    /// MacXT's own: the DSP is given as many clocks a microsecond as the board's clock has
+    /// megahertz.
+    private let clocksPerMicrosecond: Int
+
+    /// `clockMHz`: the board clock the machine runs.
     public init(turbo: Bool, clockMHz: Int) {
         self.turbo = turbo
-        dsp = DSP56K(externalWords: 32 * 1024)
-        dspClocksPerMicrosecond = clockMHz
-        dmaBytesPerMicrosecond = 8 * clockMHz / 25
+        dsp = DSP56K(externalWords: Self.memoryWords)
+        clocksPerMicrosecond = clockMHz
     }
 
     /// The DSP's fast paths (the Score and its phrase compiler). Same results either way, so
@@ -55,50 +75,80 @@ public struct DSPBoard {
         dsp.phraseCompilerEnabled = phraseCompiler
     }
 
-    // MARK: Guest-visible registers
+    // MARK: The host port
 
-    @inlinable public static func hostRegister(_ address: UInt32) -> Int { Int(address & 7) }
-
-    public mutating func readHostPort(_ address: UInt32) -> UInt8 {
-        dsp.readHI(Self.hostRegister(address))
+    /// The host interface register a device address selects: eight bytes at $02008000.
+    public static func hostRegister(_ address: UInt32) -> Int? {
+        let offset = address &- 0x0200_8000
+        return offset < 8 ? Int(offset) : nil
     }
 
-    public mutating func writeHostPort(_ value: UInt8, address: UInt32) {
-        dsp.writeHI(value, register: Self.hostRegister(address))
+    public mutating func readHostPort(_ register: Int) -> UInt8 {
+        dsp.readHI(register)
     }
 
+    public mutating func writeHostPort(_ value: UInt8, register: Int) {
+        dsp.writeHI(value, register: register)
+    }
+
+    // MARK: System control register 2
+
+    /// The register's top byte was written. When the run bit rises the chip leaves reset in
+    /// the mode its two pins show; when it falls the chip is reset.
     public mutating func writeControl(_ value: UInt8) {
-        let next = ControlBits(rawValue: value)
-        let wasRunning = control.contains(.running), runs = next.contains(.running)
-        control = next
-        guard wasRunning != runs else { return }
+        let ran = control & Control.run != 0, runs = value & Control.run != 0
+        control = value
+        guard ran != runs else { return }
         atcFrameCounts.restart()
-        if runs {
-            dsp.launch(chipMode: next.startMode)
-        } else {
+        guard runs else {
             dsp.hardReset()
+            return
+        }
+        let pinA: UInt32 = value & Control.modeA == 0 ? 1 : 0
+        let pinB: UInt32 = value & Control.modeB == 0 ? 2 : 0
+        dsp.launch(chipMode: pinB | pinA)
+    }
+
+    /// The register's low byte was written: bit 5 switches the DSP's private memory. Set, it
+    /// is on on a turbo board ("DSPmemen") and off on the others. Off, the memory keeps what
+    /// it holds.
+    public mutating func memoryEnable(scr2Byte3: UInt8) {
+        let on = (scr2Byte3 & 0x20 != 0) == turbo
+        guard dsp.memoryEnabled != on else { return }
+        if on {
+            dsp.memoryEnabled = true
+            // The words lie in the P space from $2000 (NeXT's "image 1").
+            for (index, word) in (keptMemory ?? []).enumerated() where word != 0 {
+                dsp.writeWord(DSP56K.pMemory, UInt32(Self.memoryWords + index), word)
+            }
+            keptMemory = nil
+        } else {
+            keptMemory = (0..<Self.memoryWords).map { dsp.programWord(Self.memoryWords + $0) }
+            dsp.memoryEnabled = false
         }
     }
 
-    public mutating func memoryEnable(scr2Byte3: UInt8) {
-        let wanted = (scr2Byte3 & 0x20 != 0) == turbo
-        if dsp.memoryEnabled != wanted { dsp.memoryEnabled = wanted }
-    }
-
+    /// The machine's reset.
     public mutating func reset(scr2Byte3: UInt8) {
-        control = ControlBits(rawValue: 0)
+        control = 0
         dsp.hardReset()
         atcFrameCounts.restart()
         memoryEnable(scr2Byte3: scr2Byte3)
     }
 
-    // MARK: Interrupts toward the CPU
+    // MARK: The interrupt to the CPU
 
-    public func cpuInterrupts(scr2: [UInt8], bmapEnables: UInt8) -> (level3: Bool, level4: Bool) {
-        let host = dsp.hostInterruptPending, transmit = dsp.transmitInterrupt
-        if turbo { return (false, host || (transmit && scr2[1] & 0x80 != 0)) }
-        guard scr2[3] & 0x40 != 0 else { return (host, false) }
-        return (false, (host && bmapEnables & 0x20 != 0) || (transmit && bmapEnables & 0x10 != 0))
+    /// Whether the DSP asks for its interrupt (level 4, NeXT's I_DSP). Two things can ask: the
+    /// host port's HREQ while the port is not in a DMA mode, and the DSP's TXD pin held low.
+    /// `scr2` is the register's four bytes, most significant first; `bmap` is byte 12 of the
+    /// BMAP chip of a board that is not turbo.
+    public func interruptsCPU(scr2: [UInt8], bmap: UInt8) -> Bool {
+        let request = dsp.hostInterruptPending, pin = dsp.transmitInterrupt
+        // A turbo board: HREQ always; the pin behind "DSPtxdint".
+        if turbo { return request || (pin && scr2[1] & 0x80 != 0) }
+        // The others: HREQ behind bit 6 of the register and bit 5 of the BMAP byte, which the
+        // kernel sets together and clears together; the pin behind bit 4 of the BMAP byte.
+        return (request && scr2[3] & 0x40 != 0 && bmap & 0x20 != 0) || (pin && bmap & 0x10 != 0)
     }
 
     // MARK: Time
@@ -115,19 +165,15 @@ public struct DSPBoard {
 
     public func isActive(dmaReady: Bool) -> Bool { var board = self; return board.runsFree || (board.waitsForDMA && dmaReady) }
 
-    public mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) {
-        dsp.tick(clocks: dspClocksPerMicrosecond)
-        let unpacked = control.contains(.unpacked)
-        let link = DMALink(turbo: turbo, unpacked: unpacked)
-        for _ in 0..<dmaBytesPerMicrosecond {
+    /// One microsecond: the DSP runs, then the DMA channel serves the host port for as long
+    /// as the port asks and the channel has bytes or room. The port holds one word each way
+    /// beside the one the DSP has, so no more than two elements can move before the DSP has
+    /// run again.
+    public mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        dsp.tick(clocks: clocksPerMicrosecond)
+        for _ in 0..<8 {
             guard dsp.dmaPending, dma.dspReady else { break }
-            if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = link.wordBytes(dmaMode: dsp.hostMode) }
-            dsp.dmaBytesLeft -= 1
-            var ended = move(through: 7 - dsp.dmaBytesLeft, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts)
-            if link.padsWords && dsp.dmaBytesLeft == 0 {
-                ended = move(through: 4, unpacked: unpacked, dma: &dma, ram: &ram, interrupts: &interrupts) || ended
-            }
-            if ended && control.contains(.irqBAtBlockEnd) { dsp.latchInterrupt(DSP56K.vecLineB, true) }
+            try moveByte(dma: &dma, ram: &ram, interrupts: &interrupts)
         }
     }
 
@@ -136,35 +182,37 @@ public struct DSPBoard {
     public mutating func catchUp(microseconds count: Int) {
         for _ in 0..<count {
             guard dsp.isRunning, !dsp.parked else { return }
-            dsp.tick(clocks: dspClocksPerMicrosecond)
+            dsp.tick(clocks: clocksPerMicrosecond)
         }
     }
 
-    /// How one DSP word maps onto memory bytes for the current transfer.
-    private struct DMALink {
-        let unpackedOnTurbo: Bool
-        let padsWords: Bool
+    // MARK: DMA
 
-        /// Takes the board's turbo flag rather than the board: passing `self` from a
-        /// mutating method copied the whole DSP every microsecond.
-        init(turbo: Bool, unpacked: Bool) {
-            unpackedOnTurbo = unpacked && turbo
-            padsWords = unpacked && !turbo
-        }
-
-        func wordBytes(dmaMode: Int) -> Int { unpackedOnTurbo ? 4 : 4 - dmaMode }
+    /// The bytes of main memory one element takes: three, two or one in the host port's
+    /// 24-bit, 16-bit and 8-bit DMA modes (host mode 1, 2, 3), and four for a 24-bit word
+    /// with "DSPunpk" set, which the kernel sets for its 32-bit mode and with no other.
+    private func elementBytes() throws -> Int {
+        let packed = 4 - dsp.hostMode
+        guard control & Control.unpacked != 0, dsp.hostMode == 1 else { return packed }
+        guard turbo else { throw Unsupported.unpackedDMA }
+        return 4
     }
 
-    /// One byte between memory and a host register; true when the DMA block ended.
-    private mutating func move(through register: Int, unpacked: Bool, dma: inout DMAController,
-                               ram: inout [UInt8], interrupts: inout UInt32) -> Bool {
-        let intoDSP = dsp.requestEnables == 2
-        let outgoing: UInt8 = intoDSP ? 0 : dsp.readHI(register)
-        let (incoming, blockEnd) = dma.dspByte(outgoing, toMemory: !intoDSP, ram: &ram, interrupts: &interrupts)
-        if intoDSP {
-            let wide = dsp.hostMode == 2 && !unpacked
-            dsp.writeHI(atcFrameCounts.pass(incoming, sixteenBitWords: wide), register: register)
+    /// One byte between main memory and the host port. The bytes of an element go through
+    /// the data registers high byte first, ending at the low one (register 7), as the chip's
+    /// DMA modes count them; an unpacked word has a byte before its three that is not the
+    /// port's: 0 from the DSP, dropped on the way to it ("right-justified in 4").
+    private mutating func moveByte(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = try elementBytes() }
+        dsp.dmaBytesLeft -= 1
+        let register = 7 - dsp.dmaBytesLeft
+        let isData = register >= 5
+        // TREQ alone: the transfer is to the DSP; RREQ: from it.
+        if dsp.requestEnables == 2 {
+            let byte = dma.dspByte(0, toMemory: false, ram: &ram, interrupts: &interrupts).byte
+            if isData { dsp.writeHI(atcFrameCounts.pass(byte, sixteenBitWords: dsp.hostMode == 2), register: register) }
+        } else {
+            _ = dma.dspByte(isData ? dsp.readHI(register) : 0, toMemory: true, ram: &ram, interrupts: &interrupts)
         }
-        return blockEnd
     }
 }

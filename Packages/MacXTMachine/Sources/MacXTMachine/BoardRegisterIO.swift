@@ -12,6 +12,7 @@ import MC68HC68T1Clock
 import NCR53C90SCSI
 import NeXTADB
 import NeXTBoardFacts
+import NeXTDSP
 import NeXTHardclock
 import NeXTKMS
 import NeXTOpticalController
@@ -53,7 +54,7 @@ enum BoardRegisterIO {
 /// The register an address selects, tried in a fixed priority order.
 private enum Port {
     case floppy(UInt32)
-    case dspHost
+    case dspHost(Int)
     case printer(UInt32)
     case esp
     case ethernet
@@ -85,7 +86,7 @@ private enum Port {
     init?(_ a: UInt32, color: Bool, turbo: Bool) {
         let lane = Int(a & 3)
         if let r = Self.floppyOffset(a) { self = .floppy(r) }
-        else if Self.within(a, 0x0200_8000, 0x2000) { self = .dspHost }
+        else if let r = DSPBoard.hostRegister(a) { self = .dspHost(r) }
         else if let r = Printer.register(a) { self = .printer(r) }
         else if ESP.register(a) != nil { self = .esp }
         else if Ethernet.register(a) != nil { self = .ethernet }
@@ -129,10 +130,10 @@ private extension Port {
         switch self {
         case .floppy(let r):
             return b.floppy.read(r, interrupts: &b.interruptStatus)
-        case .dspHost:
+        case .dspHost(let r):
             b.syncDSP()
             defer { b.updateDSPInterrupt() }
-            return b.dspBoard.readHostPort(a)
+            return b.dspBoard.readHostPort(r)
         case .printer(let r):
             return b.printer.readByte(r, interrupts: &b.interruptStatus)
         case .esp:
@@ -195,9 +196,9 @@ private extension Port {
         switch self {
         case .floppy(let r):
             try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.interruptStatus)
-        case .dspHost:
+        case .dspHost(let r):
             b.syncDSP()
-            b.dspBoard.writeHostPort(v, address: a)
+            b.dspBoard.writeHostPort(v, register: r)
             b.updateDSPInterrupt()
         case .printer(let r):
             try b.printer.writeByte(v, register: r, interrupts: &b.interruptStatus)

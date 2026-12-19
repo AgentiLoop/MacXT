@@ -23,28 +23,29 @@ time in it (`COPROCESSOR_OVERHAUL.md`, "Step 1 result").
   system stack, hardware DO loops (detected at the fetch of the word at LA, as on the
   chip), REP, and fast and long interrupts arbitrated by priority level and the fixed
   order within a level; the internal X, Y and P memories, the data ROMs behind the DE
-  bit, and the external memory when the board enables it (32768 words on the 68040
-  boards, 8192 on the 68030 board); the peripheral registers; and the host interface
+  bit, and the external memory when the board enables it (8192 words, the "DSP private
+  RAM" of NeXT's "Details of the DSP"); the peripheral registers; and the host interface
   with its two register banks, host commands, the INIT command and the DMA modes. Mode
   1 loads the program the way the bootstrap ROM does (the data sheet's Appendix A)
   without executing the ROM. Not modelled: the SSI and SCI beyond their registers, port
   A timing, WAIT and STOP (they run on as NOP), and the trace mode's pipeline flush.
 - **The board's side** is `Packages/MacXTBoard/NeXTDSP/Sources/NeXTDSP/DSPBoard.swift`
-  (specified in that module's `CLEANROOM_SPEC.md`), with MacXTCore's `BoardRegisters.swift`
+  (specified in that module's `CLEANROOM_SPEC.md`), with MacXTMachine's `BoardRegisters.swift`
   decoding the addresses and `DMA.swift` the channel: the host port's eight byte
   registers at `$02008000` (NetBSD `next68k/include/cpu.h`, `NEXT_P_DSP`); reset,
-  start, mode and the memory switch through SCR2; the host request and TXD interrupts
-  to the CPU at level 3 or 4 (`NEXT_I_DSP_3`, `NEXT_I_DSP_4`); and the DSP DMA channel
+  the mode pins and the memory switch through SCR2; the host request and the DSP's TXD
+  pin as its interrupt to the CPU at level 4 (NeXT's `I_DSP`); and the DSP DMA channel
   at `$020000D0` (`NEXT_P_DSP_CSR`), which moves the host port's data registers to and
-  from main memory a byte at a time as the User's Manual's DMA address counter selects
-  them (UM 10.2.3.2.6), and raises IRQB at the end of a block when SCR2 asks for it. The
-  DSP runs 25 clocks for each microsecond of device time while it is out of reset. The
-  external memory's two images follow NeXT's "Details of the DSP" (General Reference,
-  Appendix E). Which SCR2 bits are the DSP's, the order of the bytes in unpacked DMA,
-  the clock, IRQB at a block's end and the BMAP interrupt enables are in no
-  documentation held by this project. They were learned from what NeXTSTEP writes and
-  then relies on; each is pinned by a test, and NeXTSTEP's own use of them (it boots
-  and plays sound) is the check.
+  from main memory a byte at a time as the chip's DMA modes count them (User's Manual,
+  section 10). The DSP runs as many clocks for each microsecond of device time as the
+  board's clock has megahertz while it is out of reset. The external memory's two images
+  follow NeXT's "Details of the DSP" (General Reference, Appendix E). What the board adds
+  to the chip was re-derived in December 2026 from NeXT's own: the ROM monitor's names
+  for the SCR2 bits, the routines of NeXT's kernel that reset the DSP, enable its
+  interrupt and start its DMA, and NeXT's documentation of the unpacked ("32-bit") DMA
+  mode, which the kernel itself calls broken on the boards that are not turbo and which
+  is refused there. The module's specification has the evidence; NeXTSTEP and OPENSTEP
+  playing sounds through the DSP on the four boards are the check.
 - **Tests:** the DSP package's own tests (the host loader and an echo, the
   host request, a multiply-accumulate loop, a host command, address wrapping and the
   memory images, the state after reset, a subroutine call as the last word of a DO

@@ -598,7 +598,7 @@ environment variable need private images and are skipped otherwise.
 | FloppyTests | the floppy controller on the board: its addresses, a board with no drive, the polling interrupt, reads, writes and a format through the DMA channel, a command no guest gives, media changes |
 | ESPTests, ESPSelectionTimingTests, ESPTargetTests, SCSIDMATests, SCSITargetTests, SCSIWriteTests, CDROMDriveTests, DiskClockTests | SCSI controller, DMA bursts, targets, writable disks, CD drive and host discs, clock-time rewrite of stale file systems |
 | EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |
-| DSPBoardTests, DSPHostPortTests | IRQB at block end, host port values and mirror, SCR2 DSP bits |
+| DSPBoardTests, DSPHostPortTests | the DSP's SCR2 bits and memory switch, host port values, its interrupt, DMA layouts |
 | ColorStationTests, TurboBoardTests | identity and memory maps, RGBA conversion, retrace interrupt, Bt463, TMC, ADB, turbo Ethernet, KMS revision |
 | DimensionTests, DimensionScreenTests, I860BootMatrixTests | the NeXTdimension in a machine: slot access from the host, cube requirement, the i860 beside the host, picture publication, bigger board screens and the refused-kernel halt (the board by itself is tested in its package) |
 | ScreenSizeTests, MemoryWriteFunctionTests | ROM description patch, early globals, kernel patches (NeXTSTEP and OPENSTEP), reset re-patching, search window, menu/option names, window scales; write-function truth tables and display |

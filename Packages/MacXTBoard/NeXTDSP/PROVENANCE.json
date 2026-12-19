@@ -1,7 +1,8 @@
 {
   "Sources/NeXTDSP/DSPBoard.swift": {
-    "source": "Packages/MacXTCore/Sources/MacXTCore/DSPBoard.swift (MacXT 0e5636b)",
-    "sha256": "a9e8e7aee63598f336390ec037a1125ca13e026a1d6014a54cab9a5d191d24f7",
-    "kind": "moved source"
+    "kind": "re-derived December 2026 from Motorola's DSP56000/DSP56001 User's Manual, the ROM monitor's register tables, NeXT's kernel (NeXTSTEP 3.3), NeXT's documentation and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source moved from Packages/MacXTCore/Sources/MacXTCore/DSPBoard.swift"
+  },
+  "Tests/NeXTDSPTests/DSPBoardTests.swift": {
+    "kind": "tests rewritten: the board driven as NeXT's kernel drives it"
   }
 }

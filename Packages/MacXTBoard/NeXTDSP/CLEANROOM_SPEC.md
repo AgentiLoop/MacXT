@@ -1,197 +1,295 @@
-# NeXTDSP — Clean-Room Behavioural Specification
+# NeXTDSP — Behavioural Specification (re-derived December 2026)
 
-Subject: the module at `Packages/MacXTBoard/NeXTDSP/` (library product `NeXTDSP`): the NeXT
-CPU board's side of its Motorola DSP56001, `DSPBoard`. It owns the processor and connects
-it to the board: the host port window, the DSP bits of system control register 2 (SCR2),
-the external memory switch, byte-wise DMA between main memory and the host port, and the
-two CPU interrupt lines the DSP can drive.
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTDSP` of `Packages/MacXTBoard`: a NeXT CPU board's side of its
+Motorola DSP56001, `DSPBoard`. It owns the processor (the package `DSP`) and connects it to the
+board: the host port at `$02008000`, the DSP's bits of system control register 2 (SCR2), the
+switch of the DSP's private memory, DMA between main memory and the host port, and the DSP's
+interrupt to the CPU.
 
-Scope of evidence: `DSPBoard.swift` as it stood in MacXTCore (MacXT HEAD 0e5636b), its
-callers in `BoardRegisters.swift` and `BoardRegisterIO.swift` (same commit), the
-application's `CLEANROOM_SPEC.md` (3.7; that text is now in MacXTMachine's
-`CLEANROOM_SPEC.md`, same number) and the application's `DSPBoardTests` and
-`DSPHostPortTests`. Only the 68040 boards are covered: what the application's 3.7 says of a
-68030 board is no longer in the code and is not specified here.
-Manuals, and what is not in them:
+This document replaces the specification that was taken from the earlier code. Its rules come
+from these places, and each rule says which:
 
-| Subject | Source |
-|---|---|
-| The processor, its host interface registers (ICR, CVR, ISR, IVR, RX/TX bytes), HREQ, the DMA modes and the DMA address counter | Motorola DSP56000/DSP56001 Digital Signal Processor User's Manual (1990), section 10 (10.2.3.2.6 for the counter). The processor is the external package `DSP` (`../../../DSP`), with its own `CLEANROOM_SPEC.md`. |
-| The DSP's external memory and its images | NeXT General Reference, Appendix E, "Details of the DSP". |
-| The host port's address, the DSP's two interrupt bits | NetBSD `sys/arch/next68k/include/cpu.h` (`NEXT_P_DSP`, `NEXT_I_DSP_3`, `NEXT_I_DSP_4`). |
-| What the SCR2 bits do (3.2, 3.3), where the interrupts are routed and behind which enables (3.4), how DMA bytes map onto host registers and memory (3.6) | In none of them. Fitted to what the NeXT ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 do; marked **[compat]**; pinned by tests because no document can be cited. |
-| The DSP's clock and DMA rate following the board clock (3.5) | MacXT's own, not NeXT's; marked **[compat]**. |
+- **[Motorola]** *DSP56000/DSP56001 Digital Signal Processor User's Manual* (1990): the host
+  interface (section 10) and the operating modes.
+- **[ROM]** the tables of the ROM monitor's `s` command, which name every field of SCR2 and of
+  the interrupt registers on both kinds of board (MacXTMachine's specification, 6.2).
+- **[kernel]** NeXT's kernel, `/sdmach` on the NeXTSTEP 3.3 disk, read under the names of its
+  own symbol table: `dsp_dev_reset_chip` (`$040907C4`), `dsp_dev_new_proto`, the DSP's
+  interrupt routine (`$0408F6C6`), and three routines the table does not name: the one that
+  lets the DSP's interrupt through or stops it (`$04090DF8`), the start of a DMA transfer
+  (`$040908BC`), and the end of one.
+- **[NeXT doc]** NeXT's documentation on the NeXTSTEP 3.3 Developer disc: "Details of the DSP"
+  (*General Reference*, Appendix E), the sound driver's functions (`DSP_MODE8` …
+  `DSP_MODE2416`, booting the DSP), `sound/snddriver_client.h`, NeXT's `m68k/intr.h`.
+- **[NeXT DSP code]** the DSP programs NeXT's sound library loads (`/usr/lib/sound/*.snd`).
+- **[measured]** what the systems were seen to do: Part 4.
+- **[MacXT]** MacXT's own choice where the hardware leaves one open (time, above all).
 
-Notation: `$` = hexadecimal. `interrupts` is the board's interrupt-status word. HREQ = the
-DSP's host request with the host interface in interrupt mode (host mode 0); TXD = the DSP's
-transmit line (`DSP56K.transmitInterrupt`); a DMA request = the host request in a DMA mode
-(host mode 1–3).
+A rule none of them settles is **[assumed]** and says what was assumed.
+
+Notation: `$` marks hexadecimal; bit 0 is the least significant. HREQ is the host port's
+request line; TXD is the DSP's serial transmit pin, used as an output.
 
 ---
 
-## Part 1 — File inventory
+## Part 1 — What the module is
 
-| File | Lines | Responsibility |
+| File | Responsibility |
+|---|---|
+| `Sources/NeXTDSP/DSPBoard.swift` | The value type `DSPBoard`. |
+| `Tests/NeXTDSPTests/DSPBoardTests.swift` | Part 5. |
+
+It depends on `DSP` (the processor, an external package with its own specification),
+`EmulatorAudio` (`ATCFrameCounts`, MacXT's filter on compressed sound going to the DSP) and
+`NeXTDMA` (`DMAController`: `dspReady`, `dspByte`).
+
+## Part 2 — Public interface
+
+```
+public struct DSPBoard {
+    public enum Unsupported: Error, CustomStringConvertible { case unpackedDMA }
+    public private(set) var dsp: DSP56K
+    public var atcFrameCounts: ATCFrameCounts
+    public init(turbo: Bool, clockMHz: Int)
+    public mutating func setFastPaths(score: Bool, phraseCompiler: Bool)
+    public static func hostRegister(_ address: UInt32) -> Int?
+    public mutating func readHostPort(_ register: Int) -> UInt8
+    public mutating func writeHostPort(_ value: UInt8, register: Int)
+    public mutating func writeControl(_ value: UInt8)
+    public mutating func memoryEnable(scr2Byte3: UInt8)
+    public mutating func reset(scr2Byte3: UInt8)
+    public func interruptsCPU(scr2: [UInt8], bmap: UInt8) -> Bool
+    public var runsFree: Bool { mutating get }
+    public var waitsForDMA: Bool { mutating get }
+    public func isActive(dmaReady: Bool) -> Bool
+    public mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws
+    public mutating func catchUp(microseconds count: Int)
+}
+```
+
+`turbo` selects a turbo board's variants below. `clockMHz` is the board clock the machine
+runs. `scr2` is the register's four bytes, most significant first; `bmap` is byte 12 of the
+BMAP chip, which only the boards that are not turbo have.
+
+## Part 3 — Behaviour
+
+### 3.1 The host port
+
+Eight bytes at `$02008000`: the DSP56001's host interface registers 0 to 7 (ICR, CVR, ISR,
+IVR, an unused one, and the three data bytes) [Motorola; kernel: every access is the port's
+base with an offset of 0 to 7; measured: offsets 0–3 and 5–7 are used, nothing beyond].
+`hostRegister` answers the register for those eight addresses and nil for any other.
+`readHostPort` and `writeHostPort` are the processor's host-side read and write.
+
+### 3.2 The DSP's bits of SCR2's top byte
+
+By the names of the ROM monitor's table [ROM]:
+
+| Bit (register / byte) | Name | Here |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTDSP` and test target `NeXTDSPTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `DSP` (external package), `EmulatorAudio` (package `MacXTHost`) and `NeXTDMA` (this package). |
-| `LICENSE` | 21 | MIT licence. |
-| `NOTICE.md` | 3 | Where the code came from. |
-| `PROVENANCE.json` | 7 | The file it was taken from and its SHA-256. |
-| `Sources/NeXTDSP/DSPBoard.swift` | 145 | The `DSPBoard` value type. |
-| `Tests/NeXTDSPTests/DSPBoardTests.swift` | 207 | Swift Testing; see Part 4. |
+| 31 / 7 | DSPreset, shown while the bit is 0 | clear: the DSP is held in reset; set: it runs |
+| 30 / 6 | DSPblock | kept; no effect (4.4) |
+| 29 / 5 | DSPunpk | unpacked DMA, 3.6 |
+| 28 / 4 | DSPb | the chip's MODB pin: low while the bit is set |
+| 27 / 3 | DSPa | the chip's MODA pin: low while the bit is set |
 
-Used from other modules: `DSP56K` (`init(externalWords:)`, `readHI`, `writeHI(_:register:)`,
-`launch(chipMode:)`, `hardReset()`, `tick(clocks:)`, `latchInterrupt`, `vecLineB`,
-`memoryEnabled`, `isRunning`, `parked`, `hostInterruptPending`, `dmaPending`,
-`transmitInterrupt`, `hostMode`, `requestEnables`, `dmaBytesLeft`); `ATCFrameCounts`
-(`restart()`, `pass(_:sixteenBitWords:)`); `DMAController` (`dspReady`,
-`dspByte(_:toMemory:ram:interrupts:)`).
+`writeControl(value)` takes the byte. When bit 7 rises the processor leaves reset in the
+operating mode its two pins show, MODB:MODA [Motorola: the chip takes its mode from the pins
+as reset is released]; when it falls the processor is reset. Either way MacXT's sound filter
+starts afresh. A write that leaves bit 7 as it was changes nothing but the stored byte.
 
----
+That a set bit means a low pin follows from the kernel's own sequence [kernel
+`dsp_dev_reset_chip`]: it clears the five bits, sets DSPb, sets bit 31, clears DSPb, and then
+loads a program through the host port — the chip's mode 1, the bootstrap from the host, which
+is MODA high and MODB low [Motorola].
 
-## Part 2 — Public interface (must match exactly)
+### 3.3 The switch of the DSP's private memory
 
-`public struct DSPBoard`
+NeXT's appendix gives the DSP 8K words of private RAM and says that SCR2 has a further enable
+for it [NeXT doc, Details of the DSP]. The processor is made with 8192 words of
+external memory; their two images in the DSP's address spaces are the `DSP` package's, after
+the same appendix.
 
-| Member | Behaviour |
+`memoryEnable(scr2Byte3:)` takes SCR2's low byte. Bit 5 set, the memory is on on a turbo
+board — the ROM's table names the bit DSPmemen there — and off on the others; clear, the
+other way round [kernel `dsp_dev_reset_chip`: around the reset it sets the bit on a board with
+the older DMA chip and clears it on a turbo board, and afterwards the reverse].
+
+Switched off, the memory is not reached by the DSP and keeps its contents: they are there
+again when it is switched on ("Booting the DSP clears neither external memory nor on-chip data
+memory" [NeXT doc], and the kernel switches the memory off and on at every boot of the DSP).
+What the DSP reads at an external address meanwhile is the `DSP` package's rule (0).
+
+`reset(scr2Byte3:)`, the machine's reset: the stored control byte 0, the processor reset, the
+filter afresh, the switch from the byte given. `init` leaves the switch to its caller.
+
+### 3.4 The interrupt to the CPU
+
+`interruptsCPU(scr2:bmap:)` answers whether the DSP asks for its interrupt, bit 14 of the
+interrupt status at level 4 [NeXT doc `m68k/intr.h`: `I_DSP`; kernel: the DSP's routine is
+installed for that bit alone]. Two things can ask:
+
+- HREQ while the host port is in interrupt mode [Motorola: in a DMA mode HREQ is the request
+  to the DMA channel instead].
+- TXD driven low by the DSP's program.
+
+On a turbo board HREQ always asks, and TXD asks while SCR2 bit 23 is set — "DSPtxdint" in the
+ROM's table [kernel `dsp_dev_new_proto`: it sets that bit for a protocol flag on a turbo
+board]. On the other boards HREQ asks while SCR2 bit 6 and bit 5 of BMAP byte 12 are both set,
+and TXD while bit 4 of the BMAP byte is set [kernel: the routine at `$04090DF8` sets the two
+together to let the interrupt through and clears the two to stop it, on these boards only; for
+the same protocol flag `dsp_dev_new_proto` sets bit 4 of the BMAP byte].
+
+### 3.5 Time [MacXT]
+
+`microsecond`: the processor runs `clockMHz` clocks, then DMA moves bytes (3.6) while the
+host port requests one in a DMA mode and the channel is ready, at most eight: the port holds
+one word each way beside the one the DSP has, so no more than two elements can move before
+the DSP has run again [Motorola for the double buffering; the bound is MacXT's].
+
+`runsFree`: the processor is out of reset and not parked on a wait for the host.
+`waitsForDMA`: the host port requests in a DMA mode. `isActive(dmaReady:)` = runs free, or
+waits for DMA and the channel is ready. `catchUp(microseconds:)` runs that many microseconds
+of the processor alone, stopping when it no longer runs free; with no DMA channel armed it
+leaves the DSP where as many calls of `microsecond` would.
+
+### 3.6 DMA
+
+A transfer is to the DSP when the port's request enables are TREQ alone, else from it
+[Motorola; kernel `$040908BC`: RREQ or TREQ by the direction]. An element takes
+
+- three, two or one bytes of main memory in the port's 24-bit, 16-bit and 8-bit DMA modes
+  (host mode 1, 2, 3) [Motorola], which the kernel selects for its element sizes 3, 2 and 1
+  [kernel: `$20`, `$40`, `$60` in the ICR];
+- four bytes for a 24-bit element with DSPunpk set, on a turbo board: NeXT's `DSP_MODE32`,
+  "3 bytes per element, right-justified in 4" [NeXT doc; kernel: for that mode alone it sets
+  DSPunpk, with the 24-bit mode]. On a board that is not turbo the transfer is refused with
+  `Unsupported.unpackedDMA`: there the kernel prints "Attempt to use broken 32-bit unpacked
+  DSP DMA", and how it is broken is not known.
+
+DSPunpk with the 16-bit or 8-bit mode changes nothing [assumed: the kernel sets the bit with
+the 24-bit mode only and leaves it standing through a later 16-bit or 8-bit transfer].
+
+The bytes of an element pass through the port's data registers high byte first and end at the
+low one (register 7), so a 16-bit element uses registers 6 and 7 and an 8-bit one register 7
+[Motorola: the DMA modes]. The first of an unpacked element's four bytes is not the port's: 0
+on the way from the DSP, dropped on the way to it. The count of bytes left in an element is
+the processor's (`dmaBytesLeft`), which a write of the port's mode starts afresh.
+
+A byte to the DSP passes MacXT's sound filter first (`ATCFrameCounts.pass`, told whether the
+port is in its 16-bit mode). Each byte is one `DMAController.dspByte`, which moves the
+channel's pointer and ends the channel's block at its limit.
+
+## Part 4 — Evidence
+
+Logged in a scratch copy of MacXT: every access to the host port by register (with the value
+for registers 0–3), every change of the DSP's bits in SCR2 and of BMAP byte 12, every byte of
+DSP DMA with the port's mode, the direction and the two DMA bits of SCR2, every change of
+the DSP's interrupt, and a checksum of every byte the sound out converter played.
+
+The systems were made to use the DSP by a line added to their `/etc/rc.local` (typed at the
+single-user shell): a minute after the start, `sndplay` of six sounds — compressed mono and
+stereo (formats NeXT's library unpacks on the DSP), 8 kHz mu-law, 22 kHz mono, and a stereo
+one that needs no DSP — and, on a second disk, `sndrecord -d`, which puts the driver into its
+"simple DMA" protocol. NeXTSTEP 3.3 and OPENSTEP 4.2 on the NeXTcube, NeXTstation Color,
+NeXTcube Turbo and NeXTstation Turbo Color. Raw logs, the kernel's routines as disassembled
+and the harness: `~/Documents/MacXT-provenance/evidence/ds`.
+
+### 4.1 What the guests do
+
+| | Seen |
 |---|---|
-| `public private(set) var dsp: DSP56K` | The processor, with 32,768 words of external memory. |
-| `public var atcFrameCounts: ATCFrameCounts` | The ATC sound filter that DMA bytes going to the DSP pass through (EmulatorAudio). |
-| `public init(turbo: Bool, clockMHz: Int)` | 3.1. |
-| `public static func hostRegister(_ address: UInt32) -> Int` | address AND 7. Usable from inlined code in other modules. |
-| `public mutating func readHostPort(_ address: UInt32) -> UInt8` | The DSP's host register `hostRegister(address)`, read. |
-| `public mutating func writeHostPort(_ value: UInt8, address: UInt32)` | The same register, written. |
-| `public mutating func writeControl(_ value: UInt8)` | 3.2. |
-| `public mutating func memoryEnable(scr2Byte3: UInt8)` | 3.3. |
-| `public mutating func reset(scr2Byte3: UInt8)` | 3.2. |
-| `public func cpuInterrupts(scr2: [UInt8], bmapEnables: UInt8) -> (level3: Bool, level4: Bool)` | 3.4. `scr2` is the four bytes of SCR2, most significant first. |
-| `public func isActive(dmaReady: Bool) -> Bool` | 3.5. Usable from inlined code. |
-| `public mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32)` | 3.5, 3.6. |
+| a boot of the DSP (12 in the NeXTSTEP run) | SCR2 top byte: the five bits cleared, `$10`, `$90`, `$80`; low byte bit 5 toggled around it in the board's sense; ICR ← 0; then the program's words through registers 5, 6 and 7 (34,000 writes of each in the run) |
+| host port | registers 0, 1, 2, 3, 5, 6, 7 at `$02008000`–`$02008007`; no other address |
+| DMA | the 16-bit mode only: 98,304 bytes to the DSP and 632,832 from it (NeXTSTEP), 199 blocks; DSPunpk and DSPblock never set |
+| the interrupt, boards that are not turbo | SCR2 bit 6 and BMAP byte 12 bit 5 set and cleared together, 216 times; the interrupt 424 times |
+| the interrupt, turbo boards | 424 times; no enable written |
+| TXD | never low |
+| `sndrecord -d` | SCR2 top byte `$C0`: DSPblock with the DSP running; no byte of DMA (the DSP's serial port has no source) |
+| sound | the same 678,656 bytes played on the four boards under NeXTSTEP, and the same 596,736 under OPENSTEP |
 
----
+### 4.2 NeXT's routines
 
-## Part 3 — Detailed behaviour
+- `dsp_dev_reset_chip`: SCR2 &= `$07FFFFFF`; bit 5 set (older DMA chip) or cleared (turbo);
+  bit 28 set; bit 31 set; bit 28 cleared; bit 5 the other way; ICR ← 0.
+- `$04090DF8` (argument 0 lets the interrupt through): on a board with the older DMA chip,
+  SCR2 bit 6; where there is a BMAP chip, bit 5 of its byte 12. On a turbo board, nothing.
+- `dsp_dev_new_proto`: for the protocol "simple DMA" (`SNDDRIVER_DSP_PROTO_S_DMA`) it sets
+  SCR2 bit 30, stops the DSP's interrupt and puts the port into a DMA mode with RREQ; leaving
+  the protocol it clears bits 30 and 29. For a protocol flag `$400` it sets SCR2 bit 23 on a
+  turbo board and bit 4 of BMAP byte 12 where there is a BMAP chip.
+- `$040908BC`, the start of a DMA transfer: for element sizes 1 and 2 to the DSP it waits for
+  TRDY and clears the transmit bytes the mode does not write; ICR ← the mode, the direction
+  and HF1. Mode 3: SCR2 bit 29 cleared, 24-bit mode. Mode 4: bit 29 set, 24-bit mode, and on
+  a board with the older DMA chip the message quoted in 3.6.
+- The DSP's interrupt routine reads bit 7 of the ISR (HREQ) and works from the port's
+  registers.
 
-### 3.1 Construction
-`turbo` selects the turbo boards' variants below. `clockMHz` is the board clock the machine
-runs (3.5). The DSP is made with 32,768 external words and is in reset; the stored control
-byte is 0; the ATC filter is fresh. The memory switch is not set by `init`: the consumer
-calls `memoryEnable` with SCR2's reset value.
+### 4.3 One rule at a time
 
-The host port's eight registers are the DSP's host interface registers 0–7 in the manual's
-order (ICR, CVR, ISR, IVR, unused, and the high, middle and low data bytes). At reset they
-read $00, $12, $06, $0F, 0, 0, 0, 0.
+Each rule of the earlier module was taken out or changed by itself and the runs repeated
+(NeXTSTEP on the NeXTcube and the NeXTstation Turbo Color, OPENSTEP on the NeXTstation Color
+and the NeXTcube Turbo). In every case the picture at the end was the same pixel for pixel and
+the bytes played were the same, with the same count of DMA bytes and blocks.
 
-### 3.2 SCR2 byte 0: `writeControl(value)` **[compat]**
-
-| Bit | Meaning |
+| Changed | |
 |---|---|
-| $80 | run: clear holds the DSP in reset |
-| $40 | raise IRQB in the DSP when a DMA block ends (3.6) |
-| $20 | unpacked DMA (3.6) |
-| $10, $08 | the mode pins MODB, MODA, inverted |
+| 8192 words of private memory instead of 32768 | same |
+| the memory always on | same |
+| no interrupt at level 3 (bit 6) from HREQ while SCR2 bit 6 is clear | same; it had been raised 205 times in a NeXTSTEP run on a board that is not turbo, with nobody listening |
+| HREQ at level 4 whatever SCR2 bit 6 says; or whatever the BMAP byte says | same |
+| no interrupt on the DSP's IRQB line when a DMA block ends | same (DSPblock was never set while bytes moved) |
+| no TXD interrupt | same (never low) |
+| 1, 2, 4 or 40 DMA bytes a microsecond at most, instead of 16 or 21 | same bytes; from 4 upward the same interrupts too |
 
-The value is stored whole. If bit $80 did not change, nothing else happens. If it changed,
-the ATC filter restarts, and:
-- rising: the DSP leaves reset in operating mode (NOT (value >> 3)) AND 3. (So $90 starts
-  mode 1, the bootstrap from the host port; $98 mode 0; $88 mode 2; $80 mode 3.)
-- falling: the DSP is reset.
+### 4.4 DSPblock
 
-`reset(scr2Byte3)`: stored control := 0, the DSP is reset, the ATC filter restarts, then
-`memoryEnable(scr2Byte3)`.
+The kernel sets the bit for the simple DMA protocol and for nothing else. The earlier module
+answered it with an interrupt on the DSP's IRQB line when a DMA block ended; nothing held
+gives the bit that meaning. NeXT's own DSP program for the protocol
+(`/usr/lib/sound/dsprecord.snd`) and the nine beside it have nothing at the IRQB vector
+(P:`$000A` and `$000B` are 0 in all ten) [NeXT DSP code]. The bit is kept and does nothing.
 
-### 3.3 The external memory switch: `memoryEnable(scr2Byte3)` **[compat]**
-External memory is wanted when (bit $20 of SCR2 byte 3 is set) = `turbo`: set enables it on
-a turbo board, clear enables it on the other 68040 boards. If that differs from the DSP's
-`memoryEnabled`, it is set; switching it on always gives fresh zeroed memory, so the call
-changes nothing when the state already matches.
+### 4.5 The earlier model and this one
 
-### 3.4 CPU interrupts: `cpuInterrupts(scr2, bmapEnables)` **[compat]**
-`bmapEnables` is byte $0C of the board's BMAP registers.
+Gone: 32768 words of private memory (8192, as NeXT documents the machines); the repeats of the
+host port through `$02008000`–`$02009FFF`; the level 3 interrupt; the IRQB at a block's end;
+unpacked DMA on a board that is not turbo, which laid a word out as its three bytes and a
+fourth after them; the fourth byte of every element, whatever the mode, with DSPunpk on a
+turbo board; a cap on DMA bytes that grew with the board's clock. New: the memory keeps its
+contents across the switch. On a board that is not turbo the DSP's TXD asks behind bit 4 of
+the BMAP byte alone, as the kernel sets it.
 
-- Turbo boards: (level3 false, level4 = HREQ OR (TXD AND bit $80 of SCR2 byte 1)).
-- Other boards, bit $40 of SCR2 byte 3 clear: (level3 = HREQ, level4 false). TXD is not
-  routed.
-- Other boards, that bit set: (level3 false, level4 = (HREQ AND bit $20 of `bmapEnables`)
-  OR (TXD AND bit $10 of `bmapEnables`)).
+Compared with the earlier module, final code, ten runs (the four boards under both systems,
+and the recording disk on two): the same picture pixel for pixel, the same bytes played, the
+same count of DMA bytes, of interrupts and of host port accesses in every one.
 
-A request in a DMA mode is not HREQ and reaches neither line.
+### 4.6 Assumed
 
-### 3.5 Time
-The real DSP56001 ran at 25 MHz, for which this model moves at most 8 DMA bytes a
-microsecond. MacXT runs its boards at 50 or 66 MHz and raises both by the same factor:
-clocks per microsecond = `clockMHz`; DMA bytes per microsecond = ⌊8 × `clockMHz` / 25⌋ (16
-at 50 MHz, 21 at 66 MHz). **[compat]**
+- What the DSP reads from its private memory while it is switched off.
+- DSPunpk with the 16-bit or 8-bit mode (3.6).
+- DSPb and DSPa once the DSP runs: the pins are then the chip's IRQB and IRQA; the kernel
+  clears DSPb at once and nothing is done with them here.
 
-`isActive(dmaReady)` = (the DSP is running AND is not parked) OR (the DSP has a DMA request
-AND `dmaReady`), where `dmaReady` is the DMA controller's `dspReady`. A program parked on a
-wait for the host needs no time until the host comes. The consumer calls `microsecond` only
-while this holds.
+## Part 5 — Tests
 
-`microsecond(dma, ram, interrupts)`: the DSP runs `clockMHz` clocks; then the DMA bytes of
-3.6.
+`DSPBoardTests.swift` drives the board as the kernel does: the eight registers; the kernel's
+reset and a program loaded and run after it; the mode of the two pins; the memory's switch by
+the sense of the board, its two images and its contents kept across the kernel's reset; the
+interrupt as the kernel enables and disables it on each kind of board, and not in a DMA mode;
+TXD behind its enable; when the board needs time; DMA from the DSP in the chip's three modes;
+unpacked words on a turbo board, both ways; the refusal on the other boards; DSPunpk and
+DSPblock leaving a 16-bit transfer alone; 16-bit DMA to the DSP; catching up against single
+microseconds.
 
-### 3.6 DMA between memory and the host port **[compat]**
-Up to the microsecond's quota of bytes, one at a time, for as long as the DSP has a DMA
-request and `dma.dspReady` holds:
+Machine-level tests through the bus are in the root `Tests/MacXTTests` (`DSPBoardTests.swift`,
+`DSPHostPortTests.swift`, `DSPCompiledLoopTests.swift`).
 
-1. If the DSP's DMA byte counter (`dmaBytesLeft`) is 0, a word begins: the counter := 4 on a
-   turbo board with unpacked DMA, otherwise 4 − host mode (3 bytes in the 24-bit mode 1, 2
-   in the 16-bit mode 2, 1 in the 8-bit mode 3).
-2. The counter is decremented and one byte moves through host register 7 − counter. (So
-   packed 24-bit words use registers 5, 6, 7: high byte first.)
-3. On the other boards with unpacked DMA, when the counter has reached 0, one more byte
-   moves through register 4, the unused one: it reads 0 and ignores writes. This padding
-   byte does not count against the microsecond's quota.
-4. If any byte of this step ended the DMA block and control bit $40 is set, IRQB is latched
-   in the DSP.
+## Part 6 — Not modelled
 
-One byte "moves" in the direction the DSP's request enables say: to the DSP when they equal 2
-(TREQ), otherwise from the DSP.
-- From the DSP: the host register is read and the byte is stored at the DMA channel's
-  address (`dspByte(byte, toMemory: true)`).
-- To the DSP: the byte at the channel's address is fetched, passes the ATC filter (as part
-  of a 16-bit word stream when host mode is 2 and DMA is packed) and is written to the host
-  register.
-
-Resulting layouts for the 24-bit word $123456: packed, `12 34 56` on every board; unpacked
-on a turbo board `00 12 34 56`; unpacked on the other boards `12 34 56 00`. A byte that
-finds the channel not ready moves nothing.
-
-### 3.7 How the machine uses it (MacXT `BoardRegisters`, `BoardRegisterIO`)
-- Device addresses $02008000–$02009FFF are the host port (the eight registers repeat every
-  8 bytes); after each access the board recomputes the DSP's interrupt bits.
-- A write to SCR2 byte 0 calls `writeControl`, to byte 3 `memoryEnable`; SCR2 bytes 0, 1
-  (turbo) and 3 and BMAP byte $0C recompute the interrupt bits.
-- The interrupt bits: level3 → bit $00000040 of the interrupt status, level4 → bit
-  $00004000, each set or cleared to match `cpuInterrupts`.
-- Device time: while `isActive(dmaReady: dma.dspReady)` the board advances a microsecond at
-  a time and calls `microsecond`, then recomputes the interrupt bits.
-- The board is made with `clockMHz` = the machine's board clock (50, or 66 on turbo boards),
-  and the board's reset calls `reset` with SCR2's reset value.
-
----
-
-## Part 4 — Test file
-
-| Test | Behaviour pinned |
-|---|---|
-| `hostPortIsTheEightHostRegistersWhereverInTheWindow` | `hostRegister`; the eight reset values; a write through one image of the block read through another. |
-| `runBitStartsTheDSPInTheModeOfTheInvertedPins` | $98, $90, $88, $80 start modes 0, 1, 2, 3; mode 1 waits for the host; the other bits do not restart it; clearing the run bit resets. |
-| `memorySwitchHasOppositeSenses` | Bit $20 of SCR2 byte 3 enables external memory on a turbo board and disables it on the others; `reset` applies it. |
-| `hostRequestReachesLevel3OrLevel4` | The three routing cases of 3.4 for HREQ with and without the enables; a DMA request reaches neither level. |
-| `transmitPinReachesLevel4BehindItsEnable` | TXD: level 4 behind SCR2 byte 1 bit $80 (turbo) or BMAP bit $10 with SCR2 byte 3 bit $40 (others); not routed without them; cleared by a reset. |
-| `boardNeedsTimeOnlyWhileTheDSPWorksOrItsDMAChannelCanMove` | `isActive`: false in reset, true while running, false once parked, true again after a host word, and for a DMA request only with a ready channel; the echo program's answer. |
-| `dmaFromTheDSPLaysWordsOutByBoardAndPacking` | The three layouts of 3.6 for two words on both kinds of board, bytes on either side untouched, block completion. |
-| `dmaToTheDSPFeedsTheTransmitBytes` | Three bytes of memory reach the DSP as one word, high byte first; memory unchanged. |
-
-Through the machine's bus: the application's `DSPBoardTests` (IRQB at block end, the memory
-switch, parking) and `DSPHostPortTests` (reset values, the mirror, interrupts, DMA to memory,
-the unpacked layouts).
-
-## Part 5 — Not modelled
-The 68030 board's variants, the DSP's serial ports beyond the TXD line, DMA requests while
-the channel is not ready (nothing moves, nothing is lost), and DMA timing finer than a
-microsecond.
+- The memory expansion some machines had (more than 8K words).
+- The interrupt status bit 6, which the ROM's table still calls "dsp" on the boards that are
+  not turbo; NeXT's `intr.h` calls it spare and nothing was seen to use it.
+- DSPblock (4.4); DSPb and DSPa as interrupt lines of a running DSP.
+- Unpacked DMA on a board that is not turbo (refused).
+- The DSP's serial ports and the D-15 connector behind them.

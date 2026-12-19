@@ -102,6 +102,8 @@ private func run(score: Bool, phraseCompiler: Bool, polled: Bool) throws -> (run
     var bus = try NeXTBus(rom: dspROM(), model: .m68040)
     bus.setDSPFastPaths(score: score, phraseCompiler: phraseCompiler)
     try bus.writeLong(.max, at: 0x0200_7800)
+    try bus.writeByte(0x40, at: 0x0200_D003)  // the DSP's interrupt let through, as the kernel does
+    try bus.writeByte(0x20, at: 0x020C_000C)
     try bus.writeByte(0x00, at: 0x0200_D000)  // reset
     try bus.writeByte(0x90, at: 0x0200_D000)  // start in mode 1: bootstrap from the host port
     for word in filterProgram { try send(word, on: &bus) }
@@ -116,7 +118,7 @@ private func run(score: Bool, phraseCompiler: Bool, polled: Bool) throws -> (run
         try bus.advance(instructions: step)
         result.replyStep += 1
         horizon = max(horizon, bus.dspHorizon)
-        if polled ? try isr(&bus) & 0x01 != 0 : bus.interruptLevel == 3 { break }
+        if polled ? try isr(&bus) & 0x01 != 0 : bus.interruptLevel == 4 { break }
         guard result.replyStep < 100_000 else { Issue.record("no reply"); break }
     }
     for _ in 0..<4 { result.words.append(try receive(on: &bus)) }

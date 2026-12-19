@@ -3,13 +3,10 @@ import Testing
 @testable import MacXTCore
 @testable import MacXTMachine
 
-/// The board's side of the DSP, for the particulars no Motorola manual covers: what the
-/// SCR2 bits do, where the DSP's interrupts land, and what the board does to the DSP when
-/// a DMA block completes. The processor's own behaviour is `DSPTests`; the host
-/// port and the DMA layout are `DSPHostPortTests`.
-///
-/// These exist because those particulars were taken from how the hardware behaves rather
-/// than from documentation. A test is what makes them checkable.
+/// The board's side of the DSP through the machine's bus, for the particulars no Motorola
+/// manual covers: what the SCR2 bits do and how the DSP's memory is switched. They rest on
+/// NeXT's kernel and documentation (NeXTDSP's CLEANROOM_SPEC.md). The processor's own
+/// behaviour is `DSPTests`; the host port and the DMA layout are `DSPHostPortTests`.
 
 private func dspROM() -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
@@ -47,9 +44,11 @@ private let irqbProgram: [UInt32] = {
     return program
 }()
 
-/// SCR2 byte 0 bit $40: when a DMA block completes, the board raises IRQB on the DSP. The
-/// handler sets the two host flags, so the test can tell whether it ran.
-@Test(arguments: [true, false]) func dspBlockEndRaisesIRQBWhenAsked(enabled: Bool) throws {
+/// SCR2 byte 0 bit $40 ("DSPblock"), which the kernel sets for the driver's simple DMA
+/// protocol, is kept and does nothing to the DSP: NeXT's own program for that protocol has
+/// no IRQB handler. The handler here sets the two host flags, so the test can tell that it
+/// did not run when a DMA block completed.
+@Test(arguments: [true, false]) func dspBlockBitDoesNotInterruptTheDSP(enabled: Bool) throws {
     let buffer = NeXTBus.ramBase + 0x1000
     var bus = try NeXTBus(rom: dspROM(), model: .m68040)
     try bus.writeLong(.max, at: 0x0200_7800)
@@ -62,19 +61,19 @@ private let irqbProgram: [UInt32] = {
     try bus.advance(instructions: bus.instructions(forMicroseconds: 400))
     #expect(try bus.longRead(at: 0x0200_00D0) & 0x0800_0000 != 0, "the block completed")
     let flags = try bus.readByte(at: 0x0200_8002) & 0x18
-    #expect(flags == (enabled ? 0x18 : 0), "HF2 and HF3 say whether the IRQB handler ran")
+    #expect(flags == 0, "HF2 and HF3 say whether the IRQB handler ran")
 }
 
-/// SCR2 byte 3 bit $20 switches the DSP's external memory, and the sense is opposite on
-/// the two kinds of 68040 board: set enables it on a turbo board and disables it on the
-/// others. With the memory off, an external address reads back as the internal image.
+/// SCR2 byte 3 bit $20 switches the DSP's private memory, and the sense is opposite on
+/// the two kinds of 68040 board: set, it is on on a turbo board ("DSPmemen" in the ROM
+/// monitor's table) and off on the others (the kernel's dsp_dev_reset_chip).
 @Test(arguments: [MachineType.cube, .cubeTurbo])
 func dspExternalMemorySwitchHasOppositeSenses(board: MachineType) throws {
-    // Writes $ABCDEF to x:$4000 — inside the external RAM — and reports what reads back.
+    // Writes $ABCDEF to x:$3000 — inside the private memory — and reports what reads back.
     var program = [UInt32](repeating: 0, count: 0x20)
     program[0x00] = 0x56F400; program[0x01] = 0xABCDEF  // move #$abcdef,a
-    program[0x02] = 0x567000; program[0x03] = 0x004000  // move a,x:$4000
-    program[0x04] = 0x56F000; program[0x05] = 0x004000  // move x:$4000,a
+    program[0x02] = 0x567000; program[0x03] = 0x003000  // move a,x:$3000
+    program[0x04] = 0x56F000; program[0x05] = 0x003000  // move x:$3000,a
     program[0x06] = 0x0AA981; program[0x07] = 0x000006  // jclr #1,x:$ffe9,$6
     program[0x08] = 0x567000; program[0x09] = 0x00FFEB  // move a,x:$ffeb
     program[0x0A] = 0x0C000A                            // jmp $a

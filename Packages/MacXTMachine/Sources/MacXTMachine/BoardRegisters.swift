@@ -111,8 +111,8 @@ struct BoardRegisters {
 // MARK: - Constants
 
 private enum Bit {
-    static let dsp3: UInt32 = 0x40
-    static let dsp4: UInt32 = 0x4000
+    /// The DSP's interrupt (NeXT's I_DSP, level 4).
+    static let dsp: UInt32 = 0x4000
     static let colorRetrace: UInt32 = 0x2000
     static let remote: UInt32 = 0x0001_0000
 }
@@ -173,9 +173,7 @@ extension BoardRegisters {
     }
 
     mutating func updateDSPInterrupt() {
-        let lines = dspBoard.cpuInterrupts(scr2: systemControl2, bmapEnables: bmap[0x0C])
-        raise(Bit.dsp3, lines.0)
-        raise(Bit.dsp4, lines.1)
+        raise(Bit.dsp, dspBoard.interruptsCPU(scr2: systemControl2, bmap: bmap[0x0C]))
     }
 }
 
@@ -294,9 +292,9 @@ extension BoardRegisters {
     /// The horizon has run out.
     var dspDue: Bool { mutating get { dspRunsAlone && microseconds >= dspSyncedAt + UInt64(dspHorizon) } }
 
-    mutating func dspMicrosecond(ram: inout [UInt8]) {
+    mutating func dspMicrosecond(ram: inout [UInt8]) throws {
         syncDSP(through: microseconds - 1)
-        dspBoard.microsecond(dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        try dspBoard.microsecond(dma: &dma, ram: &ram, interrupts: &interruptStatus)
         dspSyncedAt = microseconds
         updateDSPInterrupt()
     }
@@ -309,10 +307,10 @@ extension BoardRegisters {
         let owed = Int(time - dspSyncedAt)
         dspSyncedAt = time
         guard dspBoard.runsFree else { return }
-        let before = interruptStatus & (Bit.dsp3 | Bit.dsp4)
+        let before = interruptStatus & Bit.dsp
         dspBoard.catchUp(microseconds: owed)
         updateDSPInterrupt()
-        let moved = interruptStatus & (Bit.dsp3 | Bit.dsp4) != before
+        let moved = interruptStatus & Bit.dsp != before
         dspHorizon = moved ? 1 : min(dspHorizon * 2, Self.dspHorizonLimit)
     }
 

@@ -56,7 +56,7 @@ What was found to differ when the code was moved, and what became of it:
 3. **68030 boards.** The text described 68030 variants in several places. The code builds
    68040 boards only and refuses every other processor (`MachineError.needs68040`;
    `CPUModel` has the one case). The variants are gone from 2.1, 3.2, 3.4, 3.5 and 3.7
-   (3.7 is otherwise still the record NeXTDSP's specification was written from).
+   (3.7 now points to NeXTDSP's own specification).
 4. **Optical registers.** The text said they read 0. The board holds an `OpticalController`
    (`Packages/MacXTBoard/NeXTOpticalController`) and passes reads, writes, reset and the
    moving of its block to it. Now 3.3, 3.4.1, 3.4.10 and 3.5 (written again in December 2026
@@ -487,12 +487,13 @@ One exception: with SCR2's "timeripl7" set, a pending system timer (`I_TIMER`, b
 level 7. The bit's name is the ROM's; no guest sets it in any run [6.2], so the rule rests on
 the name alone.
 Named bits (intr.h and the monitor's table agree): remote (NextBus) interrupt $00010000
-(`I_REMOTE`, level 5); DSP level 4 $4000; the NeXTstation Color's video $2000 (`I_C16_VIDEO`);
-floppy $80; DSP level 3 $40; SCC $00020000.
+(`I_REMOTE`, level 5); DSP $4000 (`I_DSP`, level 4); the NeXTstation Color's video $2000
+(`I_C16_VIDEO`); floppy $80; SCC $00020000. (Bit 6, $40, which the monitor's table calls "dsp"
+on the boards that are not turbo and intr.h spare, is not raised: NeXTDSP specification, 4.3.)
 
 #### 3.4.4 DSP interrupts
-After any DSP-affecting access: clear $40 and $4000, then set per `DSPBoard.cpuInterrupts(
-SCR2, BMAP[$0C])` (3.7.4).
+After any DSP-affecting access: $4000 is set or cleared as `DSPBoard.interruptsCPU(SCR2,
+BMAP[$0C])` answers (NeXTDSP specification, 3.4).
 
 #### 3.4.5 Turbo ADB, KMS and printer long writes
 ADB long write: only turbo, an ADB address, aligned; refused → bus error. The KMS data long
@@ -558,7 +559,7 @@ The first of these that fits, in this order (D is the device address):
 | # | Addresses | Register |
 |---|---|---|
 | 1 | $02014100–$02014108 | floppy register D − $02014100 (0–8) |
-| 2 | $02008000–$02009FFF | DSP host port |
+| 2 | $02008000–$02008007 (`DSPBoard.hostRegister`) | DSP host port |
 | 3 | the printer's (`Printer.register`) | printer |
 | 4 | the ESP's (`ESP.register`) | SCSI controller |
 | 5 | the Ethernet chip's sixteen (`Ethernet.register(_:)`) | Ethernet |
@@ -622,7 +623,7 @@ non-turbo kernels write its bytes $20–$2F there [6.2].
 9. SCR2 byte 0: "rpi" ($04, the remote interrupt) halts with "Unimplemented SCR2 control:
    remote interrupt" (no guest sets it); "softint1" and "softint2" (bits 0–1) copied to
    status bits 0–1 when they change;
-   DSP control write (3.7.2); store; DSP interrupt update. Byte 1 on turbo: store, DSP
+   DSP control write (NeXTDSP specification, 3.2); store; DSP interrupt update. Byte 1 on turbo: store, DSP
    interrupt update. Byte 2: the clock chip's serial lines, driven as NetBSD's next68k
    `rtc.c` drives them: "rtce" (bit 0) clear → RTC interface reset; else start the
    interface on a 0→1 edge of it, and on a falling edge of "rtclk" (bit 1) exchange one
@@ -643,35 +644,14 @@ SCC DMA.
 
 ### 3.7 DSPBoard
 
-#### 3.7.1 State
-DSP (external RAM 32K words); turbo flag; memory switched by
-SCR2; ATC frame-count filter (EmulatorAudio); SCR2 byte 0 as last written.
-Host port: $02008000–$02009FFF, register = A AND 7 (DSP host interface registers 0–7).
-
-#### 3.7.2 SCR2 byte 0 **[compat]**
-Bit $80 running (clear = reset), $40 IRQB at DMA block end, $20 unpacked DMA. On a change of
-bit 7: restart the ATC filter; rising → start the DSP in mode (NOT(value >> 3)) AND 3
-(inverted bits 4:3 = MODB:MODA); falling → reset the DSP.
-Memory switch: enabled = (SCR2 byte 3 bit $20 set) == turbo.
-Reset: control 0, DSP reset, filter restart, memory switch from SCR2 byte 3.
-
-#### 3.7.3 Microsecond
-Run as many DSP clocks as the board clock has megahertz (50, or 66 on turbo boards; the
-real DSP's 25 raised with the board clock). Then up to ⌊8 × that / 25⌋ bytes (16 or 21)
-while the DSP requests DMA and the channel is ready:
-if the DSP's address counter is 0, reload it with 4 (unpacked on turbo) or 4 − dmaMode;
-decrement; move one byte through host register 7 − counter; on non-turbo unpacked, after
-the last data byte move one padding byte through register 4. A byte: direction to DSP when
-the DSP's DMA direction is 2 (TREQ); from the DSP the byte is read from the register and
-written to memory; to the DSP the byte from memory passes the ATC filter (16-bit words when
-dmaMode = 2 and packed) and is written to the register. A block end with control bit $40
-raises IRQB in the DSP.
-`isActive` = (DSP running AND not parked) OR (DMA request AND channel ready).
-
-#### 3.7.4 CPU interrupts (level3, level4)
-HREQ = DSP host interrupt, TXD = transmit interrupt. Turbo: (false, HREQ OR (TXD AND SCR2
-byte 1 bit $80)). Else if SCR2 byte 3 bit $40: (false, (HREQ AND BMAP[$0C] bit
-$20) OR (TXD AND BMAP[$0C] bit $10)). Else (HREQ, false).
+The board's side of the DSP is the module NeXTDSP, specified in
+`Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md` (re-derived in December 2026 from Motorola's
+manual, NeXT's kernel and documentation and the logged traffic): the host port's eight
+registers at $02008000–$02008007; the DSP's bits of SCR2's top byte (reset, the two mode pins,
+"DSPunpk"; "DSPblock" kept); the switch of the DSP's 8192 words of private memory by SCR2 bit
+5, in opposite senses on the two kinds of board; DMA between main memory and the host port in
+the chip's three modes and NeXT's unpacked one; and the DSP's one interrupt, level 4. What the
+machine does with it: 3.4.4 (the interrupt), 3.4.8 and 3.3 (time), 3.5 (the addresses).
 
 ### 3.8 NeXTMachine
 

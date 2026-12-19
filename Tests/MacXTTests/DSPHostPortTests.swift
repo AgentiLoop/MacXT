@@ -10,18 +10,18 @@ private func dspROM() -> Data {
     return rom
 }
 
-// The host port's reset values, every eight bytes; ISR and data bytes are read-only.
+// The host port's reset values in its eight bytes; ISR and data bytes are read-only.
 @Test(arguments: CPUModel.allCases) func dspHostPortResetValues(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
-    for base: UInt32 in [0x0200_8000, 0x0200_8008, 0x0200_9FF8] {
-        #expect(try bus.longRead(at: base) == 0x0012_060F)
-        #expect(try bus.longRead(at: base + 4) == 0)
-    }
+    #expect(try bus.longRead(at: 0x0200_8000) == 0x0012_060F)
+    #expect(try bus.longRead(at: 0x0200_8004) == 0)
     try bus.writeByte(0xFF, at: 0x0200_8002)
     #expect(try bus.readByte(at: 0x0200_8002) == 0x06)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_A000) }
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_7FFF) }
+    // Eight registers, once.
+    for address: UInt32 in [0x0200_8008, 0x0200_9FF8, 0x0200_A000, 0x0200_7FFF] {
+        #expect(throws: MachineError.self) { try bus.readByte(at: address) }
+    }
 }
 
 @Test func dspHostPortMirroredOn68040() throws {
@@ -49,7 +49,8 @@ private func bootDSP(_ program: [UInt32], on bus: inout NeXTBus) throws {
     try bus.writeByte(0x00, at: 0x0200_8000)
 }
 
-// Programmed I/O through the bus, with HREQ as the level 3 interrupt (level 4 with SCR2 bit $40).
+// Programmed I/O through the bus, with HREQ as the DSP's level 4 interrupt once the kernel's
+// two enables of a board that is not turbo are set (SCR2 bit 6 and BMAP byte 12 bit 5).
 @Test(arguments: [CPUModel.m68040])
 func dspRunsOnTheBus(model: CPUModel) throws {
     var bus = try NeXTBus(rom: dspROM(), model: model)
@@ -58,25 +59,30 @@ func dspRunsOnTheBus(model: CPUModel) throws {
     try bus.writeLong(.max, at: 0x0200_7800)
     try bootDSP(echoProgram, on: &bus)
     try bus.writeByte(0x01, at: 0x0200_8000) // RREQ: interrupt when a word is ready
-    for word: UInt32 in [0x123456, 0x200001] {
+    // Not enabled: the word is there, and the CPU is not asked.
+    for (i, byte) in [UInt8(0x12), 0x34, 0x56].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
+    try bus.advance(instructions: replyBudget)
+    #expect(try bus.readByte(at: 0x0200_8002) & 0x81 == 0x81)
+    #expect(bus.interruptLevel == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    try bus.writeByte(0x40, at: 0x0200_D003)
+    #expect(bus.interruptLevel == 0)
+    try bus.writeByte(0x20, at: 0x020C_000C)
+    #expect(bus.interruptLevel == 4)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x4000)
+    #expect(try bus.longRead(at: 0x0200_8004) & 0xFF_FFFF == 0x2468AC)
+    #expect(bus.interruptLevel == 0)
+    for word: UInt32 in [0x000001, 0x200001] {
         for (i, shift) in [16, 8, 0].enumerated() {
             try bus.writeByte(UInt8(truncatingIfNeeded: word >> UInt32(shift)), at: 0x0200_8005 + UInt32(i))
         }
         #expect(bus.interruptLevel == 0)
         try bus.advance(instructions: replyBudget)
-        #expect(bus.interruptLevel == 3)
-        #expect(try bus.readByte(at: 0x0200_8002) & 0x81 == 0x81)
+        #expect(bus.interruptLevel == 4)
         let back = try bus.longRead(at: 0x0200_8004) & 0xFF_FFFF
         #expect(back == (word << 1) & 0xFF_FFFF)
         #expect(bus.interruptLevel == 0)
     }
-    try bus.writeByte(0x40, at: 0x0200_D003)
-    try bus.writeByte(0x20, at: 0x020C_000C) // BMAP HREQ enable
-    for (i, byte) in [UInt8(0), 0, 1].enumerated() { try bus.writeByte(byte, at: 0x0200_8005 + UInt32(i)) }
-    try bus.advance(instructions: replyBudget)
-    #expect(bus.interruptLevel == 4)
-    #expect(try bus.longRead(at: 0x0200_8004) & 0xFF_FFFF == 2)
-    #expect(bus.interruptLevel == 0)
 }
 
 // DSP-to-memory DMA in 2-byte mode: the program sends three words, DMA packs their low
@@ -142,9 +148,10 @@ func dspDMAToMemory(board: MachineType) throws {
     #expect(try bus.longRead(at: 0x0200_D000) == 0)
 }
 
-// Unpacked DMA (SCR2 byte 0 bit $20): a 24-bit word occupies a longword of memory, with the
-// padding byte first on turbo boards and last on the others. Not from documentation: the
-// layout MacXT uses, pinned here. The DSP sends $123456 then $ABCDEF.
+// Unpacked DMA (SCR2 byte 0 bit $20, "DSPunpk", with the port's 24-bit mode): NeXT's
+// DSP_MODE32, "3 bytes per element, right-justified in 4". On a board that is not turbo
+// NeXT's kernel calls it broken, and the machine stops there rather than guess how.
+// The DSP sends $123456 then $ABCDEF.
 @Test(arguments: [MachineType.cube, .cubeTurbo])
 func dspUnpackedDMALayout(board: MachineType) throws {
     let program: [UInt32] = [
@@ -171,10 +178,12 @@ func dspUnpackedDMALayout(board: MachineType) throws {
     try bus.writeLong(buffer + 8, at: 0x0200_40D4)  // limit
     try bus.writeLong(0x0001_0000, at: 0x0200_00D0) // enable
     try bus.writeByte(0x21, at: 0x0200_8000)        // 24-bit DMA, RREQ: DSP to host
+    guard board.isTurbo else {
+        #expect(throws: (any Error).self) { try bus.advance(instructions: bus.instructions(forMicroseconds: 200)) }
+        return
+    }
     try bus.advance(instructions: bus.instructions(forMicroseconds: 200))
-    let expected: UInt32 = board.isTurbo ? 0x0012_3456 : 0x1234_5600
-    let expected2: UInt32 = board.isTurbo ? 0x00AB_CDEF : 0xABCD_EF00
-    #expect(try bus.longRead(at: buffer) == expected)
-    #expect(try bus.longRead(at: buffer + 4) == expected2)
+    #expect(try bus.longRead(at: buffer) == 0x0012_3456)
+    #expect(try bus.longRead(at: buffer + 4) == 0x00AB_CDEF)
     #expect(try bus.longRead(at: 0x0200_00D0) & 0x0800_0000 != 0) // complete
 }
