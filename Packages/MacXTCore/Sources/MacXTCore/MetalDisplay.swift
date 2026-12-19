@@ -352,8 +352,8 @@ final class GuestView: MTKView {
             }
             return consumed ? nil : event
         }
-        host.backgroundColor = .black
-        layer?.backgroundColor = NSColor.black.cgColor
+        host.backgroundColor = NSColor(srgbRed: 1.0 / 3, green: 1.0 / 3, blue: 1.0 / 3, alpha: 1)
+        layer?.backgroundColor = NSColor(srgbRed: 1.0 / 3, green: 1.0 / 3, blue: 1.0 / 3, alpha: 1).cgColor
         layer?.isOpaque = true
         hub.addObserver(self, selector: #selector(hostWindowResignedKey(_:)),
                         name: NSWindow.didResignKeyNotification, object: host)
@@ -418,7 +418,7 @@ struct MetalScreen: NSViewRepresentable {
         let view = GuestView(frame: .zero, device: renderer?.device)
         view.delegate = renderer
         view.colorPixelFormat = .bgra8Unorm
-        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        view.clearColor = MTLClearColor(red: 1.0 / 3, green: 1.0 / 3, blue: 1.0 / 3, alpha: 1)
         view.preferredFramesPerSecond = 120
         view.enableSetNeedsDisplay = false
         view.isPaused = false
