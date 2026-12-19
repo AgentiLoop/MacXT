@@ -96,7 +96,7 @@ struct BoardRegisters {
         tmc = TMC(station: color, color: color)
         tmc.displaySize = screen == .standard ? nil : (screen.width, screen.height)
         rtc = RTCSerial(rom: rom, color: color, turbo: turbo)
-        esp = ESP(is53C90A: true, targets: scsiTargets)
+        esp = ESP(targets: scsiTargets)
         systemControl2 = scr2AtReset
         dspBoard.memoryEnable(scr2Byte3: systemControl2[3])
     }
@@ -326,17 +326,13 @@ extension BoardRegisters {
 
     mutating func scsiIO(ram: inout [UInt8]) throws {
         scsiServices &+= 1
-        if esp.takeDMAFlush() { try dma.scsiFlush(ram: &ram, interrupts: &interruptStatus) }
-        let burst: Bool
-        switch (esp.dmaWrites, esp.dmaWrites && esp.dmaWritePrologue()) {
-        case (true, true):
-            burst = try dma.scsiSend(accept: { esp.dmaAccept($0) }, ram: ram, interrupts: &interruptStatus)
-        case (true, false):
-            burst = false
-        default:
-            burst = try dma.scsiReceive(nextByte: { esp.dmaByte() }, ram: &ram, interrupts: &interruptStatus)
+        if esp.takeFlushRequest() { try dma.scsiFlush(ram: &ram, interrupts: &interruptStatus) }
+        if esp.dmaSending {
+            if esp.dmaEnabled { _ = try dma.scsiSend(accept: { esp.dmaOut($0) }, ram: ram, interrupts: &interruptStatus) }
+        } else {
+            _ = try dma.scsiReceive(nextByte: { esp.dmaIn() }, ram: &ram, interrupts: &interruptStatus)
         }
-        esp.dmaServiceComplete(filledBurst: burst, interrupts: &interruptStatus)
+        esp.dmaPassed(interrupts: &interruptStatus)
     }
 
     /// The optical storage processor has a block to move and may now be able to.

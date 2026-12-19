@@ -218,7 +218,7 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel) throws {
     }
 }
 
-@Test func scsiWriteShortCountPadAndFIFOPath() throws {
+@Test func scsiWriteShortCountPadAndDMAMode() throws {
     try withTemporaryDisk(blocks: 16) { url in
         var host = try WriteHost(disk: url)
         let data = pattern(512, seed: 31)
@@ -239,19 +239,14 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel) throws {
         var file = try Data(contentsOf: url)
         #expect(file[2048..<2560] == Data(data) && file[2560..<3072].allSatisfy { $0 == 0 })
 
-        // With board DMA mode off, a DMA command takes its bytes from the CPU-visible FIFO.
+        // With the board's DMA mode off a DMA transfer waits; switched on, it runs.
         try host.select(1, [0x2A, 0, 0, 0, 0, 9, 0, 0, 1, 0])
         #expect(try host.read(5) == 0x18)
-        try host.write(0x20, 0x20)
-        try host.write(0, 0)
-        try host.write(1, 2)
-        try host.write(3, 0x90)
-        for chunk in stride(from: 0, to: 512, by: 16) {
-            #expect(try host.read(4) & 0x80 == 0)
-            for byte in data[chunk..<chunk + 16] { try host.write(2, byte) }
-            try host.ticks(1)
-            #expect(try host.read(7) == 0)
-        }
+        try host.transfer(count: 512, limit: 512, csr: 0x0001_0000, control: 0x20)
+        try host.ticks(8)
+        #expect(try host.read(4) == 0x00 && host.bus.longRead(at: 0x0200_4010) == host.buffer)
+        try host.write(0x20, 0x30)
+        try host.ticks(34)
         #expect(try host.read(4) == 0x93 && host.read(5) == 0x10)
         try host.complete()
         file = try Data(contentsOf: url)

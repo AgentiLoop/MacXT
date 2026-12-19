@@ -18,7 +18,8 @@ described in the comments of each file, which cite what they were written from:
   - the chip makers' own documentation: Motorola's DSP56000/DSP56001 User's Manual
     (1990), DSP56000 Family Manual (1995) and DSP56001 data sheet (1991); Motorola's
     MC68HC68T1 data sheet (MC68HC68T1/D) for the clock chip; Intel's 82077SL floppy
-    controller data sheet (290410-001); Intel's i860 Microprocessor Programmer's
+    controller data sheet (290410-001); NCR's 53C90A, 53C90B Advanced SCSI Controller
+    data manual for the SCSI controller; Intel's i860 Microprocessor Programmer's
     Reference Manual (240329-003) for the NeXTdimension board;
 
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h

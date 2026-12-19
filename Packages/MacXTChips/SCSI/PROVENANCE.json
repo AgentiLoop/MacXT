@@ -1,6 +1,8 @@
 {
-  "Sources/NCR53C90/ESP.swift": {
-    "source": "Sources/MacXT/ESP.swift",
-    "sha256": "deea518b9341c1c7f035de33f3c6b094bc136d28b6672b6615275f727b3a0223"
+  "Sources/NCR53C90SCSI/ESP.swift": {
+    "kind": "re-derived December 2026 from the NCR 53C90A/53C90B data manual, NetBSD's register headers and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/ESP.swift"
+  },
+  "Tests/NCR53C90SCSITests/ESPTests.swift": {
+    "kind": "new tests: the ROM's chip test and the kernels' SCSI command replayed"
   }
 }

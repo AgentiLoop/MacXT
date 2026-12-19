@@ -50,7 +50,7 @@ private struct PIOHost {
                           status: UInt8 = 0, identify: UInt8? = 0x80) throws -> Data {
         try select(cdb, identify: identify)
         #expect(try read(6) == 4)
-        #expect(try read(7) == 0)
+        #expect(try read(7) == 0x80) // the step again, and an empty FIFO
         #expect(try read(4) & 7 == (count == 0 ? 3 : 1))
         try acknowledge(0x18)
         var data = Data()
@@ -107,33 +107,32 @@ func espTargetPIOReadAndCompletion(model: CPUModel) throws {
     #expect(throws: ESP.Unsupported.self) { try host.select([0, 0, 0, 0, 0, 0], identify: 0) }
 }
 
-@Test func espTargetQueueAndFIFOFull() throws {
-    var host = try PIOHost(target: SCSITarget(image: Data(repeating: 0xAB, count: 512), medium: .disk))
+@Test func espTargetFIFOFillsAndOverflows() throws {
+    var host = try PIOHost(target: SCSITarget(image: Data((0..<512).map { UInt8(truncatingIfNeeded: $0) }), medium: .disk))
     try host.select([8, 0, 0, 0, 1, 0])
-    try host.write(3, 0x10) // queued until selection interrupt is acknowledged
-    #expect(try host.read(7) == 0)
-    #expect(try host.read(5) == 0x18)
-    #expect(try host.read(7) == 1)
-    try host.acknowledge(0x10)
-    for _ in 1..<16 {
+    try host.acknowledge(0x18)
+    for _ in 0..<16 {
         try host.write(3, 0x10)
         try host.acknowledge(0x10)
     }
-    try host.write(3, 0x10)
-    #expect(try host.read(4) & 0x40 != 0)
-    try host.acknowledge(0x40)
     #expect(try host.read(7) == 16)
-    for _ in 0..<16 { #expect(try host.read(2) == 0xAB) }
-    try host.write(3, 0x10)
+    try host.write(3, 0x10) // a seventeenth byte replaces the sixteenth: gross error
+    #expect(try host.read(4) & 0x40 != 0)
     try host.acknowledge(0x10)
-    #expect(try host.read(2) == 0xAB)
-    // Invalid phase commands do not discard the active reply.
-    try host.write(3, 0x11)
-    try host.acknowledge(0x40)
+    #expect(try host.read(4) & 0x40 == 0)
+    for value: UInt8 in 0..<15 { #expect(try host.read(2) == value) }
+    #expect(try host.read(2) == 16)
+    // A command of the disconnected state is illegal while a target is selected, and the
+    // target's command goes on.
     try host.write(3, 0x41)
     try host.acknowledge(0x40)
+    try host.write(3, 0x10)
+    try host.acknowledge(0x10)
+    #expect(try host.read(2) == 17)
+    // Status and message are not to be had in the middle of the data.
+    #expect(throws: ESP.Unsupported.self) { try host.write(3, 0x11) }
     try host.write(3, 0x90)
-    #expect(try host.read(4) & 0x80 == 0) // waits for DMA enable rather than throwing
+    #expect(try host.read(4) & 0x80 == 0) // waits for the board's DMA mode
 }
 
 @Test func espTargetResetAndAbsentIDs() throws {
@@ -145,7 +144,7 @@ func espTargetPIOReadAndCompletion(model: CPUModel) throws {
         try host.acknowledge(0x20)
         try host.write(3, 1)
     }
-    try host.write(8, 0) // cannot select self
+    try host.write(8, 0) // the chip cannot select its own ID
     try host.select([0, 0, 0, 0, 0, 0])
     try host.acknowledge(0x20)
     try host.write(3, 1)
@@ -154,9 +153,11 @@ func espTargetPIOReadAndCompletion(model: CPUModel) throws {
     try host.select([8, 0, 0, 0, 1, 0])
     try host.acknowledge(0x18)
     try host.write(3, 0x10)
-    try host.write(3, 3) // bus reset cancels pending data and sense, keeps image
+    try host.acknowledge(0x10)
+    try host.write(3, 3) // a bus reset ends the command and clears the sense; the image stays
     try host.acknowledge(0x80)
-    #expect(try host.read(7) == 0)
+    #expect(try host.read(7) == 1) // the FIFO is not the bus's to reset
+    try host.write(3, 1)
     try host.write(3, 0x10)
     try host.acknowledge(0x40)
     let sense = try host.execute([3, 0, 0, 0, 18, 0], count: 18)

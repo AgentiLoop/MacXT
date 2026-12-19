@@ -1,3 +1,4 @@
+import NCR53C90SCSI
 import NeXTDMA
 import SCSITargetKit
 import Foundation
@@ -108,8 +109,7 @@ func scsiDMATransferPadDiscardsTail(model: CPUModel) throws {
     try host.write(3, 0x98) // disconnected
     #expect(try host.read(5) == 0x40)
     try host.select([0, 0, 0, 0, 0, 0]) // connected, but STATUS not DATA IN
-    try host.write(3, 0x98)
-    #expect(try host.read(5) == 0x40)
+    #expect(throws: ESP.Unsupported.self) { try host.write(3, 0x98) }
     try host.write(3, 2)
     try host.write(3, 0)
     #expect(try host.read(0) == 0 && host.read(1) == 0)
@@ -198,23 +198,19 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 48) // pointers retained
 }
 
-@Test func scsiDMAFIFOPathAndPrefetchedDrain() throws {
+@Test func scsiDMAWaitsForTheBoardsDMAMode() throws {
     var host = try DMAHost(target: dmaTarget())
-    try host.select([0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-    try host.configure(count: 8, limit: 16, control: 0x20)
-    try host.ticks(1)
-    #expect(try host.read(7) == 8)
-    #expect(try host.read(4) == 0x93)
-    var bytes = Data()
-    for _ in 0..<8 { bytes.append(try host.read(2)) }
-    #expect(bytes == Data([0, 0, 0, 0, 0, 0, 2, 0]))
-    try host.complete()
     try host.select([0x12, 0, 0, 0, 8, 0])
     try host.configure(count: 20, limit: 16, control: 0x20)
-    try host.ticks(1) // phase changes before board DMA is enabled
-    #expect(try host.read(3) == 0)
+    try host.ticks(4)
+    // The command is given and the board does not let the chip's requests through: nothing moves.
+    #expect(try host.read(4) == 0x01 && host.read(3) == 0x90 && host.read(7) == 0)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer)
     try host.write(0x20, 0x38)
     try host.ticks(1)
+    #expect(try host.read(4) == 0x83) // the target had 8 bytes of the 20: status phase, no terminal count
+    #expect(try host.read(3) == 0 && host.read(0) == 12)
+    // The 8 bytes are short of a burst: the board's flush bit puts them in memory.
     try host.write(0x20, 0x3C); try host.ticks(1)
     try host.write(0x20, 0x3C); try host.ticks(1)
     #expect(try host.bytes(8) == Data([0, 0, 1, 1, 31, 0, 0, 0]))

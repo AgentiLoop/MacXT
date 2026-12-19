@@ -1,3 +1,3 @@
-# Legacy extraction
+# Re-derived
 
-Copied from MacXT, local baseline commit 2543253. Source filenames and hashes are in PROVENANCE.json. Retains existing compatibility behavior and limitations; not a clean-room implementation. Access control, imports and explicit dependency boundaries are adapted. Original MIT copyright retained in LICENSE.
+Written again in December 2026 from NCR's 53C90A/53C90B data manual, NetBSD's register headers (`ncr53c9xreg.h`, next68k `espreg.h`) and the logged register traffic of the two ROMs (Rev 2.5 v66, Rev 3.3 v74), NeXTSTEP 3.3 and OPENSTEP 4.2 on the four boards. CLEANROOM_SPEC.md says for each rule which of these it rests on, and Part 4 has the measurements. The module it replaces had been copied from MacXT's ESP.swift and was not a clean-room implementation; this one was written by someone who had read that module and a review of how it resembled the Previous emulator's counterpart, so it is not one either. MIT copyright in LICENSE.

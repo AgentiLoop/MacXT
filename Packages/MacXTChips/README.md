@@ -15,7 +15,7 @@ the same as when each was a package of its own.
 | `Z8530` | `Serial/` | Zilog Z8530 serial communications controller (SCC) | — | — |
 | `MC68HC68T1Clock` | `Clock/` | Motorola MC68HC68T1 real-time clock with 32 bytes of RAM | — | — |
 | `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller: `Floppy` with one image-backed drive, `DrivelessFloppy` for a board with no drive | — | `EmulatorMedia` (MacXTHost) |
-| `NCR53C90SCSI` | `SCSI/` | NCR 53C90/53C90A SCSI controller (ESP) and board SCSI DMA bytes | `SCSITargetKit` | — |
+| `NCR53C90SCSI` | `SCSI/` | NCR 53C90A SCSI controller (ESP) as initiator, with the two registers NeXT's boards put beside it | `SCSITargetKit` | — |
 | `SCSITargetKit` | `Storage/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
 | `MB8795Ethernet` | `Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
 | `Bt463RAMDAC` | `RAMDAC/` | Brooktree Bt463 RAMDAC host register interface | — | — |
@@ -115,49 +115,18 @@ Final Chips Debug/Release suites passed (31 discovered tests across seven suites
 optional benchmarks disabled); both benchmarks passed separately. All 396 root Release
 tests passed, the Release MacXT product built, and test source analysis found no issues.
 Regression/benchmark commit: `339cb94`. Logs: `/tmp/macxt-c24-{baseline,before-copy,before-loop,after-copy,after-loop,borrow-copy,borrow-loop,restored-copy,restored-loop,restored-release,debug,root,app}.log`.
-### ESP inline FIFO — cycle 30
+### ESP — re-derived, December 2026
 
-The controller's 16-byte FIFO now uses inline `SIMD16<UInt8>` storage with a head
-and count, rather than an array with front removal. Push/pop do not shift remaining
-bytes or detach array storage when an ESP snapshot is retained. Overflow still
-replaces the last queued byte and sets gross error. Command selection materializes
-an ordered array for the existing target interface; that path is not allocation-free.
-Implementation: `SCSI/Sources/NCR53C90SCSI/ESP.swift:57–82`.
-
-`SCSI/Tests/NCR53C90SCSITests/ESPFIFOTests.swift:5–41` compares register I/O with an
-array oracle across both chip variants, all 16 initial head positions, repeated
-partial refill/drain, overflow, copied-chip isolation, FIFO flush and chip reset.
-Existing root integration tests also passed after the storage change.
+The module was written again from NCR's data manual and the guests' register traffic
+(`SCSI/CLEANROOM_SPEC.md`); the inline FIFO storage of cycle 30 and its array-oracle test went
+with the earlier code. The FIFO is an array of at most sixteen bytes; it is written and read a
+few bytes a SCSI command (the command's bytes in, status and message out) and takes no part
+in DMA transfers. OPENSTEP 4.2 from the hard disk, 600 million instructions on the NeXTcube,
+three alternated runs each: 47.1 to 47.2 million instructions a second against 44.9 before.
 
 ```
 MACXT_ESP_FIFO_BENCHMARK=1 swift test -c release --filter espFIFOBenchmark
 ```
-
-The opt-in benchmark (`ESPFIFOTests.swift:43–78`) performs 65,536 fill/drain rounds
-per sample, at depths 1 and 16, with and without retaining a filled-chip snapshot
-on every round. One warm-up precedes seven measurements. Chip setup and snapshot
-array reservation are excluded; register I/O, checksum accumulation and snapshot
-retention are timed. Every saved FIFO is checked afterward, outside the timer.
-Checksums are 8,355,840 and 133,693,440 respectively. Snapshot destruction is also
-outside the timer. Runs were isolated from test suites, not from all host activity.
-
-| Depth | Retained snapshots | Array median ms | Ring ms | Confirmation ms |
-| --- | --- | ---: | ---: | ---: |
-| 1 | No | 0.512 | 0.214 | 0.236 |
-| 1 | Yes | 2.502 | 1.044 | 1.056 |
-| 16 | No | 10.217 | 3.909 | 4.010 |
-| 16 | Yes | 12.233 | 4.487 | 4.543 |
-
-These are synthetic FIFO measurements, not SCSI disk throughput, guest CPU/power
-or process-memory measurements. The inline ring increases the controller's inline
-storage; whole-machine snapshot costs and command-selection throughput were not
-benchmarked. No whole-emulator improvement is claimed.
-
-Validation: Chips Debug/Release suites, separately enabled benchmark, all 397
-reported root Release tests, Release MacXT product build and source analysis of
-both changed Swift files passed. An initial regression assertion expected overflow
-one round too early; it was corrected before the baseline commit. Logs:
-`/tmp/macxt-c30-*.log`. Commits: `0afc851` tests, `cc5d2a7` implementation.
 
 ### Floppy inline command collection — cycle 32
 

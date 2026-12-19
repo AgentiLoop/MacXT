@@ -53,6 +53,7 @@ was removed; what they need is kept with the measurement written beside it.
 | NetInfo domain | Directories from NeXT's own documentation and the guest's logged lookups, in MacXT's order; the `dns` machine entry is gone | `Packages/MacXTServices/UserModeNetwork/CLEANROOM_SPEC.md`, "NetInfo domain: evidence" |
 | Optical storage processor and its block store ("ECC engine") | Written again as 23 registers and a store for one block with two commands, from the NeXTcube ROM's block test (NeXT's system test codes 81–86) and the logged traffic of the four boards. The drive-side states, the second buffer, the step timing, the error codes, the interrupt and the register mirrors are gone | `Packages/MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`, Part 4 |
 | Check bytes of an optical block | Block layer written again; what the ROM's test settles (36 x 36, the count of 36) is separated from what it does not (field polynomial, roots, where the check bytes lie) | `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md`, Part 4 |
+| NCR 53C90A SCSI controller (`ESP.swift`) | Written again from NCR's data manual, NetBSD's register headers and the logged traffic: the commands the guests give, the board's two registers as plain bytes with four working bits. The DMA status toggle, the registers reading 1, the mirrors, the hold after a reset, the queued second command, the FIFO's part in DMA transfers and the time-out that grew with the clock factor are gone; an unanswered selection takes 250 ms on every board | `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, Part 4 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -68,8 +69,6 @@ block.
 Read in full against Previous's files in December 2026. For these the same work is still to
 be done, rule by rule:
 
-- NCR 53C90 (`ESP.swift`): DMA status toggle, value of unmapped registers, transfer-end and
-  bus-reset handling.
 - SCSI target (`SCSITarget.swift`): the MODE SENSE pages and the geometry they report.
 - Intel 82077 (`Floppy.swift`, `DrivelessFloppy.swift`): read/write prologue and per-sector
   loop, end-of-count status, the commands refused, timing constants.
@@ -101,6 +100,10 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   system timer, event counter, sound out. With the ROM's code for a test it is a first-party
   description of what that device must do.
 - NetBSD's `next68k/nextrom.h` names the ROM monitor's fields and the machine types.
+- NCR's *53C90A, 53C90B Advanced SCSI Controller* data manual (1991 printing, from the
+  bitsavers collection): registers, commands, interrupts and sequence steps of the SCSI chip.
+- NetBSD's `dev/ic/ncr53c9xreg.h` and next68k `dev/espreg.h`: the chip's register and command
+  numbers, and the bits of the two registers NeXT put beside it.
 
 ## How to re-derive a rule
 

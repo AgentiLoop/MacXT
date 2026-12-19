@@ -484,10 +484,13 @@ packages.
 - There is no byte access to DMA registers.
 
 #### 3.4.7 SCSI burst (`scsiIO`)
-If the ESP asks for a DMA flush, flush the SCSI channel. If the ESP is writing (to
-memory→target direction): if its write prologue allows, the DMA sends bytes accepted by
-the ESP; else the DMA receives bytes from the ESP. Then report completion (whether a burst
-was filled). `scsiQuiet` = ESP DMA idle AND SCSI channel idle.
+If the ESP was asked to flush (`takeFlushRequest`), the SCSI DMA channel is flushed to
+memory. Then the channel has its turn: if the ESP has a transfer to the target executing
+(`dmaSending`), the channel sends it bytes of memory (`dmaOut`), but only while the board's
+DMA mode is on (`dmaEnabled`); otherwise the channel receives whatever bytes the ESP gives
+(`dmaIn`) and stores what it holds. Then the ESP is told the turn is over (`dmaPassed`), which
+is where a transfer ends. `scsiQuiet` = ESP DMA idle AND SCSI channel idle. (The ESP's side
+is `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, 3.9.)
 
 #### 3.4.8 Microseconds
 `advanceMicrosecond()`: microseconds += 1; every 1,000,000 → RTC advances a second.
