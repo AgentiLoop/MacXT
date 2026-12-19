@@ -19,8 +19,10 @@ described in the comments of each file, which cite what they were written from:
     (1990), DSP56000 Family Manual (1995) and DSP56001 data sheet (1991); Motorola's
     MC68HC68T1 data sheet (MC68HC68T1/D) for the clock chip; Intel's 82077SL floppy
     controller data sheet (290410-001); NCR's 53C90A, 53C90B Advanced SCSI Controller
-    data manual for the SCSI controller; Intel's i860 Microprocessor Programmer's
-    Reference Manual (240329-003) for the NeXTdimension board;
+    data manual for the SCSI controller; Fujitsu's MB8795B Ethernet Data Link
+    Controller data sheet (1987 data book of 8/16-bit microprocessors and peripherals)
+    for the Ethernet controller; Intel's i860 Microprocessor Programmer's Reference
+    Manual (240329-003) for the NeXTdimension board;
 
   - the SCSI-2 standard (ANSI X3.131-1994) for the commands and mode pages of the
     disks and the CD-ROM drive;
@@ -32,8 +34,10 @@ described in the comments of each file, which cite what they were written from:
     of the ROM monitor's own "s" command for the fields of the system control registers;
 
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
-    document the addresses of the NeXT device registers and the DMA channels. NetBSD
-    is distributed under the BSD licence;
+    document the addresses of the NeXT device registers and the DMA channels, and whose
+    Ethernet driver (dev/mb8795.c, mb8795reg.h, if_xe.c) shows how the boards hand a
+    frame to the host and what the turbo boards' controller is told. NetBSD is
+    distributed under the BSD licence;
 
   - the protocol documents for the network services MacXT answers: Sun RPC and XDR
     (RFC 1057, RFC 1014), BOOTP and its vendor extensions (RFC 951, RFC 1497), the

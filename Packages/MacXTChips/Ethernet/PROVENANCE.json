@@ -1,6 +1,8 @@
 {
   "Sources/MB8795Ethernet/Ethernet.swift": {
-    "source": "Sources/MacXT/Ethernet.swift",
-    "sha256": "52b731e09da60d7405bd5267df23dccaaeeddc329a671fe0a4dc55db8c8e9b4a"
+    "kind": "re-derived December 2026 from Fujitsu's MB8795B data sheet, NetBSD's next68k Ethernet driver, the network start code of NeXT's ROMs and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/Ethernet.swift"
+  },
+  "Tests/MB8795EthernetTests/EthernetTests.swift": {
+    "kind": "new tests: the data sheet's registers, the ROMs' loopback frames replayed, the turbo boards' probe of the receive status, time between passes"
   }
 }

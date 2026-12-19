@@ -59,6 +59,7 @@ was removed; what they need is kept with the measurement written beside it.
 | SCSI target's MODE SENSE (`SCSITarget.swift`) | Written again from the SCSI-2 standard and what the guests ask (three forms, hard disks only). A disk has the format device and rigid disk geometry pages and no others; the geometry is what NeXT's driver assumes for a disk that reports none (measured: 32 sectors of 1024 bytes a track, 4 tracks a cylinder, 3600 rpm), so 64 blocks a track where it was 32. Gone: the error recovery page with its retry count, the vendor page 0, the pages and the write-protect bit of a CD-ROM, the 20-byte geometry page. INQUIRY states SCSI-2 | `Packages/MacXTChips/Storage/CLEANROOM_SPEC.md`, 3.5 and Part 6 |
 | NeXTdimension board (`Dimension.swift`, the blanking in `DimensionExecution.swift`) | Written again from NeXT's NextBus Interface Chip Specification, the code of NeXT's driver and the logged traffic of the board's ROM, NeXT's i860 kernel and the driver: main and video memory, 512 bytes of memory at $FF000000, the RAMDAC, control registers 0 and 1, the registers at $30 and $2000, the slot chip's Interrupt, Mask and ID registers, one vertical blanking 68 times a second. Gone: the 28F010 commands and data reads of the ROM (it is only fetched byte-wide after reset), the register at $20 and the sixteen at $1000–$10F0 with their alias, the stored data-path registers with their reset values and the IIC busy count, the "video" blanking and two interrupt pairs, the reset value 2, bus errors to the host, 4 MiB banks, the first retrace after 1 ms | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_SPEC.md`, Part 6 |
 | Board registers (`BoardRegisters.swift`, `BoardRegisterIO.swift`) and the per-board values (`CubeBoard.swift`, `StationBoard.swift`) | Interrupt levels from NeXT's `m68k/intr.h`. SCR1, SCR2 and the interrupt bits by the fields the ROMs' own monitor names; SCR1 now $00002002 / $00003002 (the type digit and the 25 MHz clock select, which the guests need or show) and $00004000 on both turbo boards (the 4 the turbo ROM tests for); SCR2 after a reset 0, and $00001000 ("vmode") on the NeXTstation Turbo Color, which needs it. Event counter as the ROM's own test reads it: 20 bits latched by the first byte. The NeXTstation Color's video command by NeXT's `C16_CMD` bits. Gone, each unused in every run or tried without: the floppy block's two identity bytes per board, the copy of SCR1 in the slot ID register on turbo boards, writes to the interrupt status and to the event counter, the one-shot retrace enable, bit $10 put into BMAP byte $34, the decode masks ($1EFFF, $1E1FF, the 8 KiB repeats), the first retrace after 1 ms, three of brightness's four bytes | `Packages/MacXTMachine/CLEANROOM_SPEC.md`, Part 6; `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `NeXTstation/CLEANROOM_SPEC.md`, 3.5 |
+| Ethernet controller (`Ethernet.swift`: Fujitsu MB8795B, and the turbo boards' controller) | Written again from Fujitsu's data sheet, NetBSD's driver, the network start code of NeXT's ROMs (Rev 3.3 handles both controllers side by side) and the logged traffic. The MB8795B's registers are the data sheet's: which bits a written 1 clears, the "no bit" positions of the masks, the read-only collision count, the write-only reset register. The turbo controller differs where the ROM's code and the runs show it: a written 1 clears ready, which returns when a frame has gone; bit 7 of the transmit mode starts a transmission; register 6 shows a twisted pair with no link; on its other connector the receive status is not answered (the ROM probes for exactly that). Gone: the repeats of the block, the turbo boards' own address match (they get the data sheet's modes, as NetBSD writes them), bit 7 in a turbo read of register 6, the turbo write masks `$BE` and `$DF`, the clearing of receive mode bit 7, and the pass every 500 µs or 40 µs: passes are now spaced by the time a frame takes on a wire of the chosen speed | `Packages/MacXTChips/Ethernet/CLEANROOM_SPEC.md`, Part 4 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -77,7 +78,7 @@ be done, rule by rule:
 - DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
   the Ethernet channel.
 - ADB, printer interface, hardclock, NextBus interface chip.
-- DSP board glue (`DSPBoard.swift`), MB8795 (`Ethernet.swift`), KMS apart from the attenuator.
+- DSP board glue (`DSPBoard.swift`), KMS apart from the attenuator.
 
 Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the memory map
 (`BusMemory.swift`, `NeXTBus.swift`).
@@ -137,6 +138,21 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
 - The ROM's code for a power-on test, found from the address of the device it tests
   (`m68k-elf-objdump` of the ROM): for the event counter it shows the byte order, the mask
   and the tolerances.
+- Fujitsu's *MB8795B Ethernet Data Link Controller* data sheet, in Fujitsu's 1987 data book
+  of 8/16-bit microprocessors and peripherals (from page 5-22): the sixteen registers bit
+  by bit, the address match modes, the LBC pin.
+- NetBSD's next68k Ethernet driver (`dev/mb8795.c`, `mb8795reg.h`, `if_xe.c`): the CRC bytes
+  that come with a frame, and what the driver writes on a turbo board (`MB8795_TXMODE_TURBO1`,
+  `TURBOSTART`, the receive mode with `MB8795_RXMODE_TEST`).
+- A ROM that serves two kinds of board: Rev 3.3 v74 tests one field (313 for machine types 0
+  to 3) wherever the MB8795B boards and the turbo boards must be handled differently, so its
+  network code shows both controllers side by side, branch by branch.
+- A read through a routine that survives a bus error (the ROM installs a handler, reads, and
+  answers whether the read came back): where the ROM uses one, the board may not answer, and
+  what the ROM does next says what that means. The ROMs address the devices at `$021xxxxx`;
+  search the image for that form of an address.
+- The ROM's messages and the *System Test Error Codes*: a run with one rule taken out ends
+  with a code ("Error code 74", "76") that names what the rule was for.
 - A NeXT driver's code: `ND_MachDriver_reloc` is 22 KB of 68k code with its messages in clear;
   `m68k-elf-objdump` of its text shows what it maps, what it compares the ID with and how it
   resets the board. The system log (`/private/adm/messages` on the disk image, read with

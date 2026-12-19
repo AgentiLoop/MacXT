@@ -562,7 +562,7 @@ The first of these that fits, in this order (D is the device address):
 | 2 | $02008000–$02009FFF | DSP host port |
 | 3 | the printer's (`Printer.register`) | printer |
 | 4 | the ESP's (`ESP.register`) | SCSI controller |
-| 5 | the Ethernet chip's for this board (`Ethernet.register(_, turbo:)`) | Ethernet |
+| 5 | the Ethernet chip's sixteen (`Ethernet.register(_:)`) | Ethernet |
 | 6 | $0201A000–$0201A003 | event counter, byte D AND 3 |
 | 7 | the hardclock's (`Hardclock.register`) | hardclock |
 | 8 | $02012000–$02012016 (`OpticalController.register`) | optical controller, register D − $02012000 |
@@ -593,8 +593,8 @@ non-turbo kernels write its bytes $20–$2F there [6.2].
    floppy disk or not [measured, 6.2]. (The earlier code gave each board two identity bytes
    there.)
 2. DSP host port → `readHostPort`, then DSP interrupt update (3.4.4).
-3. Printer; ESP; Ethernet (the chip's bus errors are
-   thrown again as `NeXTBusError` with their address and direction).
+3. Printer; ESP; Ethernet (where the chip does not answer, a `NeXTBusError` for the address:
+   the receive status of a turbo board on its other connector, MB8795Ethernet 3.4).
 4. Event counter [ROM test, 6.4]: 20 bits of microseconds. Reading byte 0 latches the count
    (device microseconds AND $FFFFF) and gives 0; bytes 1, 2 and 3 give the latched count,
    most significant first.

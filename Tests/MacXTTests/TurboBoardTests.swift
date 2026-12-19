@@ -180,15 +180,20 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
 @Test func turboEthernetRegisters() throws {
     var bus = try NeXTBus(rom: turboROM(), machine: .cubeTurbo)
     var plain = try NeXTBus(rom: turboROM())
+    // A written 1 clears ready too on these boards; the MB8795B's ready is only read.
+    #expect(try bus.readByte(at: 0x0200_6000) == 0x80 && plain.readByte(at: 0x0200_6000) == 0x80)
+    try bus.writeByte(0xFF, at: 0x0200_6000)
+    try plain.writeByte(0xFF, at: 0x0200_6000)
     #expect(try bus.readByte(at: 0x0200_6000) == 0 && plain.readByte(at: 0x0200_6000) == 0x80)
-    try bus.writeByte(0xFF, at: 0x0200_6001)
-    try bus.writeByte(0xFF, at: 0x0200_6003)
-    #expect(try bus.readByte(at: 0x0200_6001) == 0xBE && bus.readByte(at: 0x0200_6003) == 0xDF)
-    #expect(try bus.readByte(at: 0x0200_6011) == 0xBE) // the block repeats every $10 bytes
-    // Neither loopback nor twisted pair and no thin-wire network: the receive status bus-errors.
+    // The masks NeXT's kernels write are kept as written.
+    try bus.writeByte(0x8E, at: 0x0200_6001)
+    try bus.writeByte(0x41, at: 0x0200_6003)
+    #expect(try bus.readByte(at: 0x0200_6001) == 0x8E && bus.readByte(at: 0x0200_6003) == 0x41)
+    // Neither loopback nor twisted pair, and nothing on the other connector: the receive
+    // status is not answered, which is what the ROM's probe finds.
     #expect(throws: busError(0x0200_6002)) { try bus.readByte(at: 0x0200_6002) }
-    try bus.writeByte(0x04, at: 0x0200_6004) // twisted pair: readable, and reported bad
-    #expect(try bus.readByte(at: 0x0200_6002) == 0 && bus.readByte(at: 0x0200_6006) == 0xC0)
+    try bus.writeByte(0x04, at: 0x0200_6004) // twisted pair: answered, and reported to have no link
+    #expect(try bus.readByte(at: 0x0200_6002) == 0 && bus.readByte(at: 0x0200_6006) == 0x40)
     try bus.writeByte(0x00, at: 0x0200_6006)
     #expect(try bus.readByte(at: 0x0200_6006) == 0x40 && bus.readByte(at: 0x0200_600E) == 0)
     // The receive channel's saved limit is also read at $02004050.
@@ -201,7 +206,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     let frame: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] + (0..<51).map { UInt8($0) } // 57 bytes
     for (index, byte) in frame.enumerated() { try bus.writeByte(byte, at: 0x0400_1000 + UInt32(index)) }
     try bus.writeByte(0x3E, at: 0x0200_6001)                 // transmit interrupts
-    try bus.writeByte(0x80, at: 0x0200_6005)                 // receiver on: broadcast
+    try bus.writeByte(0x82, at: 0x0200_6005)                 // receiver on, as the ROM's test sets it
     try bus.writeLong(0x0400_2000, at: 0x0200_4150)          // RX next
     try bus.writeLong(0x0400_2100, at: 0x0200_4154)          // RX limit
     try bus.writeLong(0x0001_0000, at: 0x0200_0150)          // RX enable
@@ -220,12 +225,12 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try bus.longRead(at: 0x0200_7000) & 0x0400 != 0) // transmit interrupt
 
     // Without loopback nothing is on the wire: 16 collisions.
-    try bus.writeByte(0xBE, at: 0x0200_6000)
+    try bus.writeByte(0xFF, at: 0x0200_6000)
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
     try bus.writeLong(0x8400_1040, at: 0x0200_4114)
     try bus.writeLong(0x0001_0000, at: 0x0200_0110)
     try bus.writeByte(0x84, at: 0x0200_6004)                 // transmitter on, twisted pair
-    for _ in 0..<bus.instructions(forMicroseconds: 600) { try bus.tick() }
+    for _ in 0..<bus.instructions(forMicroseconds: 1500) { try bus.tick() }
     #expect(try bus.readByte(at: 0x0200_6000) & 0x82 == 0x82)
 }
 

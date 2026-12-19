@@ -17,7 +17,7 @@ the same as when each was a package of its own.
 | `Intel82077` | `Floppy/` | Intel 82077 floppy disk controller with one image-backed drive or with none, and the register NeXT's boards put beside it | — | `EmulatorMedia` (MacXTHost) |
 | `NCR53C90SCSI` | `SCSI/` | NCR 53C90A SCSI controller (ESP) as initiator, with the two registers NeXT's boards put beside it | `SCSITargetKit` | — |
 | `SCSITargetKit` | `Storage/` | SCSI-2 target command layer: disk, writable disk, CD-ROM drive | — | `EmulatorMedia` (MacXTHost) |
-| `MB8795Ethernet` | `Ethernet/` | Fujitsu MB8795 Ethernet controller | — | — |
+| `MB8795Ethernet` | `Ethernet/` | Fujitsu MB8795B Ethernet controller, and the controller of the turbo boards at the same registers | — | — |
 | `Bt463RAMDAC` | `RAMDAC/` | Brooktree Bt463 RAMDAC host register interface | — | — |
 
 ## Follow-up ticket: simplify module and import names
@@ -49,6 +49,11 @@ MACXT_SCSI_BENCHMARK=1 swift test -c release --filter Benchmark
 | --- | --- | --- | --- |
 | SCSI READ(10) 64 KiB ×20,000 | 43 ms | 43 ms | Memory-copy bound; unchanged |
 ### Ethernet receive-filter follow-up
+
+The figures below were measured on the module as it was before it was re-derived in
+December 2026 (`Ethernet/CLEANROOM_SPEC.md`). Since then both kinds of board use the data
+sheet's address match modes; the benchmark still runs, the "Turbo" rows with modes `$81`
+and `$82`.
 
 Receive filtering checks disabled and promiscuous modes before comparing destination
 addresses. Broadcast and own-address matches also return without subsequent comparisons.

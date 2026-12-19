@@ -261,9 +261,10 @@ The Ethernet of the real boards is 10 Mb. **Machine > Network Speed** (`--networ
 makes the link 100 Mb, 1 Gb or 2.5 Gb for the next machine started, on all the machines.
 Nothing changes in the guest: the boards' Ethernet controller has no setting for a speed,
 and NeXTSTEP's own driver is used as it is. What changes is how closely frames follow
-one another. At 10 Mb the controller moves a frame every 500 microseconds; at the higher
-speeds it moves one 50, 5 or 2 microseconds after the last, and takes a frame from the
-network as soon as NeXTSTEP's driver is ready for it.
+one another: the controller takes the next frame no sooner than the longest frame would
+last on a wire of that speed, which is 1230 microseconds at 10 Mb and 123, 12 or 4 at the
+higher speeds, where it also takes a frame from the network as soon as NeXTSTEP's driver
+is ready for it.
 
 How much faster that is was measured with NeXTSTEP 3.3 on a NeXTstation Turbo Color (an
 Apple M4 Mac): 8 MiB over one TCP connection between a program in the
@@ -279,7 +280,8 @@ parentheses, by the Mac's.
 
 In that historical measurement, the guest CPU workload limited further gains above
 100 Mb; 1 Gb and 2.5 Gb brought little improvement. It used the former 25 MHz-equivalent
-Turbo timing model, not today's 50 MHz budget. By its own clock a NeXTcube measured the
+Turbo timing model, not today's 50 MHz budget, and the controller's earlier spacing of
+frames (500, 50, 5 and 2 microseconds). By its own clock a NeXTcube measured the
 same within a few percent at 10, 100 and 2500. These are recorded results, not current
 throughput guarantees.
 

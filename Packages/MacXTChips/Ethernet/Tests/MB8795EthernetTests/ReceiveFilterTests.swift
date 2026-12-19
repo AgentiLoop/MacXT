@@ -43,11 +43,13 @@ private func configured(turbo: Bool, mode: UInt8, node: [UInt8], network: Filter
     return chip
 }
 
-private func accepted(_ frame: [UInt8], node: [UInt8], turbo: Bool, mode: UInt8) -> Bool {
+// Fujitsu's data sheet, Receive Mode: bits 1-0 are the address match mode, bit 4 reduces
+// the node address match to five bytes. The turbo boards' controller is given the same modes
+// (NetBSD writes it $81 and $82, NeXT's ROM $82, its kernels $A2).
+private func accepted(_ frame: [UInt8], node: [UInt8], mode: UInt8) -> Bool {
     guard frame.count >= 6 else { return false }
     let broadcast = (0..<6).allSatisfy { frame[$0] == 255 }
-    let own = (0..<(mode & 16 != 0 && !turbo ? 5 : 6)).allSatisfy { frame[$0] == node[$0] }
-    if turbo { return mode & 128 != 0 && (mode & 1 != 0 || broadcast || (mode & 2 != 0 && own)) }
+    let own = (0..<(mode & 16 != 0 ? 5 : 6)).allSatisfy { frame[$0] == node[$0] }
     let multicast = frame[0] & 1 != 0
     switch mode & 3 {
     case 0: return false
@@ -74,10 +76,10 @@ private func accepted(_ frame: [UInt8], node: [UInt8], turbo: Bool, mode: UInt8)
                     var chip = configured(turbo: turbo, mode: mode, node: node, network: network)
                     var dma = FilterDMA(), ram: [UInt8] = [], interrupts: UInt32 = 0x40000000
                     let delay = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
-                    let wanted = accepted(frame, node: node, turbo: turbo, mode: mode)
+                    let wanted = accepted(frame, node: node, mode: mode)
                     #expect(dma.frames == (wanted ? 1 : 0))
                     #expect(interrupts == 0x40000000 | (wanted ? Ethernet.rxIRQ : 0))
-                    #expect(delay == 5)
+                    #expect(delay == 12)
                     #expect(network.remaining == 0)
                     if wanted {
                         #expect(dma.last == frame + [UInt8](repeating: 0, count: max(4, 64 - frame.count)))

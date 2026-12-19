@@ -18,12 +18,13 @@ private func ethernetROM() -> Data {
     // The write the Rev 2.5 v66 ROM makes at $01007D42.
     try bus.writeByte(0x80, at: 0x0210_6006)
     #expect(try bus.readByte(at: 0x0200_6000) == 0x80) // transmitter ready
-    #expect(try bus.readByte(at: 0x0200_6006) == 0x80)
+    #expect(try bus.readByte(at: 0x0200_6006) == 0)    // the reset register is write only
     for (index, byte) in [0x00, 0x00, 0x0F, 0x12, 0x34, 0x56].enumerated() {
         try bus.writeByte(UInt8(byte), at: 0x0200_6008 + UInt32(index))
     }
-    #expect(try bus.readByte(at: 0x0200_602B) == 0x12) // repeats every $20 bytes
+    #expect(try bus.readByte(at: 0x0200_600B) == 0x12)
     #expect(try bus.readByte(at: 0x0200_600F) == 0)
+    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_602B) } // sixteen registers, once
     try bus.writeByte(0xFF, at: 0x0200_6003)
     #expect(try bus.readByte(at: 0x0200_6003) == 0x9F)
     #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_6015) } // outside the register block
@@ -99,7 +100,7 @@ func ethernetResetDiscardsPendingLoopback(board: MachineType) throws {
     try dma.writeLong(0x0001_0000, channel: 8, register: .csr, interrupts: &interrupts)
     _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.longRead(channel: 8, register: .current(0)) == 0x0400_0100)
-    #expect(try ethernet.readByte(at: 0x0200_6002) & 0x80 == 0)
+    #expect(ethernet.readByte(at: 0x0200_6002)! & 0x80 == 0)
 }
 
 @Test(arguments: MachineType.allCases)
@@ -144,11 +145,11 @@ func ethernetPartialTransmitFaultDiscardsFrame(board: MachineType) throws {
     try dma.writeLong(0x8400_0120, channel: 7, register: .current(1), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: 7, register: .csr, interrupts: &interrupts)
     _ = try ethernet.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(try ethernet.readByte(at: 0x0200_6000) & 8 != 0)
+    #expect(ethernet.readByte(at: 0x0200_6000)! & 8 != 0)
     try dma.writeLong(0x0400_0000, channel: 8, register: .current(0), interrupts: &interrupts)
     try dma.writeLong(0x0400_0080, channel: 8, register: .current(1), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: 8, register: .csr, interrupts: &interrupts)
     _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.longRead(channel: 8, register: .current(0)) == 0x0400_0000)
-    #expect(try ethernet.readByte(at: 0x0200_6002) & 0x80 == 0)
+    #expect(ethernet.readByte(at: 0x0200_6002)! & 0x80 == 0)
 }

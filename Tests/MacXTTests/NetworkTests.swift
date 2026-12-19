@@ -727,7 +727,7 @@ private func ethernetROM() -> Data {
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
     try bus.writeLong(0x8400_1040, at: 0x0200_4114)
     try bus.writeLong(0x0009_0000, at: 0x0200_0110)
-    for _ in 0..<5_000 { try bus.tick() }
+    for _ in 0..<bus.instructions(forMicroseconds: 2500) { try bus.tick() }
     #expect(try bus.readByte(at: 0x0200_6000) & 0x02 != 0)
     #expect(network.sent.count == 1)
 }
@@ -735,7 +735,7 @@ private func ethernetROM() -> Data {
 
 
 /// Above 10 Mb the next frame comes as soon as the guest has made the receive channel
-/// ready for it, and no sooner unless the guest leaves it for as long as a pass at 10 Mb.
+/// ready for it, and no sooner unless the guest leaves it for 500 µs.
 @Test func ethernetAboveTenMegabitsBringsAFrameWhenTheGuestIsReadyForIt() throws {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68040, turbo: true)
     let network = RecordingNetwork()
@@ -766,17 +766,18 @@ private func ethernetROM() -> Data {
     // waits on the network.
     try advance(&bus, microseconds: 300)
     #expect(network.waiting.count == 2)
-    // The guest gives the channel another buffer and has the frame 50 µs later.
+    // The guest gives the channel another buffer and has the frame within the time one of
+    // the longest takes at 100 Mb (123 µs).
     try bus.writeLong(0x0400_4000, at: 0x0200_4158)
     try bus.writeLong(0x0400_4800, at: 0x0200_415C)
     try bus.writeLong(0x000A_0000, at: 0x0200_0150)          // clear complete, with the buffer after
-    try advance(&bus, microseconds: 60)
+    try advance(&bus, microseconds: 130)
     #expect(network.waiting.count == 1)
     #expect(try holds(&bus, frames[1], at: 0x0400_3000))
-    // Left as it is, the channel gets the third frame after the 500 µs of a pass at 10 Mb.
+    // Left as it is, the channel gets the third frame once it has been left for 500 µs.
     try advance(&bus, microseconds: 400)
     #expect(network.waiting.count == 1)
-    try advance(&bus, microseconds: 200)
+    try advance(&bus, microseconds: 300)
     #expect(network.waiting.isEmpty)
     #expect(try holds(&bus, frames[2], at: 0x0400_4000))
     #expect(try bus.readByte(at: 0x0200_6002) & 0x01 == 0)                  // no overflow

@@ -87,7 +87,7 @@ private enum Port {
         else if Self.within(a, 0x0200_8000, 0x2000) { self = .dspHost }
         else if let r = Printer.register(a) { self = .printer(r) }
         else if ESP.register(a) != nil { self = .esp }
-        else if Ethernet.register(a, turbo: turbo) != nil { self = .ethernet }
+        else if Ethernet.register(a) != nil { self = .ethernet }
         else if Self.within(a, 0x0201_A000, 4) { self = .eventCounter(lane) }
         else if let r = Hardclock.register(a) { self = .hardclock(r) }
         else if let r = OpticalController.register(a) { self = .optical(r) }
@@ -137,11 +137,8 @@ private extension Port {
         case .esp:
             return try b.esp.readByte(at: a, interrupts: &b.interruptStatus)
         case .ethernet:
-            do {
-                return try b.ethernet.readByte(at: a)
-            } catch let fault as Ethernet.BusError {
-                throw NeXTBusError(address: fault.address, write: fault.write)
-            }
+            guard let byte = b.ethernet.readByte(at: a) else { throw NeXTBusError(address: a, write: false) }
+            return byte
         case .eventCounter(let lane):
             // Reading the first byte latches the count; the three after it are its 20 bits.
             if lane == 0 { b.eventLatch = UInt32(truncatingIfNeeded: b.microseconds) & 0xF_FFFF }
