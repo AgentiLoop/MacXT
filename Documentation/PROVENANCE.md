@@ -279,8 +279,7 @@ What was done, and how far it goes:
 
 - The rest of the I860 and DSP packages, which are separate repositories: after the automated
   checks (shared files, names, comments, strings, number tables, token structure) only the
-  readings above were made. I860's own documentation records that it once had a C ancestor and
-  was rewritten. The identifier search it describes was rerun on 19 December 2026 (after the
+  readings above were made. An identifier search was run on 19 December 2026 (after the
   stepping change), against the whole of Previous's `src/dimension` (r1870 mirror): I860's `Sources/`
   against it, 10-token windows with identifiers abstracted and numbers kept: 0 shared windows;
   identifiers of seven characters or more shared: 49, all ordinary English or ISA words
