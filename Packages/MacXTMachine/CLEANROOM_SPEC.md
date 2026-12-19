@@ -353,9 +353,8 @@ NeXTdimension as word; else, with a PV disk attached, a long at a multiple of 4 
 $40000000–$4000003F begins a device access and goes to the disk's register with main memory
 (PVBlock 3.8; a read command that moved bytes counts as one memory write); else D := fold;
 if D in $02000000–$022FFFFF a device access begins; then in
-order: 32-bit DMA register write; turbo ADB long write; $0200E000–$0200EFFF with (D AND $F) =
-4 → one KMS data command; $0200F000–$0200FFFF with (D AND $F) = 4 → printer data; otherwise
-two word writes.
+order: 32-bit DMA register write; turbo ADB long write; $0200E004 → one KMS data command;
+$0200F000–$0200FFFF with (D AND $F) = 4 → printer data; otherwise two word writes.
 
 #### 3.2.5 Device time inside a batch, and reset
 The processor runs batches of instructions without device time moving (3.8.4); the bus
@@ -496,8 +495,8 @@ After any DSP-affecting access: clear $40 and $4000, then set per `DSPBoard.cpuI
 SCR2, BMAP[$0C])` (3.7.4).
 
 #### 3.4.5 Turbo ADB, KMS and printer long writes
-ADB long write: only turbo, an ADB address, aligned; refused → bus error. KMS data long
-($0200E004 aliased every 16 bytes) and printer data long ($0200F004 likewise) go to those
+ADB long write: only turbo, an ADB address, aligned; refused → bus error. The KMS data long
+($0200E004) and the printer data long ($0200F004, repeated every 16 bytes) go to those
 packages.
 
 #### 3.4.6 DMA register access
@@ -569,7 +568,7 @@ The first of these that fits, in this order (D is the device address):
 | 9 | turbo only: the ADB's (`ADB.contains`) | ADB |
 | 10 | turbo only: the memory controller's (`TMC.register`) | TMC |
 | 11 | colour only: `StationBoard.colorRegister(at:turbo:)` (NeXTstation specification 3.2) | RAMDAC register, or colour video byte 0–2 |
-| 12 | $0200E000–$0200EFFF | KMS |
+| 12 | $0200E000–$0200E00B (`KMS.register`) | KMS |
 | 13 | the serial ports' (`SerialPorts.contains`, 3.6) | SCC |
 | 14 | $02010000 | brightness |
 | 15 | $02006010–$02006014 | memory timing byte |
@@ -1132,7 +1131,9 @@ The ROM reads the byte once and writes $00 whatever it reads.
   spot of 15 pixels in one run.
 - `kmsRevision` exchanged between the boards (1 on the NeXTcube, 0 on the turbo boards): the
   same pictures, and a line typed at the single-user shell arrives the same. What the revision
-  changes is in the keyboard chip's own specification (NeXTKMS); it was not re-derived here.
+  changes was found later in NeXT's kernel: a turbo board's kernel asks the monitor for it and
+  sets the volume by command $C2 if it is not 0, through the output pins if it is; a kernel
+  on the other boards does not ask (NeXTKMS specification, 3.2, 3.6 and 4.3).
 
 ### 6.8 The earlier code and this one
 

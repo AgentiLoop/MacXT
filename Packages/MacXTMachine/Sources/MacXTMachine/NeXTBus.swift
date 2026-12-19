@@ -707,12 +707,12 @@ var verboseBoot: Bool {
         if (0x0200_0000...0x022F_FFFF).contains(device) { try enterDeviceSpace() }
         if try board.writeDMALong(value, at: device) { return true }
         if try board.writeADBLong(value, at: device) { return true }
-        guard device & 0xF == 4 else { return false }
-        switch device >> 12 {
-        case 0x0200E: try board.writeKMSData(value)
-        case 0x0200F: try board.writePrinterData(value)
-        default: return false
+        if device == 0x0200_E004 {
+            try board.writeKMSData(value)
+            return true
         }
+        guard device & 0xF == 4, device >> 12 == 0x0200F else { return false }
+        try board.writePrinterData(value)
         return true
     }
 }

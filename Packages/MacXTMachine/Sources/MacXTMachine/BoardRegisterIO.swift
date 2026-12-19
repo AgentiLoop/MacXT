@@ -13,6 +13,7 @@ import NCR53C90SCSI
 import NeXTADB
 import NeXTBoardFacts
 import NeXTHardclock
+import NeXTKMS
 import NeXTOpticalController
 import NeXTPrinterInterface
 import NeXTSerial
@@ -99,7 +100,7 @@ private enum Port {
             case .videoByte(let i): self = .colorVideo(i)
             }
         }
-        else if Self.within(a, 0x0200_E000, 0x1000) { self = .kms }
+        else if KMS.register(a) != nil { self = .kms }
         else if SerialPorts.contains(a) { self = .scc }
         else if a == 0x0201_0000 { self = .brightness }
         else if Self.within(a, 0x0200_6010, 5) { self = .memoryTiming(Int(a - 0x0200_6010)) }

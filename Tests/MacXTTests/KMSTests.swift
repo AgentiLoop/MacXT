@@ -24,96 +24,83 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readByte(at: 0x0200_E002) == 0)
     #expect(try bus.longRead(at: 0x0200_E000) == 0)
     try bus.writeByte(0xFF, at: 0x0200_E002)
-    #expect(try bus.readByte(at: 0x0200_E002) == 0x03) // only KMS enable and loopback latch
+    #expect(try bus.readByte(at: 0x0200_E002) == 0x03) // enable and loopback; the line is never busy
     try bus.writeByte(0xAB, at: 0x0200_E003)
-    #expect(try bus.readByte(at: 0x0200_E003) == 0) // command register is write-only
-    try bus.writeLong(0x1234_5678, at: 0x0200_E00C)
-    #expect(try bus.longRead(at: 0x0200_EFFC) == 0x1234_5678) // 16-byte alias
+    #expect(try bus.readByte(at: 0x0200_E003) == 0) // the command register is written only
+    // Twelve bytes, once: what NeXT's kernel takes for the monitor's registers.
+    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_E00C) }
+    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0200_E010) }
 }
 
 @Test func kmsCommandsIgnoredUntilEnabled() throws {
     var bus = try NeXTBus(rom: kmsROM())
-    try command(&bus, 0xC5, 0xFF00_0000)
+    try command(&bus, 0xC5, 0xEF00_0000)
     #expect(try bus.readByte(at: 0x0200_E001) == 0)
     #expect(bus.interruptLevel == 0)
 }
 
-@Test func kmsKeyboardVersionAndNoResponse() throws {
-    var bus = try NeXTBus(rom: kmsROM())
+// What the ROMs and the kernels send the keyboard with command $C5, and what comes back.
+@Test func kmsDeviceWordsAndTheirAnswers() throws {
+    var bus = try NeXTBus(rom: kmsROM(), machine: .cubeTurbo)
     try bus.writeLong(0x0000_0008, at: 0x0200_7800) // unmask keyboard/mouse interrupt
-    try bus.writeByte(0x02, at: 0x0200_E002)
-    // Read version of keyboard 0: command $F0 = read (bit 4), device command 7.
-    try command(&bus, 0xC5, 0xF000_0000)
+    try bus.writeLong(0x0000_0200, at: 0x0200_E000) // mon_reset
+    // The address for the keyboard: nothing comes back, and the word says so.
+    try command(&bus, 0xC5, 0xEF00_0000)
     #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
     #expect(try bus.longRead(at: 0x0200_7000) & 0x08 == 0x08)
     #expect(bus.interruptLevel == 3)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x2000_0101)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x5000_0000)
     #expect(try bus.readByte(at: 0x0200_E001) == 0)
     #expect(try bus.longRead(at: 0x0200_7000) & 0x08 == 0)
-    // Mouse version, then an unknown write command → no-response record.
-    try command(&bus, 0xC5, 0xF100_0000)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x2000_0102)
-    try command(&bus, 0xC5, 0x2000_0000)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x7000_0000)
-    // A user poll sends the device record and then a no-response record: overrun.
-    try command(&bus, 0xC5, 0x1000_0000)
+    // The lights, on and off (AlphaLockFeedback); unread, the second word overruns the first.
+    try command(&bus, 0xC5, 0x0003_0000)
+    try command(&bus, 0xC5, 0x0000_0000)
     #expect(try bus.readByte(at: 0x0200_E001) == 0xE0)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x7000_0000)
-    try bus.writeByte(0x20, at: 0x0200_E001) // clear overrun
-    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+    try bus.writeByte(0x20, at: 0x0200_E001) // as evintr clears the overrun
+    #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x5000_0000)
+    // A turbo board's kernel asks for the monitor's revision and takes bits 23 to 16.
+    try command(&bus, 0xC5, 0xF000_0000)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x0001_0000)
+    // No other word was seen sent: none is answered by guessing.
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC5, 0x1000_0000) }
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC5, 0xEF02_0000) }
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xFF, 0xFFFF_FFFF) }
 }
 
-@Test func kmsDisableAndResetCommandClearState() throws {
-    var bus = try NeXTBus(rom: kmsROM())
-    try bus.writeByte(0x02, at: 0x0200_E002)
-    try command(&bus, 0xC5, 0x0F00_0000)
-    #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
-    try command(&bus, 0xFF, 0xFFFF_FFFF)
-    #expect(try bus.readByte(at: 0x0200_E001) == 0)
-    #expect(try bus.readByte(at: 0x0200_E002) == 0) // kms_reset clears transmit too
-    try bus.writeByte(0x02, at: 0x0200_E002)
-    try command(&bus, 0xC5, 0x0F00_0000)
-    #expect(try bus.readByte(at: 0x0200_E001) == 0xC0)
-    try bus.writeByte(0x00, at: 0x0200_E002) // dropping enable resets
-    #expect(try bus.longRead(at: 0x0200_E000) == 0)
-    #expect(try bus.longRead(at: 0x0200_7000) & 0x08 == 0)
-}
-
-@Test func kmsLoopbackDeliversRecordsAndNMI() throws {
+// km_reset: the kernel loops the line back and sends itself Command-Alternate-*.
+@Test func kmsLoopbackBringsThePollWordBackIn() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x03, at: 0x0200_E002) // enable + loopback
-    try command(&bus, 0xC6, 0x1000_0031)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_0031)
-    try command(&bus, 0xC6, 0x1000_8826) // backquote + left command
-    #expect(try bus.longRead(at: 0x0200_7000) & 0x8000_0000 != 0)
-    try command(&bus, 0x0F, 0) // sound-out underrun
-    #expect(try bus.readByte(at: 0x0200_E000) == 0x20)
-    #expect(try bus.readByte(at: 0x0200_E003) == 0x0F)
-    try bus.writeByte(0x20, at: 0x0200_E000)
-    #expect(try bus.readByte(at: 0x0200_E000) == 0)
+    try command(&bus, 0xC6, 0x1000_8031)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_8031)
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC6, 0x1000_A825) }
+    try command(&bus, 0x00, 0) // what km_reset sends after it
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
 }
 
-@Test func kmsSoundTransfersAreUnsupported() throws {
+@Test func kmsSoundInIsRefused() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x02, at: 0x0200_E002)
-    try command(&bus, 0x07, 0) // sound-out disable is accepted
-    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0B, 0) } // sound-in enable
-    try bus.writeByte(0x03, at: 0x0200_E002)
-    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC7, 0) } // looped-back CODEC in
+    try command(&bus, 0x07, 0) // sound out off
+    try command(&bus, 0x03, 0) // sound in off
+    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0B, 0) } // sound in on
 }
 
-// Analog samples and the volume control only affect host audio.
-@Test func kmsAnalogOutAndVolumeControlAreAccepted() throws {
+// The sound box and a frame handed over directly only affect host audio.
+@Test func kmsSoundBoxCommandsAreAccepted() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x02, at: 0x0200_E002)
-    try command(&bus, 0xC4, 0x0000_00FF) // the NeXTSTEP 3.3 kernel's first volume access
+    try command(&bus, 0xC4, 0x0000_00FF) // the NeXTSTEP 3.3 kernel's first write of the pins
     for data: UInt32 in [0x1500_0000, 0x1100_0000, 0x1700_0000, 0x1000_0000] {
         try command(&bus, 0xC4, data)
     }
+    try command(&bus, 0xC2, 0xC500_0000)
     try command(&bus, 0xC7, 0x1234_5678)
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
-    #expect(try bus.longRead(at: 0x0200_E004) == 0x1234_5678)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    // The data register takes a long.
+    #expect(throws: KMS.Unsupported.self) { try bus.writeByte(0x12, at: 0x0200_E004) }
 }
 
 @Test func kmsMirroredOn68040() throws {
@@ -126,74 +113,86 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
 @Test func kmsHostKeyRecordsAndInterrupt() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeLong(.max, at: 0x0200_7800)
-    try bus.key(0x4A, down: true) // interface still in reset: nothing is received
+    try bus.key(0x4A, down: true) // the line is not enabled: nothing is received
     #expect(try bus.longRead(at: 0x0200_E000) == 0)
     try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0xC6, 0x01FF_FFF6) // the ROM's list: keyboard 0 and mouse 1
     try bus.key(0x4A, down: true)
     #expect(try bus.longRead(at: 0x0200_E000) == 0x00C0_0200)
     #expect(try bus.longRead(at: 0x0200_7000) == 0x08)
     #expect(bus.interruptLevel == 3)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_804A) // master, valid, key down
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_804A) // keyboard, valid, key down
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
     try bus.key(0x4A, down: false)
-    try bus.key(0x2A, modifiers: 0xFF, down: true) // unread record is overrun
+    try bus.key(0x2A, modifiers: 0xFF, down: true) // the unread word is overrun
     #expect(try bus.readByte(at: 0x0200_E001) == 0xE0)
     #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_FF2A)
     try bus.writeByte(0x20, at: 0x0200_E001)
     try bus.key(0x4A, modifiers: 0x02, down: false)
     #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_82CA) // left shift, key up
-    try bus.key(0x58, down: true) // power key: not modeled
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
+    try bus.key(0x58, down: true) // the Power key is not on this line
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
 }
 
-@Test func kmsHostKeyFollowsPollMaskAndAddress() throws {
+@Test func kmsHostKeyFollowsThePollList() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x02, at: 0x0200_E002)
-    try command(&bus, 0xC6, 0x2222_2220) // only device 2 is polled
+    try command(&bus, 0xC6, 0x2222_2220) // only address 2 is asked; the last nibble is no address
     try bus.key(0x39, down: true)
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
-    try command(&bus, 0xC5, 0x1000_0000) // user poll still returns the keyboard's record
-    #expect(try bus.longRead(at: 0x0200_E008) & 0x7000_0000 == 0x7000_0000)
-    try command(&bus, 0xC5, 0xEF02_0000) // move the keyboard to address 2
-    _ = try bus.longRead(at: 0x0200_E008)
-    try bus.writeByte(0x20, at: 0x0200_E001) // the poll responses overran each other
-    try bus.key(0x39, down: true)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x1200_8039)
-    try command(&bus, 0xC6, 0x1234_5670) // device 2 in a later slot; the low nibble is not a slot
+    bus.mouse(dx: 1, dy: 1, left: false, right: false)
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+    try command(&bus, 0xC6, 0xFFFF_FF0F) // the keyboard in the last place of the list
     try bus.key(0x39, down: false)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x1200_80B9)
-    try command(&bus, 0xC6, 0x1111_1112)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_80B9)
+    try command(&bus, 0xC6, 0x01FF_FFF1) // the kernel's list
     try bus.key(0x39, down: true)
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_8039)
 }
 
-@Test func kmsHostMagicKeys() throws {
+// NeXT's documentation: Command-Command-~ gives the NMI, ~ with the right Command key the
+// restart panel, and Command-Alternate-* resets. The kernel's nmi reads the word to tell
+// the first two apart and clears the NMI with bit 4.
+@Test func kmsKeyboardInterruptKeys() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeLong(.max, at: 0x0200_7800)
     try bus.writeByte(0x02, at: 0x0200_E002)
-    try bus.key(0x26, modifiers: 0x08, down: true) // backquote + left command
-    #expect(try bus.longRead(at: 0x0200_7000) == 0x8000_0000)
-    #expect(bus.interruptLevel == 7)
-    #expect(try bus.readByte(at: 0x0200_E001) == 0) // not delivered as a key record
+    for held: UInt8 in [0x18, 0x10] {
+        try bus.key(0x26, modifiers: held, down: true)
+        #expect(try bus.longRead(at: 0x0200_7000) == 0x8000_0008)
+        #expect(bus.interruptLevel == 7)
+        #expect(try bus.readByte(at: 0x0200_E001) == 0xD0)
+        #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_8026 | UInt32(held) << 8)
+        try bus.writeByte(0x10, at: 0x0200_E001)
+        #expect(try bus.readByte(at: 0x0200_E001) == 0)
+        #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    }
+    // With the left Command key alone, or on the key's release, it is a key like any other.
+    for (held, down): (UInt8, Bool) in [(0x08, true), (0x00, true), (0x18, false)] {
+        try bus.key(0x26, modifiers: held, down: down)
+        #expect(try bus.longRead(at: 0x0200_7000) == 0x08)
+        _ = try bus.longRead(at: 0x0200_E008)
+    }
     #expect(throws: KMS.Unsupported.self) { try bus.key(0x25, modifiers: 0x28, down: true) }
+    try bus.key(0x25, modifiers: 0x08, down: true)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x1000_8825)
 }
 
 // Mouse movement and buttons.
-@Test func kmsMouseRecordsFollowThePollMask() throws {
+@Test func kmsMouseRecordsFollowThePollList() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeLong(.max, at: 0x0200_7800)
     try bus.writeByte(0x02, at: 0x0200_E002)
-    bus.mouse(dx: 3, dy: -2, left: false, right: false) // address 1 is not polled yet
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
-    try command(&bus, 0xC6, 0x01FF_FFF1) // NeXTSTEP's mask: keyboard 0 and mouse 1
+    bus.mouse(dx: 3, dy: -2, left: false, right: false) // address 1 is not asked yet
+    #expect(try bus.readByte(at: 0x0200_E001) == 0)
+    try command(&bus, 0xC6, 0x01FF_FFF1) // NeXTSTEP's list: keyboard 0 and mouse 1
     bus.mouse(dx: 3, dy: -2, left: false, right: false)
     #expect(bus.kmsRecordPending)
     #expect(try bus.longRead(at: 0x0200_7000) == 0x08)
     // Movement is reported negated in seven bits; a set button bit means "up".
     #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0000 | 2 << 9 | 0x100 | 0x7D << 1 | 1)
     #expect(!bus.kmsRecordPending)
-    bus.mouse(dx: -100, dy: 100, left: true, right: false) // limited to 63 a record
+    bus.mouse(dx: -100, dy: 100, left: true, right: false) // limited to 63 a word
     #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0000 | 0x41 << 9 | 0x100 | 63 << 1)
     bus.mouse(dx: 0, dy: 0, left: false, right: true)
     #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0001)
@@ -262,7 +261,7 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     try command(&bus, 0x1F, 0) // sound out enable, samples doubled by repetition
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
     try advance(&bus, microseconds: 2)
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x4000_0207) // request pending, command 7
+    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
     #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1800)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
     // 512 frames doubled, at 44.1 kHz: the next request comes 23,219 µs later.
@@ -275,10 +274,8 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     try advance(&bus, microseconds: 23_560)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0800_0000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0x0080_0100)
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x6000_020F)
+    #expect(try bus.longRead(at: 0x0200_E000) == 0x2000_0200) // underrun
     #expect(bus.interruptLevel == 6)
-    try bus.writeByte(0x20, at: 0x0200_E000) // the underrun cannot be cleared while active
-    #expect(try bus.readByte(at: 0x0200_E000) == 0x60)
     // A chained buffer restarts the transfer on the next underrun retry (100 µs).
     try bus.writeLong(0x0400_3000, at: 0x0200_4040)
     try bus.writeLong(0x0400_3100, at: 0x0200_4044)
@@ -286,15 +283,17 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     #expect(try bus.longRead(at: 0x0200_7000) == 0x0000_0100)
     try advance(&bus, microseconds: 110)
     #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_3100)
-    try command(&bus, 0x07, 0) // sound out disable
-    #expect(try bus.readByte(at: 0x0200_E000) == 0)
+    // The driver's stop: the command, then the underrun cleared with a 1.
+    try command(&bus, 0x17, 0)
+    #expect(try bus.readByte(at: 0x0200_E000) == 0x20)
     try bus.writeByte(0x20, at: 0x0200_E000)
+    #expect(try bus.readByte(at: 0x0200_E000) == 0)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
     try advance(&bus, microseconds: 30_000) // stopped: no further requests or interrupts
-    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0207)
+    #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
 
-    // Normal 44.1 kHz samples last half as long, and a KMS reset stops the loop.
+    // Normal 44.1 kHz samples last half as long, and the stop command ends the loop.
     try bus.writeLong(0x0400_1000, at: 0x0200_4040)
     try bus.writeLong(0x0400_2000, at: 0x0200_4044)
     try bus.writeLong(0x0019_0000, at: 0x0200_0040)
@@ -303,7 +302,7 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1800)
     try advance(&bus, microseconds: 11_790)
     #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000)
-    try command(&bus, 0xFF, 0xFFFF_FFFF)
+    try command(&bus, 0x07, 0)
     try advance(&bus, microseconds: 30_000)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0100_0000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
@@ -405,7 +404,7 @@ func soundBatchesMatchSingleTicks(board: MachineType) throws {
     }
     #expect(samples == 4096) // 1024 stereo frames, each repeated twice.
     #expect(try batched.longRead(at: 0x0200_0040) == 0x0800_0000)
-    #expect(try batched.longRead(at: 0x0200_E000) == 0x6000_020F)
+    #expect(try batched.longRead(at: 0x0200_E000) == 0x2000_0200)
     #expect(batched.interruptLevel == 6)
 }
 

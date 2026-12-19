@@ -1,267 +1,348 @@
-# NeXTKMS — Clean-Room Behavioural Specification
+# NeXTKMS — Behavioural Specification (re-derived December 2026)
 
-Subject: the Swift package at `Packages/MacXTBoard/NeXTKMS/` (library product `NeXTKMS`), the NeXT
-keyboard/mouse/sound ("monitor", KMS) interface at $0200E000: command/data registers, the
-keyboard and mouse record path, sound output timing and the volume control logic.
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTKMS` of `Packages/MacXTBoard`: the registers at `$0200E000` through
+which a NeXT board talks to its monitor — the keyboard and mouse plugged into it and its sound
+box (the converter for sound out, the speaker's switches and the attenuator).
 
-Scope of evidence: derived by reading `Sources/NeXTKMS/KMS.swift` (MacXT HEAD 855fa71) and the
-package's test file. NetBSD `next68k/include/cpu.h` documents the address (NEXT_P_MON) and
-interrupt bits; no NeXT manual for the monitor chip is held, so modelled commands are those
-NeXTSTEP and the ROM issue. Policy choices are marked **[compat]**.
+No manual for the interface is held. This document replaces the specification that was taken
+from the earlier code. Its rules come from NeXT's own software and documents, and each rule
+says which:
 
-Notation: bit 0 is least significant. Long registers are big-endian: lane n of a long is bits
-(31 − 8n)…(24 − 8n).
+- **[kernel]** NeXT's kernel, `/sdmach` on the NeXTSTEP 3.3 disk. The file carries its symbol
+  table, so the routines are read under NeXT's own names: `mon_reset`, `mon_send`,
+  `mon_csr_and`, `mon_csr_or`, `km_send`, `km_reset`, `evinit`, `evintr`, `kmtrygetc`,
+  `reconpoll`, `nmi`, `process_kbd_event`, `process_mouse_event`, `AlphaLockFeedback`,
+  `snd_dev_intr`, `snd_device_set_volume`, `snd_device_get_parms`, `snd_device_set_parms`.
+- **[driver]** NeXT's sound driver, `/usr/lib/kern_loader/Audio/audio_reloc` on the same disk.
+- **[ROM]** the ROMs' keyboard routines (Rev 3.3 v74 `$01009FDE`–`$0100A56A`; Rev 2.5 v66 the
+  same code at `$010089DC`) and the sound out test of Rev 2.5 v66 (`$01003E44`–`$010041F0`,
+  with `$01002594`).
+- **[NeXT doc]** NeXT's documentation on the NeXTSTEP 3.3 Developer disc: the reserved
+  Command-key combinations (user interface guidelines), "Generating Interrupts from the
+  Keyboard" (*Writing Loadable Kernel Servers*), `SNDSetVolume()`, `SNDSetMute()`,
+  `SNDSetFilter()` (sound functions), `sound/soundstruct.h`, the Driver Kit's sound device;
+  and `struct nvram_info`.
+- **[NetBSD]** NetBSD's next68k keyboard driver, `dev/nextkbd.c` (BSD licence).
+- **[measured]** what the ROMs and the systems were seen to do: Part 4.
+- **[MacXT]** MacXT's own choice where the hardware leaves one open.
+
+A rule none of them settles is **[assumed]** and says what was assumed.
+
+Notation: bit 0 is the least significant; `$` marks hexadecimal; times are microseconds.
 
 ---
 
-## Part 1 — File inventory
+## Part 1 — What the module is
 
-| File | Lines | Responsibility |
+| File | Responsibility |
+|---|---|
+| `Sources/NeXTKMS/KMS.swift` | The protocol `SoundOutputDMA` and the value type `KMS`. |
+| `Tests/NeXTKMSTests/KMSTests.swift` | Part 5. |
+| `Tests/NeXTKMSTests/KMSMutedTests.swift`, `KMSSoundBenchmarkTests.swift` | What reaches the host for every setting of the switches; an opt-in benchmark. |
+
+It depends on `EmulatorAudio` for the buffer the host plays from.
+
+## Part 2 — Public interface
+
+```
+public protocol SoundOutputDMA {
+    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
+}
+public struct KMS {
+    public enum Unsupported: Error, CustomStringConvertible { case command(UInt8, UInt32), dataByte(UInt32), keyboardReset }
+    public static let keyMouseIRQ: UInt32 = 0x0000_0008
+    public static let overrunIRQ: UInt32 = 0x0000_0100
+    public static let nmiIRQ: UInt32 = 0x8000_0000
+    public static func register(_ address: UInt32) -> UInt32?
+    public var revision: UInt8
+    public private(set) var soundOutActive: Bool
+    public var sink: SoundBuffer?
+    public init()
+    public var recordPending: Bool { get }
+    public var soundOutQuietMicroseconds: Int { get }
+    public mutating func reset()
+    public mutating func readByte(at offset: UInt32, interrupts: inout UInt32) -> UInt8
+    public mutating func writeByte(_ value: UInt8, at offset: UInt32, interrupts: inout UInt32) throws
+    public mutating func writeData(_ value: UInt32, interrupts: inout UInt32) throws
+    public mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool, interrupts: inout UInt32) throws
+    public mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool, interrupts: inout UInt32)
+    public mutating func passSoundOut(quietMicroseconds count: Int)
+    public mutating func soundOutMicrosecond<DMA: SoundOutputDMA>(dma: inout DMA, ram: [UInt8], interrupts: inout UInt32)
+}
+```
+
+- `soundOut` gives the next bytes of the sound out DMA channel as a range of `ram`, empty when
+  the channel has none.
+- `interrupts` is the board's interrupt status word; the three bits are those NeXT's
+  `m68k/intr.h` gives keyboard/mouse, sound overrun and NMI.
+- `readByte` and `writeByte` take the offset's low four bits; the machine passes the addresses
+  `register(_:)` answers for. `writeData` is a long written at offset 4.
+- `modifiers`: bit 0 Control, 1 left Shift, 2 right Shift, 3 left Command, 4 right Command,
+  5 left Alternate, 6 right Alternate [NetBSD `KD_CNTL` … `KD_RALT`].
+
+## Part 3 — Behaviour
+
+### 3.1 Registers
+
+Twelve bytes at `$0200E000`, once [kernel: `trap` takes `$0200E000`–`$0200E00B` for the
+monitor's registers; measured: nothing else is touched]. `register` answers the offset for
+those addresses and nil for any other.
+
+| Offset | Read | Write |
 |---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTKMS` and test target `NeXTKMSTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). Depends on `EmulatorAudio` (package `MacXTHost`). |
-| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTKMS/KMS.swift` | 418 | `SoundOutputDMA` protocol and the `KMS` value type: registers, command dispatch (CPU→interface and loopback), keyboard/mouse device emulation, sound output loop, volume control, de-emphasis filter, sample conversion. Imports Foundation and EmulatorAudio. |
-| `Tests/NeXTKMSTests/KMSTests.swift` | 95 | Swift Testing; see Part 4. |
-| `Tests/NeXTKMSTests/KMSSoundBenchmarkTests.swift` | 71 | Swift Testing: sample checksums for every sound mode, and an opt-in benchmark; see Part 4. |
+| 0 sound | bit 7 sound out enabled; bit 5 sound out underrun; bit 3 sound in enabled; bit 1 sound in overrun | bits 7 and 3 are kept; a 1 in bit 5 or bit 1 clears it [driver: `orib #$80`, `mon_csr_or($20)`, `mon_csr_or(8)`, `mon_csr_or(2)`; ROM `$010040EE`, `$01002594`] |
+| 1 keyboard and mouse | bit 7 interrupt; bit 6 a word has arrived [NetBSD `CSR_INT`, `CSR_DATA`; kernel `km_send`, `kmtrygetc`]; bit 5 a word was lost; bit 4 NMI | a 1 in bit 5 or bit 4 clears it [kernel `evintr`: `orib #32`; `nmi`: `orib #16`; ROM `$0100A03C`, `$01009FEA`] |
+| 2 line | bit 1 the line is on; bit 0 it is looped back; bits 6–4 read 0 | bits 1 and 0 are kept [kernel `mon_reset` writes the long `$00000200`; ROM `orib #2` before its first command; kernel `km_reset` sets bit 0] |
+| 3 command | 0 | the command of the next data long [kernel `mon_send`] |
+| 4–7 data | 0 | a long: sent with the command, 3.2. A byte write is refused (`Unsupported.dataByte`): every guest writes the long |
+| 8–11 word received | the word; reading any of its bytes clears bits 7 and 6 of byte 1 and the keyboard/mouse interrupt [kernel `evintr` reads the long and acknowledges in no other way] | ignored |
 
-From EmulatorAudio: `SoundBuffer` (class) with `static let rate = 44_100` and
-`append(_ samples: [Int16])` (interleaved stereo).
+Bits 6 to 4 of byte 2 are the line's clock and two busy flags, which `mon_send` and the ROM
+wait out before they write a command; the line here is never busy [MacXT].
 
----
+The overrun interrupt is set with the underrun bit and released when bits 5 and 1 of byte 0
+are both clear. The NMI is set with bit 4 of byte 1 and released when it is cleared.
 
-## Part 2 — Public interface (must match exactly)
+`reset()` (the machine's reset) clears the registers, the word received, the list of 3.3 and
+stops sound out. The sound box keeps its settings.
 
-### 2.1 `public protocol SoundOutputDMA`
-`mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>` — the next
-buffer of sound-out DMA as a range of RAM indices; empty when the channel has nothing.
-(NeXTDMA's `DMAController` conforms.)
+### 3.2 Commands
 
-### 2.2 `public struct KMS`
+A long written to offset 4 while bit 1 of byte 2 is set goes to the monitor with the command
+byte; with the bit clear it is dropped [assumed; the ROM and the kernel set the bit first].
 
-| Member | Behaviour |
+| Command | Data | Effect |
+|---|---|---|
+| `$C6` | a list of addresses | 3.3; with the line looped back the long arrives as a word instead, 3.4 |
+| `$C5` | a word for one device | `$EF000000`: the address for the keyboard. Top byte `$00`: the keyboard's lights in bits 17 and 16 [kernel `AlphaLockFeedback`: `$00030000` and 0]. Both are answered with the word `$50000000`, "nothing answered" (3.4). `$F0000000`: the monitor's revision is asked; the answer is `revision` in bits 23–16 [kernel: at startup, on a board that is not `dma_chip` 313, `km_send($C5, $F0000000)` and `mon_rev` := the byte] |
+| `$C4` | the output pins in bits 31–24 | 3.6 |
+| `$C2` | an attenuator byte in bits 31–24 | 3.6 |
+| `$C7` | one frame of sound | played if sound out is on [ROM `$01004142` and driver `$36C2`: sent to prime a converter that reports an underrun before its DMA channel has moved] |
+| `$07` + flags | — | sound out, 3.5: bit 3 on, bit 4 each frame twice, bit 5 a zero frame for the second [driver: 7 with its mode byte shifted left by 3; bit 0 on, bit 1 for 22 kHz, bit 2 zero fill] |
+| `$03` + flags | — | sound in: without bit 3, nothing; with it, refused — there is no microphone |
+| `$00` | — | nothing [kernel `km_reset` sends it after its word; the long `mon_reset` writes sets it] |
+
+Any other command, and any other word with `$C5`, is refused with `Unsupported.command`: no
+guest was seen to send one, and none is answered by guessing.
+
+### 3.3 The devices
+
+The keyboard answers at address 0 and the mouse at address 1 [kernel `evinit`: the address
+`$EF000000`, then the list `$01FFFFF1`; `evintr`: a word from an odd address is the mouse's;
+ROM `$0100A374`: address 1 is passed over]. The list of command `$C6` holds an address in each
+of its upper seven nibbles, `$F` for none; the last nibble is not an address [measured: the ROM
+sends `$01FFFFF6`, the kernel `$01FFFFF1`]. A device's words arrive only while the line is on
+and its address is in the list.
+
+- A key: `$10000000` (the keyboard's words [NetBSD: `mon_data >> 28` is 1]) + `$8000` (valid) +
+  the modifier keys held in bits 14–8 + `$80` if the key went up + the key's code in bits 6–0
+  [NetBSD `KD_VALID`, `KD_DIRECTION`, `KD_KEYMASK`; kernel `process_kbd_event`]. The Power key
+  (`$58`) sends no word: it has a line of its own.
+- The mouse: `$01000000` + in the low byte the left button in bit 0, set while it is up, and
+  seven bits of movement above it; in the next byte the same for the right button and the
+  other axis. The movement is the negative of `dx` and of `dy`, each held to ±63 [kernel
+  `process_mouse_event`: buttons at bit 0 of each byte, the seven bits sign-extended and
+  subtracted from `mouseDelX` and `mouseDelY`].
+
+### 3.4 A word arrives
+
+From a device, as the answer to a `$C5` word, or looped back from `$C6`:
+
+1. If it is a key going down (`$1xxxxxxx`, valid, not up) the interface itself looks at it:
+   - key `$25` with left Command and left Alternate both held: `Unsupported.keyboardReset`
+     [NeXT doc: "Command-Alternate-*, produced by pressing the Command and Alternate keys at the
+     lower left of the keyboard in conjunction with the * key on the numeric keypad, performs a
+     reset"; kernel `km_reset` loops the line back and sends `$C6` with `$1000A825` to reset the
+     machine]. MacXT refuses the reset by name instead of performing it.
+   - key `$26` with the right Command key held: bit 4 of byte 1 and the NMI [NeXT doc:
+     "Command-Command-~ generates an NMI on systems that have two Command keys. Command-~,
+     produced with just the right Command key …, displays a panel that gives the user the option
+     of restarting"; kernel `nmi` reads the word at offset 8, clears bit 4, and takes both
+     Command keys for the mini-monitor and the right one alone for the panel]. With the left
+     Command key alone the key is a key like any other.
+2. If bit 6 of byte 1 is still set, bit 5 is set: the word before was lost.
+3. The word is latched, bits 7 and 6 are set, and the keyboard/mouse interrupt.
+
+`$50000000` is "nothing answered": bit 30 makes the ROM and `evintr` pass the word over as an
+event; with bit 28 clear they take it for a keyboard plugged in again and send `$EF000000`
+anew, so the answer to a word that brings nothing back has both [ROM `$0100A34C`; kernel
+`evintr` `$0407D512`]. That the monitor answers the address and the lights this way is
+**[assumed]**: `km_send` only waits for a word, and without one it gives up after its count
+[measured, 4.3].
+
+### 3.5 Sound out
+
+The converter plays frames of two 16-bit samples, left first, most significant byte first, at
+44100 frames a second [NeXT doc, `sound/soundstruct.h`: "Sampling rates directly supported in
+hardware": `SND_RATE_LOW` 22050, `SND_RATE_HIGH` 44100]. It runs from a
+command `$07` with bit 3 until one without, and is driven a microsecond at a time
+(`soundOutMicrosecond`; `passSoundOut` takes a stretch at once):
+
+- When the frames it has are played (1 µs after the start) and the line is on, it asks
+  `soundOut` for the next bytes.
+- None: bit 5 of byte 0 is set and the overrun interrupt; it asks again 100 µs later [MacXT].
+- Some: they are played (3.6), and the next are asked for when they have lasted: frames ×
+  1 000 000 ÷ 44100 µs, twice that with bit 4 of the command, the remainder carried.
+
+With bit 4 each frame is played twice; with bit 5 as well the second is a zero frame.
+`soundOutQuietMicroseconds` is the time to the next request, at least 1.
+
+Bit 7 of byte 0 is kept and read back (the ROM waits for it) but the converter does not look
+at it [MacXT].
+
+### 3.6 The sound box
+
+The output pins (command `$C4`): pin 4 turns the speaker off, pin 3 switches the low-pass
+filter in [kernel `snd_device_get_parms`: speaker on is pin 4 clear, the filter pin 3; they are
+kept in NVRAM as `ni_spkren` and `ni_lowpass`; NeXT doc: "Command-volume down turns the speaker
+off and on", `SNDSetMute()`, `SNDSetFilter()`]. Pins 2, 1 and 0 are the clock, data and load
+lines of an old monitor's attenuator: a data bit is taken as the clock rises, and as load rises
+the last eight bits taken are the attenuator's byte, if at least eight came [kernel, the volume
+routine at `$0408EA18`: eleven bits, most significant first, each written with pin 1 and then
+again with pin 2; then pin 0 high and low; ROM `$01003E9A` the same].
+
+An attenuator byte — from the pins, or with command `$C2` from a kernel that found the
+monitor's revision not 0 — has bit 7 for the right channel, bit 6 for the left and a count in
+its low six bits [kernel: `$C0` + count when both are equal, else `$80` + the right count and
+`$40` + the left; for the pins `$7C0`, `$780`, `$740` + count; ROM `$0100409A`: `$40` then
+`$80`]. The count is 43 less the level, and the levels are `SNDSetVolume()`'s "integer between
+1 and 43" [kernel `snd_device_set_volume`: 43 − level]. A channel selected takes the gain of
+the count: 2 dB a step — "The range is -84 decibels (inaudible) to 0 decibels (no
+attenuation)" [NeXT doc, the sound device's output attenuation in the Driver Kit reference],
+which the 42 steps from level 43 to level 1 cover — and nothing at count 43 or above (level 0)
+[the even division **assumed**].
+
+The low-pass filter undoes the emphasis of sounds recorded with it ("automatically turned on
+while sounds whose format is `SND_FORMAT_EMPHASIZED` … are being played" [NeXT doc]): the
+50 µs and 15 µs time constants of emphasised digital audio at 44.1 kHz, as one pole and one
+zero: y = a·x + b·x′ + c·y′ with p = 2·44100·50 µs, z = 2·44100·15 µs, a = (1 + z)/(1 + p),
+b = (1 − z)/(1 + p), c = (p − 1)/(1 + p); x′ and y′ are the channel's last input and output,
+cleared when sound out starts from rest [the time constants **assumed** to be the standard's].
+
+What goes to `sink`, for each sample: filtered if the filter is in, times the channel's gain,
+rounded and held to 16 bits; zero while the speaker is off.
+
+## Part 4 — Evidence
+
+Logged in a scratch copy of MacXT: every read and write of the registers with its value, every
+command with its data, every word handed to the guest, every buffer taken from the sound out
+channel. Runs, on the NeXTcube, NeXTstation Color, NeXTcube Turbo and NeXTstation Turbo Color:
+the ROM at its monitor with keys typed and the mouse moved; the ROM's power-on test with "sound
+out tests" on; NeXTSTEP 3.3 and OPENSTEP 4.2 to the Workspace, then mouse movement, both
+buttons, keys, Command-keys that make the system beep, the volume and brightness keys,
+Command-volume (speaker and filter), Command-Shift (the lights); and the three ~ combinations.
+Raw logs, NeXT's routines as disassembled, and the passages of NeXT's documentation:
+`~/Documents/MacXT-provenance/evidence/km`.
+
+### 4.1 What the guests do
+
+| | Seen |
 |---|---|
-| `init()` | All state zero/false; gains 1.0; revision 0; no sink. |
-| `enum Unsupported: Error, CustomStringConvertible` | `command(UInt8, UInt32)` → "Unimplemented KMS command $XX (data $XXXXXXXX)" (uppercase hex, 2 and 8 digits); `keyboardReset` → "Unimplemented keyboard-initiated CPU reset". |
-| `static let keyMouseInterrupt: UInt32 = 0x0000_0008` | |
-| `static let monitorInterrupt: UInt32 = 0x0000_0010` | |
-| `static let soundOverrunInterrupt: UInt32 = 0x0000_0100` | |
-| `static let nmiInterrupt: UInt32 = 0x8000_0000` | |
-| `var revision: UInt8` | 0 on non-turbo, 1 on turbo boards (set by the consumer). |
-| `private(set) var soundOutActive: Bool` | |
-| `var sink: SoundBuffer?` | Receives played stereo frames at 44.1 kHz. |
-| `mutating func readByte(at offset: UInt32, interrupts:) -> UInt8` | 3.2. |
-| `mutating func writeByte(_ value: UInt8, at offset: UInt32, interrupts:) throws` | 3.3. |
-| `mutating func writeData(_ value: UInt32, interrupts:) throws` | 3.4 — aligned long write to $0200E004. |
-| `mutating func reset()` | 3.5 with a discarded interrupt word. |
-| `var soundOutQuietMicroseconds: Int` | max(1, sound wait counter). |
-| `mutating func passSoundOut(quietMicroseconds count: Int)` | If sound out active: wait counter −= count. |
-| `mutating func soundOutMicrosecond<DMA: SoundOutputDMA>(dma:, ram:, interrupts:)` | 3.9. |
-| `mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool, interrupts:) throws` | 3.7. |
-| `mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool, interrupts:)` | 3.7. |
-| `var recordPending: Bool` | Key/mouse CSR bit 6 set (record not yet read). |
+| registers | bytes 0–3 read and written; the long at 4 written; bytes 8–11 read. Nothing at 12–15 or beyond |
+| byte 0 written | 0, `$20`, 2, `$80`, `$A0` (each the byte as read with a bit set or cleared) |
+| byte 1 written | 0, `$20`, `$E0` |
+| byte 2 written | 2 only (the reset key combination apart) |
+| commands | `$C5` with `$EF000000`, `$00030000`, 0 and, on turbo boards, `$F0000000`; `$C6` with `$01FFFFF6` (ROM, before every look: 800,000 times in 48 s at the monitor) and `$01FFFFF1` (kernel, every three seconds while no sound plays); `$C4`; `$C2` (turbo); 3, 7, `$0F`, `$17`, `$1F`; 0 |
+| a beep (NeXTSTEP) | `$80` then `$A0` to byte 0, command `$1F`, four buffers of 2048 bytes, underrun, byte 0 written without bit 7, command `$17` twice |
+| the ROM's sound test | command 7, the attenuator set through the pins, command `$0F`, `$80` to byte 0, 8 or 23 buffers, underrun, command 7; "Sound Out" in the list of tests passed |
 
-`interrupts` is the board interrupt-status word; only the four bits above are changed.
+### 4.2 NeXT's routines
 
----
+- `mon_send(command, data)` waits while bits 5 and 4 of byte 2 are both set, writes the
+  command to byte 3 and the data to the long at 4. With sound out enabled (byte 0 bit 7) on a
+  board that is not turbo it first waits for bit 6 of byte 2 to rise and fall. The same routine
+  serves the printer's registers at `$0200F000` (`lpr_send`).
+- `km_send` is `mon_send` and then a wait for bit 6 of byte 1, up to 100,000 looks.
+- `evintr` reads the long at 0 and the long at 8. Bit 21 of the first (byte 1 bit 5): it writes
+  the byte back with bit 5 and calls `AllKeysUp`. Otherwise the word's address is its top byte's
+  low nibble: `$F` and words with bit 30 are passed over; odd is the mouse, even the keyboard.
+- `nmi`: on a board that is not turbo it reads the long at 8, sets bit 4 of byte 1, and — for a
+  key going down — opens the mini-monitor when both Command bits are in the word, the
+  restart panel when the left one is not.
+- The sound driver starts sound out with `dma_start`, bit 7 and then bit 5 of byte 0 (`orib`),
+  and the command 7 with its mode; then, up to 100 times, it looks whether the channel moved;
+  if byte 0 shows an underrun and the channel has not moved it sends `$C7` with 0 and
+  `mon_csr_or($20)`. At an underrun interrupt: `mon_csr_and(~$80)`, the command without "on",
+  `mon_csr_or($20)`.
+- The ROM's sound test does the same by hand. NeXT's *System Test Error Codes* names its two
+  failures: E1 "DMA sound-out start failed" (the channel never moves) and E2 "DMA transfer of
+  sound-out data failed" (it has not finished 200 ms later).
 
-## Part 3 — Detailed behaviour (KMS.swift)
+### 4.3 One rule at a time
 
-### 3.1 State
+Each rule of the earlier module was taken out or changed by itself and seven runs repeated (the
+monitor and the sound test on a NeXTcube and a NeXTcube Turbo, NeXTSTEP on a NeXTcube and a
+NeXTstation Turbo Color, OPENSTEP on a NeXTcube Turbo). "Same" is the same picture pixel for
+pixel and the same count of words, buffers, underruns and commands.
 
-Byte registers: sound CSR (offset 0), key/mouse CSR (1), transmit CSR (2), command status
-(3, read). Command byte (3, write). Data long (last written data). Key/mouse data long
-(received record). Scratch long ($0200E00C). Device address; poll mask (32 bits); device data
-[16] longs. Sound: active flag, mode (command bits $30), wait counter, remainder. Volume:
-muted, de-emphasis, gain[2] (Double, start 1.0), shift register (8-bit), bit count, the pins
-as last written. Filter: input[2], output[2] (Double).
-
-Transmit CSR bit 1 = interface enabled (out of reset); bit 0 = direction (1 = commands
-"from the interface", i.e. loopback, 3.6).
-
-### 3.2 readByte(offset AND $F)
-
-| Off | Value |
+| Changed | Outcome |
 |---|---|
-| 0, 1, 2, 3 | sound CSR, key/mouse CSR, transmit CSR, command status |
-| 4–7 | lane (off − 4) of the data long |
-| 8–11 | lane (off − 8) of the key/mouse data; also clears key/mouse CSR bits 7–6 and the key/mouse interrupt (acknowledge) |
-| 12–15 | lane (off − 12) of the scratch long |
+| byte 3 reads 0 instead of 7 after a buffer and `$0F` after an underrun | same |
+| bit 6 of byte 0 not set after a buffer | same |
+| a 1 in bit 5 of byte 0 clears the underrun while sound out is on as well | same |
+| a 1 in bit 5 of byte 1 clears bit 5 alone, not bits 7 and 6 with it | same |
+| clearing bit 1 of byte 2 does not reset the interface | same (no guest clears it) |
+| twelve registers once, instead of sixteen repeated through `$0200Exxx`; bytes 12–15 not kept | same |
+| the answer `$50000000` instead of `$70000000` | same |
+| the answer `$40000000` | the ROM sends `$EF000000` 400,000 times at its monitor; the systems crawl |
+| no answer to `$EF000000` and the lights | same pictures; each `km_send` runs out its 100,000 looks |
+| the revision's answer without `$20000101` around it | same |
+| revision 1 on the boards that are not turbo | same: their kernel does not ask |
+| revision 0 on a turbo board | the kernel sets the volume through the pins instead of `$C2`; same pictures |
+| words delivered whatever the list says | same (both devices are always listed) |
+| loopback not acted on | same (no run resets by the keyboard) |
 
-### 3.3 writeByte(value, offset AND $F)
+### 4.4 The ~ key
 
-- 0: sound CSR bits 7 and 3 := value's bits 7 and 3. If value bit 5 and sound out is not
-  active: clear CSR bits 6–5 and the overrun interrupt. If value bit 1: clear CSR bits 2–1 and
-  the overrun interrupt.
-- 1: value bit 5 → clear key/mouse CSR bits 7–5 and key/mouse interrupt; bit 4 → clear CSR
-  bit 4 and the NMI interrupt; bit 1 → clear CSR bits 3–1 and the monitor interrupt.
-- 2: if transmit bit 1 was set and value bit 1 is clear: reset (3.5). Then transmit CSR :=
-  value AND 3.
-- 3: command := value.
-- 4–7: writeData(value × $01010101) (byte replicated to four lanes). May throw.
-- 8–11: ignored.
-- 12–15: the corresponding lane of the scratch long := value.
+With the earlier module the key `$26` with either Command key raised the NMI without latching
+the word; the kernel's `nmi` then read whatever word had come last. Measured with NeXTSTEP 3.3
+on a NeXTcube: all three combinations (both Command keys, the right one, the left one) opened
+the "Restart or power off?" panel. With this module, as NeXT's documentation has it: both keys
+open the NMI mini-monitor (`nmi>`), the right key alone the panel, the left key alone neither.
 
-### 3.4 writeData(value)
+### 4.5 The earlier model and this one
 
-data := value. If transmit bit 0 set: loopback dispatch (3.6); else CPU command (3.6). May
-throw.
+Gone: the status byte at offset 3 and bit 6 of byte 0; the stored data long and the four bytes
+at 12–15; the repeats of the block; the reset of the interface when its enable bit is cleared
+and by command `$FF`; the keyboard's settable address and the stored last word of each device;
+the read of a device's word by `$C5` (`$1x`) and the version of the mouse; the `$20000101`
+around the revision; the underrun by command `$0F` and the refusals in loopback; the rule that
+an underrun cannot be cleared while sound out is on; the clearing of the underrun by the stop
+command; the write of 2 to byte 1; the limit of `$C2` to a newer monitor. Changed: the NMI
+(4.4); the reset keys need both keys at the lower left held, whatever else is; the answer
+"nothing answered" is `$50000000`; commands and `$C5` words no guest sends are refused.
 
-### 3.5 Reset (internal, with interrupts)
+Compared with the earlier module, final code, 16 runs with the scripts of this part (the
+monitor and the sound test on the four boards, NeXTSTEP and OPENSTEP on the four boards): the
+same picture pixel for pixel and the same counts in every one.
 
-All four CSR bytes 0; sound out inactive; command 0; data 0; key/mouse data 0; device address
-0; poll mask 0; device data all 0; clear the key/mouse, overrun, monitor and NMI interrupts.
-Kept: scratch, revision, sink, volume/filter state, sound mode/wait. **[compat]**
+### 4.6 Assumed
 
-### 3.6 Command dispatch
+- The answer to the address and to the lights (3.4).
+- That a command is dropped while the line is off (3.2).
+- 2 dB for each of the attenuator's steps, and the filter's time constants (3.6).
+- The value of the revision a turbo board's monitor gives: 1 (`BoardFacts.kmsRevision`); the
+  kernel only asks whether it is 0.
 
-**CPU → interface** (transmit bit 0 clear). Ignored unless transmit bit 1 is set.
-- $FF with data $FFFFFFFF: reset.
-- $C6: poll mask := data.
-- $C5: keyboard/mouse access (3.8).
-- $C7: if sound out active, play one frame from the four data bytes (3.10).
-- $C4: output pins := the data's top byte (3.11).
-- $C2 and revision > 0: attenuator byte := the data's top byte (3.11).
-- Otherwise kind := command AND $C7:
-  - kind $07 (sound out): command bit 3 set → start: if not already active, zero the filter
-    state; active := true; mode := command AND $30; wait := 1; remainder := 0. Bit 3 clear →
-    sound CSR bits 6–5 cleared, inactive.
-  - kind $03 (sound in): bit 3 set → throw `command(command, data)`; clear → sound CSR bits
-    2–1 cleared.
-  - anything else ignored ($C2 on revision 0 included).
+## Part 5 — Tests
 
-**Loopback** (transmit bit 0 set). Ignored unless transmit bit 1 set.
-- $C6: receive(data) (3.7; may throw).
-- $0F: command status := $0F; sound CSR |= $20; set overrun interrupt.
-- $C7, $07: throw `command(command, data)`.
-- others ignored.
+`KMSTests.swift` drives the interface as NeXT's software does: the twelve registers; nothing
+sent while the line is off; `evinit`'s three commands and a key as `process_kbd_event` takes
+it; mouse words decoded as `process_mouse_event` decodes them; the list and the overrun as the
+ROM clears it; the ~ and * combinations; `km_reset`'s loopback; the revision; what no guest
+sends; sound out started, run dry and stopped as the driver does it; the time between
+requests; the attenuator set as the kernel sets it through the pins and by `$C2`, measured in
+decibels at the host; the speaker's switch; the filter's step and high-frequency response.
 
-### 3.7 Records
+Machine-level tests of the registers on the bus, the interrupts and the DMA channel are in the
+root `Tests/MacXTTests/KMSTests.swift` and `TurboBoardTests.swift`.
 
-**receive(value)** — a record arriving for the CPU:
-1. A keyboard record has 1 in bits 30–28; bit 15 marks it valid, bits 14–8 are the modifier
-   keys held ($08 left Command, $10 right Command, $20 left Alternate), bit 7 is set on a
-   release and bits 6–0 are the key. For a valid key press from the keyboard:
-   key $26 (`) with one or both Command keys and no other modifier → set the NMI interrupt
-   and stop (no record); key $25 (keypad *) with exactly left Command and left Alternate →
-   throw `keyboardReset`. These are NeXT's documented NMI-monitor and restart key presses;
-   the address bits 27–24, bit 31 and bits 23–16 play no part.
-2. key/mouse data := value; if CSR bit 6 is already set (unread), set bit 5 (overrun — the
-   prior record is lost); CSR |= $C0; set the key/mouse interrupt.
+## Part 6 — Not modelled
 
-Polled check: a device number d matches if any of the six nibbles of the poll mask at bit
-positions 28, 24, 20, 16, 12, 8 equals d.
-
-**key(keycode, modifiers, down)**: keycode $58 (power) → ignored entirely. d := device
-address AND $0E. device data[d] := $8000 | (modifiers AND $7F) << 8 | ($80 if release) |
-(keycode AND $7F). Modifier bits from 0: control, left shift, right shift, left command,
-right command, left alternate, right alternate. If transmit bit 1 is set and d is polled:
-receive(record | ($10 | d) << 24) (may throw).
-
-**mouse(dx, dy, left, right)**: x := (−clamp(dx, −63…63)) AND $7F; y likewise from dy.
-d := (device address AND $0E) | 1. device data[d] := y << 9 | ($100 if right button UP) |
-x << 1 | (1 if left button UP). If transmit bit 1 set and d polled: receive(record | d << 24)
-(errors ignored).
-
-### 3.8 Keyboard/mouse access ($C5)
-
-request := data bits 31–24; argument := bits 23–16; device := request AND $F.
-- request $0F: device address := 0, poll mask := 0, device data all 0.
-- request $EF: device address := argument AND $0E on revision 0; 0 on revision ≥ 1.
-- else if request bit 4 set, by request bits 7–5:
-  - 0 (user poll): receive(device data[device] | $20000000).
-  - 7 (version): receive(($0102 if device odd else $0101) | revision << 16 | $20000000) and
-    STOP (no further record).
-  - other: nothing.
-- Finally (all paths except version): receive($70000000) — the "no response" record. So a
-  user poll leaves the no-response record as the latest data with overrun set. **[compat]**
-
-### 3.9 soundOutMicrosecond(dma, ram, interrupts)
-
-1. Not active → return.
-2. wait −= 1; if wait > 0 → return.
-3. wait := 100.
-4. Transmit bit 1 clear → return (nothing reaches the CPU in reset).
-5. command status := $07 (sound out request); sound CSR |= $40.
-6. range := dma.soundOut(ram, interrupts).
-7. Non-empty: frames := (range length / 4) × (2 if mode bit $10 else 1); remainder +=
-   frames × 1,000,000; wait := remainder / 44,100; remainder := remainder mod 44,100; play
-   RAM[range] (3.10).
-8. Empty: command status := $0F (underrun); sound CSR |= $20; set the overrun interrupt.
-
-(One 4-byte frame → wait 22 µs.)
-
-### 3.10 play(bytes)
-
-No sink → nothing. Each complete 4-byte group is a frame: left = signed big-endian 16-bit of
-bytes 0–1, right = bytes 2–3 (trailing partial frame ignored). copies := 2 if mode bit $10
-else 1; zero-fill := mode bit $20. For each copy, for channel left then right:
-1. x := 0 if (copy = 2nd and zero-fill) else the channel's sample.
-2. If de-emphasis: the compact-disc de-emphasis curve, H(s) = (1 + s·15 µs) / (1 + s·50 µs),
-   through the bilinear transform at the output rate R (44,100): with p = 2·R·50 µs and
-   z = 2·R·15 µs, y := ((1 + z)·x + (1 − z)·x_prev + (p − 1)·y_prev) / (1 + p) (per-channel
-   state; x_prev := x, y_prev := y); x := y. Gain 1 at DC, 15/50 at R/2.
-   **[compat]** emulator policy: the standard curve, not a measurement of NeXT's circuit.
-3. x := 0 if muted, else round(x × gain[channel]) (nearest, ties away from zero).
-4. Clamp to −32768…32767; append.
-Then one `sink.append` with all interleaved samples of the call.
-
-Performance: the volume, mute and de-emphasis settings and both filters' state may be read
-once per call and kept in locals, and the output written into storage sized up front; each
-channel's filter must still see its samples in the order above, so every sample is the same.
-
-### 3.11 Sound attenuator, mute and de-emphasis
-
-output pins(v) (command $C4): muted := v bit 4; de-emphasis := v bit 3. Bits 2, 1 and 0 are the
-attenuator's clock, data and load; a line rises when it is 1 in v and was 0 in the byte
-written before, which is then replaced by v.
-- clock rises: the 8-bit shift register takes v bit 1 at its low end (its oldest bit is
-  lost); count += 1.
-- load rises: if count is 8 or more, attenuator byte := the shift register; count := 0.
-
-attenuator byte(b): steps := b AND $3F; gain := 0 if steps is 43 or more, else
-10^(-steps x 2 / 20). Bit 6 gives the gain to channel 0 (left), bit 7 to channel 1 (right).
-
-#### Sound attenuator: evidence
-
-No manual for the monitor's sound box is held. What 3.11 says was measured on MacXT itself
-(December 2026) by logging every $C4 and $C2 command of NeXTSTEP 3.3 on a NeXTcube (ROM 2.5
-v66) and a NeXTcube Turbo (ROM 3.3 v74) while the keyboard's volume keys were pressed:
-
-- At start-up the non-turbo kernel writes the bytes 0 0, then 2 6 five times, then 0 4 six
-  times, then 0 1 0: bit 1 is set up, bit 2 goes high and low once a bit, and bit 0 pulses once
-  after eleven bits. The bits were 1 1 1 1 1 0 0 0 0 0 0.
-- Each press of volume-down (key $02) sends one such word with the low six bits one higher, up
-  to 101011 (43), after which more presses send nothing; volume-up (key $1A) counts down again
-  to 0. The first five bits were 1 in every word.
-- The turbo kernel sends the same counts with one $C2 command each: $C0, $C1, ... $EB. So the
-  byte $C2 carries is the low eight bits of the serial word, and bits 7 and 6 were set in every
-  one (the keys move both channels together).
-- Command-volume-down writes $10 to the pins, and 0 when pressed again; Command-volume-up
-  writes $08. NeXT's SoundKit (`NXSoundOut`, on the NeXTSTEP 3.3 Developer disk) names three
-  switches of its sound-out device: `setAttenuationLeft:right:`, `setSpeakerMute:` and
-  `setDeemphasis:`.
-
-Not established by this, and so **[compat]** assumptions: the size of a step (2 dB), that 43
-steps is silence, which of bits 6 and 7 is the left channel, and what a word of another length
-or with other leading bits does (the leading three bits are not looked at; fewer than eight
-bits are ignored).
-
----
-
-## Part 4 — Test file (surveyed by name/comment)
-
-| Test | Behaviour pinned |
-|---|---|
-| `keyboardRecordAcknowledgesOnlyItsInterrupt` | With the interface enabled and poll mask 0 (device 0 polled via zero nibbles), a key press of $4A gives record $1000804A, sets only the key/mouse bit (other interrupt bits preserved), and reading data lanes 8–11 acknowledges it. |
-| `soundRequestsRespectTimingAndUnderrun` | Command $0F starts sound out; the first microsecond requests DMA; one frame waits 22 µs; after passing 21 quiet µs the next tick requests again, an empty buffer raises the overrun interrupt and waits 100 µs; after reset no more requests. |
-| `commandBackquoteRaisesTheNMIAndTheRestartKeysAreRefused` | Key $26 pressed with modifiers $08, $10 or $18 raises only the NMI interrupt and leaves no record; with $0A, on release, or with no modifier it is an ordinary record; key $25 with $28 throws; with $30 it is an ordinary record. |
-| `kmsSoundSamplesAreStable` | For modes 0, $10 and $30, de-emphasis off and on, and no volume word, $47 and $8C clocked in serially: three 2 KiB buffers give fixed sample checksums. |
-| `kmsSoundBenchmark` | Opt-in (`MACXT_KMS_BENCHMARK=1`): 4,000 buffers each in three settings. Reference (release, harness included): 10.1 → 7.4 ms, 12.9 → 7.9 ms, 25.3 → 15.2 ms, same checksums. |
-| `deemphasisIsTheCompactDiscCurve` | With de-emphasis on, a step of 16384 gives 7035 first and settles at 16384; alternating ±16384 settles at 15/50 of that level (within 1). |
-
-## Part 5 — Not modelled
-Sound input and CODEC DMA (throw), the keyboard-initiated reset (throws), the power key,
-keyboard LEDs and other device register writes, real keyboard/mouse timing, analog filter
-accuracy.
+- The line's timing: its busy flags and clock in byte 2.
+- Sound in (the microphone), and bit 3 and bit 1 of byte 0 beyond being kept and cleared.
+- The keyboard's lights and its Power key.
+- The reset by Command-Alternate-*: refused, not performed.
+- An ADB keyboard and mouse on a turbo board (the ROM's flag at `mg@(997)` and the kernel's
+  `adb_` routines): the boards here have the monitor's keyboard.
+- A monitor's own interrupts and the kernel's handling of a bus error at these registers.

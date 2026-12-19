@@ -60,13 +60,15 @@ was removed; what they need is kept with the measurement written beside it.
 | NeXTdimension board (`Dimension.swift`, the blanking in `DimensionExecution.swift`) | Written again from NeXT's NextBus Interface Chip Specification, the code of NeXT's driver and the logged traffic of the board's ROM, NeXT's i860 kernel and the driver: main and video memory, 512 bytes of memory at $FF000000, the RAMDAC, control registers 0 and 1, the registers at $30 and $2000, the slot chip's Interrupt, Mask and ID registers, one vertical blanking 68 times a second. Gone: the 28F010 commands and data reads of the ROM (it is only fetched byte-wide after reset), the register at $20 and the sixteen at $1000–$10F0 with their alias, the stored data-path registers with their reset values and the IIC busy count, the "video" blanking and two interrupt pairs, the reset value 2, bus errors to the host, 4 MiB banks, the first retrace after 1 ms | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_SPEC.md`, Part 6 |
 | Board registers (`BoardRegisters.swift`, `BoardRegisterIO.swift`) and the per-board values (`CubeBoard.swift`, `StationBoard.swift`) | Interrupt levels from NeXT's `m68k/intr.h`. SCR1, SCR2 and the interrupt bits by the fields the ROMs' own monitor names; SCR1 now $00002002 / $00003002 (the type digit and the 25 MHz clock select, which the guests need or show) and $00004000 on both turbo boards (the 4 the turbo ROM tests for); SCR2 after a reset 0, and $00001000 ("vmode") on the NeXTstation Turbo Color, which needs it. Event counter as the ROM's own test reads it: 20 bits latched by the first byte. The NeXTstation Color's video command by NeXT's `C16_CMD` bits. Gone, each unused in every run or tried without: the floppy block's two identity bytes per board, the copy of SCR1 in the slot ID register on turbo boards, writes to the interrupt status and to the event counter, the one-shot retrace enable, bit $10 put into BMAP byte $34, the decode masks ($1EFFF, $1E1FF, the 8 KiB repeats), the first retrace after 1 ms, three of brightness's four bytes | `Packages/MacXTMachine/CLEANROOM_SPEC.md`, Part 6; `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `NeXTstation/CLEANROOM_SPEC.md`, 3.5 |
 | Ethernet controller (`Ethernet.swift`: Fujitsu MB8795B, and the turbo boards' controller) | Written again from Fujitsu's data sheet, NetBSD's driver, the network start code of NeXT's ROMs (Rev 3.3 handles both controllers side by side) and the logged traffic. The MB8795B's registers are the data sheet's: which bits a written 1 clears, the "no bit" positions of the masks, the read-only collision count, the write-only reset register. The turbo controller differs where the ROM's code and the runs show it: a written 1 clears ready, which returns when a frame has gone; bit 7 of the transmit mode starts a transmission; register 6 shows a twisted pair with no link; on its other connector the receive status is not answered (the ROM probes for exactly that). Gone: the repeats of the block, the turbo boards' own address match (they get the data sheet's modes, as NetBSD writes them), bit 7 in a turbo read of register 6, the turbo write masks `$BE` and `$DF`, the clearing of receive mode bit 7, and the pass every 500 µs or 40 µs: passes are now spaced by the time a frame takes on a wire of the chosen speed | `Packages/MacXTChips/Ethernet/CLEANROOM_SPEC.md`, Part 4 |
+| Keyboard, mouse and sound interface (`KMS.swift`) | Written again from NeXT's own software: the kernel's routines for these registers, read under the names of its symbol table (`mon_send`, `km_send`, `evintr`, `nmi`, `km_reset`, the volume routines), NeXT's sound driver, the ROMs' keyboard code and sound out test, and NeXT's documentation of the keyboard's special keys and of the volume, speaker and filter. Twelve registers, once; the bits the software sets, tests and clears; the commands it sends, and a refusal for any other. The key and mouse words are as the kernel decodes them. The attenuator, measured before from the volume keys, is now the kernel's own routine: bit 7 the right channel, bit 6 the left, 43 less the level. Changed behaviour: the ~ key raises the NMI with the right Command key and its word can be read, so both Command keys open the mini-monitor and the right one alone the restart panel, as NeXT documents (before, all three combinations opened the panel). Gone: the status byte and the request bit, the stored data and spare bytes, the repeats of the block, two ways to reset the interface, the keyboard's settable address, the read of a device by `$C5`, the underrun by command in loopback, the rule that an underrun cannot be cleared while sound plays | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md`, Part 4 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
 0 and 2, and neither turbo board's ROM or kernel was seen to give it a command.
 
-Left as assumptions and marked so in the specifications: the attenuator's step size and which
-of its two select bits is the left channel; the values of the nine identity bits of the TMC;
+Left as assumptions and marked so in the specifications: the attenuator's step size (which of
+its two select bits is the left channel is settled: NeXT's kernel sends the left count with
+bit 6); the values of the nine identity bits of the TMC;
 the field polynomial and roots of the optical block's check bytes and where they lie in the
 block.
 
@@ -78,7 +80,7 @@ be done, rule by rule:
 - DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
   the Ethernet channel.
 - ADB, printer interface, hardclock, NextBus interface chip.
-- DSP board glue (`DSPBoard.swift`), KMS apart from the attenuator.
+- DSP board glue (`DSPBoard.swift`).
 
 Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the memory map
 (`BusMemory.swift`, `NeXTBus.swift`).
@@ -153,6 +155,23 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   search the image for that form of an address.
 - The ROM's messages and the *System Test Error Codes*: a run with one rule taken out ends
   with a code ("Error code 74", "76") that names what the rule was for.
+- NeXT's kernel with its symbols: `/sdmach` on the NeXTSTEP 3.3 disk is a Mach-O file whose
+  symbol table names 3,856 routines and variables. Disassembled with those names it is NeXT's
+  own account of each device: `mon_send` and `mon_csr_and`/`mon_csr_or` for the monitor's
+  registers (and `lpr_send`, the same code for the printer's at `$0200F000`), `km_send`,
+  `evintr`, `nmi`, `km_reset`, the `snd_device_` routines, and likewise `adb_…`, `np_…`
+  (printer), `dsp_dev_…`. The kernel tests `dma_chip` against 313 wherever the boards that are
+  not turbo differ from the turbo ones, as the ROM does.
+- NeXT's loadable kernel servers (`/usr/lib/kern_loader/*/*_reloc`): relocatable files with
+  symbols; the external routine a call goes to is named by its relocation entry. The sound
+  driver (`Audio/audio_reloc`) shows how sound out is started, primed and stopped.
+- NeXT's documentation on the Developer disc, searched as text in the image: the keyboard's
+  reserved key combinations (Command-Command-~, Command-~ with the right key,
+  Command-Alternate-*), `SNDSetVolume()` ("an integer between 1 and 43"), `SNDSetMute()`,
+  `SNDSetFilter()`, the sampling rates "directly supported in hardware", the attenuation's
+  range of 84 dB.
+- NetBSD's `next68k/dev/nextkbd.c`: the interrupt and data flags of the status byte and the
+  bits of a key word.
 - A NeXT driver's code: `ND_MachDriver_reloc` is 22 KB of 68k code with its messages in clear;
   `m68k-elf-objdump` of its text shows what it maps, what it compares the ID with and how it
   resets the board. The system log (`/private/adm/messages` on the disk image, read with

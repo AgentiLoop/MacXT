@@ -33,6 +33,10 @@ described in the comments of each file, which cite what they were written from:
   - NeXT's m68k/intr.h (1991) for the interrupt bits and their levels, and the tables
     of the ROM monitor's own "s" command for the fields of the system control registers;
 
+  - NeXT's own software and documentation for the keyboard, mouse and sound interface:
+    what its kernel, its sound driver and its ROMs do with the registers, and what its
+    manuals say of the keyboard's special keys and of the volume, speaker and filter;
+
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
     document the addresses of the NeXT device registers and the DMA channels, and whose
     Ethernet driver (dev/mb8795.c, mb8795reg.h, if_xe.c) shows how the boards hand a
