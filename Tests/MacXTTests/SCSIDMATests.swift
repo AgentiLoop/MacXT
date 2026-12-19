@@ -213,7 +213,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     // The 8 bytes are short of a burst: the board's flush bit puts them in memory.
     try host.write(0x20, 0x3C); try host.ticks(1)
     try host.write(0x20, 0x3C); try host.ticks(1)
-    #expect(try host.bytes(8) == Data([0, 0, 1, 1, 31, 0, 0, 0]))
+    #expect(try host.bytes(8) == Data([0, 0, 2, 2, 31, 0, 0, 0]))
     try host.complete()
 }
 

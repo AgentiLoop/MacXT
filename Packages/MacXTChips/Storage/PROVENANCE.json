@@ -1,6 +1,10 @@
 {
   "Sources/SCSITargetKit/SCSITarget.swift": {
     "source": "Sources/MacXT/SCSITarget.swift",
-    "sha256": "d87c5cf5cea5011ed046e369bc2ffef7fe8c867b8e418d91dd9be9d654672c7b"
+    "sha256": "d87c5cf5cea5011ed046e369bc2ffef7fe8c867b8e418d91dd9be9d654672c7b",
+    "kind": "adapted legacy source; MODE SENSE, its mode pages and INQUIRY's version bytes re-derived December 2026 from SCSI-2 (8.2.5, 8.2.10, 8.3.3, 9.3.3, 14.3.3), NeXT's scsimodes(8), disk(8), disktab, scsi_commands.h and disk_label.h, and guest traffic (CLEANROOM_SPEC.md, Part 6)"
+  },
+  "Tests/SCSITargetKitTests/ModeSenseTests.swift": {
+    "kind": "new tests: the guests' three MODE SENSE requests, the geometry, page control and refusals"
   }
 }

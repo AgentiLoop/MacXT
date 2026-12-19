@@ -135,56 +135,11 @@ The module was written again from Intel's data sheet and the guests' register tr
 command bytes and its benchmark went with the earlier code. A command's bytes are an array of
 at most nine, written once a command; no measurement of it was made.
 
-### Direct MODE SENSE response assembly — cycle 33
+### MODE SENSE — re-derived, December 2026
 
-`Storage/Sources/SCSITargetKit/SCSITarget.swift:219–279` now validates the page,
-calculates the response size, and writes descriptor/page fields into one zero-filled
-array. It no longer constructs and concatenates separate arrays for each page and
-integer field. The prior private `modePage` builder was removed. Final allocation
-length truncation and conversion to reply `Data` remain; this is not an allocation-free
-path. Page order, field values, write protection and validation precedence are retained.
+MODE SENSE and its pages were written again from the SCSI-2 standard and what the guests ask
+(`Storage/CLEANROOM_SPEC.md`, Part 6); the direct response assembly of cycle 33, its response
+matrix and its benchmark went with the earlier code. The guests give the command once for
+each hard disk at a start and twice when a disk is initialised; the answer is put together
+from small arrays, and no measurement of it was made.
 
-`Storage/Tests/SCSITargetKitTests/ModeSenseTests.swift:6–64` uses independently laid-out
-expected bytes for pages 0, 1, 3, 4 and all-pages, descriptor enabled/disabled, both
-accepted page controls, and every allocation length 0...255. Fixtures include read-only
-disks of 1/129 blocks, a removable CD-ROM and a temporary writable disk. It checks
-unsupported pages, rejected controls, empty-drive error precedence, malformed fields
-and retained reply independence. Large-capacity descriptor saturation and multi-byte
-cylinder boundaries are not covered by this new matrix.
-
-Run from the package directory:
-
-```
-MACXT_MODE_SENSE_BENCHMARK=1 swift test -c release --filter modeSenseAssemblyBenchmark
-```
-
-The benchmark (`ModeSenseTests.swift:66–89`) executes 32,768 commands per sample and
-retains their reply data, using one warm-up and seven measured samples. Target setup,
-command creation, reply-array reservation, full-byte checks and reply destruction are
-outside the timer; command execution and reply retention are inside. Every retained
-reply matches the independent expected bytes. Runs were isolated from suites, not all
-host activity. Local Release medians in milliseconds:
-
-| Page | Allocation | Original | Direct assembly | Confirmation |
-| --- | ---: | ---: | ---: | ---: |
-| Format (3) | 4 | 14.892 | 3.432 | 3.492 |
-| Format (3) | 255 | 14.894 | 3.201 | 3.159 |
-| Geometry (4) | 4 | 12.087 | 3.237 | 3.258 |
-| Geometry (4) | 255 | 11.915 | 3.093 | 3.040 |
-| All (63) | 4 | 20.450 | 3.976 | 3.896 |
-| All (63) | 255 | 20.814 | 3.723 | 3.529 |
-
-This is a synthetic repeated management-command workload, not disk throughput,
-guest boot time, whole-emulator speed, CPU/power or process-memory measurement.
-It does not establish how frequently guests issue MODE SENSE. No guest disks or
-running emulator were used for validation.
-
-Chips Debug/Release suites, separately enabled benchmark, all 397 reported root
-Release tests, Release MacXT product build and analysis of both changed Swift files
-passed. Commits: `47cb70c` coverage/baseline, `8a249e8` implementation. Logs:
-`/tmp/macxt-c33-*.log`. Do not repeat this assembly experiment without new evidence.
-
-
-
-
-See `../README.md` for how the packages fit together and how to move a module.

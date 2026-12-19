@@ -22,6 +22,9 @@ described in the comments of each file, which cite what they were written from:
     data manual for the SCSI controller; Intel's i860 Microprocessor Programmer's
     Reference Manual (240329-003) for the NeXTdimension board;
 
+  - the SCSI-2 standard (ANSI X3.131-1994) for the commands and mode pages of the
+    disks and the CD-ROM drive;
+
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
     document the addresses of the NeXT device registers and the DMA channels. NetBSD
     is distributed under the BSD licence;

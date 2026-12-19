@@ -7,6 +7,13 @@
 | Supersedes | `CLEANROOM_SPEC.md` (Clean Room I). Do not use the Clean Room I document when reimplementing. |
 | Audience | An implementer who has not read and will not read the module's current or earlier sources, `CLEANROOM_SPEC.md`, or any `_org` copy |
 
+> **19 December 2026.** What this document said about MODE SENSE and its pages, and about the
+> version bytes of INQUIRY, is withdrawn: it described the earlier code's choices. Both were
+> re-derived from the SCSI-2 standard, NeXT's own programs and measurement, and are specified
+> in `CLEANROOM_SPEC.md` of this folder (3.5, with the evidence in Part 6). Where this
+> document touched them (the command descriptions and test vectors 2, 3, 8–11 and 13) it now
+> points there or gives the new bytes. Everything else is as before.
+
 ## 1. Rules for the implementer
 
 1. Work only from this document, the public interface in section 3, and the hardware facts in
@@ -159,7 +166,7 @@ bytes, cut to the allocation length in byte 4 (0 gives nothing):
 |---|---|
 | 0 | $7F if LUN ≠ 0; else 5 for a cdROM medium, 0 for disk |
 | 1 | $80 for a cdROM medium (even with LUN ≠ 0, and even for a non-removable CD image), else 0 |
-| 2, 3, 4 | 1, 1, 31 |
+| 2, 3, 4 | 2, 2, 31 (SCSI-2 and its response format: `CLEANROOM_SPEC.md` 3.5) |
 | 5–7 | 0 |
 | 8–15 | `MacXT` followed by three spaces |
 | 16–31 | removable: `CD-ROM DRIVE` + 4 spaces; else writable: `HARD DISK` + 7 spaces; else `READ ONLY IMAGE` + 1 space |
@@ -181,30 +188,9 @@ medium) → $27. Otherwise success; nothing is changed.
 only use bit 0 (start) — plus bit 1 (eject) on a removable target ($24 otherwise). If byte 4
 has eject without start (low two bits = binary 10) the medium is ejected. Success, no data.
 
-**MODE SENSE ($1A).** Checks in this order:
-1. byte 1 bits 0, 1, 2, 4 and byte 3 must be zero → $24;
-2. page control (byte 2 bits 6–7): 1 (changeable) → $24; 3 (saved) → $39; 0 and 2 are
-   treated alike;
-3. no medium → not ready;
-4. page code (byte 2 bits 0–5) must be 0, 1, 3, 4 or $3F → $24.
-
-The answer is a 4-byte header, then an 8-byte block descriptor unless byte 1 bit 3 (disable
-block descriptors) is set, then the page(s); `$3F` returns pages 1, 3, 4, 0 in that order.
-The result is cut to the allocation length in byte 4 (0 gives nothing). All multi-byte fields
-are big-endian.
-
-Header: byte 0 = total length of the uncut answer minus 1; byte 1 = 0; byte 2 = $80 when not
-writable, else 0; byte 3 = 8 with a descriptor, 0 without.
-
-Descriptor: byte 0 = 0; bytes 1–3 = `blockCount`, capped at $FFFFFF; byte 4 = 0; bytes
-5–7 = block size.
-
-| Page | Length | Contents (others zero) |
-|---|---|---|
-| 0 | 4 | $00, $02, $80, $00 |
-| 1 | 4 | $01, $02, $00, $1B |
-| 3 | 24 | byte 0 = $03, byte 1 = $16; bytes 10–11 = 32 (sectors per track); bytes 12–13 = block size; byte 15 = 1; byte 20 = $80 for disk, $A0 for cdROM medium |
-| 4 | 20 | byte 0 = $04, byte 1 = $12; bytes 2–4 = cylinders = ⌈`blockCount` ÷ 128⌉; byte 5 = 4 (heads) |
+**MODE SENSE ($1A).** Specified in `CLEANROOM_SPEC.md` 3.5: the checks and their order, the
+header, the block descriptor and the two pages a disk has (format device, rigid disk drive
+geometry). A CD-ROM medium has no pages.
 
 **READ ($08, $28) and WRITE ($0A, $2A).** Checks in this order:
 1. no medium → not ready;
@@ -281,18 +267,18 @@ its bytes 0, 2, 3–6, 12 when relevant. Data in hex.
 | # | Steps | Expected |
 |---|---|---|
 | 1 | `init(image:)` with 0, 511, 513 bytes (disk), 512 bytes (cdROM); 2048 bytes cdROM; 512 bytes disk | `invalidSize` ×4; ok, 1 block of 2048, not writable, not removable; ok, 1 block of 512 |
-| 2 | 8-block disk image: INQUIRY alloc 255 | 36 bytes `00 00 01 01 1F 00 00 00` + "MacXT   READ ONLY IMAGE 0001" |
-| 3 | empty `cdROMDrive(nil)`: INQUIRY alloc 36 bytes 8…; alloc 8; LUN 1 (byte 1 = $20) alloc 4 | "MacXT   CD-ROM DRIVE    0001"; `05 80 01 01 1F 00 00 00`; `7F 80 01 01` |
+| 2 | 8-block disk image: INQUIRY alloc 255 | 36 bytes `00 00 02 02 1F 00 00 00` + "MacXT   READ ONLY IMAGE 0001" |
+| 3 | empty `cdROMDrive(nil)`: INQUIRY alloc 36 bytes 8…; alloc 8; LUN 1 (byte 1 = $20) alloc 4 | "MacXT   CD-ROM DRIVE    0001"; `05 80 02 02 1F 00 00 00`; `7F 80 02 02` |
 | 4 | 4096-byte cdROM image: INQUIRY bytes 0–1, product | `05 80`, "READ ONLY IMAGE " |
 | 5 | empty drive: TEST UNIT READY; S; S again | status 2; `70 00 02 00 00 00 00 0A 00 00 00 00 04 00…`; all-clear `70 00 00 … 0A …` |
 | 6 | opcode $FF; REQUEST SENSE alloc 0; then alloc 2 | `70 00 05 00`; `70 00` (record already cleared) |
 | 7 | 8-block disk: READ CAPACITY; empty drive READ CAPACITY | `00 00 00 07 00 00 02 00`; status 2 |
-| 8 | 129-block read-only disk: MODE SENSE page $3F alloc 255 | `3F 00 80 08 00 00 00 81 00 00 02 00 01 02 00 1B 03 16 00 00 00 00 00 00 00 00 00 20 02 00 00 01 00 00 00 00 80 00 00 00 04 12 00 00 02 04` + 14×`00` + `00 02 80 00` |
-| 9 | same, byte 1 = 8 (no descriptor) | first 4 bytes `37 00 80 00`, then the same pages |
-| 10 | drive with 300-block disc: page 4; page 3 without descriptor | `1F 00 80 08 00 00 01 2C 00 00 08 00 04 12 00 00 03 04` + 14×`00`; `1B 00 80 00 03 16 00…00 00 20 08 00 00 01 00 00 00 00 A0 00 00 00` |
-| 11 | MODE SENSE byte 2 = $FF / $7F / $02 / byte 1 = $10; byte 2 = $83 | ASC $39 / $24 / $24 / $24; success 36 bytes starting `23 00 80 08` |
+| 8 | 129-block read-only disk: MODE SENSE page $3F alloc 255 | `3B 00 80 08 00 00 00 81 00 00 02 00` + `03 16` + 8×`00` + `00 40 02 00 00 01 00 00 00 00 80 00 00 00` + `04 16 00 00 01 04 00 00 01 00 00 01` + 8×`00` + `0E 10 00 00` |
+| 9 | same, byte 1 = 8 (no descriptor) | first 4 bytes `33 00 80 00`, then the same pages |
+| 10 | drive with 300-block disc: page 4; page 0 | ASC $24; `0B 00 00 08 00 00 01 2C 00 00 08 00` |
+| 11 | read-only disk, MODE SENSE byte 2 = $FF / $02 / byte 1 = $10; byte 2 = $83; byte 2 = $43 | ASC $39 / $24 / $24; success 36 bytes starting `23 00 80 08`; 36 bytes, the last 22 zero |
 | 12 | 8-block disk: READ(10) LBA 7 count 2; LBA 9 count 1; READ(6) all-zero | S `F0 05 00000008 21`; `F0 05 00000009 21`; `F0 05 00000008 21` (count 256) |
-| 13 | writable 8-block file: INQUIRY product; FORMAT; MODE SENSE header (DBD, page 0, alloc 4) | "HARD DISK       "; status 0; `07 00 00 00` |
+| 13 | writable 8-block file: INQUIRY product; FORMAT; MODE SENSE header (DBD, page 0, alloc 4) | "HARD DISK       "; status 0; `03 00 00 00` |
 | 14 | same: WRITE(10) LBA 6 count 2; `write` 512×$EE, 512×$DD, 512×$CC; S; READ(10) LBA 5 count 3, first byte of each block | `dataOut` 1024; true, true, false; `F0 03 00000008 03`; `00 EE DD` |
 | 15 | `writableDisk` on a missing path; on a 1000-byte file | `cannotOpen(path)`; `invalidSize` |
 | 16 | read-only disk: WRITE(6) count 1; `write`; FORMAT; FORMAT with byte 2 = 5 | ASC $27 key 7; false, S `F0 03 00000000 03`; key 7 $27; key 7 $27 |

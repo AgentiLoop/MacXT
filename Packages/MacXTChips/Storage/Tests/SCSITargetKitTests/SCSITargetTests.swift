@@ -36,6 +36,7 @@ private func word(_ data: Data, _ offset: Int) -> UInt32 {
         #expect(inquiry.data.count == 36)
         #expect(inquiry.data[0] == (medium == .disk ? 0 : 5))
         #expect(inquiry.data[1] == (medium == .disk ? 0 : 0x80))
+        #expect(inquiry.data[2] == 2 && inquiry.data[3] == 2)     // SCSI-2, and its response format
         #expect(inquiry.data[4] == 31 && inquiry.data[7] == 0)
         #expect(String(decoding: inquiry.data[8..<16], as: UTF8.self) == "MacXT   ")
         for allocation: UInt8 in [0, 1, 5, 36, 255] {

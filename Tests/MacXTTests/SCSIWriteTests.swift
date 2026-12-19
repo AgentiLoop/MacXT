@@ -65,18 +65,17 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     try withTemporaryDisk(blocks: 4096) { url in
         var target = try SCSITarget(writableDisk: url)
         let all = [UInt8](target.execute([0x1A, 0, 0x3F, 0, 255, 0]).data)
-        #expect(all.count == 4 + 8 + 4 + 24 + 20 + 4 && Int(all[0]) == all.count - 1)
+        #expect(all.count == 4 + 8 + 24 + 24 && Int(all[0]) == all.count - 1)
         #expect(Array(all[1..<4]) == [0, 0, 8])
         #expect(Array(all[4..<12]) == [0, 0, 0x10, 0, 0, 0, 2, 0]) // 4096 blocks of 512 bytes
-        #expect(Array(all[12..<16]) == [1, 2, 0, 0x1B])
-        #expect(Array(all[16..<18]) == [3, 0x16] && Array(all[26..<32]) == [0, 32, 2, 0, 0, 1] && all[36] == 0x80)
-        #expect(Array(all[40..<46]) == [4, 0x12, 0, 0, 32, 4]) // 32 cylinders, 4 heads
-        #expect(Array(all[60..<64]) == [0, 2, 0x80, 0])
+        #expect(Array(all[12..<14]) == [3, 0x16] && Array(all[22..<28]) == [0, 64, 2, 0, 0, 1] && all[32] == 0x80)
+        #expect(Array(all[36..<42]) == [4, 0x16, 0, 0, 16, 4]) // 16 cylinders, 4 heads
         let geometry = [UInt8](target.execute([0x1A, 0x08, 0x04, 0, 255, 0]).data) // no block descriptor
-        #expect(geometry.count == 24 && Array(geometry[0..<6]) == [23, 0, 0, 0, 4, 0x12])
+        #expect(geometry.count == 28 && Array(geometry[0..<6]) == [27, 0, 0, 0, 4, 0x16])
         #expect(target.execute([0x1A, 0, 0x83, 0, 6, 0]).data == Data([35, 0, 0, 8, 0, 0])) // default values, truncated
         #expect(target.execute([0x1A, 0, 0x03, 0, 0, 0]).data.isEmpty)
-        for (cdb, code): ([UInt8], UInt8) in [([0x1A, 0, 0x43, 0, 255, 0], 0x24), ([0x1A, 0, 0xC3, 0, 255, 0], 0x39),
+        #expect(target.execute([0x1A, 0, 0x43, 0, 14, 0]).data == Data([35, 0, 0, 8, 0, 0, 0x10, 0, 0, 0, 2, 0, 3, 0x16])) // nothing changeable
+        for (cdb, code): ([UInt8], UInt8) in [([0x1A, 0, 0x01, 0, 255, 0], 0x24), ([0x1A, 0, 0xC3, 0, 255, 0], 0x39),
                                               ([0x1A, 0, 0x08, 0, 255, 0], 0x24), ([0x1A, 1, 0x03, 0, 255, 0], 0x24)] {
             #expect(target.execute(cdb).status == 2)
             #expect(sense(&target) == [5, code])
@@ -94,9 +93,11 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     }
     var readOnly = try SCSITarget(image: Data(repeating: 0, count: 2048 * 3), medium: .cdROM)
     #expect(!readOnly.writable)
-    let header = [UInt8](readOnly.execute([0x1A, 0, 0x03, 0, 255, 0]).data)
-    #expect(Array(header[0..<4]) == [35, 0, 0x80, 8] && Array(header[4..<12]) == [0, 0, 0, 3, 0, 0, 8, 0])
-    #expect(Array(header[22..<26]) == [0, 32, 8, 0] && header[32] == 0xA0)
+    // A CD-ROM has no write-protect bit in its header and none of a disk's pages.
+    let header = [UInt8](readOnly.execute([0x1A, 0, 0x3F, 0, 255, 0]).data)
+    #expect(header == [11, 0, 0, 8, 0, 0, 0, 3, 0, 0, 8, 0])
+    #expect(readOnly.execute([0x1A, 0, 0x03, 0, 255, 0]).status == 2)
+    #expect(sense(&readOnly) == [5, 0x24])
     #expect(readOnly.execute([0x1B, 0, 0, 0, 1, 0]).status == 0)
     #expect(readOnly.execute([0x04, 0, 0, 0, 0, 0]).status == 2)
     #expect(sense(&readOnly) == [7, 0x27])

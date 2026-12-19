@@ -1,8 +1,11 @@
 // Manual: ANSI X3.131-1994 (SCSI-2) command set: TEST UNIT READY (00h), REQUEST SENSE (03h), FORMAT
 //   UNIT (04h), READ(6) (08h), WRITE(6) (0Ah), INQUIRY (12h), MODE SENSE(6) (1Ah), START STOP UNIT
 //   (1Bh), READ CAPACITY (25h), READ(10) (28h) and WRITE(10) (2Ah).
+//   MODE SENSE and its pages: 8.2.10, 8.3.3, 9.3.3 and 14.3.3 of the standard, read in the text
+//   kept at Johannes Gutenberg University Mainz (SCSI2-08, -09, -14); the geometry the pages
+//   report is what NeXT's driver assumes for a disk that reports none.
 // What the module does, with what the manual does not give marked [compat], is specified in
-//   this module's CLEANROOM_II.md.
+//   this module's CLEANROOM_II.md; MODE SENSE in CLEANROOM_SPEC.md, with the evidence in Part 6.
 
 import EmulatorMedia
 import Foundation
@@ -127,6 +130,77 @@ public struct SCSITarget {
         }
     }
 
+    // MARK: MODE SENSE(6)
+
+    /// What NeXT's disk driver takes a track and a cylinder to be when a disk does not say
+    /// (measured, CLEANROOM_SPEC.md Part 6): 32 sectors of 1024 bytes a track, 4 tracks a
+    /// cylinder, 3600 turns a minute. An image has no tracks: it reports these.
+    private static let trackBytes = 32 * 1024
+    private static let heads = 4
+    private static let turnsAMinute = 3600
+
+    /// The mode pages a medium has: a disk the format device page and the rigid disk
+    /// geometry page (SCSI-2 9.3.3.3, 9.3.3.7); a CD-ROM none of clause 14's.
+    private var modePages: [UInt8] { medium == .disk ? [3, 4] : [] }
+
+    /// SCSI-2 8.2.10 and 8.3.3: the header, a block descriptor unless the command disables
+    /// it, and the pages asked for; no more of it than the allocation length.
+    private mutating func modeSense(_ cdb: [UInt8]) -> Reply {
+        guard cdb[1] & 0x17 == 0 && cdb[3] == 0 else { return failure(0x24) }
+        let control = cdb[2] >> 6, code = cdb[2] & 0x3F
+        // Saved values (8.2.10.4): there are none.
+        if control == 3 { return failure(0x39) }
+        let pages: [UInt8]
+        switch code {
+        case 0: pages = []                    // the header and block descriptor alone (note 77)
+        case 0x3F: pages = modePages
+        default:
+            guard modePages.contains(code) else { return failure(0x24) }
+            pages = [code]
+        }
+        // Device-specific parameter: a disk's WP bit (table 154); a CD-ROM has none (table 265).
+        let writeProtected = medium == .disk && !writable
+        let describes = cdb[1] & 8 == 0
+        var answer: [UInt8] = [0, 0, writeProtected ? 0x80 : 0, describes ? 8 : 0]
+        if describes {
+            // A count that does not fit the field's 24 bits is 0: all the unit's blocks.
+            answer += [0] + Self.bytes(blockCount < 1 << 24 ? blockCount : 0, count: 3) + [0] + Self.bytes(blockSize, count: 3)
+        }
+        for page in pages {
+            // Changeable values (8.2.10.2) are a mask, and nothing here can be changed.
+            let values = page == 3 ? formatPage : geometryPage
+            answer += control == 1 ? Array(values.prefix(2)) + [UInt8](repeating: 0, count: values.count - 2) : values
+        }
+        answer[0] = UInt8(answer.count - 1)
+        return Reply(status: 0, data: Data(answer.prefix(Int(cdb[4]))))
+    }
+
+    /// Format device page (9.3.3.3): one zone, no alternates, soft sectors in ascending order.
+    private var formatPage: [UInt8] {
+        var page = [UInt8](repeating: 0, count: 24)
+        page[0] = 3; page[1] = 22
+        page.replaceSubrange(10..<12, with: Self.bytes(Self.trackBytes / blockSize, count: 2))
+        page.replaceSubrange(12..<14, with: Self.bytes(blockSize, count: 2))
+        page[15] = 1        // interleave: consecutive blocks follow one another
+        page[20] = 0x80     // SSEC; table 164 leaves no "neither"
+        return page
+    }
+
+    /// Rigid disk drive geometry page (9.3.3.7): every block lies on a cylinder; write
+    /// precompensation and reduced write current start at the cylinder count, which is off.
+    private var geometryPage: [UInt8] {
+        let cylinderBlocks = Self.trackBytes / blockSize * Self.heads
+        let cylinders = Self.bytes(min((blockCount + cylinderBlocks - 1) / cylinderBlocks, 0xFF_FFFF), count: 3)
+        var page = [UInt8](repeating: 0, count: 24)
+        page[0] = 4; page[1] = 22
+        page.replaceSubrange(2..<5, with: cylinders)
+        page[5] = UInt8(Self.heads)
+        page.replaceSubrange(6..<9, with: cylinders)
+        page.replaceSubrange(9..<12, with: cylinders)
+        page.replaceSubrange(20..<22, with: Self.bytes(Self.turnsAMinute, count: 2))
+        return page
+    }
+
     public mutating func execute(_ cdb: [UInt8]) -> Reply {
         guard let opcode = cdb.first else { return failure(0x24) }
         let length: Int
@@ -156,7 +230,8 @@ public struct SCSITarget {
                 if allocation == 0 { allocation = 4 }
                 reset()
             } else {
-                answer = [lun != 0 ? 0x7F : (medium == .cdROM ? 5 : 0), medium == .cdROM ? 0x80 : 0, 1, 1, 31, 0, 0, 0]
+                // ANSI version 2 and response data format 2: SCSI-2 (8.2.5), as the mode pages are.
+                answer = [lun != 0 ? 0x7F : (medium == .cdROM ? 5 : 0), medium == .cdROM ? 0x80 : 0, 2, 2, 31, 0, 0, 0]
                 answer += Array("MacXT   ".utf8)
                 answer += Array((isRemovable ? "CD-ROM DRIVE    " : (writable ? "HARD DISK       " : "READ ONLY IMAGE ")).utf8)
                 answer += Array("0001".utf8)
@@ -172,35 +247,7 @@ public struct SCSITarget {
         case 0x1B:
             guard cdb[1] & 0x1E == 0 && cdb[2] == 0 && cdb[3] == 0 && cdb[4] & (isRemovable ? 0xFC : 0xFE) == 0 else { return failure(0x24) }
             if cdb[4] & 3 == 2 { eject() }
-        case 0x1A:
-            guard cdb[1] & 0x17 == 0 && cdb[3] == 0 else { return failure(0x24) }
-            if cdb[2] >> 6 == 1 { return failure(0x24) }
-            if cdb[2] >> 6 == 3 { return failure(0x39) }
-            guard hasMedia else { return failure(4, key: 2) }
-            let page = cdb[2] & 63
-            guard [0, 1, 3, 4, 63].contains(page) else { return failure(0x24) }
-            let descriptor = cdb[1] & 8 == 0
-            var answer: [UInt8] = [0, 0, writable ? 0 : 0x80, descriptor ? 8 : 0]
-            if descriptor { answer += [0] + Self.bytes(min(blockCount, 0xFFFFFF), count: 3) + [0] + Self.bytes(blockSize, count: 3) }
-            for item in page == 63 ? [UInt8(1), 3, 4, 0] : [page] {
-                switch item {
-                case 0: answer += [0, 2, 0x80, 0]
-                case 1: answer += [1, 2, 0, 0x1B]
-                case 3:
-                    var bytes = [UInt8](repeating: 0, count: 24)
-                    bytes[0] = 3; bytes[1] = 22; bytes[11] = 32
-                    bytes.replaceSubrange(12..<14, with: Self.bytes(blockSize, count: 2))
-                    bytes[15] = 1; bytes[20] = medium == .disk ? 0x80 : 0xA0
-                    answer += bytes
-                default:
-                    var bytes = [UInt8](repeating: 0, count: 20)
-                    bytes[0] = 4; bytes[1] = 18; bytes[5] = 4
-                    bytes.replaceSubrange(2..<5, with: Self.bytes((blockCount + 127) / 128, count: 3))
-                    answer += bytes
-                }
-            }
-            answer[0] = UInt8(answer.count - 1)
-            return Reply(status: 0, data: Data(answer.prefix(Int(cdb[4]))))
+        case 0x1A: return modeSense(cdb)
         default:
             guard hasMedia else { return failure(4, key: 2) }
             let writing = opcode == 10 || opcode == 0x2A

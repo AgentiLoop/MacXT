@@ -56,6 +56,7 @@ was removed; what they need is kept with the measurement written beside it.
 | NCR 53C90A SCSI controller (`ESP.swift`) | Written again from NCR's data manual, NetBSD's register headers and the logged traffic: the commands the guests give, the board's two registers as plain bytes with four working bits. The DMA status toggle, the registers reading 1, the mirrors, the hold after a reset, the queued second command, the FIFO's part in DMA transfers and the time-out that grew with the clock factor are gone; an unanswered selection takes 250 ms on every board | `Packages/MacXTChips/SCSI/CLEANROOM_SPEC.md`, Part 4 |
 | Intel 82077 floppy controller (`Floppy.swift`) | Written again from Intel's data sheet, NeXT's media codes and the logged traffic: the ten commands the guests give, with a drive or with none (`DrivelessFloppy` is gone). Results follow the data sheet: seek end after an implied seek, missing address mark after two turns at a wrong data rate or with no disk, the polling interrupt after a reset, status register A's drive lines, the input register. The other commands, drives 1 to 3 and FIFO bytes during a command halt instead of being answered; the register mirror and the reset bit of the board's register are gone | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 4 |
 | NVRAM image a machine starts with (clock chip RAM, `NVRAM.swift`) | Now what the ROMs write to a blank chip (measured on the four boards), with MacXT's boot command, "verbose test mode" and no "DRAM tests". Gone: the copy of the Ethernet address in bytes 4–9 (the field is not that, and frames carry the ROM's address without it), the "SCSI tests" bit, byte 17's console-slot and new-clock-chip bits. The memory bytes are board facts, measured | `Packages/MacXTChips/Clock/CLEANROOM_SPEC.md`, 3.2 and Part 5 |
+| SCSI target's MODE SENSE (`SCSITarget.swift`) | Written again from the SCSI-2 standard and what the guests ask (three forms, hard disks only). A disk has the format device and rigid disk geometry pages and no others; the geometry is what NeXT's driver assumes for a disk that reports none (measured: 32 sectors of 1024 bytes a track, 4 tracks a cylinder, 3600 rpm), so 64 blocks a track where it was 32. Gone: the error recovery page with its retry count, the vendor page 0, the pages and the write-protect bit of a CD-ROM, the 20-byte geometry page. INQUIRY states SCSI-2 | `Packages/MacXTChips/Storage/CLEANROOM_SPEC.md`, 3.5 and Part 6 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -71,7 +72,6 @@ block.
 Read in full against Previous's files in December 2026. For these the same work is still to
 be done, rule by rule:
 
-- SCSI target (`SCSITarget.swift`): the MODE SENSE pages and the geometry they report.
 - DMA (`DMA.swift`, `SCSIDMA.swift`): the SCSI burst loops and flushes, the transmit side of
   the Ethernet channel.
 - ADB, printer interface, hardclock, NextBus interface chip.
@@ -113,6 +113,13 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   machine started with one bit set tells what the bit is.
 - A blank clock chip: the ROM tests it and writes its own defaults, the board's memory code
   among them.
+- The SCSI-2 standard's text (clauses 7, 8, 9 and 14), kept as web pages at Johannes Gutenberg
+  University Mainz: commands, mode parameters and pages for disks and CD-ROM drives.
+- NeXT's `scsimodes(8)` and `disk(8)` manual pages and `/etc/disktab` (NeXTSTEP 3.3 disk), and
+  `scsi_commands.h` and `bsd/dev/disk_label.h` (NeXTSTEP 3.3 Developer disc): which mode pages
+  NeXT's programs ask for, the fields they read, and the label they make from them.
+- A device that refuses a command: what the guest's driver then assumes is NeXT's own default
+  (so found: the geometry of a disk that reports none).
 
 ## How to re-derive a rule
 
