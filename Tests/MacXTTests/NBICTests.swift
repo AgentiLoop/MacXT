@@ -3,10 +3,9 @@ import Testing
 @testable import MacXTCore
 @testable import MacXTMachine
 
-// The NextBus interface chip:
-// non-Turbo cube NBIC at $02020000 (64 KiB). Bytes 0–3 are the read/write control
-// register; bytes 4–7 write the ID register and bus-error on read; the rest of the
-// bank bus-errors. Mapped for every non-Station machine.
+// The NextBus interface chip of the NeXTcube, after NeXT's NextBus Interface Chip
+// Specification: the Control register and the ID register on the board's bus at $02020000
+// and $02020004, and the registers the chip shows the NextBus at $F0FFFFE8 and above.
 private func nbicROM(_ program: [UInt8]) -> Data {
     var rom = Data(repeating: 0, count: 128 * 1024)
     // SSP $04010000, PC $100; bus-error vector (2) → $200.
@@ -18,31 +17,33 @@ private func nbicROM(_ program: [UInt8]) -> Data {
 
 @Test(arguments: CPUModel.allCases) func nbicControlRegisterLanes(model: CPUModel) throws {
     var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)
-    #expect(try bus.longRead(at: 0x0202_0000) == 0)
-    try bus.writeLong(0x1234_5678, at: 0x0202_0000)
-    #expect(try bus.longRead(at: 0x0202_0000) == 0x1234_5678)
-    try bus.writeByte(0xAB, at: 0x0202_0002)
-    #expect(try bus.readWord(at: 0x0202_0002) == 0xAB78)
-    // The ID register is write-only here; writing it is accepted.
-    try bus.writeLong(0x8000_0001, at: 0x0202_0004)
-    #expect(try bus.longRead(at: 0x0202_0000) == 0x1234_AB78)
+    #expect(try bus.longRead(at: 0x0202_0000) == 0x0800_0000) // Store Forward is on at power up
+    // What the ROM and the kernel write: the ID with VALID, then the Control register.
+    try bus.writeLong(0x8000_0000, at: 0x0202_0004)
+    try bus.writeLong(0x0800_0000, at: 0x0202_0000)
+    #expect(try bus.longRead(at: 0x0202_0000) == 0x0800_0000)
+    // The register has three bits: two are kept, the third is the chip's to set.
+    try bus.writeLong(0xFFFF_FFFF, at: 0x0202_0000)
+    #expect(try bus.longRead(at: 0x0202_0000) == 0x1800_0000)
+    try bus.writeByte(0x10, at: 0x0202_0000)
+    #expect(try bus.readWord(at: 0x0202_0000) == 0x1000)
 }
 
-@Test(arguments: CPUModel.allCases) func nbicReservedBytesRaiseBusErrors(model: CPUModel) throws {
+@Test(arguments: CPUModel.allCases) func nbicIDIsNotReadOnTheBoardsBus(model: CPUModel) throws {
     var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)
-    for address: UInt32 in [0x0202_0004, 0x0202_0007, 0x0202_0008, 0x0202_FFFF] {
+    for address: UInt32 in [0x0202_0004, 0x0202_0007] {
         #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
     }
-    for address: UInt32 in [0x0202_0008, 0x0202_FFFF] {
-        #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
+    // The chip is two words; what lies after them is not known, like the rest of the
+    // device space.
+    for address: UInt32 in [0x0202_0008, 0x0202_FFFF, 0x0203_0000] {
+        #expect(throws: MachineError.self) { try bus.readByte(at: address) }
     }
-    // Outside the 64 KiB bank the host still reports an unimplemented access.
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0203_0000) }
 }
 
-// With no NeXTdimension, every slot but the
-// CPU board (slot 0) and board spaces 2–7 bus-error. The CPU slot
-// exposes interrupt status/mask and the ID bytes at $F0FFFFE8–$F0FFFFFF.
+// With no NeXTdimension, every slot but the CPU board's (slot 0) and the board spaces of
+// slots 2 to 7 answer nothing. The CPU board's chip shows its Interrupt and Interrupt Mask
+// registers and the ID, a byte to a word, at $F0FFFFE8 to $F0FFFFFF.
 @Test(arguments: CPUModel.allCases) func nextBusSlotSpace(model: CPUModel) throws {
     var bus = try NeXTBus(rom: nbicROM([0x4E, 0x71]), model: model)
     try bus.writeLong(0x8765_4321, at: 0x0202_0004)
@@ -53,23 +54,20 @@ private func nbicROM(_ program: [UInt8]) -> Data {
     #expect(try bus.readByte(at: 0xF0FF_FFE8) == 0)
     try bus.writeByte(0x80, at: 0xF0FF_FFEC)
     #expect(try bus.longRead(at: 0xF0FF_FFEC) == 0x8000_0000)
-    try bus.writeByte(0x55, at: 0xF0FF_FFED) // ignored
-    #expect(try bus.readByte(at: 0xF0FF_FFED) == 0)
-    for address: UInt32 in [0xF0FF_FFE7, 0xF000_0000] {
-        #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
-    }
-    for address: UInt32 in [0xF0FF_FFE8, 0xF0FF_FFF0, 0xF0FF_FFE7] {
-        #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
-    }
-    for address: UInt32 in [0xF2FF_FFF0, 0xFFFF_FFFC, 0x2000_0000, 0x7FFF_FFFF] {
+    // Over the NextBus only the mask's bit can be written.
+    for address: UInt32 in [0xF0FF_FFED, 0xF0FF_FFE8, 0xF0FF_FFF0] { try bus.writeByte(0x55, at: address) }
+    #expect(try bus.readByte(at: 0xF0FF_FFED) == 0 && bus.readByte(at: 0xF0FF_FFE8) == 0)
+    #expect(try bus.longRead(at: 0xF0FF_FFF0) == 0x8700_0000)
+    for address: UInt32 in [0xF0FF_FFE7, 0xF000_0000, 0xF2FF_FFF0, 0xFFFF_FFFC, 0x2000_0000, 0x7FFF_FFFF] {
         #expect(throws: NeXTBusError(address: address, write: false)) { try bus.readByte(at: address) }
         #expect(throws: NeXTBusError(address: address, write: true)) { try bus.writeByte(0, at: address) }
     }
 }
 
 @Test(arguments: CPUModel.allCases) func nbicBusErrorReachesGuestVector(model: CPUModel) throws {
-    // MOVE.L $02020008,D0 → bus error → handler at $200 stops the CPU.
-    let machine = try NeXTMachine(rom: nbicROM([0x20, 0x39, 0x02, 0x02, 0x00, 0x08]), model: model)
+    // MOVE.L $02020004,D0 (the ID register, which cannot be read here) → bus error →
+    // handler at $200 stops the CPU.
+    let machine = try NeXTMachine(rom: nbicROM([0x20, 0x39, 0x02, 0x02, 0x00, 0x04]), model: model)
     try machine.reset()
     try machine.run(instructions: 3)
     #expect(machine.cpu.programCounter == 0x204)

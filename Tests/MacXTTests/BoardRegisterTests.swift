@@ -306,30 +306,36 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
     #expect(machine.cpu.m68040[data: 0] == 0)
 }
 
-// Latch, load + enable, periodic timer interrupt, CSR releases it.
+// The system timer on the bus: the count bytes, "update" and "enable", the interrupt when
+// the counter reaches 0, taken back by reading the control byte.
 @Test func hardclockCountsMicrosecondsAndInterrupts() throws {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
     var bus = try NeXTBus(rom: rom, model: .m68040)
-    try bus.writeByte(0x00, at: 0x0211_6000) // mirrored device space
+    #expect(try bus.readByte(at: 0x0201_6000) == 0 && bus.readByte(at: 0x0201_6001) == 0)
+    try bus.writeByte(0x00, at: 0x0211_6000) // the ROM's and the kernel's address for it
     try bus.writeByte(100, at: 0x0201_6001)
-    #expect(try bus.readByte(at: 0x0201_6000) == 0xFF) // counter $FFFF after reset
-    try bus.writeByte(0xC0, at: 0x0201_6004)           // load and enable
+    try bus.writeByte(0xC0, at: 0x0201_6004)           // update and enable
     #expect(try bus.readByte(at: 0x0201_6004) == 0x80)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 40) { try bus.tick() }
-    let low = try bus.readByte(at: 0x0201_6009)         // repeats every 8 bytes
+    let low = try bus.readByte(at: 0x0201_6001)
     #expect((59...61).contains(low))
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000_0000 == 0)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 61) { try bus.tick() }
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000_0000 != 0)
     _ = try bus.readByte(at: 0x0201_6004)
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000_0000 == 0)
-    for _ in 0..<NeXTBus.instructions(forMicroseconds: 101) { try bus.tick() } // periodic reload
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 101) { try bus.tick() } // round again
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000_0000 != 0)
-    try bus.writeByte(0x00, at: 0x0201_6004)            // disable: stops and releases
+    try bus.writeByte(0x00, at: 0x0201_6004)            // stopped; the interrupt stands until it is read
+    #expect(try bus.longRead(at: 0x0200_7000) & 0x2000_0000 != 0)
+    #expect(try bus.readByte(at: 0x0201_6004) == 0)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 200) { try bus.tick() }
     #expect(try bus.longRead(at: 0x0200_7000) & 0x2000_0000 == 0)
-    #expect(throws: (any Error).self) { try bus.readByte(at: 0x0201_6002) }
+    // Three registers, once.
+    for address: UInt32 in [0x0201_6002, 0x0201_6009, 0x0201_600C] {
+        #expect(throws: (any Error).self) { try bus.readByte(at: address) }
+    }
 }
 
 // A 20-bit microsecond count latched by reading byte 0.

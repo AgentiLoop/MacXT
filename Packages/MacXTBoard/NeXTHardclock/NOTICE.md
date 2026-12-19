@@ -1,3 +1,3 @@
-# Legacy extraction
+# Re-derived
 
-Moved from MacXT's Hardclock.swift: the 16-bit microsecond periodic timer at $02016000. Only access control changed (public API for the board). Retains existing behavior and limitations; not a clean-room implementation. Original MIT copyright retained in LICENSE.
+Written again in December 2026 from NetBSD's next68k timer definitions (`dev/clockreg.h`, `next68k/clock.c`), the system timer test of NeXT's ROMs (system test codes C2 and C3), the routines of NeXT's kernel that set the timer and take its interrupt (`/sdmach` on the NeXTSTEP 3.3 disk, read with its own symbols: `clock_timer_init`, `_set_timer`), NeXT's `m68k/intr.h`, and the logged register traffic of the ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 on the four boards. CLEANROOM_SPEC.md says for each rule which of these it rests on, and Part 4 has the measurements. The module it replaces was not a clean-room implementation; this one was written by someone who had read that module and a review of how it resembled the Previous emulator's counterpart, so it is not one either. MIT copyright in LICENSE.

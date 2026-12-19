@@ -505,12 +505,12 @@ var verboseBoot: Bool {
 
         let nobody = NeXTBusError(address: address, write: false)
         if BusMemory.absent(device, slots: hasSlots, chipInBoardSpace: chipInBoardSpace) { throw nobody }
-        if InterfaceChip.holds(device) {
-            guard let byte = chip.boardByte(device & 0xFFFF) else { throw nobody }
+        if let register = InterfaceChip.boardRegister(device) {
+            guard let byte = chip.boardByte(register) else { throw nobody }
             return byte
         }
-        if let slotSpace = InterfaceChip.slotRegister(at: device) {
-            guard let register = slotSpace else { throw nobody }
+        if InterfaceChip.isNextBus(device) {
+            guard let register = InterfaceChip.slotRegister(device) else { throw nobody }
             return chip.slotByte(register)
         }
         if BusMemory.undecodedDeviceWindow(device, mirrorsDeviceSpace: foldsMirror) { return 0 }
@@ -623,12 +623,13 @@ var verboseBoot: Bool {
 
         let nobody = NeXTBusError(address: address, write: true)
         if BusMemory.absent(device, slots: hasSlots, chipInBoardSpace: chipInBoardSpace) { throw nobody }
-        if InterfaceChip.holds(device) {
-            guard chip.setBoardByte(value, device & 0xFFFF) else { throw nobody }
+        if let register = InterfaceChip.boardRegister(device) {
+            chip.setBoardByte(value, register)
             return
         }
-        if let slotSpace = InterfaceChip.slotRegister(at: device) {
-            guard let register = slotSpace, chip.setSlotByte(value, register) else { throw nobody }
+        if InterfaceChip.isNextBus(device) {
+            guard let register = InterfaceChip.slotRegister(device) else { throw nobody }
+            chip.setSlotByte(value, register)
             return
         }
         if BusMemory.undecodedDeviceWindow(device, mirrorsDeviceSpace: foldsMirror) { return }
@@ -711,7 +712,7 @@ var verboseBoot: Bool {
             try board.writeKMSData(value)
             return true
         }
-        guard device & 0xF == 4, device >> 12 == 0x0200F else { return false }
+        guard device == 0x0200_F004 else { return false }
         try board.writePrinterData(value)
         return true
     }

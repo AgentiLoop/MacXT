@@ -60,8 +60,8 @@ func nextBusAnswersOnlyWhereTheBoardHasIt(type: MachineType) throws {
     var bus = try NeXTBus(rom: testROM(), machine: type)
     // The interface chip's control register in board space.
     if facts.chipInBoardSpace {
-        try bus.writeLong(0xA5A5_5A5A, at: 0x0202_0000)
-        #expect(try bus.longRead(at: 0x0202_0000) == 0xA5A5_5A5A)
+        try bus.writeLong(0x1000_0000, at: 0x0202_0000)
+        #expect(try bus.longRead(at: 0x0202_0000) == 0x1000_0000)
     } else {
         #expect(throws: NeXTBusError(address: 0x0202_0000, write: false)) { try bus.readByte(at: 0x0202_0000) }
         #expect(throws: NeXTBusError(address: 0x0202_0000, write: true)) { try bus.writeByte(0, at: 0x0202_0000) }

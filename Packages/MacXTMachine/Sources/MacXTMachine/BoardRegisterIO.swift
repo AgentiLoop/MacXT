@@ -62,7 +62,7 @@ private enum Port {
     case brightness
     case hardclock(Int)
     case optical(Int)
-    case adb
+    case adb(UInt32)
     case tmc(UInt32)
     case ramdac(UInt32)
     case colorVideo(Int)
@@ -93,7 +93,7 @@ private enum Port {
         else if Self.within(a, 0x0201_A000, 4) { self = .eventCounter(lane) }
         else if let r = Hardclock.register(a) { self = .hardclock(r) }
         else if let r = OpticalController.register(a) { self = .optical(r) }
-        else if turbo, ADB.contains(a) { self = .adb }
+        else if turbo, let r = ADB.register(a) { self = .adb(r) }
         else if turbo, let r = TMC.register(a) { self = .tmc(r) }
         else if color, let register = StationBoard.colorRegister(at: a, turbo: turbo) {
             switch register {
@@ -135,7 +135,7 @@ private extension Port {
             defer { b.updateDSPInterrupt() }
             return b.dspBoard.readHostPort(r)
         case .printer(let r):
-            return b.printer.readByte(r, interrupts: &b.interruptStatus)
+            return b.printer.readByte(r)
         case .esp:
             return try b.esp.readByte(at: a, interrupts: &b.interruptStatus)
         case .ethernet:
@@ -149,9 +149,8 @@ private extension Port {
             return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.interruptStatus)
         case .optical(let r):
             return b.optical.readByte(r)
-        case .adb:
-            guard let long = b.adb.longRead(a & 0xFC) else { throw NeXTBusError(address: a, write: false) }
-            return Self.lane(of: long, a)
+        case .adb(let r):
+            return Self.lane(of: b.adb.longRead(r), a)
         case .tmc(let r):
             return b.tmc.readByte(r)
         case .ramdac(let r):
@@ -201,7 +200,7 @@ private extension Port {
             b.dspBoard.writeHostPort(v, register: r)
             b.updateDSPInterrupt()
         case .printer(let r):
-            try b.printer.writeByte(v, register: r, interrupts: &b.interruptStatus)
+            try b.printer.writeByte(v, register: r)
         case .esp:
             try b.esp.writeByte(v, at: a, interrupts: &b.interruptStatus)
         case .ethernet:
@@ -209,11 +208,11 @@ private extension Port {
         case .eventCounter:
             break       // no guest writes it
         case .hardclock(let r):
-            b.hardclock.writeByte(v, register: r, now: b.microseconds, interrupts: &b.interruptStatus)
+            b.hardclock.writeByte(v, register: r, now: b.microseconds)
         case .optical(let r):
             b.optical.writeByte(v, register: r)
-        case .adb:
-            throw NeXTBusError(address: a, write: true)
+        case .adb(let r):
+            throw ADB.Unsupported.byteWrite(r)
         case .tmc(let r):
             b.tmc.writeByte(v, offset: r, interrupts: &b.interruptStatus)
         case .ramdac(let r):

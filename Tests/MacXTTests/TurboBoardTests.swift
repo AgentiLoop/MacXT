@@ -114,35 +114,38 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
 
 }
 
+// The turbo boards' ADB controller as the ROM and the kernel drive it, with nothing on the
+// bus: a reset and a command each report that they are done, and no device answers.
 @Test func adbControllerWithoutDevices() throws {
     var bus = try NeXTBus(rom: turboROM(), turbo: true)
-    try bus.writeLong(0x04, at: 0x0220_8008) // unmask the access interrupt
-    try bus.writeLong(0x2C, at: 0x0220_8030) // talk, device 2, register 0
-    try bus.writeLong(0x04, at: 0x0220_8020) // transmit: nothing answers
-    #expect(try bus.longRead(at: 0x0220_8028) == 0x04) // timeout
+    try bus.writeLong(0, at: 0x0220_8018)    // configuration
+    try bus.writeLong(0, at: 0x0220_8008)    // mask
+    try bus.writeLong(0x08, at: 0x0220_8020) // reset the bus
+    #expect(try bus.longRead(at: 0x0220_8000) == 0x08)
+    try bus.writeLong(0x08, at: 0x0220_8000) // a written 1 clears the event
+    #expect(try bus.longRead(at: 0x0220_8000) == 0)
+
+    try bus.writeLong(0x2F, at: 0x0220_8030) // talk, address 2, register 3
+    try bus.writeLong(0, at: 0x0220_8038)
+    try bus.writeLong(0x04, at: 0x0220_8020) // send: nothing answers
     #expect(try bus.longRead(at: 0x0220_8000) == 0x04 && bus.readByte(at: 0x0220_8003) == 0x04)
-    #expect(try bus.longRead(at: 0x0200_7000) == 0x2000)
-    try bus.writeLong(0x04, at: 0x0220_8000) // acknowledge
-    #expect(try bus.longRead(at: 0x0220_8000) == 0 && bus.longRead(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0220_8028) == 0) // no data, no service request, not busy
+    try bus.writeLong(0x04, at: 0x0220_8000)
+    #expect(try bus.longRead(at: 0x0220_8000) == 0)
+    try bus.writeLong(0x10, at: 0x0220_8020) // what the poll routine writes
+    #expect(try bus.longRead(at: 0x0200_7000) == 0) // no interrupt: the mask was never set
 
-    try bus.writeLong(0x08, at: 0x0220_8020) // bus reset raises its own interrupt bit
-    #expect(try bus.longRead(at: 0x0220_8000) == 0x08 && bus.longRead(at: 0x0200_7000) == 0)
-    try bus.writeLong(0x0C, at: 0x0220_8010) // set interrupt bits directly
-    #expect(try bus.longRead(at: 0x0220_8000) == 0x0C && bus.longRead(at: 0x0200_7000) == 0x2000)
-
-    try bus.writeLong(0x1FF, at: 0x0220_8038)
-    try bus.writeLong(0x1234_5678, at: 0x0220_8080)
-    try bus.writeLong(0x9ABC_DEF0, at: 0x0220_8088)
-    try bus.writeLong(0x03, at: 0x0220_8018)
-    #expect(try bus.longRead(at: 0x0220_8038) == 0x7F && bus.longRead(at: 0x0220_8018) == 0x03)
-    #expect(try bus.longRead(at: 0x0220_8080) == 0x1234_5678 && bus.readWord(at: 0x0220_808A) == 0xDEF0)
-
-    // Registers that do not exist and narrow writes are bus errors.
+    // Registers that are not there answer nothing; a byte write and a control bit the
+    // software never sets stop the machine.
     #expect(throws: busError(0x0220_8004)) { try bus.readByte(at: 0x0220_8004) }
     #expect(throws: busError(0x0220_8004, write: true)) { try bus.writeLong(0, at: 0x0220_8004) }
-    #expect(throws: busError(0x0220_8008, write: true)) { try bus.writeByte(0, at: 0x0220_8008) }
+    #expect(throws: (any Error).self) { try bus.writeByte(0, at: 0x0220_8008) }
+    #expect(throws: (any Error).self) { try bus.writeLong(0x01, at: 0x0220_8020) }
     bus.resetDevices()
-    #expect(try bus.longRead(at: 0x0220_8008) == 0 && bus.longRead(at: 0x0220_8028) == 0)
+    #expect(try bus.longRead(at: 0x0220_8000) == 0)
+    // The other boards have no such controller.
+    var cube = try NeXTBus(rom: turboROM())
+    #expect(try cube.longRead(at: 0x0220_8000) == 0)
 }
 
 @Test(arguments: [false, true]) func scsiDMAFlushAndClearComplete(turbo: Bool) throws {

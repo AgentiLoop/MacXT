@@ -20,11 +20,11 @@ says which of their behaviour comes from a manufacturer's manual and which does 
 | `NeXTOpticalController` | `NeXTOpticalController/` | Optical storage processor with no drive: its registers and the block store the NeXTcube's ROM tests | — | `OpticalECC` (MacXTChips) |
 | `NeXTDMA` | `NeXTDMA/` | NeXT integrated DMA controller (MB610313): channel registers and transfers | `NeXTKMS`, `NeXTOpticalController` | `Intel82077` (MacXTChips), `MB8795Ethernet` (MacXTChips) |
 | `NeXTKMS` | `NeXTKMS/` | Keyboard/mouse/sound (KMS) interface, sound output timing, volume | — | `EmulatorAudio` (MacXTHost) |
-| `NeXTADB` | `NeXTADB/` | ADB controller registers of the turbo boards (no devices) | — | — |
-| `NeXTHardclock` | `NeXTHardclock/` | 16-bit microsecond periodic timer (hardclock) | — | — |
-| `NeXTPrinterInterface` | `NeXTPrinterInterface/` | NeXT Laser Printer interface registers (no printer) | — | — |
+| `NeXTADB` | `NeXTADB/` | ADB controller of the turbo boards, with no device on its bus | — | — |
+| `NeXTHardclock` | `NeXTHardclock/` | The system timer: a 16-bit counter of microseconds with its interrupt | — | — |
+| `NeXTPrinterInterface` | `NeXTPrinterInterface/` | NeXT laser printer interface, with no printer connected | — | — |
 | `NeXTTurboMemoryController` | `NeXTTurboMemoryController/` | Turbo memory controller (TMC) register bank | — | — |
-| `NeXTInterfaceChip` | `NeXTInterfaceChip/` | `InterfaceChip`: the CPU board's NextBus interface chip (control and ID registers at $02020000, slot registers at $F0FFFFE8) and the NextBus address decode | — | — |
+| `NeXTInterfaceChip` | `NeXTInterfaceChip/` | `InterfaceChip`: the NeXTcube CPU board's NextBus interface chip (Control and ID registers at $02020000, the registers it shows the NextBus at $F0FFFFE8) and which addresses are the NextBus's | — | — |
 | `NeXTSerial` | `NeXTSerial/` | `SerialPorts`: the board's glue around the Z8530 (port order, clock-select byte, interrupt bit) | — | `Z8530` (MacXTChips) |
 | `NeXTDSP` | `NeXTDSP/` | `DSPBoard`: the board's side of the DSP56001 (host port, SCR2 bits, memory switch, DMA bytes, CPU interrupt routing) | `NeXTDMA` | `DSP` (external, `../DSP`), `EmulatorAudio` (MacXTHost) |
 | `NeXTBoardFacts` | `NeXTBoardFacts/` | `BoardFacts`: the value that says what differs between the CPU boards; a machine reads one when it is made | — | — |

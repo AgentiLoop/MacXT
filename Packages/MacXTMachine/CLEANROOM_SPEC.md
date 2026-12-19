@@ -290,9 +290,10 @@ non-turbo screen, else the screen width.
 - Undecoded window **[compat]**: on 68040 boards, $02200000–$0221FFFF reads 0 and writes are
   dropped (the ROM probes $02200000; NeXTSTEP writes $02210000–3). Checked last, only
   after everything else failed to decode.
-- NextBus decode: outside ≥ $F0000000 and $20000000–$7FFFFFFF → not NextBus. Inside: if
-  the top byte is $F0 and the low 24 bits ≥ $FFFFE8, register = address AND $1F; otherwise
-  NextBus space with no register (bus error).
+- NextBus decode (`InterfaceChip.isNextBus`, `slotRegister`; NeXTInterfaceChip
+  specification, 3.2): outside ≥ $F0000000 and $20000000–$7FFFFFFF → not NextBus. Inside:
+  $F0FFFFE8–$F0FFFFFF → the CPU board's chip, register = address AND $1F; otherwise NextBus
+  space where nothing answers (bus error).
 - Memory-write-function aliases (non-turbo monochrome only): $10000000–$1FFFFFFF → target
   ramBase OR (address AND $03FFFFFF), function (address >> 26) AND 3;
   $0C000000–$0FFFFFFF with (address AND $FFFFFF) < video size → target videoBase OR
@@ -320,10 +321,9 @@ In order:
    (`Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md` 3.8).
 6. A device access begins (3.2.5). D := mirror fold of A. Board contains D → board read (3.5).
 7. Absent → bus error.
-8. $02020000–$02020003 → byte of NBIC control (big-endian). $02020004–$0202FFFF → bus
-   error.
-9. NextBus: register 8 → 0 (interrupt status always clear); 12 → NBIC interrupt mask;
-   16, 20, 24, 28 → bytes of NBIC ID (most significant first); other registers → 0; no
+8. $02020000–$02020007 (`InterfaceChip.boardRegister`) → the chip's byte on the board's
+   bus: the Control register's; for the ID register nothing answers (bus error).
+9. NextBus: the chip's register → `slotByte` (NeXTInterfaceChip specification, 3.2); no
    register → bus error.
 10. Undecoded window → 0. Else halt `unmapped(A, read)`.
 
@@ -342,9 +342,9 @@ bytes, most significant first.
    flag; needsAttention for a register as for reads; the board's `setHostByte` (the
    board takes every byte); memoryWrites += 1.
 5. A device access begins (3.2.5); D := fold. Board contains D → board write (3.5).
-6. Absent → bus error. $02020000–3 → NBIC control byte (big-endian merge);
-   $02020004–7 → NBIC ID byte; $02020008–$0202FFFF → bus error.
-7. NextBus register 12 → mask; 13–15 ignored; any other register or none → bus error.
+6. Absent → bus error. $02020000–$02020007 → the chip's `setBoardByte` (Control or ID).
+7. NextBus: the chip's register → `setSlotByte` (only the mask's bit can be written); no
+   register → bus error.
 8. Undecoded window → dropped. Else halt `unmapped(A, write)`.
 
 Word write: RAM/video fast path; NeXTdimension non-register → idle check, board word write
@@ -354,7 +354,7 @@ $40000000–$4000003F begins a device access and goes to the disk's register wit
 (PVBlock 3.8; a read command that moved bytes counts as one memory write); else D := fold;
 if D in $02000000–$022FFFFF a device access begins; then in
 order: 32-bit DMA register write; turbo ADB long write; $0200E004 → one KMS data command;
-$0200F000–$0200FFFF with (D AND $F) = 4 → printer data; otherwise two word writes.
+$0200F004 → printer data; otherwise two word writes.
 
 #### 3.2.5 Device time inside a batch, and reset
 The processor runs batches of instructions without device time moving (3.8.4); the bus
@@ -496,9 +496,9 @@ After any DSP-affecting access: $4000 is set or cleared as `DSPBoard.interruptsC
 BMAP[$0C])` answers (NeXTDSP specification, 3.4).
 
 #### 3.4.5 Turbo ADB, KMS and printer long writes
-ADB long write: only turbo, an ADB address, aligned; refused → bus error. The KMS data long
-($0200E004) and the printer data long ($0200F004, repeated every 16 bytes) go to those
-packages.
+ADB long write: only turbo, a register of the ADB controller (`ADB.register`), aligned →
+`ADB.writeLong` (a control bit no guest sets halts; NeXTADB specification, 3.2). The KMS data
+long ($0200E004) and the printer data long ($0200F004) go to those packages.
 
 #### 3.4.6 DMA register access
 - 32-bit read: on a turbo board the long at $02004050 → the Ethernet receive channel's saved
@@ -566,7 +566,7 @@ The first of these that fits, in this order (D is the device address):
 | 6 | $0201A000–$0201A003 | event counter, byte D AND 3 |
 | 7 | the hardclock's (`Hardclock.register`) | hardclock |
 | 8 | $02012000–$02012016 (`OpticalController.register`) | optical controller, register D − $02012000 |
-| 9 | turbo only: the ADB's (`ADB.contains`) | ADB |
+| 9 | turbo only: the ADB's (`ADB.register`) | ADB |
 | 10 | turbo only: the memory controller's (`TMC.register`) | TMC |
 | 11 | colour only: `StationBoard.colorRegister(at:turbo:)` (NeXTstation specification 3.2) | RAMDAC register, or colour video byte 0–2 |
 | 12 | $0200E000–$0200E00B (`KMS.register`) | KMS |
@@ -599,7 +599,7 @@ non-turbo kernels write its bytes $20–$2F there [6.2].
    (device microseconds AND $FFFFF) and gives 0; bytes 1, 2 and 3 give the latched count,
    most significant first.
 5. Hardclock (with the current microsecond). Optical controller → its `readByte(register)`.
-6. ADB: the long read of D AND $FC (nil → bus error), then its byte lane. TMC. RAMDAC or
+6. ADB: the long read of its register, then the byte lane. TMC. RAMDAC or
    colour video byte (the stored byte; NeXT calls the command register write-only and no
    guest reads any of the three).
 7. KMS; SCC; brightness (the stored byte; no guest reads it); memory timing (likewise);
@@ -615,7 +615,7 @@ non-turbo kernels write its bytes $20–$2F there [6.2].
 4. Event counter: ignored. No guest writes it [measured, 6.2]; the earlier code restarted
    the count.
 5. Hardclock. Optical controller → its `writeByte(value, register)`.
-6. ADB byte write → bus error. TMC write.
+6. ADB byte write → halt (`ADB.Unsupported.byteWrite`: every guest writes longs). TMC write.
 7. RAMDAC write; or colour video byte: store; the command byte written with
    `C16_CMD_CLRINTR` (bit 0) clears $2000 [NeXT, 6.1].
 8. KMS; SCC; brightness; memory timing; interrupt status: ignored (3.4.1);
@@ -961,7 +961,7 @@ software in memory, never to a disk.
 ## Part 4 — Not modelled (machine core)
 Cycle-accurate CPU/bus timing (fixed 4 clocks per instruction); memory timing registers'
 effects; brightness; the fields of SCR1 no guest shows or needs (they read 0, 6.3); writes
-to the interrupt status and the event counter; the $02200000 window's real device; NBIC interrupt status; SCR2's
+to the interrupt status and the event counter; the $02200000 window's real device; SCR2's
 remote interrupt (halts); the floppy controller's commands no guest was seen to give
 (halt; Floppy specification, 3.5); machines with any processor but the 68040
 (refused; nothing of the 68030 boards is modelled); an optical drive (the controller

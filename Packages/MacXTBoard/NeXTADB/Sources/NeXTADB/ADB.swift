@@ -1,79 +1,77 @@
-// Manual: none held: no NeXT or Apple manual for this controller is held by the project; behaviour
-//   is in this package's CLEANROOM_SPEC.md.
+// The Apple Desktop Bus controller of the turbo boards, at $02208000, with nothing plugged
+// into the bus: the boards here have the monitor's keyboard and mouse.
+// No manual for it is held. Each rule is written from NeXT's own code, which is the same in
+// the Rev 3.3 v74 ROM ($0100C1B4-$0100C5xx) and in the kernel (NeXTSTEP 3.3 /sdmach, read
+// with its own symbols: adb_initialize, adb_talk, adb_listen, adb_poll_keyboard, adb_watchdog
+// and the routines they call at $04016D80 and $0407A0BC).
+// Which rule rests on which, and what was measured, is in this module's CLEANROOM_SPEC.md.
 
 public struct ADB {
-    public static let interrupt: UInt32 = 0x0000_2000
-    private var causes: UInt32 = 0
-    private var mask: UInt32 = 0
-    private var configuration: UInt32 = 0
-    private var status: UInt32 = 0
-    private var command: UInt32 = 0
-    private var bitCount: UInt32 = 0
-    private var firstData: UInt32 = 0
-    private var secondData: UInt32 = 0
+    public enum Unsupported: Error, CustomStringConvertible {
+        case control(UInt32)
+        case byteWrite(UInt32)
+        public var description: String {
+            switch self {
+            case let .control(value): "Unimplemented ADB control $" + String(value, radix: 16, uppercase: true)
+            case let .byteWrite(register): "Unimplemented byte write to ADB register $" + String(register, radix: 16, uppercase: true)
+            }
+        }
+    }
+
+    /// The registers, longs, by their offset from $02208000.
+    private enum Register {
+        /// What has happened since it was last cleared; a written 1 clears a bit.
+        static let events: UInt32 = 0x00
+        static let mask: UInt32 = 0x08
+        static let configuration: UInt32 = 0x18
+        static let control: UInt32 = 0x20
+        /// Bit 3: a device answered; bit 1: a device asks for service; bit 5: the bus is busy.
+        static let status: UInt32 = 0x28
+        static let command: UInt32 = 0x30
+        /// The bits of data sent with a command or received after one.
+        static let dataBits: UInt32 = 0x38
+        static let data: UInt32 = 0x80
+        static let moreData: UInt32 = 0x88
+        static let all: [UInt32] = [events, mask, configuration, control, status, command, dataBits, data, moreData]
+    }
+    private enum Event {
+        static let resetDone: UInt32 = 0x08
+        static let commandDone: UInt32 = 0x04
+    }
+    private enum Control {
+        static let reset: UInt32 = 0x08
+        static let send: UInt32 = 0x04
+        /// Written when the software has looked at what a command brought.
+        static let taken: UInt32 = 0x10
+    }
+
+    private var events: UInt32 = 0
 
     public init() {}
 
-    public static func contains(_ address: UInt32) -> Bool {
-        (0x0220_8000...0x0220_80FF).contains(address)
+    /// The register a device address lies in, by the register's offset.
+    public static func register(_ address: UInt32) -> UInt32? {
+        let offset = (address &- 0x0220_8000) & ~3
+        return address >= 0x0220_8000 && Register.all.contains(offset) ? offset : nil
     }
 
-    public func longRead(_ register: UInt32) -> UInt32? {
-        switch register {
-        case 0x00: return causes
-        case 0x08: return mask
-        case 0x18: return configuration
-        case 0x28: return status
-        case 0x30: return command
-        case 0x38: return bitCount
-        case 0x80: return firstData
-        case 0x88: return secondData
-        default: return nil
-        }
+    /// With no device on the bus nothing is ever received: the status, the count and the
+    /// data read 0. What the software wrote to the other registers is not kept.
+    public func longRead(_ register: UInt32) -> UInt32 {
+        register == Register.events ? events : 0
     }
 
-    public mutating func writeLong(_ value: UInt32, register: UInt32, interrupts: inout UInt32) -> Bool {
-        var updateLine = false
+    public mutating func writeLong(_ value: UInt32, register: UInt32) throws {
         switch register {
-        case 0x00:
-            causes &= ~value
-            updateLine = true
-        case 0x08:
-            mask = value
-            updateLine = true
-        case 0x10:
-            causes |= value
-            updateLine = true
-        case 0x18: configuration = value
-        case 0x20:
-            if value & 8 != 0 {
-                status &= ~0x40
-                causes |= 8
-                updateLine = true
-            }
-            if value & 4 != 0 {
-                if status & 0x70 != 0 {
-                    causes |= 1
-                } else {
-                    status = (status & ~0x0A) | 4
-                    if status & 0x40 == 0 { causes |= 4 }
-                }
-                updateLine = true
-            }
-            if value & 2 != 0 { status &= ~0x40 }
-            if value & 1 != 0, status & 0x30 != 0, status & 0x40 == 0 {
-                causes |= 1
-                updateLine = true
-            }
-        case 0x30: command = value
-        case 0x38: bitCount = value & 0x7F
-        case 0x80: firstData = value
-        case 0x88: secondData = value
-        default: return false
+        case Register.events:
+            events &= ~value
+        case Register.control:
+            guard value & ~(Control.reset | Control.send | Control.taken) == 0 else { throw Unsupported.control(value) }
+            if value & Control.reset != 0 { events |= Event.resetDone }
+            // The command goes out and no device answers it.
+            if value & Control.send != 0 { events |= Event.commandDone }
+        default:
+            break
         }
-        if updateLine {
-            interrupts = (interrupts & ~Self.interrupt) | (causes & mask == 0 ? 0 : Self.interrupt)
-        }
-        return true
     }
 }

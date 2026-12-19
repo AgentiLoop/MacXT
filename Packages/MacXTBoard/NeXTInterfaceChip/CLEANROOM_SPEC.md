@@ -1,135 +1,154 @@
-# NeXTInterfaceChip — Clean-Room Behavioural Specification
+# NeXTInterfaceChip — Behavioural Specification (re-derived December 2026)
 
-Subject: the module at `Packages/MacXTBoard/NeXTInterfaceChip/` (library product
-`NeXTInterfaceChip`): the NextBus interface chip of a NeXT CPU board as the guest sees it
-with no expansion board in the way: a control register and an ID register in the board's
-device space, and the slot registers at the top of slot 0.
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTInterfaceChip` of `Packages/MacXTBoard`: the NextBus interface chip
+(NBIC) of a NeXTcube's CPU board — its Control and ID registers on the board's own bus, the
+registers it shows the NextBus in its slot space — and which addresses are the NextBus's.
 
-Scope of evidence: the private `InterfaceChip` of `NeXTBus.swift` and
-`BusMemory.nextBusRegister` as they stood in MacXTCore (MacXT HEAD 0e5636b), the bus code
-that called them, the application's `CLEANROOM_SPEC.md` (3.2.3 steps 8–9, 3.2.4 steps 6–7,
-3.2.5; that text is now in MacXTMachine's `CLEANROOM_SPEC.md`, same numbers) and the
-application's `NBICTests`.
-Manual: none held. No NeXT manual for the NextBus interface chip is held by the project.
-What is modelled is what the NeXT ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 read and write; it is
-all marked **[compat]** and must be reproduced.
+This document replaces the specification that was taken from the earlier code. Its rules come
+from these places, and each rule says which:
 
-Notation: `$` = hexadecimal; longs are big-endian, "lane" 0 is the most significant byte.
-"Device address" = an address after the machine has folded its mirror of the device space.
+- **[NBIC]** NeXT, *NextBus Interface Chip Specification* (1990; held): chapter 1,
+  "Addressing the NBIC", and chapter 4, "NBIC Registers".
+- **[ROM]** NeXT's ROMs: Rev 2.5 v66 at `$0100966A` and Rev 3.3 v74 at `$0100AD6C`.
+- **[kernel]** NeXT's kernel (`/sdmach`, NeXTSTEP 3.3), read under its own symbols:
+  `configure` at `$040172C6`, with `probe_rl`.
+- **[measured]** Part 4.
+
+A rule none of them settles is **[assumed]** and says what was assumed.
 
 ---
 
-## Part 1 — File inventory
+## Part 1 — What the module is
 
-| File | Lines | Responsibility |
-|---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTInterfaceChip` and test target `NeXTInterfaceChipTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
-| `LICENSE` | 21 | MIT licence. |
-| `NOTICE.md` | 3 | Where the code came from. |
-| `PROVENANCE.json` | 10 | The files it was taken from and their SHA-256. |
-| `Sources/NeXTInterfaceChip/InterfaceChip.swift` | 77 | The `InterfaceChip` value type and the two address decodes. |
-| `Tests/NeXTInterfaceChipTests/InterfaceChipTests.swift` | 70 | Swift Testing; see Part 4. |
-
-Architecture note: the chip is three stored values with no time and no interrupt output.
-It does not raise bus errors itself: where nothing answers it says so (nil or false) and
-the machine raises the error.
-
----
-
-## Part 2 — Public interface (must match exactly)
-
-`public struct InterfaceChip`
-
-| Member | Behaviour |
+| File | Responsibility |
 |---|---|
-| `public private(set) var control: UInt32` | The control register. 0 at `init`. |
-| `public private(set) var identity: UInt32` | The ID register. 0 at `init`. |
-| `public private(set) var irqMask: UInt8` | The slot interrupt mask. 0 at `init`. |
-| `public init()` | All three 0. A machine reset replaces the chip with a new one. |
-| `public static func holds(_ device: UInt32) -> Bool` | 3.1. Usable from inlined code in other modules. |
-| `public static func slotRegister(at address: UInt32) -> Int??` | 3.2. Usable from inlined code in other modules. |
-| `public func boardByte(_ offset: UInt32) -> UInt8?` | 3.3. |
-| `public mutating func setBoardByte(_ value: UInt8, _ offset: UInt32) -> Bool` | 3.3. |
-| `public func slotByte(_ register: Int) -> UInt8` | 3.4. |
-| `public mutating func setSlotByte(_ value: UInt8, _ register: Int) -> Bool` | 3.4. |
+| `Sources/NeXTInterfaceChip/InterfaceChip.swift` | The value type `InterfaceChip`. |
+| `Tests/NeXTInterfaceChipTests/InterfaceChipTests.swift` | Part 5. |
 
----
+The slot chip of a NeXTdimension board is that board's own (NeXTdimension specification).
 
-## Part 3 — Detailed behaviour **[compat]**
+## Part 2 — Public interface
 
-### 3.1 Board space
-`holds(device)` is true for device addresses $02020000–$0202FFFF (64 KiB). The offset
-handed to `boardByte` and `setBoardByte` is the device address minus $02020000.
+```
+public struct InterfaceChip {
+    public private(set) var control: UInt32
+    public private(set) var identity: UInt32
+    public private(set) var maskBit: Bool
+    public init()
+    public static func boardRegister(_ device: UInt32) -> UInt32?
+    public func boardByte(_ offset: UInt32) -> UInt8?
+    public mutating func setBoardByte(_ value: UInt8, _ offset: UInt32)
+    public static func isNextBus(_ address: UInt32) -> Bool
+    public static func slotRegister(_ address: UInt32) -> UInt32?
+    public func slotByte(_ register: UInt32) -> UInt8
+    public mutating func setSlotByte(_ value: UInt8, _ register: UInt32)
+}
+```
 
-### 3.2 NextBus space and the slot registers
-`slotRegister(at: address)` has three answers:
+A reset of the machine is a new `InterfaceChip()`. Which boards have the chip, and whether its
+two words are on the board's bus, are board facts (`hasNextBusSlots`, `chipInBoardSpace`).
 
-- **nil** — the address is not NextBus space. NextBus space is $20000000–$7FFFFFFF (the
-  board spaces of slots 2–7) and $F0000000–$FFFFFFFF (the slot spaces).
-- **a register number r** — the address is $F0FFFFE8–$F0FFFFFF, the last 24 bytes of slot 0
-  (the CPU board's own slot); r = address AND $1F, so 8 to 31.
-- **"no register"** (an optional holding nil) — any other address in NextBus space: every
-  other slot, the board spaces, and slot 0 below $F0FFFFE8. With no board in the slot these
-  are bus errors.
+## Part 3 — Behaviour
 
-### 3.3 Board-space bytes
-- Offsets 0–3: the control register, lane = offset. Read and written a byte at a time;
-  nothing happens on a write but the store.
-- Offsets 4–7: the ID register, lane = offset − 4. Write-only here: `setBoardByte` stores
-  and returns true, `boardByte` returns nil (the machine raises a bus error on the read).
-- Offsets 8–$FFFF: nothing. `boardByte` returns nil, `setBoardByte` returns false and
-  changes nothing.
+### 3.1 On the board's bus
 
-### 3.4 Slot registers
-`slotByte(r)`:
+"The NBIC Control register is located in the first word, and the NBIC ID register is located
+in the" second [NBIC, the NCS* signal]; NeXT's software has them at `$02020000` and
+`$02020004` [ROM, kernel]. `boardRegister` answers the offset 0–7 for those eight bytes and
+nil for any other address.
 
-| r | Value |
+- **Control** (offset 0–3, most significant byte first). Three bits [NBIC, figure 4-4]: 28
+  IGNSID0, "Ignore Slot ID 0"; 27 STFWD, "Store Forward"; 26 RMCOL, "Read Modify Cycle
+  Collision", which the chip sets and a written 1 resets. The register "can be both read
+  from and written to by devices on the local bus". A write keeps bits 28 and 27; bit 26
+  reads 0, no collision being possible here; the other bits read 0. At power up the register
+  is `$08000000`: "At power up, [Store Forward] is enabled (set to 1)."
+- **ID** (offset 4–7): bit 31 VALID, bits 30–16 the manufacturer's number, 15–0 the board's
+  [NBIC, figure 4-2]. It "can only be written to by local bus devices": a write stores the
+  byte; a read is not answered (`boardByte` gives nil, and the machine a bus error)
+  [assumed: the specification says only that it cannot be read there]. It starts at 0: "When
+  the board is powered on, the VALID bit is 0."
+
+### 3.2 Over the NextBus
+
+`isNextBus`: `$20000000`–`$7FFFFFFF` and `$F0000000`–`$FFFFFFFF`. "Each of [the slots] is
+allocated 256 Mbytes of board address space at sXXXXXXXh"; "NeXT Computer backplane slots are
+numbered 0, 2, 4, and 6", and with IGNSID0 a board "uses addresses for two slots"; the slot
+space is "at address FsXXXXXXh" [NBIC]. So the boards beside the processor's are reached at
+the addresses of slots 2 to 7, and every board's registers in the top sixteenth.
+
+`slotRegister`: for `$F0FFFFE8`–`$F0FFFFFF`, the last 24 bytes of the CPU board's own slot
+space, the address's low five bits; nil elsewhere. [NBIC, figures 1-9 and 4-3: Interrupt at
+`FsFFFFE8`, Interrupt Mask at `FsFFFFEC`, the ID at `FsFFFFF0` to `FsFFFFFC`.]
+
+- `$08` Interrupt: "merely holds the status of one bit, which is controlled by the SINT*
+  signal from board logic". The CPU board asks the NextBus for no interrupt: 0.
+- `$0C` Interrupt Mask: "a NextBus master can read and write" it. Its bit is bit 7 of the
+  word's first byte, as the Interrupt register's is [NBIC, figure 1-9].
+- `$10`, `$14`, `$18`, `$1C` ID: "each byte within the ID is mapped to byte 0 of a separate
+  32-bit word", the most significant at `FsFFFFF0`.
+- The other bytes of those words read 0 [assumed].
+- Only the mask can be written: the Interrupt register and the ID "can only be read over the
+  NextBus". A write anywhere else in the 24 bytes changes nothing [assumed: no error].
+
+## Part 4 — Evidence
+
+Logged in a scratch copy of MacXT: every access to the chip's two words and to its slot
+registers, and every access to NextBus space where no register is. Runs: the ROMs at their
+monitor and both systems to the Workspace on the four boards, and both systems with a
+NeXTdimension board on the two cubes. Raw logs and NeXT's code as disassembled:
+`~/Documents/MacXT-provenance/evidence/i8`.
+
+### 4.1 What the guests do
+
+- Rev 2.5 ROM on the NeXTcube: a long read at `$02020000` through a read that survives a bus
+  error; answered, it writes `$80000000` to `$02020004` and `$08000000` to `$02020000`.
+- Rev 3.3 ROM and the kernels: a long read at `$F0FFFFF0` the same way. Answered, "NBIC
+  present"; and if the machine type is 0 or 2 (not a turbo board) they write the two
+  registers as above. On the NeXTcube Turbo nothing is written, and the ID stays 0.
+- Then the ID words of slots 2, 4 and 6 (the long at `$FsFFFFF0` and, from the kernel, the
+  three after it), which are not answered where no board is.
+- Nothing else: the mask is never written, the Interrupt register and the Control register
+  never read after the first probe.
+- On the stations the probe is not answered and nothing follows.
+
+### 4.2 One rule at a time
+
+| Changed | Outcome |
 |---|---|
-| 8–11 | 0: the interrupt status always reads clear |
-| 12 | the interrupt mask |
-| 16, 20, 24, 28 | lane 0, 1, 2, 3 of the ID register: one byte of it in the first byte of each long |
-| any other | 0 |
+| the ID readable on the board's bus | same pictures and accesses in six runs: nothing reads it there |
 
-`setSlotByte(value, r)`: r = 12 stores the mask and returns true; r = 13, 14, 15 return
-true and store nothing; every other r returns false (bus error) and stores nothing. The ID
-register cannot be written through the slot registers, nor the interrupt status at all.
+### 4.3 The earlier model and this one
 
-The mask is stored and read back only: it gates nothing in this model, because the chip's
-interrupt status is never set.
+Changed: the Control register is `$08000000` at power up, where it was 0, and keeps its two
+bits, where it kept all thirty-two. Gone: bus errors through 64 KiB at `$02020000` (the chip
+is its two words; what lies after them is the machine's to answer, as for the rest of the
+device space); the bus error for a write to the Interrupt register or the ID over the
+NextBus; the mask's seven other bits.
 
-### 3.5 How the machine uses it (MacXT `NeXTBus`)
-After the board's own devices have declined a device address, and unless the address is
-absent on this board. (On the colour boards every address outside $02000000–$0201FFFF is
-absent, a bus error, so nothing of this chip is reached. On the turbo cube the same holds
-except for NextBus space: the board-space registers of 3.3 are bus errors there and the slot
-registers of 3.4 answer.)
+Compared with the earlier module, final code, 16 runs: the same picture pixel for pixel but
+for the minute of the clock in one, the same accesses to the chip in every one, and with a
+NeXTdimension the board's own screen the same.
 
-1. `holds` → `boardByte` / `setBoardByte` with the low 16 bits of the address; nil or false
-   → bus error at the address accessed.
-2. else `slotRegister` → a register → `slotByte` / `setSlotByte` (false → bus error); "no
-   register" → bus error.
+### 4.4 Assumed
 
-Word and long accesses are made of byte accesses, most significant first. The machine's
-device reset makes a new chip. A NeXTdimension board in slot 2 answers its own board and slot
-space before any of this (NeXTdimension `CLEANROOM_SPEC.md` 3.8); its interface chip is that
-board's, not this one.
+Marked in Part 3: the unanswered read of the ID on the board's bus, the zero bytes beside a
+register's first byte, writes over the NextBus that change nothing.
 
----
+## Part 5 — Tests
 
-## Part 4 — Test file
+`InterfaceChipTests.swift`: the two words' addresses; the Control register at power up, as the
+ROM writes it and bit by bit, and the ID write-only; the ID in the slot space, a byte to a
+word; the Interrupt register and the mask; where the NextBus is and where the chip's
+registers are.
 
-| Test | Behaviour pinned |
-|---|---|
-| `chipAnswersIn64KiBOfBoardSpace` | `holds` at both ends of $02020000–$0202FFFF and just outside. |
-| `controlReadsBackByLaneAndTheIdentityIsWriteOnlyInBoardSpace` | Control bytes by lane, a single byte rewritten; ID bytes taken but not readable; offsets 8 and up neither read nor written; neither register disturbed by the refusals. |
-| `slotRegistersShowTheMaskAndTheIdentityABytePerLong` | ID bytes at 16/20/24/28; zeros elsewhere; mask at 12 read back; 13–15 taken and dropped; writes to status and ID refused; a new chip is all zeros. |
-| `slotRegistersAreTheTop24BytesOfSlot0` | The three answers of `slotRegister`: addresses outside NextBus space, registers 8/12/16/31, and NextBus addresses with no register. |
+The chip on the machine's bus is tested in the root `Tests/MacXTTests/NBICTests.swift` and in
+MacXTMachine's `BoardFactsTests.swift`.
 
-Through the machine's bus the same is pinned by the application's `NBICTests`
-(`Tests/MacXTTests/NBICTests.swift`).
+## Part 6 — Not modelled
 
-## Part 5 — Not modelled
-What the control register's bits do (store and read back only), interrupt status, the mask's
-effect, bus timeouts, and any slot other than the CPU board's own.
+- The Configuration register (set by resistors; not addressable).
+- What the Control register's bits do: store-and-forward writes, the second slot's address
+  space with IGNSID0, collisions.
+- Interrupts across the NextBus through this chip (a NeXTdimension board's reach the
+  processor by the machine's own path).

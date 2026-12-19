@@ -30,7 +30,7 @@ enum BusMemory {
         mirrorsDeviceSpace && mirroredDevices.contains(address) ? address &- 0x0010_0000 : address
     }
 
-    // MARK: NextBus (the slot register decode is NeXTInterfaceChip's `slotRegister(at:)`)
+    // MARK: NextBus (which addresses are the NextBus's is NeXTInterfaceChip's `isNextBus`)
 
     /// Whether nothing answers at a device address (bus error) on this board. Beyond the
     /// device registers every board has: a board without NextBus slots has nothing; a board
@@ -38,7 +38,7 @@ enum BusMemory {
     @inline(__always)
     static func absent(_ device: UInt32, slots: Bool, chipInBoardSpace: Bool) -> Bool {
         guard !(slots && chipInBoardSpace), !neverAbsent.contains(device) else { return false }
-        return !slots || InterfaceChip.slotRegister(at: device) == nil
+        return !slots || !InterfaceChip.isNextBus(device)
     }
 
     // MARK: Memory write functions (non-turbo monochrome boards)

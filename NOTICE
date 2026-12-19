@@ -28,7 +28,8 @@ described in the comments of each file, which cite what they were written from:
     disks and the CD-ROM drive;
 
   - NeXT's NextBus Interface Chip Specification (1990) for the registers a NextBus
-    board shows its host in the last bytes of its slot space;
+    board shows its host in the last bytes of its slot space, and for the CPU board's
+    own interface chip;
 
   - NeXT's m68k/intr.h (1991) for the interrupt bits and their levels, and the tables
     of the ROM monitor's own "s" command for the fields of the system control registers;
@@ -40,8 +41,9 @@ described in the comments of each file, which cite what they were written from:
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
     document the addresses of the NeXT device registers and the DMA channels, and whose
     Ethernet driver (dev/mb8795.c, mb8795reg.h, if_xe.c) shows how the boards hand a
-    frame to the host and what the turbo boards' controller is told. NetBSD is
-    distributed under the BSD licence;
+    frame to the host and what the turbo boards' controller is told, and whose
+    dev/clockreg.h names the system timer's registers and bits. NetBSD is distributed
+    under the BSD licence;
 
   - the protocol documents for the network services MacXT answers: Sun RPC and XDR
     (RFC 1057, RFC 1014), BOOTP and its vendor extensions (RFC 951, RFC 1497), the

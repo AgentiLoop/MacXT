@@ -1,144 +1,161 @@
-# NeXTHardclock — Clean-Room Behavioural Specification
+# NeXTHardclock — Behavioural Specification (re-derived December 2026)
 
-Subject: the Swift package at `Packages/MacXTBoard/NeXTHardclock/` (library product `NeXTHardclock`),
-the NeXT 68030/68040 board's 16-bit microsecond periodic timer ("hardclock").
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTHardclock` of `Packages/MacXTBoard`: the system timer of a NeXT
+board, a 16-bit counter at `$02016000` that counts microseconds down to an interrupt.
 
-Scope of evidence: derived by reading `Sources/NeXTHardclock/Hardclock.swift` (MacXT HEAD
-5defc07) and the package's test file. No NeXT hardware manual for this timer is held by the
-project; behaviour is what NeXTSTEP's clock driver and the ROM power-on test rely on. Choices
-that are policy rather than documented hardware are marked **[compat]** and must be
-reproduced for a drop-in replacement for the consumer (MacXT `BoardRegisters`).
+No manual for the timer is held. This document replaces the specification that was taken from
+the earlier code. Its rules come from these places, and each rule says which:
 
-Notation: bit 0 is least significant. Time `now` is a `UInt64` count of microseconds
-supplied by the consumer, monotonically non-decreasing.
+- **[NetBSD]** NetBSD's next68k port: `dev/clockreg.h` (`struct timer_reg`,
+  `TIMER_REG_ENABLE`, `TIMER_REG_UPDATE`, `TIMER_REG_MAX`) and `next68k/clock.c` (BSD licence).
+- **[ROM]** NeXT's ROMs: the system timer test, Rev 3.3 v74 at `$0100534E` and Rev 2.5 v66 at
+  `$01003B98`, with its interrupt routine (`$01005338`). NeXT's *System Test Error Codes*
+  names its two failures: C2 "System timer can't be set", C3 "System timer interrupt doesn't
+  work".
+- **[kernel]** NeXT's kernel, `/sdmach` on the NeXTSTEP 3.3 disk, read under the names of its
+  own symbol table: `clock_timer_init` (`$04016A84`), `_set_timer` (`$0409F308`), the timer's
+  interrupt routine (`$0409F71C`).
+- **[NeXT]** NeXT's `m68k/intr.h`: `I_TIMER`, bit 29, level 6.
+- **[measured]** what the ROMs and the systems were seen to do: Part 4.
 
----
-
-## Part 1 — File inventory
-
-| File | Lines | Responsibility |
-|---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTHardclock` and test target `NeXTHardclockTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
-| `LICENSE` | 21 | MIT licence. |
-| `NOTICE.md` | 3 | Legacy-extraction notice (not clean-room). |
-| `EXTRACTION.json`, `PROVENANCE.json` | 12 each | Identical; source/extracted SHA-256 hashes. |
-| `Sources/NeXTHardclock/Hardclock.swift` | 85 | The `Hardclock` value type: address decode, latch/counter/CSR, read/write, deadline scheduling. |
-| `Tests/NeXTHardclockTests/HardclockTests.swift` | 44 | Swift Testing; see Part 4. |
-
-Architecture note: the timer is passive. It never reads a clock itself; every method that
-depends on time takes `now`. It exposes the next expiry time (`deadline`) so the consumer can
-schedule a call to `advance(now:interrupts:)`.
+A rule none of them settles is **[assumed]** and says what was assumed.
 
 ---
 
-## Part 2 — Public interface (must match exactly)
+## Part 1 — What the module is
 
-| Member | Behaviour |
+| File | Responsibility |
 |---|---|
-| `public struct Hardclock` | One timer. |
-| `public static let interrupt: UInt32 = 0x2000_0000` | The timer's bit (bit 29) in the board's interrupt-status word. |
-| `public private(set) var deadline: UInt64?` | Absolute time at which the count runs out while the timer runs; `nil` when not scheduled. |
-| `public init()` | CSR 0, latch 0, counter $FFFF, last-time 0, deadline nil. |
-| `public mutating func reset()` | 3.4. |
-| `public static func register(_ address: UInt32) -> Int?` | 3.2. |
-| `public mutating func readByte(_ register: Int, now: UInt64, interrupts: inout UInt32) -> UInt8` | 3.5. |
-| `public mutating func writeByte(_ value: UInt8, register: Int, now: UInt64, interrupts: inout UInt32)` | 3.6. |
-| `public mutating func advance(now: UInt64, interrupts: inout UInt32)` | 3.7. |
+| `Sources/NeXTHardclock/Hardclock.swift` | The value type `Hardclock`. |
+| `Tests/NeXTHardclockTests/HardclockTests.swift` | Part 5. |
 
-`interrupts` is the consumer's interrupt-status word; the timer only sets or clears its own
-bit and leaves all other bits unchanged.
+It depends on nothing. Time is the machine's count of microseconds, handed to every call.
 
----
+## Part 2 — Public interface
 
-## Part 3 — Detailed behaviour (Hardclock.swift)
+```
+public struct Hardclock {
+    public static let interrupt: UInt32 = 0x2000_0000
+    public private(set) var deadline: UInt64?
+    public init()
+    public mutating func reset()
+    public static func register(_ address: UInt32) -> Int?
+    public mutating func readByte(_ register: Int, now: UInt64, interrupts: inout UInt32) -> UInt8
+    public mutating func writeByte(_ value: UInt8, register: Int, now: UInt64)
+    public mutating func advance(now: UInt64, interrupts: inout UInt32)
+}
+```
 
-### 3.1 State and constants
+`interrupts` is the board's interrupt status word, of which the module owns `interrupt`.
+`deadline` is the microsecond the running counter reaches 0 at, nil while it does not count:
+the machine calls `advance` no later than that.
 
-| Item | Width | Meaning |
-|---|---|---|
-| CSR | 8 bits | Bit 7 ($80) ENABLE, bit 6 ($40) LOAD (never stored, see 3.6). Other bits stored as written. |
-| latch | 16 bits | Reload value. Register 0 = high byte, register 1 = low byte. |
-| counter | 16 bits | Count at the start of the current period (not decremented continuously). |
-| last time | 64 bits | Time at which the current period started. |
-| deadline | optional 64 bits | See Part 2. |
+## Part 3 — Behaviour
 
-### 3.2 Address decode
+### 3.1 Registers
 
-`register(address)`:
-- If address is outside [$02016000, $02018000): nil.
-- Else r = address AND 7. Return r if r ∈ {0, 1, 4}; otherwise nil.
-So the block of three registers repeats every 8 bytes across the 8 KiB window (e.g.
-$02017FF8 decodes as register 0).
+`register` answers 0 for `$02016000`, 1 for `$02016001`, 4 for `$02016004` and nil for every
+other address [NetBSD: `msb`, `lsb`, two bytes of padding, `csr`; kernel: `timer_high`,
+`timer_low` and `timer_csr` are set to those three addresses; measured: nothing else is
+touched].
 
-### 3.3 Remaining count
+- 0 and 1, written: the high and the low byte of the count that the counter takes at an
+  update and at each turn (the "count bytes").
+- 0 and 1, read: the high and the low byte of the counter [ROM: the C2 check reads back there
+  what it wrote, after an update].
+- 4, written: bit 7 "enable", bit 6 "update" [NetBSD's names; ROM and kernel write `$80`,
+  `$40`, `$C0` and 0].
+- 4, read: bit 7 as written, the rest 0; and the timer's interrupt is taken back [kernel: the
+  interrupt routine reads the byte and does nothing else to the timer; ROM: its routine reads
+  it and writes 0, and the C3 check then expects bit 7 clear; measured, 4.2].
 
-remaining(now):
-- If ENABLE is clear, or counter = 0: return counter.
-- Else elapsed = now − last time. If elapsed > counter return 0, else return
-  counter − elapsed.
+### 3.2 The counter
 
-Reads never modify any state (**[compat]**: the original hardware is believed to subtract
-elapsed time on every read so repeated reads count down twice; this model deliberately does
-not).
+- A write of the control byte with "update" puts the count bytes' value into the counter;
+  without it the counter keeps what it holds [ROM: `$40` alone, then the read-back].
+- While "enable" is set the counter goes down by one each microsecond [NetBSD: the count for a
+  tick is 1000000 / hz; ROM: 1000 written, the interrupt expected within a delay of 1100;
+  kernel: `_set_timer` divides nanoseconds by 1000]. While it is clear the counter stands.
+- When the counter reaches 0 the interrupt is raised, the counter takes the count bytes'
+  value again and goes on [kernel: after `$C0` it writes `$FFFF` to the count bytes "for the
+  turn after"; measured: left alone the interrupt comes again 65535 microseconds later].
+- A counter that stands at 0 when it is enabled, or that takes 0 at a turn, counts nothing
+  and raises nothing [assumed: the ROM never enables a count of 0 for longer than two
+  instructions and the kernel never writes less than 500].
+- The interrupt, once raised, stays until the control byte is read. A write of the control
+  byte does not take it back [assumed; 4.2].
 
-### 3.4 reset()
+`reset()`: the count bytes, the counter and the control byte 0, nothing pending in the
+module (the machine clears the interrupt status itself).
 
-CSR := 0, counter := $FFFF, deadline := nil. The latch and last time keep their values. The
-interrupt bit is not touched.
+## Part 4 — Evidence
 
-### 3.5 readByte(register, now, interrupts)
+Logged in a scratch copy of MacXT: every read and write of the three registers with its value,
+every interrupt raised and whether one was still standing. Runs on the four boards: the ROM
+alone at its monitor (its system test), NeXTSTEP 3.3 and OPENSTEP 4.2 to the Workspace, and
+both on the NeXTcube and the NeXTcube Turbo with a NeXTdimension board. Raw logs and NeXT's
+routines as disassembled: `~/Documents/MacXT-provenance/evidence/i8`.
 
-- Register 0: high byte of remaining(now).
-- Register 1: low byte of remaining(now).
-- Any other register value (normally 4, the CSR): clear `interrupt` in `interrupts`, return
-  the stored CSR (LOAD always reads 0).
+### 4.1 What the guests do
 
-### 3.6 writeByte(value, register, now, interrupts)
+- **The ROM's test.** `$80` and 0 to the control byte. For every value from 0 to `$FFFF`: the
+  low byte, the high byte, the low byte again, `$40` to the control byte, then the two bytes
+  read and compared (C2). Then 0 to the control byte, 1000 to the count bytes, `$C0`; a delay
+  of 1100; the interrupt routine has read the control byte and written 0; the ROM reads the
+  control byte and fails (C3) if bit 7 is set.
+- **The kernel** (`clock_timer_init`): control 0, `$FFFF` to the count bytes, `$C0`. Then
+  for each wait (`_set_timer`): control 0; low byte `$FF`; the count's high byte, its low byte
+  (not less than 500, not more than 65535); control `$C0`; `$FF` to both count bytes. Its
+  interrupt routine reads the control byte. A NeXTSTEP start to the Workspace sets the timer
+  7,478 times and takes 5,350 interrupts on a NeXTcube.
+- The counter is read only by the ROM's C2 check, never while it runs.
+- On the boards that are not turbo the kernel clears SCR2's "timeripl7" first.
 
-- Register 0: latch high byte := value.
-- Register 1: latch low byte := value.
-- Any other register (CSR), in this exact order:
-  1. changed := old CSR XOR value.
-  2. left := remaining(now) computed with the OLD CSR.
-  3. CSR := value.
-  4. If value has LOAD: counter := latch.
-  5. If value has ENABLE and (value has LOAD or ENABLE changed):
-     - if counter ≠ 0: last time := now; deadline := now + counter.
-     - if counter = 0: nothing else (deadline keeps whatever value it had). **[compat]**
-  6. Else if value lacks ENABLE and ENABLE changed (i.e. the timer is being stopped):
-     counter := left; deadline := nil. (If LOAD was also set, `left` overwrites the latch
-     value loaded in step 4.) **[compat]**
-  7. Clear LOAD in the stored CSR.
-  8. Clear `interrupt` in `interrupts`.
+### 4.2 One rule at a time
 
-Writing ENABLE again while already enabled and without LOAD does not restart the period.
+Each rule of the earlier module was taken out by itself and six runs repeated.
 
-### 3.7 advance(now, interrupts)
-
-If deadline is nil or now < deadline: do nothing. Otherwise:
-1. Set `interrupt` in `interrupts`.
-2. counter := latch.
-3. last time := the old deadline (not `now`) — periods do not drift.
-4. deadline := old deadline + counter if counter ≠ 0, else nil.
-
-Only one period is processed per call; if `now` is several periods late, the new deadline may
-already be ≤ now and the next call fires again.
-
-### 3.8 Consumer usage (MacXT)
-The board reads/writes bytes through `register(_:)`, passes its microsecond clock as `now`,
-includes `deadline` when computing its next event, and calls `advance` at each event.
-
----
-
-## Part 4 — Test file (surveyed by name/comment)
-
-| Test | Behaviour pinned |
+| Changed | Outcome |
 |---|---|
-| `hardclockDecodesItsRegistersEveryEightBytes` | Registers 0, 1, 4 decode; 2 does not; repetition to $02017FF8; nil at $02018000 and $02015FFF. |
-| `hardclockCountsDownInterruptsAndReloads` | Latch $0010, enable+load at t=100 gives deadline 116; reads at 104 return 0 and 12 and do not change the count; advance at 115 does nothing, at 116 raises the interrupt and schedules 132; CSR reads $80 (LOAD not stored) and the read releases the interrupt. |
-| `hardclockDisableKeepsRemainingCountAndResetKeepsLatch` | Disabling at t=4 freezes 12 remaining and clears the deadline; reset gives $FFFF; re-enabling after reset reloads from the surviving latch (deadline 76 at t=60). |
+| reading the control byte does not take the interrupt back | NeXTSTEP and OPENSTEP stop early in their start, the routine entered without end (18 million reads of the control byte) |
+| a write of the control byte does not take the interrupt back | same pictures; under OPENSTEP one read of the control byte more in some 3,700 |
+| the three registers once, instead of repeated every 8 bytes up to `$02017FFF` | same |
+| the count bytes read back instead of the counter | same (nothing reads a running counter) |
 
-## Part 5 — Not modelled
-Any CSR bits other than ENABLE and LOAD, sub-microsecond resolution, bus timing.
+"Same" is the same picture pixel for pixel and the same count of interrupts and of reads of
+the control byte.
+
+### 4.3 The earlier model and this one
+
+Gone: the repeats of the registers; the counter's `$FFFF` after a reset; the taking back of
+the interrupt by every write of the control byte. The rest is the same counter, written again
+from the sources above: one rule for every write of the control byte (the counter is brought
+up to the moment, then takes the count bytes with "update", and counts or stands by "enable").
+
+Compared with the earlier module, final code, 16 runs (the monitor and both systems on the
+four boards, both systems with a NeXTdimension on the two cubes): the same picture pixel for
+pixel but for the minute of the clock in one. The interrupts and reads of the control byte
+are the same in number under NeXTSTEP and at the monitor, and within 1.1% under OPENSTEP,
+which sets the timer anew while an interrupt stands more often.
+
+### 4.4 Assumed
+
+- A count of 0 (3.2).
+- That a write of the control byte leaves a standing interrupt alone (3.2).
+- What a running counter reads: its count at that microsecond. Nothing reads it then.
+- Bit 6 of the control byte reads 0.
+
+## Part 5 — Tests
+
+`HardclockTests.swift`: the three addresses; the ROM's C2 check over values across the range;
+the ROM's C3 check with its routine; the kernel's `_set_timer`, the turn after it and a
+timer set again while its interrupt stands; a counter stopped and enabled again; counts of 0
+and `reset`.
+
+The timer on the machine's bus, with the interrupt's level, is tested in the root
+`Tests/MacXTTests/BoardRegisterTests.swift`.
+
+## Part 6 — Not modelled
+
+- SCR2's "timeripl7" is the machine's (MacXTMachine specification, 3.4.1).
+- The two bytes between the count and the control byte, and anything after it.

@@ -1,128 +1,122 @@
-# NeXTPrinterInterface — Clean-Room Behavioural Specification
+# NeXTPrinterInterface — Behavioural Specification (re-derived December 2026)
 
-Subject: the Swift package at `Packages/MacXTBoard/NeXTPrinterInterface/` (library product
-`NeXTPrinterInterface`), the NeXT Laser Printer interface registers at $0200F000, modelled
-with no printer connected (registers and transmitter loopback only).
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module `NeXTPrinterInterface` of `Packages/MacXTBoard`: the interface of a NeXT
+board to a NeXT laser printer, at `$0200F000`, with no printer connected.
 
-Scope of evidence: derived by reading `Sources/NeXTPrinterInterface/Printer.swift` (MacXT
-HEAD 5defc07) and the package's test file. NetBSD `next68k/include/cpu.h` documents the
-interface address ($0200F000, NEXT_P_PRINTER), its DMA CSR ($02000090) and its interrupt
-bit; no NeXT manual for the register behaviour is held. Policy choices are marked
-**[compat]**.
+No manual for the interface is held. This document replaces the specification that was taken
+from the earlier code. Its rules come from NeXT's kernel and from what was measured:
 
-Notation: bit 0 is least significant.
+- **[kernel]** NeXT's kernel, `/sdmach` on the NeXTSTEP 3.3 disk, read under the names of its
+  own symbol table: `lpr_send`, `lpr_csr_and`, `lpr_csr_or` — the entry points of the
+  monitor's `mon_send`, `mon_csr_and` and `mon_csr_or` with this address, so the interface is
+  a second one of the kind NeXTKMS describes — and the printer driver's `np_probe`,
+  `np_attach`, `np_power_on`, `np_power_off`, `np_send`, `np_recv`, `np_getgpi`,
+  `np_dev_intr`.
+- **[measured]** Part 4.
 
----
-
-## Part 1 — File inventory
-
-| File | Lines | Responsibility |
-|---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `NeXTPrinterInterface` and test target `NeXTPrinterInterfaceTests` of `Packages/MacXTBoard/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
-| `LICENSE` | 21 | MIT licence. |
-| `NOTICE.md` | 3 | Legacy-extraction notice (not clean-room). |
-| `EXTRACTION.json`, `PROVENANCE.json` | 12 each | Identical; source/extracted SHA-256 hashes. |
-| `Sources/NeXTPrinterInterface/Printer.swift` | 112 | The `Printer` value type: address decode, four CSR bytes, data register, loopback command handling, interrupt computation, reset. |
-| `Tests/NeXTPrinterInterfaceTests/PrinterTests.swift` | 39 | Swift Testing; see Part 4. |
+A rule none of them settles is **[assumed]** and says what was assumed.
 
 ---
 
-## Part 2 — Public interface (must match exactly)
+## Part 1 — What the module is
 
-| Member | Behaviour |
+| File | Responsibility |
 |---|---|
-| `public struct Printer` | One interface. |
-| `public enum Printer.Unsupported: Error, CustomStringConvertible` | Single case `dataRequest`; description "Unimplemented printer DMA data request". |
-| `public static let interrupt: UInt32 = 0x0000_0800` | Board interrupt-status bit. |
-| `public static func register(_ address: UInt32) -> UInt32?` | 3.2. |
-| `public init()` | All registers 0. |
-| `public mutating func readByte(_ register: UInt32, interrupts: inout UInt32) -> UInt8` | 3.3. `register` must be 0–7. |
-| `public mutating func writeByte(_ value: UInt8, register: UInt32, interrupts: inout UInt32) throws` | 3.4. |
-| `public mutating func writeData(_ value: UInt32, interrupts: inout UInt32) throws` | 3.5 — the aligned long write to $0200F004. |
-| `public mutating func reset(interrupts: inout UInt32)` | 3.6. |
+| `Sources/NeXTPrinterInterface/Printer.swift` | The value type `Printer`. |
+| `Tests/NeXTPrinterInterfaceTests/PrinterTests.swift` | Part 5. |
 
----
+## Part 2 — Public interface
 
-## Part 3 — Detailed behaviour (Printer.swift)
+```
+public struct Printer {
+    public enum Unsupported: Error, CustomStringConvertible { case dataByte(UInt32) }
+    public init()
+    public static func register(_ address: UInt32) -> UInt32?
+    public mutating func reset()
+    public func readByte(_ register: UInt32) -> UInt8
+    public mutating func writeByte(_ value: UInt8, register: UInt32) throws
+    public mutating func writeData(_ value: UInt32)
+}
+```
 
-### 3.1 State and bits
+`register` answers the offset 0–7 for `$0200F000`–`$0200F007` and nil for any other address.
+`writeData` is a long written at offset 4.
 
-Byte registers: DMA CSR (offset 0), printer CSR (1), transmit CSR (2), command status (3,
-read), command (3, write — separate storage, not readable). A 32-bit data register (offsets
-4–7, big-endian). All zero initially.
+## Part 3 — Behaviour
 
-| Register | Bit | Name |
+What NeXT's driver does with each byte, and what the module does with no printer there:
+
+| Offset | NeXT's driver | Here |
 |---|---|---|
-| DMA CSR | $40 | DMA out request |
-| DMA CSR | $20 | DMA out underrun |
-| DMA CSR | $04 | DMA in request |
-| DMA CSR | $02 | DMA in overrun |
-| printer CSR | $08 | interrupt |
-| printer CSR | $04 | data available |
-| printer CSR | $02 | data overrun |
-| transmit CSR | $02 | transmit enable |
-| transmit CSR | $01 | loopback |
+| 0 | the DMA side: bit 5 an underrun and bit 1 an overrun, each cleared by a written 1 (`np_dev_intr`: `lpr_csr_or($20)`, `lpr_csr_or(2)`) | reads 0; writes are taken and not kept (no transfer is ever started) |
+| 1 | bit 7 the printer's power (`np_power_on` sets it, `np_power_off` clears it); bit 2 a word has been received; bit 1 one was lost, cleared by a written 1 (`np_recv`) | bit 7 is kept; bits 2 and 1 never show |
+| 2 | bit 1 the line to the printer is on (`np_attach` clears it, `np_power_on` clears and sets it); bits 5 and 4 the line is busy sending (`lpr_send` waits while both are set); bit 3 a word is coming in (`np_recv` waits while it is set) | bit 1 is kept; the others read 0 |
+| 3 | written: the command of the next data long (`lpr_send`). Read: the command of the word received (`np_recv`) | writes are taken; reads 0 |
+| 4–7 | written as a long: the data, sent with the command. Read as a long: the data received | a long is taken and reaches no printer; reads 0. A byte write is refused (`Unsupported.dataByte`): the driver writes the long |
 
-### 3.2 Address decode
+`np_probe` reads byte 3 through a read that survives a bus error and takes the interface for
+present if it is answered: the bytes are there on every board.
 
-`register(address)`: if address ∈ [$0200F000, $02010000) and (address AND $F) < 8, return
-address AND $F; else nil. The eight registers repeat every 16 bytes.
+No interrupt is raised (the interface's is bit 11 of the interrupt status, `I_PRINTER`): with
+no printer no word arrives and no transfer runs.
 
-### 3.3 readByte(register, interrupts)
+`reset()`: both kept bits clear.
 
-- 0: DMA CSR. 1: printer CSR. 2: transmit CSR. 3: command status. No side effects.
-- 4–7: clear "data available" in the printer CSR, re-evaluate the interrupt (3.7), and return
-  byte (register − 4) of the data register, big-endian (4 = bits 31..24 … 7 = bits 7..0).
+## Part 4 — Evidence
 
-### 3.4 writeByte(value, register, interrupts)
+Logged in a scratch copy of MacXT: every read and write of the interface with its value and
+every command with its data. Runs: both ROMs at their monitor, NeXTSTEP 3.3 and OPENSTEP 4.2
+to the Workspace on the four boards. Raw logs and NeXT's routines as disassembled:
+`~/Documents/MacXT-provenance/evidence/i8`.
 
-- 0 (DMA CSR): bits 7 and 3 ($88) are replaced from `value`; other bits keep their state.
-  If value has $20, clear $20 and $40. If value has $02, clear $02 and $04. Re-evaluate the
-  interrupt (3.7).
-- 1 (printer CSR): store `value` whole (the on/off bit is stored; no printer powers up). If
-  value has $02, clear $02 and $04. Re-evaluate the interrupt (3.7).
-- 2 (transmit CSR): remember whether transmit enable was set; store bits 1..0 of value
-  (other bits stay 0). If it was enabled and the new value lacks enable, perform `reset`
-  (3.6). **[compat]** Disabling the transmitter resets the whole interface.
-- 3: command := value (does not change the readable command status).
-- 4–7: call writeData with the byte replicated to all four lanes (value × $01010101). May
-  throw.
+### 4.1 What the guests do
 
-### 3.5 writeData(value, interrupts)
+- The ROMs do not touch the interface.
+- OPENSTEP 4.2: the probe's read of byte 3, and `np_attach` clearing bit 1 of byte 2.
+- NeXTSTEP 3.3 does that, and then its printer daemon opens the printer (`np_power_on`):
+  byte 2 bit 1 cleared and set, byte 1 bit 7 set; command `$FF` with `$FFFFFFFF`; command 4
+  with 0 (the printer's general-purpose inputs are asked for) and some 120 reads of the first
+  long, looking for a word with command `$C4`; none comes, so byte 1 bit 7 and byte 2 bit 1
+  are cleared again and the open fails. 513 accesses in the run on a NeXTcube.
+- Only offsets 0 to 3 are read and written, and the long at 4 written. The line's loopback
+  (bit 0 of byte 2) is never set.
 
-1. If the transmit CSR lacks loopback or lacks enable: ignore (the command goes to the
-   absent printer). Return normally.
-2. Dispatch on the stored command:
-   - $C4 (general-purpose input) or $E7 (copyright message): command status := command;
-     data := value; if "data available" is already set, set "data overrun", else set "data
-     available"; set interrupt (3.7, set form).
-   - $07 (data request): throw `Unsupported.dataRequest` with no state change. (A looped
-     data request would start printer DMA, which is not modelled.)
-   - $0F (data out underrun): command status := command; set DMA CSR $20; set interrupt.
-   - anything else: no effect.
+### 4.2 One rule at a time
 
-### 3.6 reset(interrupts)
-
-All byte registers, the command and the data register := 0; clear `interrupt` in
-`interrupts`.
-
-### 3.7 Interrupt helpers
-
-- Set form: printer CSR |= $08; `interrupts` |= `interrupt`.
-- Re-evaluate: if printer CSR has $04 or $02, or DMA CSR has $20 or $02: set form. Otherwise
-  clear printer CSR $08 and clear `interrupt`.
-
----
-
-## Part 4 — Test file (surveyed by name/comment)
-
-| Test | Behaviour pinned |
+| Changed | Outcome |
 |---|---|
-| `printerDecodesEightRegistersEverySixteenBytes` | Offsets 0 and 7 decode, 8 does not, aliasing at $0200FFF3, nil at $02010000. |
-| `printerLoopbackReceivesCommandData` | Command $C4 ignored with transmitter off; with enable+loopback it raises the interrupt, printer CSR reads $0C, command status $C4, data byte $12; reading the data acknowledges (printer CSR 0, line clear). |
-| `printerDataRequestIsUnsupportedAndDisableResets` | Command $07 throws; $0F sets underrun ($20); turning enable off resets DMA and transmit CSRs and clears the line. |
+| nothing done with a data long, and only the eight bytes at `$0200F000` answered, instead of every sixteen bytes up to `$0200FFFF` | same pictures and the same accesses in six runs |
 
-## Part 5 — Not modelled
-The printer itself (power, page data), printer DMA, scanner data in, any receive path other than loopback.
+### 4.3 The earlier model and this one
+
+Gone: the answers the earlier module gave to commands `$C4`, `$E7`, `$0F` and its refusal of
+`$07` while the line was looped back, with the received command and data, the "data" and
+"overrun" bits and the interrupt they raised — no guest loops the line back; the DMA
+side's kept and cleared bits; the reset of every register when bit 1 of byte 2 was cleared;
+bit 0 of byte 2; the low bits of byte 1; a byte written to the data register taken as four;
+the repeats of the registers.
+
+Compared with the earlier module, final code, 16 runs (the monitor and both systems on the
+four boards, both systems with a NeXTdimension on the two cubes): the same picture pixel for
+pixel but for the minute of the clock in one, and the same number of accesses to the
+interface in every one.
+
+### 4.4 Assumed
+
+- That the bits of byte 0 and of byte 1 below bit 7 read 0 with no printer.
+- That a command sent with the line off goes nowhere just as one sent with it on.
+
+## Part 5 — Tests
+
+`PrinterTests.swift`: the eight addresses; the driver's `np_attach` and `np_power_on` as it
+runs them, with `lpr_send`'s and `np_recv`'s own conditions, finding no printer; what is kept
+and what is not, the refusal of a byte for the data register, `reset`.
+
+The interface on the machine's bus is tested in the root `Tests/MacXTTests/PrinterTests.swift`.
+
+## Part 6 — Not modelled
+
+- A printer: the words it sends, its DMA channel's use, the interface's interrupt.
+- The line's timing and its loopback.
+- Bytes 8 to 11: the kernel's bus error routine sets twelve bytes apart at this address as it
+  does at the monitor's, but the printer driver uses eight.

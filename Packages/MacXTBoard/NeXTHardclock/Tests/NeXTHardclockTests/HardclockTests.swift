@@ -1,90 +1,150 @@
 import Testing
-@testable import NeXTHardclock
+import NeXTHardclock
 
-/// Drives a `Hardclock` the way the board does: by absolute address, with a shared
-/// interrupt-status word that also carries bits belonging to other devices.
-private struct Bench {
-    var clock = Hardclock()
-    var status: UInt32 = 0x0000_0101      // foreign bits that must never be disturbed
+// The timer driven as NeXT's ROM test and kernel drive it (CLEANROOM_SPEC.md, Part 4).
 
-    static let base: UInt32 = 0x0201_6000
+private struct Rig {
+    var timer = Hardclock()
+    var interrupts: UInt32 = 0x4000_0000    // another device's bit, which must be left alone
+    var now: UInt64 = 5_000
 
-    mutating func poke(_ offset: UInt32, _ byte: UInt8, at t: UInt64) {
-        let port = try! #require(Hardclock.register(Self.base + offset))
-        clock.writeByte(byte, register: port, now: t, interrupts: &status)
+    mutating func write(_ register: Int, _ value: UInt8) { timer.writeByte(value, register: register, now: now) }
+    mutating func read(_ register: Int) -> UInt8 { timer.readByte(register, now: now, interrupts: &interrupts) }
+    var count: UInt16 { mutating get { UInt16(read(0)) << 8 | UInt16(read(1)) } }
+    var pending: Bool { interrupts & Hardclock.interrupt != 0 }
+    /// Lets `microseconds` pass, a microsecond at a time, as the machine does.
+    mutating func pass(_ microseconds: Int) {
+        for _ in 0..<microseconds {
+            now += 1
+            timer.advance(now: now, interrupts: &interrupts)
+        }
     }
-
-    mutating func peek(_ offset: UInt32, at t: UInt64) -> UInt8 {
-        let port = try! #require(Hardclock.register(Self.base + offset))
-        return clock.readByte(port, now: t, interrupts: &status)
-    }
-
-    mutating func count(at t: UInt64) -> UInt16 {
-        UInt16(peek(0, at: t)) << 8 | UInt16(peek(1, at: t))
-    }
-
-    mutating func tick(to t: UInt64) { clock.advance(now: t, interrupts: &status) }
-
-    var pending: Bool { status & Hardclock.interrupt != 0 }
-    var foreignIntact: Bool { status & ~Hardclock.interrupt == 0x0000_0101 }
 }
 
-@Suite("NeXT hardclock")
-struct HardclockBehaviour {
-    @Test("Decodes ports 0, 1 and 4 in every 8-byte stride of its window",
-          arguments: [
-              (UInt32(0x0201_6000), Optional(0)),
-              (0x0201_6001, 1),
-              (0x0201_6002, nil),
-              (0x0201_6004, 4),
-              (0x0201_7FF8, 0),
-              (0x0201_7FFC, 4),
-              (0x0201_8000, nil),
-              (0x0201_5FFF, nil),
-          ])
-    func decode(address: UInt32, expected: Int?) {
-        #expect(Hardclock.register(address) == expected)
+@Test func threeRegisters() {
+    #expect(Hardclock.register(0x0201_6000) == 0)
+    #expect(Hardclock.register(0x0201_6001) == 1)
+    #expect(Hardclock.register(0x0201_6004) == 4)
+    for address: UInt32 in [0x0201_5FFF, 0x0201_6002, 0x0201_6003, 0x0201_6005, 0x0201_6008, 0x0201_600C, 0x0201_7004] {
+        #expect(Hardclock.register(address) == nil)
     }
+}
 
-    @Test("Counts down without consuming on read, interrupts, then reloads")
-    func periodic() {
-        var bench = Bench()
-        bench.poke(0, 0x00, at: 0)
-        bench.poke(1, 0x10, at: 0)
-        bench.poke(4, 0xC0, at: 100)                 // run + strobe
-        #expect(bench.clock.deadline == 116)
-
-        #expect(bench.peek(0, at: 104) == 0)
-        #expect(bench.peek(1, at: 104) == 12)
-        #expect(bench.count(at: 104) == 12)          // repeated reads do not count twice
-
-        bench.tick(to: 115)
-        #expect(!bench.pending)
-        #expect(bench.clock.deadline == 116)
-
-        bench.tick(to: 116)
-        #expect(bench.pending)
-        #expect(bench.clock.deadline == 132)
-
-        #expect(bench.peek(4, at: 116) == 0x80)      // strobe is never retained
-        #expect(!bench.pending)                      // control read acknowledges
-        #expect(bench.foreignIntact)
+// The ROM's first check (error code C2, "System timer can't be set"): for every value it
+// writes the low byte, the high byte and the low byte again, then $40 to the control byte,
+// and reads the two bytes back.
+@Test func theROMSetsEveryCount() {
+    var rig = Rig()
+    rig.write(4, 0x80)
+    rig.write(4, 0x00)
+    for value in stride(from: 0, through: 0xFFFF, by: 257) + [1, 0x00FF, 0x0100, 0xFFFE] {
+        rig.write(1, UInt8(value & 0xFF))
+        rig.write(0, UInt8(value >> 8))
+        rig.write(1, UInt8(value & 0xFF))
+        rig.write(4, 0x40)
+        #expect(rig.count == UInt16(value))
+        rig.pass(3)                             // not enabled: it stands
+        #expect(rig.count == UInt16(value))
     }
+    #expect(!rig.pending && rig.timer.deadline == nil)
+}
 
-    @Test("Stopping freezes the remainder; reset refills but keeps the reload value")
-    func stopAndReset() {
-        var bench = Bench()
-        bench.poke(1, 0x10, at: 0)
-        bench.poke(4, 0xC0, at: 0)
-        bench.poke(4, 0x00, at: 4)
-        #expect(bench.clock.deadline == nil)
-        #expect(bench.count(at: 50) == 12)
+// The ROM's second check (C3, "System timer interrupt doesn't work"): 1000 in the count
+// bytes, $C0, and within 1100 microseconds its interrupt routine must have run. The routine
+// reads the control byte and writes 0 to it; the ROM then expects to read bit 7 clear.
+@Test func theROMsInterrupt() {
+    var rig = Rig()
+    _ = rig.read(4)
+    rig.write(4, 0x00)
+    rig.write(1, 0xFF)
+    rig.write(0, 0x03)
+    rig.write(1, 0xE8)
+    rig.write(4, 0xC0)
+    #expect(rig.timer.deadline == rig.now + 1000)
+    rig.pass(999)
+    #expect(!rig.pending && rig.count == 1)
+    rig.pass(1)
+    #expect(rig.pending)
+    #expect(rig.read(4) == 0x80)                // enabled; "update" does not read back
+    #expect(!rig.pending && rig.interrupts == 0x4000_0000)
+    rig.write(4, 0x00)
+    #expect(rig.read(4) == 0 && rig.timer.deadline == nil)
+    rig.pass(5_000)
+    #expect(!rig.pending)
+}
 
-        bench.clock.reset()
-        #expect(bench.count(at: 50) == 0xFFFF)
-
-        bench.poke(4, 0xC0, at: 60)
-        #expect(bench.clock.deadline == 76)
-        #expect(bench.foreignIntact)
+// The kernel's _set_timer: control 0; the count's low byte $FF, its high byte, its low byte;
+// control $C0; then $FFFF into the count bytes for the turn after. The interrupt routine
+// reads the control byte and nothing else.
+@Test func theKernelsOneShot() {
+    var rig = Rig()
+    func set(_ microseconds: UInt16) {
+        rig.write(4, 0x00)
+        rig.write(1, 0xFF)
+        rig.write(0, UInt8(microseconds >> 8))
+        rig.write(1, UInt8(microseconds & 0xFF))
+        rig.write(4, 0xC0)
+        rig.write(1, 0xFF)
+        rig.write(0, 0xFF)
     }
+    set(500)
+    rig.pass(499)
+    #expect(!rig.pending)
+    rig.pass(1)
+    #expect(rig.pending)
+    _ = rig.read(4)
+    #expect(!rig.pending)
+    // Left alone it goes round with what the count bytes hold: 65535 microseconds.
+    #expect(rig.count == 0xFFFF)
+    rig.pass(65_534)
+    #expect(!rig.pending && rig.count == 1)
+    rig.pass(1)
+    #expect(rig.pending)
+    // Set again before it is due, with the interrupt still standing: the new count runs,
+    // and the interrupt stays until the routine has read the control byte.
+    set(15_551)
+    #expect(rig.pending && rig.timer.deadline == rig.now + 15_551)
+    _ = rig.read(4)
+    rig.pass(15_550)
+    #expect(!rig.pending)
+    rig.pass(1)
+    #expect(rig.pending)
+}
+
+@Test func theCounterStandsWhileItIsNotEnabled() {
+    var rig = Rig()
+    rig.write(0, 0x01)
+    rig.write(1, 0x00)
+    rig.write(4, 0xC0)
+    rig.pass(56)
+    #expect(rig.count == 200)
+    rig.write(4, 0x00)
+    rig.pass(1_000)
+    #expect(rig.count == 200 && !rig.pending)
+    // Enabled again without "update" it goes on from where it stood.
+    rig.write(4, 0x80)
+    rig.pass(199)
+    #expect(!rig.pending)
+    rig.pass(1)
+    #expect(rig.pending)
+}
+
+// A counter at 0 has nothing to count: enabled so, it raises nothing.
+@Test func aCountOfZeroRaisesNothing() {
+    var rig = Rig()
+    rig.write(4, 0x80)
+    rig.pass(70_000)
+    #expect(!rig.pending && rig.timer.deadline == nil)
+    rig.write(4, 0xC0)
+    rig.pass(70_000)
+    #expect(!rig.pending)
+    // One turn, and 0 in the count bytes for the turn after: one interrupt.
+    rig.write(1, 10)
+    rig.write(4, 0xC0)
+    rig.write(1, 0)
+    rig.pass(10)
+    #expect(rig.pending && rig.timer.deadline == nil)
+    rig.timer.reset()
+    #expect(rig.timer.deadline == nil)
+    #expect(rig.count == 0)
 }

@@ -204,10 +204,9 @@ extension BoardRegisters {
 
 extension BoardRegisters {
     mutating func writeADBLong(_ value: UInt32, at address: UInt32) throws -> Bool {
-        let isADBLong = turbo && ADB.contains(address) && address & 3 == 0
-        if !isADBLong { return false }
-        if adb.writeLong(value, register: address & 0xFF, interrupts: &interruptStatus) { return true }
-        throw NeXTBusError(address: address, write: true)
+        guard turbo, address & 3 == 0, let register = ADB.register(address) else { return false }
+        try adb.writeLong(value, register: register)
+        return true
     }
 
     mutating func writeKMSData(_ value: UInt32) throws {
@@ -215,7 +214,7 @@ extension BoardRegisters {
     }
 
     mutating func writePrinterData(_ value: UInt32) throws {
-        try printer.writeData(value, interrupts: &interruptStatus)
+        printer.writeData(value)
     }
 
     func readDMALong(at address: UInt32) -> UInt32? {
@@ -475,7 +474,7 @@ extension BoardRegisters {
         interruptStatus = 0
         scc.reset(interrupts: &interruptStatus)
         esp.reset(interrupts: &interruptStatus)
-        printer.reset(interrupts: &interruptStatus)
+        printer.reset()
         nextRetrace = microseconds + Timing.retracePeriod
         colorVideo[0] = 0
         tmc.reset()
