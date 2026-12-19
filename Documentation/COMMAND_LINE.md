@@ -112,7 +112,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
 | `--color` | NeXTstation Color instead of the NeXTcube. |
 | `--turbo` | NeXTcube Turbo; with `--color`, NeXTstation Turbo Color. Needs a turbo ROM. |
-| `--screen 1920x1080` | A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With `--dimension` it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832. |
+| `--screen 1920x1080`, `1920x1088`, `1680x1280` or `2048x1280` | A larger guest screen (1920 by 1080, 1920 by 1088, 1680 by 1280 or 2048 by 1280) instead of 1120 by 832, on any of the four machines. With `--dimension` it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832. |
 | `--dimension PATH` | NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. A 68040 NeXTcube or NeXTcube Turbo only. |
 
 `open` starts the app with options as well:
@@ -150,7 +150,7 @@ The rest of the menus, each item with its option and with what it acts on:
 
 | Menu item | Option | Acts on |
 | --- | --- | --- |
-| **Machine > Screen Size**: 1120 × 832, 1920 × 1080 | `--screen 1920x1080` | The next Start. Another size than 1120 by 832 needs a 68040, and is off without one. |
+| **Machine > Screen Size**: 1120 × 832, 1920 × 1080, 1920 × 1088, 1680 × 1280, 2048 × 1280 | `--screen 1920x1080` (or `1920x1088`, `1680x1280`, `2048x1280`) | The next Start. Another size than 1120 by 832 needs a 68040, and is off without one. |
 | **Machine > Show Display**: Automatic, MegaPixel Display, NeXTdimension | none | The running machine: which screen the window shows. Off without a NeXTdimension board. |
 | **Machine > CD-ROM Drive** | `--no-cd-drive` | The next Start. |
 | **Machine > Network** | `--no-network` | The next Start. |

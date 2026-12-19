@@ -26,6 +26,20 @@ private func asRendered(_ rgba: [UInt8]) -> [UInt8] {
     return out
 }
 
+/// What a display with nothing to show looks like (`MetalDisplay.clearVideo`): gray, not black.
+private let blankGray: [UInt8] = [85, 85, 85, 255]
+
+/// A blank picture is gray where the guest screen would be; the offscreen render's own clear
+/// colour (black) shows where the picture's shape leaves the target uncovered.
+private func isBlank(_ pixels: [UInt8], width: Int, height: Int) -> Bool {
+    let centre = (height / 2 * width + width / 2) * 4
+    return Array(pixels[centre..<centre + 4]) == blankGray && stride(from: 0, to: pixels.count, by: 4).allSatisfy {
+        let pixel = Array(pixels[$0..<$0 + 4])
+        return pixel == blankGray || pixel == [0, 0, 0, 255]
+    }
+}
+private let blankColor = NSColor(srgbRed: 1.0 / 3, green: 1.0 / 3, blue: 1.0 / 3, alpha: 1)
+
 private struct Board: CustomStringConvertible {
     let color: Bool, turbo: Bool, screen: ScreenSize
     var description: String { "\(color ? "colour" : "grey") \(turbo ? "turbo" : "plain") \(screen.width)x\(screen.height)" }
@@ -84,42 +98,40 @@ private struct Board: CustomStringConvertible {
         let same = try renderer.renderOffscreen(width: width, height: height) == asRendered(reference)
         #expect(same, "board \(width)x\(height)")
 
-        // A blanked display is black whatever the memory holds.
+        // A blanked display is blank gray whatever the memory holds.
         renderer.upload(board: vram, enabled: false, screen: screen)
         let blank = try renderer.renderOffscreen(width: width, height: height)
-        let black = blank == asRendered(DimensionBoard.rgba(vram: vram, enabled: false, screen: screen))
-        #expect(black && blank.prefix(4) == [0, 0, 0, 255], "blanked board \(width)x\(height)")
+        #expect(isBlank(blank, width: width, height: height), "blanked board \(width)x\(height)")
     }
 }
-@Test @MainActor func missingAndWhiteVideoRenderBlack() throws {
+@Test @MainActor func missingAndWhiteVideoRenderBlank() throws {
     let renderer = try MetalDisplay(device: try #require(MTLCreateSystemDefaultDevice()))
     let screen = ScreenSize.standard
 
-    func expectBlack() throws {
+    func expectBlank() throws {
         let pixels = try renderer.renderOffscreen(width: 16, height: 12)
-        #expect(stride(from: 0, to: pixels.count, by: 4).allSatisfy {
-            Array(pixels[$0..<$0 + 4]) == [0, 0, 0, 255]
-        })
+        #expect(isBlank(pixels, width: 16, height: 12))
     }
-    try expectBlack()
+    renderer.clearVideo()
+    try expectBlank()
     for color in [false, true] {
         let count = BusMemory.pictureBytes(color: color, turbo: false, screen: screen)
         let white = [UInt8](repeating: color ? 0xFF : 0, count: count)
         renderer.upload(video: white, color: color, turbo: false, screen: screen)
-        try expectBlack()
+        try expectBlank()
         renderer.upload(video: [], color: color, turbo: false, screen: screen)
-        try expectBlack()
+        try expectBlank()
         renderer.upload(video: Array(white.dropLast()), color: color, turbo: false, screen: screen)
-        try expectBlack()
+        try expectBlank()
     }
     let rgba = [UInt8](repeating: 255, count: screen.width * screen.height * 4)
     renderer.upload(rgba, screen: screen)
-    try expectBlack()
+    try expectBlank()
     let vram = [UInt8](repeating: 255, count: DimensionBoard.rowPixels(screen) * screen.height * 4)
     renderer.upload(board: vram, enabled: true, screen: screen)
-    try expectBlack()
+    try expectBlank()
     renderer.upload(board: [], enabled: false, screen: screen)
-    try expectBlack()
+    try expectBlank()
     // One black pixel makes this a real picture, not a blank white frame.
     var video = [UInt8](repeating: 0, count: BusMemory.pictureBytes(color: false, turbo: false, screen: screen))
     video[0] = 0xC0
@@ -127,17 +139,17 @@ private struct Board: CustomStringConvertible {
     #expect(try renderer.renderOffscreen(width: screen.width, height: screen.height)
             == asRendered(NeXTBus.rgba(video: video)))
     renderer.upload(video: [], color: false, turbo: false, screen: screen)
-    try expectBlack()
+    try expectBlank()
 }
 
-@Test @MainActor func guestWindowBackgroundIsBlackWithoutVideo() throws {
+@Test @MainActor func guestWindowBackgroundIsBlankGrayWithoutVideo() throws {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
                           styleMask: [.borderless], backing: .buffered, defer: false)
     let view = GuestView(frame: window.contentView!.bounds, device: MTLCreateSystemDefaultDevice())
     view.isPaused = true
     window.contentView = view
-    #expect(window.backgroundColor == .black)
-    #expect(view.layer?.backgroundColor == NSColor.black.cgColor)
+    #expect(window.backgroundColor == blankColor)
+    #expect(view.layer?.backgroundColor == blankColor.cgColor)
     #expect(view.layer?.isOpaque == true)
     window.contentView = nil
 }

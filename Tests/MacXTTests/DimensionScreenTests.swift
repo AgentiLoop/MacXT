@@ -29,9 +29,9 @@ private func boardROM(_ program: [UInt32] = []) -> Data {
 }
 
 // The five instructions of NeXTSTEP 3.3's i860 kernel that have video memory's extent
-// and rows built in, and what they are for a 1920 by 1080 screen.
+// and rows built in, and what they are for a 1920 by 1080 screen (16 MiB of video memory).
 private let kernelInstructions: [(address: UInt32, original: UInt32, wide: UInt32)] = [
-    (0xF800_2D38, 0xEC15_0040, 0xEC15_0080), (0xF800_2D60, 0xEC13_0040, 0xEC13_0080),
+    (0xF800_2D38, 0xEC15_0040, 0xEC15_0100), (0xF800_2D60, 0xEC13_0040, 0xEC13_0100),
     (0xF800_2E94, 0xE415_1200, 0xE415_1E00),
     (0xF800_8D34, 0xE41C_0480, 0xE41C_0780), (0xF800_8F08, 0xE410_0480, 0xE410_0780),
 ]
@@ -47,7 +47,10 @@ private func instructions(of board: inout DimensionBoard) -> [UInt32] {
 
 @Test func boardWithABiggerScreenHasMoreVideoAndMainMemory() {
     #expect(DimensionBoard.rowPixels(.standard) == 1152 && DimensionBoard.videoMemoryBytes(.standard) == 4 << 20)
-    #expect(DimensionBoard.rowPixels(.hd) == 1920 && DimensionBoard.videoMemoryBytes(.hd) == 8 << 20)
+    #expect(DimensionBoard.rowPixels(.hd) == 1920 && DimensionBoard.videoMemoryBytes(.hd) == 16 << 20)
+    #expect(DimensionBoard.videoMemoryBytes(.wide1280) == 16 << 20 && DimensionBoard.videoMemoryBytes(.mid1280) == 16 << 20)
+    #expect(DimensionBoard.videoMemoryBytes(.hd1088) == 16 << 20 && DimensionBoard.banks(.hd1088) == [16, 16, 16, 16])
+    #expect(DimensionBoard.banks(.wide1280) == [16, 16, 16, 16] && DimensionBoard.banks(.mid1280) == [16, 16, 16, 16])
     #expect(DimensionBoard.banks(.standard) == [16, 16, 0, 0] && DimensionBoard.banks(.hd) == [16, 16, 16, 16])
     // A row that would not fit a power of two goes into the next one.
     #expect(DimensionBoard.videoMemoryBytes(ScreenSize(width: 2048, height: 1024)) == 16 << 20)
@@ -55,19 +58,19 @@ private func instructions(of board: inout DimensionBoard) -> [UInt32] {
     var standard = DimensionBoard(rom: boardROM())
     #expect(standard.screen == .standard && standard.rowPixels == 1152 && standard.vramBytes == 4 << 20)
     var wide = DimensionBoard(rom: boardROM(), screen: .hd)
-    #expect(wide.screen == .hd && wide.rowPixels == 1920 && wide.vramBytes == 8 << 20 && wide.vram.count == 8 << 20)
+    #expect(wide.screen == .hd && wide.rowPixels == 1920 && wide.vramBytes == 16 << 20 && wide.vram.count == 16 << 20)
     // The last pixel of the last row, 1920 pixels a row.
     let last = UInt32((1079 * 1920 + 1919) * 4)
     #expect(last > 4 << 20)
     for index in 0..<2 {
         index == 0 ? standard.writeLong(0x1122_3344, at: 0xFE00_0000 + last) : wide.writeLong(0x1122_3344, at: 0xFE00_0000 + last)
     }
-    // NeXT's 4 MiB repeat; 8 MiB hold the pixel where it is, and repeat after that.
+    // NeXT's 4 MiB repeat; 16 MiB hold the pixel where it is and never repeat inside the window.
     #expect(standard.longRead(at: 0xFE00_0000 + last - (4 << 20)) == 0x1122_3344)
     #expect(wide.longRead(at: 0xFE00_0000 + last - (4 << 20)) == 0 && wide.longRead(at: 0xFE00_0000 + last) == 0x1122_3344)
-    #expect(wide.longRead(at: 0xFE80_0000 + last) == 0x1122_3344 && wide.readWord(at: 0xFE00_0002 + last) == 0x3344)
+    #expect(wide.readWord(at: 0xFE00_0002 + last) == 0x3344)
     wide.writeByte(0x99, at: 0xFE7F_FFFF)
-    #expect(wide.readByte(at: 0xFEFF_FFFF) == 0x99 && wide.vramWrites == 2)
+    #expect(wide.readByte(at: 0xFE7F_FFFF) == 0x99 && wide.readByte(at: 0xFEFF_FFFF) == 0 && wide.vramWrites == 2)
 
     // The picture: the screen's width of each row, opaque.
     wide.writeLong(0x0A0B_0C00, at: 0xFE00_0000 + UInt32(1920 * 4))

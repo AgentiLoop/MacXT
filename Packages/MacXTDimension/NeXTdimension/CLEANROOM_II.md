@@ -183,8 +183,8 @@ public final class Dimension: @unchecked Sendable {
 ### 4.1 Geometry
 
 - `rowPixels(s)` = 1152 for `.standard`, otherwise `s.width`.
-- `videoMemoryBytes(s)` = the smallest power of two that is at least 4 MiB and at least
-  rowPixels(s) × 4 × s.height + 16. (Standard and HD: 4 MiB and 8 MiB.)
+- `videoMemoryBytes(s)` = the smallest power of two that is at least 4 MiB (16 MiB for a screen other than standard) and at least
+  rowPixels(s) × 4 × s.height + 16. (Standard 4 MiB; every larger size starts at 16 MiB.)
 - `banks(s)` = `defaultBanks` for `.standard`, otherwise four banks of 16.
 - A board's `screen`, `rowPixels` and `vramBytes` are fixed at `init` from the `screen`
   argument.
@@ -446,7 +446,7 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 26 | RAMDAC: `writeByte(0, $FF200000)`, `writeByte(2, $FF200004)`, `readByte($FF200008)`; `writeLong($20000000, $FF200000)`, `longRead($FF200008)` | $2A; $0A000000 |
 | 27 | `rgba` of 8 MiB VRAM with pixel 0 = 1,2,3,4 and pixel 1920 = 5,6,7,8, `.hd`, enabled | 8 294 400 bytes; [1,2,3,255]; second row starts [5,6,7,255] |
 | 28 | `rgba` standard, 4 MiB VRAM: bytes 0–7 = FF 80 40 00 01 02 03 04; pixel 1151 = 09 09 09 09; pixel 1152 = 10 20 30 40; enabled, then disabled | 3 727 360 bytes; [FF,80,40,FF,01,02,03,FF]; output pixel 1120 = [10,20,30,FF]; output pixel 1119 = [0,0,0,FF]; disabled pixel 0 = [0,0,0,FF] |
-| 29 | `ScreenSize.standard.name`, `.hd.option`; `videoMemoryBytes` standard, hd, 2048 × 1100; `banks(.hd)`; `rowPixels` standard, 1120 × 900 | "1120 × 832", "1920x1080"; 4 194 304, 8 388 608, 16 777 216; [16,16,16,16]; 1152, 1120 |
+| 29 | `ScreenSize.standard.name`, `.hd.option`; `videoMemoryBytes` standard, hd, 2048 × 1100; `banks(.hd)`; `rowPixels` standard, 1120 × 900 | "1120 × 832", "1920x1080"; 4 194 304, 16 777 216, 16 777 216; [16,16,16,16]; 1152, 1120 |
 | 30 | `describingScreen(.hd)` on `00 48 78 03 40 48 78 04 60 42 A7 2F 02 2F 0A 48 78 03 40 48 78 04 60 42 A7 2F 03` | first group becomes `48 78 04 38 48 78 07 80`; the second (tail `2F 03`) unchanged |
 | 31 | width $8000 on a valid group; then 1280 × 1024 | unchanged; `48 78 04 00 48 78 05 00` |
 | 32 | `.hd` board; the five kernel words at $F8000100 + 8k; `describeScreenToKernel()` | true; words $EC150080, $EC130080, $E4151E00, $E41C0780, $E4100780 |
@@ -460,7 +460,7 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 40 | `advance(7_000_000)` | CSR0 $C82; to retrace 1 314 666; `idle` true; `cpu.executed` 33 004; `idleInstructions` 506 616 |
 | 41 | `advance(−5)`; `run(1000)` | 0; 0 and `idleInstructions` 507 616 |
 | 42 | `reset()` | CSR0 $2; `idle` false; to retrace still 1 314 666 |
-| 43 | `Dimension(rom: Data(), screen: .hd)` | `vramBytes` 8 388 608, `rowPixels` 1920, `advance(0)` = 0, to retrace 1 000 000 |
+| 43 | `Dimension(rom: Data(), screen: .hd)` | `vramBytes` 16 777 216, `rowPixels` 1920, `advance(0)` = 0, to retrace 1 000 000 |
 | 44 | `DimensionBoard(rom: Data(), banks: [8, 0, 0, 0])` | traps |
 | 45 | package test `dimensionMemoryTrafficIsStable` | checksums 8 796 094 336 000 (all banks 16) and 6 597 070 819 840 ([4,0,16,4]) |
 

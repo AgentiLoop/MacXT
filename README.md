@@ -89,8 +89,9 @@ guest before quitting or switching disks. SSD startup remains experimental.
   was tested).
 - **Color.** 12-bit color on the color stations, and 24-bit RGB color in a 32-bit
   framebuffer on a NeXTcube with a NeXTdimension board.
-- **A 1920 by 1080 screen** on all four machines and on the NeXTdimension board, under
-  NeXTSTEP 3.3 and OPENSTEP 4.2.
+- **Larger screens** on all four machines and on the NeXTdimension board, under NeXTSTEP 3.3 and
+  OPENSTEP 4.2: 1920 × 1080, and 1920 × 1088, 1680 × 1280 and 2048 × 1280, whose heights are whole
+  64-pixel tiles to suit the NeXT Dock.
 - **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
   disk drive. Discs and floppy disks can be changed while the machine runs.
 - **Macintosh (HFS) disks.** NeXTSTEP reads plain HFS volumes through its own Macintosh file

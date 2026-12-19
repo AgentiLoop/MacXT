@@ -450,9 +450,9 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
 }
 
 @Test func screenSizesHaveTheirMenuAndOptionNames() {
-    #expect(ScreenSize.all == [.standard, .hd])
-    #expect(ScreenSize.all.map(\.name) == ["1120 × 832", "1920 × 1080"])
-    #expect(ScreenSize.all.map(\.option) == ["1120x832", "1920x1080"])
+    #expect(ScreenSize.all == [.standard, .hd, .hd1088, .wide1280, .mid1280])
+    #expect(ScreenSize.all.map(\.name) == ["1120 × 832", "1920 × 1080", "1920 × 1088", "2048 × 1280", "1680 × 1280"])
+    #expect(ScreenSize.all.map(\.option) == ["1120x832", "1920x1080", "1920x1088", "2048x1280", "1680x1280"])
 }
 
 @Test func windowSizesAreWholeFractionsOfTheGuestScreen() {

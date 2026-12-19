@@ -13,7 +13,7 @@ public extension DimensionBoard {
     }
     static func videoMemoryBytes(_ screen: ScreenSize) -> Int {
         let required = rowPixels(screen) * 4 * screen.height + 16
-        var capacity = 4 << 20
+        var capacity = screen == .standard ? 4 << 20 : 16 << 20
         while capacity < required { capacity *= 2 }
         return capacity
     }

@@ -5,7 +5,8 @@ import NeXTdimension
 
 @Test func screenSizingAndResetBoundary() {
     #expect(ScreenSize(width: 1920, height: 1080) == .hd)
-    #expect(DimensionBoard.videoMemoryBytes(.hd) == 8 << 20)
+    #expect(DimensionBoard.videoMemoryBytes(.hd) == 16 << 20)
+    #expect(DimensionBoard.videoMemoryBytes(.wide1280) == 16 << 20 && DimensionBoard.videoMemoryBytes(.mid1280) == 16 << 20)
     #expect(DimensionBoard.rowPixels(.hd) == 1920)
     let dimension = Dimension(rom: Data(), screen: .hd)
     dimension.board.writeLong(0x12345678, at: 0xF8000000)

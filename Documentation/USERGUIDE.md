@@ -125,10 +125,11 @@ The patch takes one image only, the OPENSTEP 4.2 User CD of 512,180,224 bytes wi
 backup label and that boot loader. Anything else is refused with "Unsupported CD image"
 and no file is written. It does not replace an existing file either.
 
-## A 1920 by 1080 screen
+## Larger screens
 
-**Machine > Screen Size > 1920 × 1080** gives the next machine started a 1920 by 1080
-screen instead of NeXT's 1120 by 832, under NeXTSTEP 3.3 and OPENSTEP 4.2. Neither your
+**Machine > Screen Size** gives the next machine started a 1920 × 1080, 1920 × 1088,
+1680 × 1280 or 2048 × 1280 screen instead of NeXT's 1120 by 832 (the last three have heights
+of whole 64-pixel tiles, to suit the NeXT Dock), under NeXTSTEP 3.3 and OPENSTEP 4.2. Neither your
 disk image nor your ROM file is changed for it.
 
 - It needs a 68040, which all the machines in the table have.
@@ -341,7 +342,7 @@ once:
 | `--floppy PATH`, `--floppy-locked` | The disk in the floppy drive, and the same write-protected. |
 | `--color`, `--turbo` | A NeXTstation Color; a NeXTcube Turbo; with both, a NeXTstation Turbo Color. |
 | `--dimension PATH` | A NeXTdimension board with this EEPROM image, in a NeXTcube. |
-| `--screen 1920x1080` | The 1920 by 1080 screen. |
+| `--screen 1920x1080`, `1920x1088`, `1680x1280` or `2048x1280` | A larger screen than 1120 by 832. |
 | `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860): the XR at 50 MHz, the XP at 66 MHz. |
 | `--startup hd`, `ssd`, `cd` (or `iso`), `floppy` | The toolbar's **Startup** menu. |
 | `--boot-command TEXT` | **Boot > Boot Command…**: what the ROM boots, with kernel arguments (`sd -s` for single-user), at most 11 characters. |

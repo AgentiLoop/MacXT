@@ -86,7 +86,7 @@ spaces); `option` = "WxH".
 | `static let defaultBanks = [16, 16, 0, 0]` | MiB per bank: 16, or 0 for an empty one. |
 | `static let videoRowPixels = 1152` | |
 | `static func rowPixels(_ screen:) -> Int` | 1152 for standard, else screen width. |
-| `static func videoMemoryBytes(_ screen:) -> Int` | max(4 MiB, smallest power of two ≥ rowPixels × 4 × height + 16). Standard 4 MiB, hd 8 MiB. |
+| `static func videoMemoryBytes(_ screen:) -> Int` | The smallest power of two ≥ rowPixels × 4 × height + 16 and ≥ 4 MiB for the standard screen, ≥ 16 MiB for any other. Standard 4 MiB; hd, 2048 × 1280 and 1680 × 1280 16 MiB. |
 | `static func banks(_ screen:) -> [Int]` | defaultBanks for standard, else [16, 16, 16, 16]. |
 | `static let nbicID: UInt32 = 0xC000_0001` | |
 | `let slot: Int`, `let screen: ScreenSize`, `let rowPixels: Int`, `let vramBytes: Int` | |
@@ -500,7 +500,7 @@ loader does (hence 3.11's search of main memory as big-endian longs).
 | `dimensionSlotChipRegisters` | ID bytes; Interrupt and Mask as bit 7 of the first byte of their long words; the mask as the driver writes it; read-only registers unchanged by writes. |
 | `boardKeepsTimeWithTheHost` | 33 instructions/µs; the blanking from 13,705,882 ns to 14,705,882 ns of each period; an idle branch loop is skipped until the INT pin changes, then the interrupt is taken. |
 | `boardPicture` | 1152-pixel rows, first 1120 shown, alpha forced 255; blanked picture black. |
-| `screenSizingAndResetBoundary` | hd: 8 MiB video, 1920-pixel rows; reset keeps memory and clears control register 0; zero advance; first blanking 13,705,882 ns on. |
+| `screenSizingAndResetBoundary` | hd: 16 MiB video, 1920-pixel rows; reset keeps memory and clears control register 0; zero advance; first blanking 13,705,882 ns on. |
 
 `DitherTests.swift` and `LaneTests.swift`:
 

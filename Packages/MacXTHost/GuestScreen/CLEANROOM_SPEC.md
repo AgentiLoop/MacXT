@@ -45,7 +45,10 @@ Where the two sizes come from:
 | `public init(width: Int, height: Int)` | Stores both as given; no checks. |
 | `public static let standard` | 1120 × 832. |
 | `public static let hd` | 1920 × 1080. |
-| `public static let all: [ScreenSize]` | `[standard, hd]`, in that order: the sizes MacXT offers. |
+| `public static let hd1088` | 1920 × 1088. |
+| `public static let wide1280` | 2048 × 1280. |
+| `public static let mid1280` | 1680 × 1280. |
+| `public static let all: [ScreenSize]` | `[standard, hd, hd1088, wide1280, mid1280]`, in that order: the sizes MacXT offers. |
 | `public var name: String` | 3.2. |
 | `public var option: String` | 3.2. |
 
