@@ -600,7 +600,7 @@ environment variable need private images and are skipped otherwise.
 | EthernetTests, NetworkTests, NetInfoTests | MB8795 registers and loopback, user-mode network (ARP, BOOTP/DHCP, ICMP, DNS, TCP, UDP, gateway services), NetInfo |
 | DSPBoardTests, DSPHostPortTests | IRQB at block end, host port values and mirror, SCR2 DSP bits |
 | ColorStationTests, TurboBoardTests | identity and memory maps, RGBA conversion, retrace interrupt, Bt463, TMC, ADB, turbo Ethernet, KMS revision and floppy identity |
-| DimensionTests, DimensionScreenTests, I860BootMatrixTests | NeXTdimension map, EEPROM, NBIC, slot access, cube requirement, time keeping, picture publication, bigger board screens and the refused-kernel halt |
+| DimensionTests, DimensionScreenTests, I860BootMatrixTests | the NeXTdimension in a machine: slot access from the host, cube requirement, the i860 beside the host, picture publication, bigger board screens and the refused-kernel halt (the board by itself is tested in its package) |
 | ScreenSizeTests, MemoryWriteFunctionTests | ROM description patch, early globals, kernel patches (NeXTSTEP and OPENSTEP), reset re-patching, search window, menu/option names, window scales; write-function truth tables and display |
 | EmulatorTests, EfficiencyTests, SoundBufferTests | picture published only on change and only when finished, continuous drawers shown, batched run = stepwise run, idle skipping keeps time, host floppy ejection; Ethernet bulk vs bytewise, mouse search; sound render |
 | SystemInfoTests | report text per board/network speed, host timing without copying |

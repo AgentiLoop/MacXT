@@ -1,6 +1,9 @@
-// Processor scheduling, retrace and idle detection from CLEANROOM_II.md, sections 4.11–4.12.
+// Processor scheduling, the display's vertical blanking and idle detection, from
+// CLEANROOM_SPEC.md, sections 3.12–3.13.
 // Manual: Intel i860 Microprocessor Programmer's Reference Manual (240329-003), Appendix C (one
-//   cycle per instruction or aligned pair).
+//   cycle per instruction or aligned pair). The display's 68 pictures a second are the rate
+//   NeXT's documentation gives for its displays; how long the blanking lasts is assumed
+//   (CLEANROOM_SPEC.md 6.6).
 import Foundation
 import GuestScreen
 import I860
@@ -13,11 +16,13 @@ public final class Dimension: @unchecked Sendable {
     public private(set) var idleInstructions = 0
     public var idle: Bool { sleeping }
 
+    /// Nanoseconds from one picture to the next, and of those the vertical blanking at the end.
+    public static let framePeriod = 1_000_000_000 / 68
+    public static let blankDuration = 1_000_000
+
     private var time = 0
-    private var displayDue = 1_000_000
-    private var videoDue = 1_000_000
-    private var displayIsBlank = false
-    private var videoIsBlank = false
+    private var blankDue = Dimension.framePeriod - Dimension.blankDuration
+    private var inBlank = false
     private var fraction = 0
     private var wantsScreen: Bool
     private var sleeping = false
@@ -32,7 +37,7 @@ public final class Dimension: @unchecked Sendable {
         cpu.reset()
     }
 
-    public var nanosecondsToRetrace: Int { min(displayDue, videoDue) - time }
+    public var nanosecondsToRetrace: Int { blankDue - time }
 
     public func reset() {
         board.resetRegisters()
@@ -53,15 +58,10 @@ public final class Dimension: @unchecked Sendable {
             let count = fraction / 1000
             fraction %= 1000
             executed += run(instructions: count)
-            if time == displayDue {
-                board.displayBlank(displayIsBlank)
-                displayIsBlank.toggle()
-                displayDue += 1_000_000_000 / 136
-            }
-            if time == videoDue {
-                board.videoBlank(videoIsBlank)
-                videoIsBlank.toggle()
-                videoDue += 1_000_000_000 / 120
+            if time == blankDue {
+                inBlank.toggle()
+                board.displayBlank(inBlank)
+                blankDue += inBlank ? Self.blankDuration : Self.framePeriod - Self.blankDuration
             }
         }
         return executed

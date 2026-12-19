@@ -1,8 +1,8 @@
 # NeXTdimension — Clean-Room Behavioural Specification
 
 Subject: the Swift package at `Packages/MacXTDimension/NeXTdimension/` (library product `NeXTdimension`): the
-NeXTdimension NextBus board — its address map, main and video memory, memory controller, data
-path, Bt463 RAMDAC wiring, Intel 28F010 flash EEPROM, NBIC slot registers, picture
+NeXTdimension NextBus board — its address map, main and video memory, the control registers
+its guests use, Bt463 RAMDAC wiring, its ROM, the slot's interface chip registers, picture
 extraction, screen-size support, the `Dimension` wrapper that runs the board's i860 in step
 with machine time, including idle-loop skipping, and (since the reorganisation of MacXTCore)
 the board as its host sees it: its host addresses, the pace kept between the two processors
@@ -12,18 +12,30 @@ relies on and its manual does not describe.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
-Scope of evidence: derived by reading every source and test file of the package (MacXT HEAD
-5ea962c). The i860 core is the external `I860` package (`../../../I860`, specified in its own
-`Documentation/Clean-room-specification.md`); the RAMDAC is `Bt463RAMDAC` (its own
-`CLEANROOM_SPEC.md`). No NeXT manual for the NeXTdimension is held: what is modelled is what
-the board ROM and NeXTSTEP's NDserver exercise, with the i860 and the 28F010 per their
-manufacturers' manuals. The video I/O chips on the IIC bus, the JPEG path and video DMA are not
-modelled (registers store values). Policy choices are marked **[compat]**.
+Scope of evidence: the screen patches, the pace, the idle skipping and the byte lanes (3.10,
+3.11, 3.13, 3.15 to 3.17) were derived by reading the source and test files of the package
+(MacXT HEAD 5ea962c). The i860 core is the external `I860` package (`../../../I860`, specified
+in its own `Documentation/Clean-room-specification.md`); the RAMDAC is `Bt463RAMDAC` (its own
+`CLEANROOM_SPEC.md`). Policy choices are marked **[compat]**.
 
-Notation: all multi-byte memory is big-endian. "Board address" = an address with its top four
-bits forced to 1 (A | $F0000000): the i860's addresses, the host's board space ($2xxxxxxx for
-slot 2) and the host's slot space ($F2xxxxxx, last 16 MiB) all select within $F0000000–
-$FFFFFFFF.
+The board itself (3.1 to 3.9, 3.12 and 3.14) was re-derived in December 2026. No NeXT manual
+for the NeXTdimension is held. Each rule there says what it rests on:
+
+- **[NBIC]** NeXT, *NextBus Interface Chip Specification* (1990; held), chapters 1 and 4, and
+  the NeXTbus chapter of NeXT's *Writing Loadable Kernel Servers* (NeXTSTEP 3.3 Developer
+  documentation): the slot's two address ranges and the registers in the last bytes of the
+  slot space;
+- **[driver]** the code of NeXT's 68k kernel driver for the board (`ND_MachDriver_reloc` in
+  `NeXTdimension.psdrvr`, NeXTSTEP 3.3), disassembled: what it maps, compares and writes;
+- **[measured]** what the board's ROM (version 43), NeXT's i860 kernel and the driver were
+  seen to read and write, and what happened with a rule left out: Part 6;
+- **[assumed]** where none of these settles it, with what was assumed.
+
+The video I/O chips, the JPEG path and video DMA are not modelled.
+
+Notation: all multi-byte memory is big-endian. "Board address" = an address within
+$F0000000–$FFFFFFFF: the i860's own, and what the host's board space ($2xxxxxxx for slot 2)
+and slot space ($F2xxxxxx, last 16 MiB) become (3.14).
 
 ---
 
@@ -32,19 +44,18 @@ $FFFFFFFF.
 | File | Lines | Responsibility |
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `NeXTdimension` and test target `NeXTdimensionTests` of `Packages/MacXTDimension/Package.swift` (tools 6.0, macOS 14+). Depends on `I860` (package `I860`), `Bt463RAMDAC` (package `MacXTChips`), `GuestScreen` (package `MacXTHost`). |
-| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/NeXTdimension/Dimension.swift` | 294 | `DimensionBoard` (conforms to `I860Bus`): state, the two memory blocks (zeroed 64 MiB main memory and video memory, shared by board copies), address decode, memory controller, data path, flash, NBIC, picture conversion. |
-| `Sources/NeXTdimension/DimensionExecution.swift` | 123 | `Dimension` class: board + `I860`, machine-time advance, retrace timing, reset, idle-loop detection, kernel screen patch trigger. |
+| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; where each source file comes from (none is clean-room); hashes. |
+| `Sources/NeXTdimension/Dimension.swift` | 266 | `DimensionBoard` (conforms to `I860Bus`): state, the two memory blocks (zeroed 64 MiB main memory and video memory, shared by board copies), address decode, control registers, the 512 bytes at $FF000000, RAMDAC wiring, ROM, slot chip registers, picture conversion. |
+| `Sources/NeXTdimension/DimensionExecution.swift` | 123 | `Dimension` class: board + `I860`, machine-time advance, the display's vertical blanking, reset, idle-loop detection, kernel screen patch trigger. |
 | `Sources/NeXTdimension/DimensionStorage.swift` | 1 | A comment only: since the Clean Room II implementation the storage is `Dimension.swift`'s. |
 | `Sources/NeXTdimension/DimensionScreen.swift` | 72 | `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch (for `Data` and for bytes in memory). Was `ScreenSize.swift` (108 lines) until `ScreenSize` itself moved to the `GuestScreen` module of `MacXTHost`. |
-| `Sources/NeXTdimension/DimensionSlot.swift` | 111 | The board as its host sees it: `DimensionBoard`'s host address decode and host byte access, `DimensionUnfit`, `Dimension.fitted`, `DimensionPace` (3.14–3.16). Moved here from `NeXTBus.swift` and `NeXTMachine.swift` of `Packages/MacXTMachine` in the reorganisation of MacXTCore. |
+| `Sources/NeXTdimension/DimensionSlot.swift` | 112 | The board as its host sees it: `DimensionBoard`'s host address decode and host byte access, `DimensionUnfit`, `Dimension.fitted`, `DimensionPace` (3.14–3.16). |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
-| `Tests/NeXTdimensionTests/DimensionTests.swift` | 196 | Swift Testing; see Part 4. |
+| `Tests/NeXTdimensionTests/DimensionTests.swift` | 227 | Swift Testing; see Part 4. |
 | `Tests/NeXTdimensionTests/ScreenTests.swift` | 17 | Swift Testing; see Part 4. |
-| `Tests/NeXTdimensionTests/DitherTests.swift` | 79 | Swift Testing: the dither memory; see Part 4. |
-| `Tests/NeXTdimensionTests/RegisterBankTests.swift` | 127 | Swift Testing: data-path and memory-controller registers; see Part 4. |
+| `Tests/NeXTdimensionTests/DitherTests.swift` | 79 | Swift Testing: the 512 bytes of memory at $FF000000; see Part 4. |
 | `Tests/NeXTdimensionTests/LaneTests.swift` | 118 | Swift Testing: section 3.17; see Part 4. |
-| `Tests/NeXTdimensionTests/SlotTests.swift` | 151 | Swift Testing: sections 3.14–3.16; see Part 4. |
+| `Tests/NeXTdimensionTests/SlotTests.swift` | 153 | Swift Testing: sections 3.14–3.16; see Part 4. |
 | `Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift` | 59 | Swift Testing: memory traffic checksum, opt-in benchmark; see Part 4. |
 
 From I860: protocol `I860Bus` — byte/word/long read and write, `readBootByte(at:)`,
@@ -72,37 +83,37 @@ spaces); `option` = "WxH".
 
 | Member | Behaviour |
 |---|---|
-| `static let defaultBanks = [16, 16, 0, 0]` | MiB per bank. |
+| `static let defaultBanks = [16, 16, 0, 0]` | MiB per bank: 16, or 0 for an empty one. |
 | `static let videoRowPixels = 1152` | |
 | `static func rowPixels(_ screen:) -> Int` | 1152 for standard, else screen width. |
 | `static func videoMemoryBytes(_ screen:) -> Int` | max(4 MiB, smallest power of two ≥ rowPixels × 4 × height + 16). Standard 4 MiB, hd 8 MiB. |
 | `static func banks(_ screen:) -> [Int]` | defaultBanks for standard, else [16, 16, 16, 16]. |
 | `static let nbicID: UInt32 = 0xC000_0001` | |
-| `let screen: ScreenSize`, `let rowPixels: Int`, `let vramBytes: Int` | |
+| `let slot: Int`, `let screen: ScreenSize`, `let rowPixels: Int`, `let vramBytes: Int` | |
 | `init(rom: Data, slot: Int = 2, banks: [Int] = defaultBanks, screen: ScreenSize = .standard)` | 3.1. |
 | `var ram: [UInt8]` / `var vram: [UInt8]` | Copies (64 MiB / vramBytes). |
 | `func withVideoMemory(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R` | Direct read-only view. |
 | `func withMainMemory(_ body: (UnsafeMutableRawBufferPointer) throws -> R) rethrows -> R` | Direct mutable view. |
 | `private(set) var vramWrites: Int` | Count of writes to video memory (wrapping). |
-| `private(set) var activity: Int` | Wrapping counter of every write and every device read (3.9). |
+| `private(set) var activity: Int` | Wrapping counter of what the i860 could notice (3.9). |
 | `private(set) var csr0: UInt32` | |
 | `private(set) var vramControl: UInt32` | |
 | `var resetRequested: Bool`; `var needsAttention: Bool` (= resetRequested) | |
 | `var interruptRequest: Bool` | 3.4. |
-| `var ndIRQ: Bool` | NBIC status AND mask AND $80 ≠ 0: the request the slot hands to the host (3.14). Named `hostInterruptPending` before the renamings of 1732bff and 8954344. |
+| `var ndIRQ: Bool` | Control register 1 bit 0 set and the slot's interrupt mask set: the request the slot hands to the host (3.8, 3.14). |
 | `var displayEnabled: Bool` | vramControl bit 0. |
 | `mutating func resetRegisters()` | 3.1. |
-| `mutating func displayBlank(_ blank: Bool)`, `videoBlank(_:)` | 3.4. |
+| `mutating func displayBlank(_ blank: Bool)` | 3.4. |
 | `readByte/readWord/longRead(at:)`, `writeByte/writeWord/writeLong(_:at:)` (all mutating) | 3.2–3.3. |
-| `mutating func readBootByte(at:) -> UInt8` | ROM region → rom[address AND $1FFFF]; else 0. |
-| `func nbicRead(_ register: UInt32) -> UInt8?`; `mutating func nbicWrite(_ value: UInt8, _ register: UInt32) -> Bool` | 3.8. |
+| `mutating func readBootByte(at:) -> UInt8` | 3.7. |
+| `func nbicRead(_ register: UInt32) -> UInt8`; `mutating func nbicWrite(_ value: UInt8, _ register: UInt32)` | 3.8. |
 | `static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8]` | 3.10. |
 | `mutating func describeScreenToKernel() -> Bool` | 3.11. |
 | `static func describingScreen(_ screen:, inDriver data: inout Data)` | 3.11. |
 | `static func describingScreen(_ screen:, inDriver bytes: UnsafeMutableRawBufferPointer)` | 3.11, on bytes where they lie (a disk read straight into guest memory). Same result as the `Data` form on a copy of them. |
 | `@inlinable static func address(forHost address: UInt32) -> UInt32?` | 3.14. |
 | `@inlinable static func isRegister(_ address: UInt32) -> Bool`; `@inlinable static func isSlotChip(_ address: UInt32) -> Bool` | 3.14. |
-| `@inlinable mutating func hostByte(at address: UInt32) -> UInt8?`; `@inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32) -> Bool` | 3.14. |
+| `@inlinable mutating func hostByte(at address: UInt32) -> UInt8`; `@inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32)` | 3.14. |
 
 ### 2.3 `public final class Dimension: @unchecked Sendable`
 
@@ -113,7 +124,8 @@ spaces); `option` = "WxH".
 | `init(rom: Data, slot: Int = 2, banks: [Int]? = nil, screen: ScreenSize = .standard)` | Board with banks ?? banks(screen); kernel-screen flag := screen ≠ standard; cpu.reset(). |
 | `private(set) var kernelRefusesScreen: Bool` | |
 | `@discardableResult func advance(nanoseconds: Int) -> Int` | 3.12. |
-| `var nanosecondsToRetrace: Int` | min(display due, video due) − clock. |
+| `static let framePeriod`, `static let blankDuration` | 3.12: ⌊10^9 / 68⌋ = 14,705,882 ns and 1,000,000 ns. |
+| `var nanosecondsToRetrace: Int` | Nanoseconds to the next start or end of a vertical blanking. |
 | `func reset()` | board.resetRegisters(); cpu.reset(); kernel-screen flag := screen ≠ standard; idle false; quiet calls 0. Memory kept. |
 | `private(set) var idleInstructions: Int`, `private(set) var idle: Bool` | |
 | `@discardableResult func run(instructions count: Int) -> Int` | 3.13. |
@@ -147,110 +159,153 @@ reset.
 
 ### 3.1 Board construction and register reset
 
-- Preconditions: exactly 4 banks, each 0, 4 or 16.
-- ROM := first 128 KiB of `rom`, zero-padded to 128 KiB (a private copy; guest flash writes
-  stay in it).
+- Preconditions: exactly 4 banks, each 0 or 16.
+- ROM := first 128 KiB of `rom`, zero-padded to 128 KiB (a private copy, never changed).
 - Memory: 64 MiB main memory and vramBytes of video memory, both zero, allocated once and
   shared by copies of the board (allocation failure is fatal).
-- Bank mask n = 0 for an empty bank, else $03000000 OR (size MiB × 2^20 − 1).
-- slot ID := slot OR $10 (memory controller step 1).
-- Data path registers [4], [5], [6], [7] := $C, $C, $D, $D; all others 0. Dither memory 512
-  zero bytes. RAMDAC fresh. CSR0 := $002 (CS8). All other registers, flash command, NBIC and
-  counters 0.
-- resetRegisters(): CSR0 := $002; CSR1, CSR2, the 16 DMA registers, VRAM control, DRAM
-  control, NBIC status and mask, flash command := 0; resetRequested := false. Kept: memory,
-  ROM contents, slot ID, data path, display offset, IIC state, dither, RAMDAC. **[compat]**
+- Control registers 0 and 1 and the register at $2000 are 0; the slot's interrupt mask is
+  clear; the 512 bytes at $FF000000 are zero; RAMDAC fresh; counters 0.
+- resetRegisters() (the host's reset): control registers 0 and 1 and the register at $2000 :=
+  0; the slot's interrupt mask clear; resetRequested := false. Kept: memory, the 512 bytes,
+  RAMDAC. **[assumed]**: that the host's reset reaches the board at all is MacXT's choice; a
+  guest that restarts is seen to reset the i860 itself first (6.3).
 
-### 3.2 Address map (board address B = A OR $F0000000)
+Control register 0 at 0: the earlier code started it at 2. NeXT's driver takes the board for
+ready when bits 1 and 2 are both set [driver, 6.3]; the ROM sets both itself, and a start
+from 0 gives the same traffic [measured, 6.5].
 
-| B range | Region |
-|---|---|
-| $F8000000–$FBFFFFFF | main memory bank (B >> 24) AND 3; empty bank if its mask is 0; else RAM index = B AND mask (banks 16 MiB apart; a 4 MiB bank repeats within its 16 MiB) |
-| $FE000000–$FEFFFFFF | video memory, index = B AND (vramBytes − 1) (repeats) |
-| $FFF00000–$FFFFFFFF ((B >> 16) AND $FF ≥ $F0) | flash ROM |
-| $FF000000–$FF00FFFF | data path (offset = B AND $FFF) |
-| $FF200000–$FF20FFFF | RAMDAC, register = (B >> 2) AND 3 |
-| $FF800000–$FF80FFFF | memory controller, offset = B AND $3FFF (long accesses only) |
-| everything else (incl. $FF400000 block, $FC, $FD, $F0–$F7) | unmapped: reads 0, writes ignored |
+### 3.2 Address map
+
+The i860 reaches the board at $Fxxxxxxx, and at $sxxxxxxx where s is the board's slot — its
+own place on the NextBus, where the ROM reads $28000004 [measured, 6.2]. Its other addresses
+are other slots: they read 0 and take nothing [assumed: the bus beyond the board is not
+modelled]. The host's addresses arrive as $Fxxxxxxx (3.14). With B = the address in
+$F0000000–$FFFFFFFF:
+
+| B range | Region | Basis |
+|---|---|---|
+| $F8000000–$FBFFFFFF | main memory: four banks of 16 MiB, bank (B >> 24) AND 3; an empty bank reads 0 and takes nothing | [measured, 6.2: the ROM probes each bank, and with two fitted the driver reports "32 Mbytes of DRAM installed"] |
+| $FE000000–$FEFFFFFF | video memory, index = B AND (vramBytes − 1): it repeats through the 16 MiB | [measured, 6.2: the ROM tests it at $FE800000, the kernel draws at $FE000000; without the repeat the ROM reports "VRAM test 1 failed at 0x2e800000"] |
+| $FF000000–$FF0001FF | 512 bytes of memory | [measured, 6.2: the ROM's stack before it has tested the banks] |
+| $FF200000, 4, 8, C | the RAMDAC's four registers (3.6) | [measured, 6.2] |
+| $FF800000–$FF803FFF | control registers (3.4, 3.5), long accesses only | [driver: it maps $4000 bytes at $sF800000] |
+| everything else | reads 0, takes nothing | among these, read or written by the guests: the data path at $FF000300–$FF00036F (3.6), $FF400000 |
+
+The ROM is not in this map: 3.7.
 
 ### 3.3 Access rules
-
-Fast paths: main memory for any size; video memory for longs. An access that would run past
-the end of its block takes the slow path, where only bytes are served for RAM; a word or long
-running over the end of RAM or video memory reads 0 and is not stored.
 
 | Region | Byte read | Word read | Long read | Writes (byte/word/long) |
 |---|---|---|---|---|
 | main memory | byte | BE word | BE long | stored |
-| video memory | byte | BE word (if index + 1 < size) | BE long | stored; vramWrites += 1 |
-| empty bank / unmapped | 0 | 0 | 0 | ignored |
-| ROM | flash read (3.7) at (B >> 2) AND $1FFFF | that byte << 8 | that byte << 24 | flash write at (B >> 2) AND $1FFFF with the byte / top byte of word / top byte of long |
-| data path, offset < 512 (byte), < 511 (word), < 509 (long) | dither bytes | BE from dither | BE from dither | stored into dither |
-| data path, other offsets | low 8 bits of register read (3.6) | low 16 bits | register read | register write with the value zero-extended |
-| RAMDAC | readByte(reg) | byte << 8 | byte << 24 | writeByte(byte / top byte of word / top byte of long, reg) |
-| controller | 0 | 0 | 3.5 | byte/word ignored; long → 3.5 |
+| video memory | byte | BE word | BE long | stored; vramWrites += 1 |
+| the 512 bytes | byte | BE word | BE long | stored |
+| RAMDAC register at B | readByte(reg) | byte << 8 | byte << 24 | writeByte(byte / top byte of word / top byte of long, reg) |
+| control registers | 0 | 0 | 3.4, 3.5 | byte/word ignored; long → 3.4, 3.5 |
+| everything else | 0 | 0 | 0 | ignored |
 
-The ROM is a byte every four addresses on the top byte lane; 128 KiB repeating through the
-megabyte (repeat every 512 KiB of address).
+An access that would run past the end of main memory, video memory or the 512 bytes reads 0
+and is not stored. A RAMDAC register is the byte at its address, so a word or long there
+carries it in its most significant byte; reg = (B >> 2) AND 3 = address low, address high,
+register, palette. The guests use bytes at the four addresses only [measured, 6.2].
 
-### 3.4 CSR0, interrupts, retrace
+### 3.4 Control register 0, interrupts, blanking
 
-CSR0 bits: $001 reset, $002 CS8, flags $008/$020/$080/$400 each with its mask bit directly
-below ($004/$010/$040/$200); $080 display-retrace interrupt, $100 display blanking, $400
-video-retrace interrupt, $800 video blanking.
-- interruptRequest (i860 INT pin) = CSR0 AND (CSR0 << 1) AND $4A8 ≠ 0.
-- displayBlank(true): CSR0 |= $080 | $100; false: clear $100. videoBlank(true): |= $400 |
-  $800; false: clear $800. (Interrupt flags stay until the i860 writes CSR0.)
+A long at $FF800000 that the i860 and the host both read and write whole [measured]. A write
+stores the value, but for bit 0. The bits with a known use:
 
-### 3.5 Memory controller (long accesses, offset = B AND $3FFF)
-
-| Offset | Read | Write |
+| Bit | Use | Basis |
 |---|---|---|
-| $0000 | CSR0 | CSR0 := value; if bit 0: resetRequested := true and bit 0 cleared |
-| $0010 | CSR1 | CSR1 := value; NBIC status bit 7 := value bit 0 (board → host interrupt) |
-| $0020 | CSR2 | store |
-| $0030 | slot ID | store |
-| $1000–$10F0, multiple of $10 | DMA register n = (offset >> 4) AND $F; registers 11 and 13 are one register (stored as 11) | store at that register |
-| $2000 | VRAM control | store |
-| $3000 | DRAM control | store |
-| other | 0 | ignored |
+| $001 | written 1: resetRequested := true (the i860 starts again in its ROM, 3.13); the bit does not stay | [driver: writes 1, then waits until bits 1 and 2 are set; measured 6.3: it does so when the system shuts down] |
+| $002 | set by the ROM; with $004 the driver's sign that the ROM is ready | [driver] |
+| $004 | enables the host's interrupt of the i860 | [measured, 6.4] |
+| $008 | the host's interrupt of the i860: the host sets it for each message, the i860 clears it | [measured, 6.4] |
+| $040 | enables the blanking interrupt | [measured, 6.4] |
+| $080 | set by the board when a vertical blanking begins; the i860 clears it by writing it 0 | [measured, 6.4] |
+| $100 | the display is in its vertical blanking: set and cleared by the board | [measured, 6.4: without it the ROM reports "monitor disconnected"] |
 
-### 3.6 Data path registers (offset = B AND $FFF, ≥ dither range)
+The other bits are stored and read back. The guests write $010, $1000 and $8000, and the
+kernel clears $400, which nothing here sets; nothing was seen to depend on them (6.4).
 
-| Offset | Read | Write |
-|---|---|---|
-| $300–$33C, multiple of 4 | display offset (one register) | display offset := value |
-| $340, $344, $348, $350, $354, $358, $35C | dataPath[(offset − $340) / 4] | store |
-| $360 | IIC status: while busy reads remain, take one and return bit 31 set; otherwise 0 | busy reads := one per bit of an IIC byte frame (start, 8 data, acknowledge) |
-| $364 | 0 | same as $360 write |
-| other | 0 | ignored |
+- interruptRequest (the i860's INT pin) = ($008 and $004 both set) or ($080 and $040 both
+  set).
+- displayBlank(true): bits $080 and $100 set; displayBlank(false): $100 cleared.
 
-So after a byte is sent the status shows busy for exactly ten reads. **[compat]**
+The earlier code also had a second, "video" blanking 60 times a second (bits $400 and $800,
+enable $200) and a fourth pair ($020, enable $010). Nothing sets $020 or $200; without the
+video blanking the guests behave the same (6.4), so neither is modelled.
 
-### 3.7 Flash EEPROM (Intel 28F010 subset)
+### 3.5 The other control registers (long accesses; offset from $FF800000)
 
-Command register (initially 0). Read at ROM index i:
-- 0 → rom[i]; $90 → $89 if i = 0 else $B4 (manufacturer/device ID); $A0 (erase verify) →
-  command 0, return rom[i]; $C0 (program verify) → command 0, return rom[last programmed index];
-  any other command → 0.
-Write value v at index i:
-- command $40 (program): rom[i] := v (stored as is), last := i, command 0.
-- command $20 and v = $20 (erase confirmed): every ROM byte := $FF (command stays $20).
-- otherwise: command := v.
+| Offset | Read | Write | Basis |
+|---|---|---|---|
+| $0010 | control register 1 | stored. Bit 0 is the board's interrupt to the host (3.8): the i860 writes 1, the host writes 0 | [measured, 6.4] |
+| $0030 | $10 OR slot | ignored | [measured: the ROM reads it; the driver then reports bits 7–4 as "Memory Controller step". Step 1 is **[assumed]**: no source says what real boards had; 0 and 3 were accepted too, 6.5] |
+| $2000 | the register | stored. Bit 0: the picture is shown (`displayEnabled`) | [measured: the host writes 1 before it uses the board; the i860 writes 0 and 1] |
+| other | 0 | ignored | the ROM writes 0 to $1000 and reads it once, and writes 1 to $3000; no other offset was seen (6.2) |
 
-### 3.8 NBIC slot registers (host access at $FsFFFFE8–$FsFFFFFF)
+The earlier code stored a register at $0020 and sixteen at $1000–$10F0, two of them as one.
+No guest reads or writes them.
 
-register r := address AND $1F.
-- nbicRead: r 0–7 → nil (bus error); 8 → status; $C → mask; $10, $14, $18, $1C → bytes of
-  nbicID, most significant first ($C0, $00, $00, $01); others → 0.
-- nbicWrite (activity += 1 always): $C → mask := value, true; $D–$F → ignored, true; anything
-  else → false (bus error).
+### 3.6 Data path and RAMDAC
 
-### 3.9 Activity counter
+The ROM writes longs to $FF000300–$FF00033C, $FF000340, $FF000344, $FF000348, $FF000360 and
+$FF000364, reads $FF000340 three times and $FF000360 some six thousand times (6.2). NeXT's
+driver calls what lies behind $360/$364 the IIC bus ("IIC bus programming test (%d) failed at
+IIC address 0x%02x") [driver]. None of it is modelled: the writes are taken and not kept, the
+reads give 0. With $FF000360 reading 0 the bus is never busy, and with $FF000340 reading 0
+the ROM goes on the same [measured, 6.5]. The earlier code kept these registers, gave four of
+them values at reset and showed the bus busy for ten reads after a write.
 
-Incremented (wrapping) on every write through any path (including unmapped and ignored
-writes) and NBIC writes, and on reads of ROM, data path, RAMDAC and the controller's long
-read. Not on reads of main/video memory, unmapped space, or byte/word controller reads.
+The RAMDAC is the `Bt463RAMDAC` module's; the i860 and the host both write it. Its colours do
+not reach the picture (3.10).
+
+### 3.7 ROM
+
+128 KiB, read only by `readBootByte`: after a reset the i860 fetches its instructions a byte
+at a time (CS8, i860 manual page 3-7) from B ≥ $FFF00000, byte B AND $1FFFF; other addresses
+give 0. The ROM runs so until it has copied what it needs and turns CS8 off; after that
+nothing reads the ROM, neither as data nor from the host, and nothing writes it [measured,
+6.2]. Data accesses to $FFF00000–$FFFFFFFF therefore read 0 and are ignored like any
+unmapped address, but for the slot chip's bytes (3.8).
+
+The earlier code answered data reads there with a ROM byte every four addresses and took the
+28F010's commands (identify, program, erase). NeXT's tools can rewrite the ROM
+(`ND_ROM_Program` and `ND_ROM_Erase` are in NeXT's library); no guest was seen to. **Not
+modelled**: a tool that tries finds a ROM that does not answer.
+
+### 3.8 The slot's interface chip (host access at $FsFFFFE8–$FsFFFFFF) [NBIC]
+
+NeXT's specification puts three registers of a board's NBIC in the last bytes of its slot
+space: the read-only Interrupt register at $FsFFFFE8, the Interrupt Mask register at
+$FsFFFFEC, and the ID register with each of its bytes "mapped to byte 0 of a separate 32-bit
+word" at $FsFFFFF0, F4, F8 and FC, most significant first. The Interrupt register "holds the
+status of one bit", the board's interrupt signal; bit 7 of the byte carries it and the mask
+(the specification's figure: GAD7; NeXT's driver example: `#define SLOT_INTR_BIT 0x80`). The
+prose of the *Writing Loadable Kernel Servers* chapter names the two addresses the other way
+round; its own example (`mask_reg = intr_reg + 4; *mask_reg = 0; /* Mask it off. */`), the
+chip's specification and the driver's traffic (6.2) agree on $E8 for the interrupt and $EC
+for the mask, a 1 there letting the interrupt through.
+
+With r = address AND $1F:
+- nbicRead: $08 → $80 if control register 1 bit 0 is set, else 0; $0C → $80 if the mask is
+  set, else 0; $10, $14, $18, $1C → the bytes of nbicID, most significant first; any other
+  r → 0 (the other three bytes of each long word).
+- nbicWrite (activity += 1 always): $0C → mask := value bit 7; anything else is ignored
+  [assumed: the specification calls the Interrupt register read only and says the ID register
+  "can only be read over the NextBus"; what a write does it does not say].
+- nbicID = $C0000001: the VALID bit, manufacturer $4000, board 1. [driver: it takes a slot
+  for a NeXTdimension when the four bytes read exactly this.]
+- ndIRQ = control register 1 bit 0 and the mask: "When the Interrupt Mask register value is 1
+  and the NBIC drives the … signal, it generates a corresponding GINT* on the NextBus".
+
+### 3.9 Activity counter **[compat]**
+
+MacXT's own, for the idle skipping of 3.13. Incremented (wrapping) on every write the board
+takes at a board address (also ignored ones) and on slot chip writes; on reads of the 512
+bytes, of the RAMDAC and of the unmapped addresses below $FF800000; and by a change of
+control register 0 through `displayBlank` if the register has been read since the last such
+change. Not on reads of main or video memory or of the control registers.
 
 ### 3.10 Picture (rgba)
 
@@ -282,16 +337,18 @@ for each one immediately followed by 2F 02 2F 0A (NeXTSTEP 3.3) or 32 42 2F 09 2
 
 ### 3.12 Dimension.advance(nanoseconds) — timing
 
-State: clock (ns, 0), owed (thousandths of an instruction), display due and video due (both
-1,000,000 ns), display/video blank phase (false). Half periods: display ⌊10^9 / 136⌋ ns
-(68 Hz), video ⌊10^9 / 120⌋ ns (60 Hz).
+State: clock (ns, 0), owed (thousandths of an instruction), blank due (ns), in blank (false).
+The display shows 68 pictures a second: frame period ⌊10^9 / 68⌋ = 14,705,882 ns. NeXT's
+documentation gives 68 hertz as the vertical blank rate of its displays (6.6). The last
+1,000,000 ns of each period are the vertical blanking **[assumed]**: the guests accept
+anything from 1% to 95% of the period (6.6). Blank due starts at period − blanking.
 
 Loop while remaining > 0 (negative input = 0):
-1. slice := min(remaining, min(dues) − clock); clock += slice; remaining −= slice.
+1. slice := min(remaining, blank due − clock); clock += slice; remaining −= slice.
 2. owed += slice × instructionsPerMicrosecond; run ⌊owed / 1000⌋ instructions (3.13); owed :=
    owed mod 1000; total += executed.
-3. If clock ≥ display due: displayBlank(phase); toggle phase; due += half period. Same for
-   video. (The first event at 1 ms ends a blank; blanking begins at the second.)
+3. If clock = blank due: in blank := not in blank; displayBlank(in blank) (3.4); blank due +=
+   the blanking if now in blank, else period − blanking.
 Return the instructions executed (idle ones excluded).
 
 ### 3.13 Dimension.run(instructions) — execution and idle skipping
@@ -313,10 +370,14 @@ Return the instructions executed (idle ones excluded).
 7. Not found: quiet calls := 0; quietNeeded := min(2 × quietNeeded, 64); return count − left.
    (Instructions cycled during detection are not counted.)
 
-### 3.14 The board in its host's address space **[compat]**
+### 3.14 The board in its host's address space [NBIC]
 
-No NeXT document for the NextBus or for the board is held; these ranges are what the host's
-boot ROM and NeXTSTEP's driver for the board address, and what answers there.
+"Each board is allocated 256 Mbytes of board address space at sXXXXXXXh" and "16 Mbytes of
+address space within the slot space at address FsXXXXXXh, where s is the slot ID of the
+board" (NeXT's specification, chapter 1). NeXT's driver maps the board's registers at
+$sF800000, shared memory at $s83F0000 and the chip's registers at $FsFFFFE0 [driver], and
+NeXT's ROM reports a failed address of the board as the host's ("VRAM test 1 failed at
+0x2e800000", 6.2).
 
 The board sits in slot 2. Two ranges of the host's 32-bit addresses reach it:
 - board space: every address whose top four bits are 2 ($20000000–$2FFFFFFF);
@@ -326,7 +387,7 @@ The board sits in slot 2. Two ranges of the host's 32-bit addresses reach it:
 → nil. Both results are board addresses as in 3.2 (the two ranges overlap on the board's last
 16 MiB: host $2Fxxxxxx and $F2xxxxxx are the same cells).
 
-`isRegister(B)`: B ≥ $FF000000 — the data path, the RAMDAC, the memory controller, the ROM and
+`isRegister(B)`: B ≥ $FF000000 — the 512 bytes, the RAMDAC, the control registers and
 the slot's chip, everything but main and video memory. After an access to one the host must
 stop the batch of instructions it is running, so that the i860 runs before the host's next
 instruction can depend on it (MacXT policy; the machine does it, section 3.2 of
@@ -336,13 +397,12 @@ instruction can depend on it (MacXT policy; the machine does it, section 3.2 of
 They are a byte wide to the host: the host reads and writes them a byte at a time, also when
 its own access is a word or a long (most significant byte first, at ascending addresses).
 
-`hostByte(at: B)`: slot chip → `nbicRead(B)` (nil where 3.8 says so); else `readByte(at: B)`,
-never nil. `setHostByte(v, at: B)`: slot chip → `nbicWrite(v, B)`; else `writeByte(v, at: B)`
-and true. nil and false are bus errors for the host. Words and longs outside the slot chip
-go to `readWord`/`longRead`/`writeWord`/`writeLong` (3.3) and always answer.
+`hostByte(at: B)`: slot chip → `nbicRead(B)`; else `readByte(at: B)`. `setHostByte(v, at:
+B)`: slot chip → `nbicWrite(v, B)`; else `writeByte(v, at: B)`. Words and longs outside the
+slot chip go to `readWord`/`longRead`/`writeWord`/`writeLong` (3.3). Every access answers:
+the board gives the host no bus error.
 
-The interrupt: the slot's line to the host is `ndIRQ` (NBIC status AND mask AND $80 ≠ 0;
-status bit 7 follows bit 0 of the memory controller's CSR1, 3.5). The host copies it to its
+The interrupt: the slot's line to the host is `ndIRQ` (3.8). The host copies it to its
 remote-interrupt request after every catch-up (3.15); there is no path the other way.
 
 ### 3.15 Pace: the i860 in step with the host **[compat]**
@@ -432,25 +492,23 @@ loader does (hence 3.11's search of main memory as big-endian longs).
 
 | Test | Behaviour pinned |
 |---|---|
-| `dimensionMemoryMap` | Top address bits ignored; 4 MiB bank repeats; banks 16 MiB apart; long at bank end; empty bank reads 0; video memory repeats; vramWrites; dither long/word; unmapped blocks read 0. |
-| `dimensionEEPROM` | Byte every 4 addresses on the top lane; 128 KiB repeat; boot bytes every byte; identify $89/$B4; program from the top lane and verify; erase to $FF. |
-| `dimensionMemoryController` | CSR0 CS8 at reset; slot ID $12; byte/word reads 0 and word writes ignored; INT pin per flag/mask pairs; reset bit; retrace flags; CSR1 → NBIC status, masked host interrupt; DMA registers with $10B0/$10D0 aliasing; VRAM/DRAM control. |
-| `dimensionDataPathAndRAMDAC` | Data path initial $C/$D; register read-back; display offset aliasing; IIC busy for ten polls; Bt463 ID $2A and revision $0A through the 4-byte register stride. |
-| `dimensionNBICRegisters` | Bus errors at $E0–$E7; ID bytes; status/mask; accepted and refused writes. |
-| `boardKeepsTimeWithTheHost` | 33 instructions/µs; retrace timing at 68/60 Hz; an idle branch loop is skipped until the INT pin changes, then the interrupt is taken. |
+| `dimensionMemoryMap` | The board at $Fxxxxxxx and at its slot's $2xxxxxxx, not elsewhere; banks 16 MiB apart; long at bank end; empty bank reads 0; video memory repeats (written at $FE800000, read at $FE000000); vramWrites; the 512 bytes; unmapped blocks read 0. |
+| `dimensionROMIsFetchedByteWideAndNotOtherwise` | Boot bytes through the last megabyte; data reads there give 0 and writes change nothing; a short image is zero-filled. |
+| `dimensionControlRegisters` | Registers 0 and 1 start at 0; $30 = $10 OR slot, read only; byte/word reads 0 and word writes ignored; INT pin for the two pairs and not for $020/$010 or $400/$200; reset bit, also as the driver writes it; register 1 → slot interrupt, masked; the register at $2000 and `displayEnabled`; $1000, $3000, $0020, $10D0 read 0; `resetRegisters`. |
+| `dimensionBlankingSetsItsLevelAndItsInterrupt` | displayBlank sets $180 and clears $100; with the kernel's enables the interrupt, cleared by writing the bit 0; activity only for a change that was looked for. |
+| `dimensionDataPathTakesWhatItIsSentAndRAMDACAnswers` | The ROM's data-path writes read back 0 and $360 is never busy; Bt463 ID $2A and revision $0A at the four byte addresses, nothing at the others. |
+| `dimensionSlotChipRegisters` | ID bytes; Interrupt and Mask as bit 7 of the first byte of their long words; the mask as the driver writes it; read-only registers unchanged by writes. |
+| `boardKeepsTimeWithTheHost` | 33 instructions/µs; the blanking from 13,705,882 ns to 14,705,882 ns of each period; an idle branch loop is skipped until the INT pin changes, then the interrupt is taken. |
 | `boardPicture` | 1152-pixel rows, first 1120 shown, alpha forced 255; blanked picture black. |
-| `screenSizingAndResetBoundary` | hd: 8 MiB video, 1920-pixel rows; reset keeps memory and restores CS8; zero advance; first retrace at 1 ms. |
+| `screenSizingAndResetBoundary` | hd: 8 MiB video, 1920-pixel rows; reset keeps memory and clears control register 0; zero advance; first blanking 13,705,882 ns on. |
 
-`DitherTests.swift`, `RegisterBankTests.swift` and `LaneTests.swift`:
+`DitherTests.swift` and `LaneTests.swift`:
 
 | Test | Behaviour pinned |
 |---|---|
-| `ditherTransfersMatchByteModel` | Every offset 0–515 of the data path written and read at each width against a 512-byte model: whole accesses inside the dither memory are its big-endian bytes, others read 0; activity counts every access; no video writes. |
-| `ditherSnapshotKeepsIndependentBytes` | A copied board's dither memory is its own. |
+| `ditherTransfersMatchByteModel` | Every offset 0–515 from $FF000000 written and read at each width against a 512-byte model: whole accesses inside the 512 bytes are their big-endian bytes, others read 0; activity counts every access; no video writes. |
+| `ditherSnapshotKeepsIndependentBytes` | A copied board's 512 bytes are its own. |
 | `ditherTransferBenchmark` | Opt-in (`MACXT_ND_BENCHMARK=1`): timing of dither memory traffic. |
-| `dimensionRegisterBanksDecodeAndKeepCopies` | Data-path registers at $340–$35C with initial 0, 0, 0, $C, $C, $D, $D; the sixteen DMA registers with the $10B0/$10D0 alias; every other offset of both pages reads 0 (CSR0 2, slot ID $15 for slot 5); byte and word access rules; a copy keeps its registers and shares main memory; `resetRegisters` clears the controller, not the data path. |
-| `dimensionRegisterHolesAndIICRemainIndependent` | Writes between registers are dropped; the IIC busy count of ten reads is per copy. |
-| `dimensionRegisterBanksBenchmark` | Opt-in (`MACXT_ND_REGISTERS_BENCHMARK=1`): 8192 rounds of 23 register write/read pairs, checksum 404706005258240. |
 | `dataLanesAreReversedWithinEightBytes` | 3.17 with the real processor in CS8: byte, word and long loads and stores with BE clear, a 64-bit load and store. |
 | `instructionsLieInTheOtherHalfOfTheirEightBytes` | 3.17: code stored by the host at address XOR 4 runs once the ROM has left CS8. |
 | `pageTableEntriesLieInTheOtherHalfToo` | 3.17: a two-level translation through entries stored at address XOR 4; the A bit written back there. |
@@ -460,11 +518,11 @@ loader does (hence 3.11's search of main memory as big-endian longs).
 | Test | Behaviour pinned |
 |---|---|
 | `hostAddressesOfTheBoard` | $20000000 → $F0000000, $28001000 → $F8001000, $2FFFFFFF → $FFFFFFFF, $F2000000 → $FF000000, $F2FFFFE8 → $FFFFFFE8; nil for 0, $02000000, $1FFFFFFF, $30000000, $48000000, $F0FFFFE8, $F1FFFFFF, $F3000000, $F4FFFFF0; register and slot-chip boundaries at $FF000000 and $FFFFFFE8. |
-| `hostBytesGoToTheBoardOrToItsSlotChip` | A byte stored in main memory through `setHostByte`; ROM byte below the chip; ID bytes $C0 … $01; mask written and read; writes to status and ID refused; `ndIRQ` and status $80 after CSR1 bit 0 with the mask set. |
+| `hostBytesGoToTheBoardOrToItsSlotChip` | A byte stored in main memory through `setHostByte`; 0 below the chip; ID bytes $C0 … $01; mask written and read; writes to the Interrupt and ID registers change nothing; `ndIRQ` and Interrupt $80 after control register 1 bit 0 with the mask set, not with it clear. |
 | `boardNeedsAMachineWithSlots` | `noSlot` without slots; with them, a board with the screen asked for (default standard). |
-| `paceTurnsHostInstructionsIntoBoardTime` | `isDue` at 32; nil when nothing is owed; 100 instructions × 3 cycles at 25 MHz = 12,000 ns (to retrace 988,000); the carry: eleven single instructions at 33 MHz are 1,000 ns; a host count below syncedAt changes nothing. |
+| `paceTurnsHostInstructionsIntoBoardTime` | `isDue` at 32; nil when nothing is owed; 100 instructions × 3 cycles at 25 MHz = 12,000 ns (to the blanking 13,693,882); the carry: eleven single instructions at 33 MHz are 1,000 ns; a host count below syncedAt changes nothing. |
 | `instructionsPassedOverAreRestOnlyWhileTheBoardRestsToo` | Passed-over instructions return 0 while the board works; once it idles they are returned, summed, once. |
-| `batchIsShortWhileTheBoardWorksAndRunsToTheRetraceWhileItIdles` | 512 for no board and for a working board; 8,333 for an idle board 1 ms from its retrace at 25 MHz; 512 again 10,000 ns from it. |
+| `batchIsShortWhileTheBoardWorksAndRunsToTheRetraceWhileItIdles` | 512 for no board and for a working board; 114,215 for an idle board 13,705,882 ns from its blanking at 25 MHz; 512 again 10,000 ns from it. |
 | `paceStopsAtAKernelThatCannotBeGivenTheScreen` | hd board leaving CS8 with no kernel: `screenRefused`, syncedAt not advanced by the refused call; the standard screen is never refused. |
 | `driverPatchReachesBytesReadStraightIntoMemory` | The raw-bytes form of `describingScreen` gives the same bytes as the `Data` form and leaves other bytes alone. |
 
@@ -472,11 +530,132 @@ Benchmark tests:
 
 | Test | Behaviour pinned |
 |---|---|
-| `dimensionMemoryTrafficIsStable` | Long, word and byte writes and reads over every main-memory bank (all fitted, and banks [4, 0, 16, 4]) and video memory give fixed checksums, including vramWrites and activity. |
+| `dimensionMemoryTrafficIsStable` | Long, word and byte writes and reads over every main-memory bank (all fitted, and banks [16, 0, 16, 16]) and video memory give fixed checksums, including vramWrites and activity. |
 | `dimensionBenchmark` | Opt-in (`MACXT_ND_BENCHMARK=1`): 2,000 rounds of that traffic and 50 1920 × 1080 pictures. Reference (release): memory 14.96 → 14.78 ms, pictures 22.4 → 13.3 ms, same checksums. |
 
 ## Part 5 — Not modelled
-Video input/output chips and the IIC protocol, JPEG compression, video and memory-controller
-DMA, the host's NextBus side beyond the NBIC registers and the address decode of 3.14 (no bus
-arbitration, no other slot, no interrupt from the host to the board), real flash programming
-semantics (AND of bits, timing), cache/timing effects of bus cycles.
+Video input/output chips and the IIC bus (3.6), JPEG compression, video DMA, rewriting the ROM
+(3.7), the "video" blanking and the other bits of control register 0 (3.4), memory banks of
+4 MiB, the i860's reach beyond its own board (3.2), the host's NextBus side beyond the slot
+chip's registers and the address decode of 3.14 (no bus arbitration, no other slot),
+cache/timing effects of bus cycles.
+
+---
+
+## Part 6 — The board: evidence
+
+Measured on MacXT in December 2026 by logging every access to the board at or above
+$FF000000, from the i860 and from the host apart, the megabytes of memory each side touched,
+the ROM bytes fetched, and the driver's lines in the system log; and by running with one rule
+changed and comparing both screens. Board ROM version 43; host ROM Rev 2.5 v66 (NeXTcube) and
+Rev 3.3 v74 (NeXTcube Turbo); NeXTSTEP 3.3 and OPENSTEP 4.2.
+
+### 6.1 The runs
+
+- The board with no system on the disk (300 million host instructions): the i860 runs its ROM
+  and waits; the host's ROM reads the ID register and nothing else.
+- NeXTSTEP 3.3 and OPENSTEP 4.2 from the hard disk on the two cubes, 1500 million
+  instructions: the driver finds the board, loads NeXT's i860 kernel through the ROM, and the
+  Window Server draws the Workspace on the board's screen.
+- NeXTSTEP on the NeXTcube further: the mouse moved and clicked on the board's screen; the
+  user logged out (the Window Server starts again); `reboot` typed at the kernel's monitor
+  (the system shuts down and starts again through the host's ROM).
+- The driver's report in the system log each time: "NeXTdimension Board in Slot 2: ROM
+  Version 43, Memory Controller step 1, i860 step C.1; 32 Mbytes of DRAM installed, NTSC
+  video configured", then "NeXTdimension server running".
+
+### 6.2 What is accessed
+
+| Where | Who | What |
+|---|---|---|
+| ROM, boot bytes at $FFFxxxxx | i860 | fetched byte-wide from reset; no data read of the ROM by either side in any run, and no write |
+| $FF000000–$FF0001FF | i860 (ROM) | longs: its return addresses and variables ($FF0001E8, $FFFE072C … are read back) |
+| $FF000300–$FF00033C | i860 | sixteen longs written 4, never read |
+| $FF000340 / 344 / 348 | i860 | written $91, $9D, $92 / $FF / $0A; $340 read three times |
+| $FF000360 | i860 | written 7 times ($A000E000 …), read about 6000 times |
+| $FF000364 | i860 | written 542 times ($A00000xx) |
+| $FF200000, 4, 8, C | i860 and host | bytes: the RAMDAC, written; register $FF200008 read once |
+| $FF400000 | i860 | read 5 or 6 times, a long |
+| $FF800000 | both | longs: 3.4 |
+| $FF800010 | both | longs: i860 writes 1, host writes 0; both read |
+| $FF800030 | i860 | read: $12 |
+| $FF801000 | i860 | written 0 three times, read once |
+| $FF802000 | both | host writes 1; i860 writes 0 and 1, reads once |
+| $FF803000 | i860 | written 1 once |
+| $FFFFFFE8–EB, EC–EF, F0–FC | host | bytes: Interrupt read, Mask written ($80 00 00 00; 0 at shutdown), ID read |
+| $FFFFFFE0 | host | one long read twice |
+| main memory | i860 | all of banks 0 and 1; the first megabyte of banks 2 and 3 (empty) |
+| main memory | host | writes the first megabytes of bank 0 (the kernel) and $F83Fxxxx; reads there and the last megabyte of banks 1, 2 and 3 |
+| video memory | i860 | $FE000000–$FE3FFFFF and $FE800000–$FEBFFFFF |
+| $28000004 | i860 (ROM) | read, early in its start: the only address used that is not at $Fxxxxxxx |
+
+No other register address at or above $FF000000 appears in any run.
+
+With video memory answering only at $FE000000–$FE3FFFFF the driver logs: "Power-on Self Test
+Failure: VRAM test 1 failed at 0x2e800000; bad bits 0xaaaaaa0a" and the board is not used.
+
+### 6.3 NeXT's driver, from its code
+
+- It looks at each slot's ID register through $F0FFFFE0 + (slot / 2) × $2000000 and takes the
+  board when the four bytes are $C0000001.
+- It maps $4000 bytes at (slot / 2) << 29 OR $0F800000 (the control registers), $20 bytes at
+  the chip's registers, and $10000 bytes at … OR $083F0000.
+- To reset: if (control register 0 AND 6) ≠ 6 it writes 1 to the register and reads it up to
+  1000 times, with a wait of 100 between, until (… AND 6) = 6; failing that: "NeXTdimension Board in Slot %d
+  failed to reset."
+- Its report names what the ROM tells it: ROM version, memory controller step, i860 step,
+  megabytes of DRAM, PAL or NTSC, "JPEG hardware installed", "monitor disconnected", and the
+  ROM's test failures ("VRAM test", "DRAM test … in bank", "IIC bus programming test").
+
+Seen: at `reboot` the driver clears the slot's interrupt mask and writes 1 to control
+register 0; the ROM then runs again (its writes of $1002, 2 … to the register come a second time), and after the restart the driver finds bits 1 and 2 set and does not reset.
+
+### 6.4 Control register 0 in use
+
+- The ROM writes $1002, 2, $1002, 2, $1482, $482, $1482, $482, $8482, $9482, $9486: it sets
+  bits 1, 2, 7 … itself.
+  While it waits it reads the register tens of thousands of times as bits $100 and $080
+  change.
+- For every message the host reads the register, writes it back with $008 set
+  ($9054 → $905C), and the i860 writes it without ($9054). With that interrupt left out the
+  kernel is never loaded.
+- The kernel writes $040 and $010 set ($9054). After each blanking it writes the register
+  with $080 clear; with the interrupt of that pair left out it does so far less often
+  (112,000 logged accesses against 152,000) and the pictures are the same.
+- The earlier code's other two pairs ($020 with $010, $400 with $200) left out: the same
+  traffic to the last access. Its video blanking ($400, $800) left out: the same pictures;
+  the kernel had cleared $400 5435 times while it was there.
+- Bit $100 never set (only $080 at each blanking): the driver logs "monitor disconnected"
+  and "Power-on Self Test Failure", and the board is not used. No blanking at all: the same.
+
+### 6.5 Tried without
+
+NeXTSTEP 3.3 on the NeXTcube, 1500 million instructions; both screens compared with the
+earlier code's.
+
+| Rule of the earlier code | Changed to | Result |
+|---|---|---|
+| $FF000360 reads busy for ten reads after a write | never busy | same pictures |
+| $FF000340–$FF00035C keep their values; four start at $C, $C, $D, $D | read 0 | same pictures, same traffic |
+| the ROM takes the 28F010's commands | writes ignored | same traffic: nothing writes it |
+| control register 0 starts at 2 | 0 | same traffic |
+| the register at $30 reads $12 | $02 / $32 | the driver reports step 0 / step 3; the board is used; at step 0 the board's picture differs in 6% of its pixels at that instant |
+| ID register $C0000001 | $C0000002 | no board found |
+| blanking half of every 1/68 s; first change after 1 ms | 1%, 5%, 50%, 95% of 1/68 s; 60 a second; first change elsewhere | same pictures |
+
+All of the changes of the middle column together (blanking 6.8% of 1/68 s): the same pictures
+on the two cubes with both systems, and with no system.
+
+### 6.6 The blanking
+
+NeXT's documentation gives the rate: "If the vertical blank rate is 68 hertz, it is useless
+to pump out more than 68 animation frames every second" (README of the BackSpace example,
+NeXTSTEP 3.3 Developer). How long the blanking lasts no source held says; 1 ms of the 14.7 ms
+is assumed, and 6.5 shows the guests do not tell.
+
+### 6.7 The earlier code and this one
+
+The same runs with both (6.1; and the 1920 × 1080 screen with NeXTSTEP on the NeXTcube): both
+screens the same pixel for pixel at 1500 million instructions, but for OPENSTEP 4.2 on the
+NeXTcube Turbo, whose board picture is still being drawn then and is the same at 2000 and
+2500 million. After the mouse click, the logout and the `reboot` the screens are the same.

@@ -25,6 +25,9 @@ described in the comments of each file, which cite what they were written from:
   - the SCSI-2 standard (ANSI X3.131-1994) for the commands and mode pages of the
     disks and the CD-ROM drive;
 
+  - NeXT's NextBus Interface Chip Specification (1990) for the registers a NextBus
+    board shows its host in the last bytes of its slot space;
+
   - NetBSD's next68k port, whose sys/arch/next68k/include/cpu.h and nextdmareg.h
     document the addresses of the NeXT device registers and the DMA channels. NetBSD
     is distributed under the BSD licence;

@@ -1,11 +1,11 @@
 {
   "Sources/NeXTdimension/Dimension.swift": {
-    "source": "Sources/MacXT/Dimension.swift",
-    "sha256": "e5cad39c5e55740620609893b71b7f967fea29e976184a5632ee76590fe66ac9"
+    "kind": "re-derived December 2026 from NeXT's NextBus Interface Chip Specification, the code of NeXT's driver (ND_MachDriver_reloc) and guest traffic (CLEANROOM_SPEC.md, Part 6); replaces the source copied from Sources/MacXT/Dimension.swift"
   },
   "Sources/NeXTdimension/DimensionExecution.swift": {
     "source": "Sources/MacXT/DimensionExecution.swift",
-    "sha256": "9f627bb78c98aa69083600fb6fc43c81bf28fe556ccb9406124d01f05b9573d1"
+    "sha256": "9f627bb78c98aa69083600fb6fc43c81bf28fe556ccb9406124d01f05b9573d1",
+    "kind": "adapted legacy source; the display's blanking re-derived December 2026 (CLEANROOM_SPEC.md 3.12, 6.6)"
   },
   "Sources/NeXTdimension/DimensionMemory.swift": {
     "source": "Sources/MacXT/DimensionMemory.swift",
@@ -30,6 +30,9 @@
     },
     "kind": "moved source",
     "selection": "NeXTBus: slotAddress, isSlotChip, the slot branch of readByte and writeByte, the needsCube guard of init. NeXTMachine: catchUpBoard, boardBatchCap, boardSyncedAt, boardNanoCarry, boardSkipped."
+  },
+  "Tests/NeXTdimensionTests/DimensionTests.swift": {
+    "kind": "tests of the board rewritten December 2026 to the re-derived rules"
   },
   "Tests/NeXTdimensionTests/SlotTests.swift": {
     "kind": "new tests for the moved source"

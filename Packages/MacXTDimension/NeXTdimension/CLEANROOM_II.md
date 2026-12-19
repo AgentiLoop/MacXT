@@ -7,6 +7,17 @@
 | Supersedes | `CLEANROOM_SPEC.md` (Clean Room I). Do not use the Clean Room I document when reimplementing. |
 | Audience | An implementer who has not read and will not read the module's current or earlier sources, `CLEANROOM_SPEC.md`, or any `_org` copy |
 
+> **19 December 2026.** What this document said about the board itself is withdrawn: its
+> address map and access rules, its registers, the flash, the slot's chip, the retrace timing
+> and the bus errors given to the host (sections 4.3 to 4.8, 4.11, parts of 4.2 and 5.1, and
+> the test vectors that exercise them). It described the earlier code's choices. Those rules
+> were re-derived from NeXT's NextBus Interface Chip Specification, the code of NeXT's driver
+> and measurement, and are specified in `CLEANROOM_SPEC.md` of this folder (3.1 to 3.9, 3.12,
+> 3.14, with the evidence in Part 6). The withdrawn sections below point there. What stands
+> as before: the geometry (4.1), the picture (4.9), the screen patches (4.10), running and
+> idling (4.12), the byte lanes (4.13), the pace (5.2) and what the board cannot be fitted to
+> (5.3).
+
 ## 1. Rules for the implementer
 
 1. Work only from this document, the public interface in section 3, and the hardware facts in
@@ -87,7 +98,6 @@ public struct DimensionBoard: I860Bus {
     public init(rom: Data, slot: Int = 2, banks: [Int] = DimensionBoard.defaultBanks, screen: ScreenSize = .standard)
     public mutating func resetRegisters()
     public mutating func displayBlank(_ blank: Bool)
-    public mutating func videoBlank(_ blank: Bool)
 
     public var ram: [UInt8] { get }
     public var vram: [UInt8] { get }
@@ -106,8 +116,8 @@ public struct DimensionBoard: I860Bus {
     // readIO / writeIO / interruptAcknowledge / specialCycle: the I860 package's defaults
 
     // NBIC
-    public func nbicRead(_ register: UInt32) -> UInt8?
-    public mutating func nbicWrite(_ value: UInt8, _ register: UInt32) -> Bool
+    public func nbicRead(_ register: UInt32) -> UInt8
+    public mutating func nbicWrite(_ value: UInt8, _ register: UInt32)
 }
 
 public extension DimensionBoard {
@@ -125,8 +135,8 @@ public extension DimensionBoard {
     @inlinable static func address(forHost address: UInt32) -> UInt32?
     @inlinable static func isRegister(_ address: UInt32) -> Bool
     @inlinable static func isSlotChip(_ address: UInt32) -> Bool
-    @inlinable mutating func hostByte(at address: UInt32) -> UInt8?
-    @inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32) -> Bool
+    @inlinable mutating func hostByte(at address: UInt32) -> UInt8
+    @inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32)
 }
 
 public enum DimensionUnfit: Error, Equatable, Sendable {
@@ -182,146 +192,41 @@ public final class Dimension: @unchecked Sendable {
 ### 4.2 Construction, storage and copies
 
 `init(rom:slot:banks:screen:)`:
-- **[compat]** `banks` must have exactly four entries, each 0, 4 or 16 (MiB); anything else
-  traps with the message "NeXTdimension banks are four of 0, 4 or 16 MiB".
-- The flash takes the first 128 KiB of `rom`, padded with zero bytes if shorter.
+- **[compat]** `banks` must have exactly four entries, each 0 or 16 (MiB); anything else
+  traps with the message "NeXTdimension banks are four of 0 or 16 MiB".
+- The ROM takes the first 128 KiB of `rom`, padded with zero bytes if shorter.
 - Main memory storage is 64 MiB (four 16 MiB slots whether fitted or not) and video memory
   storage `vramBytes`; both start zeroed. If they cannot be allocated, the process stops.
-- Slot ID register = `slot` | $10. CSR0 = $002 (CS8: the i860 boots from the flash byte by
-  byte). All other registers as in 4.5–4.8.
+- Registers as in `CLEANROOM_SPEC.md` 3.1.
 
 **Copies.** Main and video memory are shared by every copy of a `DimensionBoard` (a write
-through one copy is seen by all). Everything else — registers, dither memory, flash, RAMDAC,
+through one copy is seen by all). Everything else — registers, the 512 bytes at $FF000000, RAMDAC,
 counters — is per copy. `withMainMemory` hands out a mutable view of the shared 64 MiB;
 `withVideoMemory` a read-only view of the `vramBytes`; `ram` and `vram` return copies of them.
 
 ### 4.3 Address map
 
-Every address, from the i860 or the host, is first given its top four bits set (A | $F000_0000);
-the host's slot views therefore land on the same map. With B the resulting address:
-
-| B | Device |
-|---|---|
-| $F8xxxxxx–$FBxxxxxx | main memory bank (B >> 24) AND 3 |
-| $FExxxxxx | video memory, index B AND (vramBytes − 1) (repeats through the 16 MiB) |
-| $FFF0xxxx–$FFFFxxxx | flash, cell (B >> 2) AND $1FFFF |
-| $FF00xxxx | data path, offset B AND $FFF (repeats every 4 KiB) |
-| $FF20xxxx | RAMDAC, register (B >> 2) AND 3 |
-| $FF80xxxx | memory controller, offset B AND $3FFF (repeats every 16 KiB) |
-| anything else | nothing: reads 0, writes vanish |
-
-**Main memory.** A bank of 0 MiB is nothing. A fitted bank of size S maps to storage index
-(bank × 16 MiB) + (B AND (S − 1)); a 4 MiB bank therefore repeats four times in its 16 MiB.
-Words and longs are big-endian and may be unaligned. **[compat]** The access uses the storage
-bytes that follow the index even if they lie past the end of the bank (a long at
-$F8FFFFFE writes the first two bytes of bank 1; a long at the top of a 4 MiB bank spills into
-the unmapped part of its slot). Only an access that would pass the end of the 64 MiB storage
-reads 0 / is dropped.
-
-**Video memory.** Big-endian, unaligned allowed; an access passing the end of `vramBytes`
-reads 0 / is dropped. Every write that is stored adds 1 to `vramWrites` (wrapping).
-
-**Byte-wide devices** (flash, RAMDAC) sit on the top byte lane: a byte read returns the byte,
-a word read returns it shifted left 8, a long read shifted left 24; a write of any width sends
-the top byte of the value.
-
-**Data path.** Offsets where the whole access fits below 512 address the 512-byte dither
-memory (big-endian, unaligned allowed). Any other offset — including an access that starts
-below 512 but runs past it — goes to the registers (4.6): a read returns the register value
-truncated to the access width (its **low** bits, not a top lane), a write stores the value
-zero-extended to 32 bits.
-
-**Controller.** Only long accesses do anything; byte and word reads return 0 and byte and word
-writes are dropped (4.5).
+Withdrawn: `CLEANROOM_SPEC.md` 3.2, 3.3 and 3.7.
 
 ### 4.4 The activity counter
 
-`activity` is a wrapping counter that tells `Dimension` whether the guest touched anything
-outside plain memory. It increases by 1 for:
-- every write of any width to any address (stored, ignored or unmapped alike);
-- every read of the flash, data path (dither or registers) or RAMDAC;
-- every `nbicWrite`;
-- a CSR0 change caused by `displayBlank`/`videoBlank` while "watched" (4.5).
-
-It does **not** increase for reads of main memory, video memory, the controller, or unmapped
-space, for `readBootByte`, or for `nbicRead`. **[compat]**
+Withdrawn: `CLEANROOM_SPEC.md` 3.9.
 
 ### 4.5 Memory controller
 
-| Offset | Register | Long read | Long write |
-|---|---|---|---|
-| $0000 | CSR0 | value | if bit 0 is set: `resetRequested` := true and CSR0 := value without bit 0; else CSR0 := value |
-| $0010 | CSR1 | value | CSR1 := value; NBIC status bit 7 := value bit 0 (card interrupts host) |
-| $0020 | CSR2 | value | store |
-| $0030 | slot ID | value | store |
-| $1000 + $10·n, n = 0…15 | DMA register n | value | store; **n = 13 is the same register as n = 11** |
-| $2000 | VRAM control | value | store |
-| $3000 | DRAM control | value | store |
-| other | — | 0 | ignored |
-
-`csr0` and `vramControl` expose those registers; `displayEnabled` = VRAM control bit 0;
-`needsAttention` = `resetRequested`.
-
-**INT pin.** `interruptRequest` is true when one of the four interrupt flags in CSR0 is set
-together with the mask bit just below it: ($08 & $04), ($20 & $10), ($80 & $40), ($400 & $200).
-It is recomputed whenever any controller register changes (including by reset and retrace).
-
-**Retrace.** `displayBlank(true)` sets CSR0 bits $180 (display interrupt flag and blanking);
-`displayBlank(false)` clears $100 only (the flag stays until software clears it).
-`videoBlank(true)` sets $C00; `videoBlank(false)` clears $800 only.
-
-**Watched CSR0 [compat].** A long read of controller offset 0 (any alias, e.g. $FF804000) marks
-CSR0 as watched. If a retrace call actually changes CSR0 while it is watched, `activity`
-increases by 1 and the mark is removed. A change while not watched does not count. This wakes a
-guest that sleeps polling CSR0 without waking other sleepers.
-
-`resetRegisters()`: all controller registers back to power-on values except the slot ID (so
-CSR0 = $002), NBIC status and mask 0, the flash leaves any command mode, `resetRequested`
-false. Dither memory, data-path registers, the RAMDAC, both counters, the watched mark and all
-memory are kept.
+Withdrawn: `CLEANROOM_SPEC.md` 3.4 and 3.5.
 
 ### 4.6 Data-path registers
 
-| Offset | Read | Write |
-|---|---|---|
-| $300–$33C, multiple of 4 | the display-offset register (one register for the whole range) | display offset := value |
-| $340, $344, $348, $350, $354, $358, $35C | register; power-on values 0, 0, 0, $C, $C, $D, $D | store |
-| $360 | IIC status: while busy, returns $8000_0000 and uses up one busy read; else 0 | IIC busy := 10 reads |
-| $364 | 0 | IIC busy := 10 reads |
-| anything else (including $34C and unaligned offsets) | 0 | ignored |
-
-**[compat]** Ten busy reads model one IIC byte frame: start, eight data bits, acknowledge.
+Withdrawn: `CLEANROOM_SPEC.md` 3.6.
 
 ### 4.7 Flash (Intel 28F010 subset)
 
-The flash has a command byte, 0 at power-on. Reading cell c:
-
-| Command | Read result |
-|---|---|
-| $00 | the cell |
-| $90 | $89 for cell 0 (Intel), $B4 for every other cell (28F010) |
-| $A0 | the cell, and the command returns to 0 |
-| $C0 | the last programmed cell's value, and the command returns to 0 |
-| anything else | 0 |
-
-Writing byte v to cell c: in command $40, the cell becomes v exactly (no AND with the old
-contents), it becomes the "last programmed" cell, and the command returns to 0. In command $20,
-writing $20 erases every cell to $FF and the command stays $20. Any other write makes v the new
-command.
-
-`readBootByte(at:)`: if the address maps to the flash, returns cell (A AND $1FFFF) directly —
-one byte per address, no command mode, no top lane; otherwise 0. The i860 fetches its boot code
-through this while CS8 is set.
+Withdrawn: `CLEANROOM_SPEC.md` 3.7. The ROM is not written.
 
 ### 4.8 NBIC
 
-Register number r = `register` AND $1F (the host passes whole slot addresses).
-- `nbicRead`: r 0–7 → nil (the host turns it into a bus error); 8 → status; $0C → mask;
-  $10, $14, $18, $1C → the bytes of `nbicID` from most significant ($C0, $00, $00, $01);
-  anything else → 0. Reading has no side effect.
-- `nbicWrite` (always counts as activity): r = $0C sets the mask and returns true; r = $0D,
-  $0E, $0F return true and change nothing; any other r returns false.
-- `ndIRQ` (earlier `hostInterruptPending`) = status bit 7 AND mask bit 7.
+Withdrawn: `CLEANROOM_SPEC.md` 3.8.
 
 ### 4.9 Picture
 
@@ -358,27 +263,8 @@ alone. Matching is done against the data as it was before any replacement.
 
 ### 4.11 `Dimension`: time
 
-`init`: the board is built with `banks ?? banks(screen)`; the processor is reset; a
-"kernel wants the screen" flag is set when `screen` is not standard.
-
-The class keeps a clock in nanoseconds (0 at start) and two retrace beams:
-
-| Beam | Half period (integer ns) | First event | Board call |
-|---|---|---|---|
-| display, 68 Hz | 1 000 000 000 / 136 = 7 352 941 | 1 000 000 | `displayBlank` |
-| video, 60 Hz | 1 000 000 000 / 120 = 8 333 333 | 1 000 000 | `videoBlank` |
-
-At each event a beam reports its current state and then flips it; the state starts at
-"showing", so the first event (at 1 ms) calls `…Blank(false)`, the next `…Blank(true)`, and so
-on, each event one half period after the prior.
-
-`nanosecondsToRetrace` = (earliest next event) − clock.
-
-`advance(nanoseconds: n)` (negative n counts as 0): repeatedly take a slice up to the earliest
-next event or the end of n; move the clock by the slice; add slice × `instructionsPerMicrosecond`
-to an owed amount in thousandths of an instruction; `run` the whole instructions owed, keeping
-the fraction; then, if the display event is due, deliver it, then likewise video. Returns the
-sum of what `run` returned. The instruction rate is read at each slice.
+Withdrawn: `CLEANROOM_SPEC.md` 3.12. `Dimension.reset()` is as before: the board's
+`resetRegisters()`, the processor's reset, the screen flag set again, not idle.
 
 ### 4.12 `Dimension`: running and idling
 
@@ -475,8 +361,8 @@ $2xxxxxxx) → A OR $F0000000; top eight bits = $F2 (slot space) → A OR $0F000
 `isRegister(B)`: B ≥ $FF000000. `isSlotChip(B)`: B ≥ $FFFFFFE8 (the NBIC of section 4.8,
 which the host reaches a byte at a time whatever the width of its access).
 `hostByte(at: B)`: slot chip → `nbicRead(B)`, else `readByte(at: B)`.
-`setHostByte(v, at: B)`: slot chip → `nbicWrite(v, B)`, else `writeByte(v, at: B)` and true.
-nil and false are bus errors for the host.
+`setHostByte(v, at: B)`: slot chip → `nbicWrite(v, B)`, else `writeByte(v, at: B)`. Neither
+gives the host a bus error (`CLEANROOM_SPEC.md` 3.14).
 
 What the machine does with them (`NeXTBus` in `Packages/MacXTMachine`): it asks
 `address(forHost:)` only when it has a board, after its own memory, ROM and video; an access
@@ -521,6 +407,12 @@ screen the machine applies `describingScreen` to everything read from SCSI disks
 form) or the paravirtual block device (the bytes form).
 
 ## 6. Test vectors
+
+**Withdrawn in part.** The vectors that exercise sections 4.2 to 4.8, 4.11 and 5.1 describe
+the earlier board and are kept below only as a record; the tests named in `CLEANROOM_SPEC.md`
+Part 4 take their place. The vectors for 4.9, 4.10, 4.12, 4.13, 5.2 and 5.3 stand, with one
+change: the first event of the board's time is the start of a blanking 13,705,882 ns after
+power-on, not a retrace after 1,000,000 ns.
 
 Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 

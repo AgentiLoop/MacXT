@@ -57,6 +57,7 @@ was removed; what they need is kept with the measurement written beside it.
 | Intel 82077 floppy controller (`Floppy.swift`) | Written again from Intel's data sheet, NeXT's media codes and the logged traffic: the ten commands the guests give, with a drive or with none (`DrivelessFloppy` is gone). Results follow the data sheet: seek end after an implied seek, missing address mark after two turns at a wrong data rate or with no disk, the polling interrupt after a reset, status register A's drive lines, the input register. The other commands, drives 1 to 3 and FIFO bytes during a command halt instead of being answered; the register mirror and the reset bit of the board's register are gone | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md`, Part 4 |
 | NVRAM image a machine starts with (clock chip RAM, `NVRAM.swift`) | Now what the ROMs write to a blank chip (measured on the four boards), with MacXT's boot command, "verbose test mode" and no "DRAM tests". Gone: the copy of the Ethernet address in bytes 4–9 (the field is not that, and frames carry the ROM's address without it), the "SCSI tests" bit, byte 17's console-slot and new-clock-chip bits. The memory bytes are board facts, measured | `Packages/MacXTChips/Clock/CLEANROOM_SPEC.md`, 3.2 and Part 5 |
 | SCSI target's MODE SENSE (`SCSITarget.swift`) | Written again from the SCSI-2 standard and what the guests ask (three forms, hard disks only). A disk has the format device and rigid disk geometry pages and no others; the geometry is what NeXT's driver assumes for a disk that reports none (measured: 32 sectors of 1024 bytes a track, 4 tracks a cylinder, 3600 rpm), so 64 blocks a track where it was 32. Gone: the error recovery page with its retry count, the vendor page 0, the pages and the write-protect bit of a CD-ROM, the 20-byte geometry page. INQUIRY states SCSI-2 | `Packages/MacXTChips/Storage/CLEANROOM_SPEC.md`, 3.5 and Part 6 |
+| NeXTdimension board (`Dimension.swift`, the blanking in `DimensionExecution.swift`) | Written again from NeXT's NextBus Interface Chip Specification, the code of NeXT's driver and the logged traffic of the board's ROM, NeXT's i860 kernel and the driver: main and video memory, 512 bytes of memory at $FF000000, the RAMDAC, control registers 0 and 1, the registers at $30 and $2000, the slot chip's Interrupt, Mask and ID registers, one vertical blanking 68 times a second. Gone: the 28F010 commands and data reads of the ROM (it is only fetched byte-wide after reset), the register at $20 and the sixteen at $1000–$10F0 with their alias, the stored data-path registers with their reset values and the IIC busy count, the "video" blanking and two interrupt pairs, the reset value 2, bus errors to the host, 4 MiB banks, the first retrace after 1 ms | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_SPEC.md`, Part 6 |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.8 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -78,7 +79,6 @@ be done, rule by rule:
 - DSP board glue (`DSPBoard.swift`), MB8795 (`Ethernet.swift`), KMS apart from the attenuator.
 - Board registers (`BoardRegisters.swift`, `BoardRegisterIO.swift`) and the per-board values
   (`CubeBoard.swift`, `StationBoard.swift`).
-- NeXTdimension board (`Dimension*.swift`).
 
 Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the memory map
 (`BusMemory.swift`, `NeXTBus.swift`).
@@ -120,6 +120,16 @@ Isolated resemblances only: Z8530 (`SCC.swift`, `SerialPorts.swift`), Bt463, the
   NeXT's programs ask for, the fields they read, and the label they make from them.
 - A device that refuses a command: what the guest's driver then assumes is NeXT's own default
   (so found: the geometry of a disk that reports none).
+- NeXT's *NextBus Interface Chip Specification* (1990, 142 pages; from the NeXTBus-Dev-Board
+  repository on GitHub, also at nextcomputers.org): the NBIC's registers, a board's two address
+  ranges, the ID, Interrupt and Interrupt Mask registers in the last bytes of the slot space.
+  It also describes the CPU board's own chip.
+- The NeXTbus chapter of NeXT's *Writing Loadable Kernel Servers* and `architecture/nbicreg.h`
+  (NeXTSTEP 3.3 Developer disc): the same registers from a driver's side, with example code.
+- A NeXT driver's code: `ND_MachDriver_reloc` is 22 KB of 68k code with its messages in clear;
+  `m68k-elf-objdump` of its text shows what it maps, what it compares the ID with and how it
+  resets the board. The system log (`/private/adm/messages` on the disk image, read with
+  `boot/harness/ufs.py`) carries what the driver reports of the board after each run.
 
 ## How to re-derive a rule
 

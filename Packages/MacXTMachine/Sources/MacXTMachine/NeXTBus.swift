@@ -602,7 +602,7 @@ var verboseBoot: Bool {
         if let slot = slotAddress(address) {
             wakeSlotBoard()
             _ = isSlotChip(slot)
-            guard dimension?.board.setHostByte(value, at: slot) == true else { throw NeXTBusError(address: address, write: true) }
+            guard dimension?.board.setHostByte(value, at: slot) != nil else { throw NeXTBusError(address: address, write: true) }
             memoryWrites &+= 1
             return
         }

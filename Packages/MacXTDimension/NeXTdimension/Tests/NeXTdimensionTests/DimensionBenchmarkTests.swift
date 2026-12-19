@@ -28,7 +28,7 @@ private func memoryTraffic(_ board: inout DimensionBoard, rounds: Int) -> Int {
 }
 
 @Test func dimensionMemoryTrafficIsStable() {
-    for banks in [[16, 16, 16, 16], [4, 0, 16, 4]] {
+    for banks in [[16, 16, 16, 16], [16, 0, 16, 16]] {
         var board = DimensionBoard(rom: Data(), banks: banks)
         let checksum = memoryTraffic(&board, rounds: 4)
         print("ND TRAFFIC \(banks) \(checksum)")

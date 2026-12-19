@@ -4,7 +4,7 @@ import I860
 import Testing
 import NeXTdimension
 
-// The board as its host sees it (DimensionSlot.swift; CLEANROOM_II.md section 5, vectors 46–56).
+// The board as its host sees it (DimensionSlot.swift; CLEANROOM_SPEC.md 3.14–3.16).
 
 /// An EEPROM image whose reset code at $FFFFFF00 is `program`, least significant byte
 /// first as the i860 fetches it in CS8 mode.
@@ -39,27 +39,29 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
 
 @Test func hostBytesGoToTheBoardOrToItsSlotChip() {
     var board = DimensionBoard(rom: boardROM())
-    // Memory and the ROM answer every byte.
-    let stored = board.setHostByte(0x5A, at: 0xF800_0003)
-    #expect(stored && board.hostByte(at: 0xF800_0003) == 0x5A && board.readByte(at: 0xF800_0003) == 0x5A)
+    // Memory answers every byte.
+    board.setHostByte(0x5A, at: 0xF800_0003)
+    #expect(board.hostByte(at: 0xF800_0003) == 0x5A && board.readByte(at: 0xF800_0003) == 0x5A)
     #expect(board.hostByte(at: 0xFFFF_FFE4) == 0)
-    // The chip: identity bytes, the mask, and nobody below its status register.
+    // The chip: the ID a byte to a long word, the mask, the read-only registers.
     #expect(board.hostByte(at: 0xFFFF_FFF0) == 0xC0 && board.hostByte(at: 0xFFFF_FFFC) == 0x01)
-    let masked = board.setHostByte(0x80, at: 0xFFFF_FFEC)
-    #expect(masked && board.hostByte(at: 0xFFFF_FFEC) == 0x80 && board.nbicRead(0xFFFF_FFEC) == 0x80)
-    let refused = board.setHostByte(0, at: 0xFFFF_FFE8)
-    let identity = board.setHostByte(0, at: 0xFFFF_FFF0)
-    #expect(!refused && !identity && board.hostByte(at: 0xFFFF_FFE8) == 0)
-    // The request the slot hands to the host: status and mask together.
+    board.setHostByte(0x80, at: 0xFFFF_FFEC)
+    #expect(board.hostByte(at: 0xFFFF_FFEC) == 0x80 && board.nbicRead(0xFFFF_FFEC) == 0x80)
+    board.setHostByte(0xFF, at: 0xFFFF_FFE8)
+    board.setHostByte(0, at: 0xFFFF_FFF0)
+    #expect(board.hostByte(at: 0xFFFF_FFE8) == 0 && board.hostByte(at: 0xFFFF_FFF0) == 0xC0)
+    // The request the slot hands to the host: the board's interrupt and the mask together.
     #expect(!board.ndIRQ)
     board.writeLong(1, at: 0xFF80_0010)
     #expect(board.ndIRQ && board.hostByte(at: 0xFFFF_FFE8) == 0x80)
+    board.setHostByte(0, at: 0xFFFF_FFEC)
+    #expect(!board.ndIRQ && board.hostByte(at: 0xFFFF_FFE8) == 0x80)
 }
 
 @Test func boardNeedsAMachineWithSlots() throws {
     #expect(throws: DimensionUnfit.noSlot) { _ = try Dimension.fitted(rom: boardROM(), hasSlots: false) }
     let fitted = try Dimension.fitted(rom: boardROM(), screen: .hd, hasSlots: true)
-    #expect(fitted.board.screen == .hd && fitted.board.csr0 == 2)
+    #expect(fitted.board.screen == .hd && fitted.board.csr0 == 0)
     #expect(try Dimension.fitted(rom: boardROM(), hasSlots: true).board.screen == .standard)
 }
 
@@ -69,17 +71,17 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     #expect(pace.syncedAt == 0 && !pace.isDue(at: 31) && pace.isDue(at: 32))
     // Nothing owed, nothing done.
     #expect(try pace.catchUp(board, to: 0, cyclesPerInstruction: 3, clockMHz: 25) == nil)
-    #expect(board.nanosecondsToRetrace == 1_000_000)
+    #expect(board.nanosecondsToRetrace == 13_705_882)
     // 100 instructions of 3 cycles at 25 MHz are 12,000 ns.
     #expect(try pace.catchUp(board, to: 100, cyclesPerInstruction: 3, clockMHz: 25) == 0)
-    #expect(pace.syncedAt == 100 && board.nanosecondsToRetrace == 988_000)
+    #expect(pace.syncedAt == 100 && board.nanosecondsToRetrace == 13_693_882)
     #expect(!pace.isDue(at: 131) && pace.isDue(at: 132))
     // What does not divide is carried: 1 instruction at 33 MHz is 90 ns and 30/33 more,
     // so eleven of them are 1,000 ns exactly.
     var odd = DimensionPace()
     let second = Dimension(rom: boardROM([branchToSelf, nop]))
     for count in 1...11 { _ = try odd.catchUp(second, to: count, cyclesPerInstruction: 3, clockMHz: 33) }
-    #expect(second.nanosecondsToRetrace == 999_000)
+    #expect(second.nanosecondsToRetrace == 13_704_882)
     // The host going backwards (a reset) owes nothing.
     #expect(try pace.catchUp(board, to: 50, cyclesPerInstruction: 3, clockMHz: 25) == nil && pace.syncedAt == 100)
 }
@@ -109,10 +111,10 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     #expect(DimensionPace.busyBatch == 512 && DimensionPace.interval == 32)
     #expect(DimensionPace.batchCap(nil, idle: true, cyclesPerInstruction: 3, clockMHz: 25) == 512)
     #expect(DimensionPace.batchCap(board, idle: false, cyclesPerInstruction: 3, clockMHz: 25) == 512)
-    // 1 ms to the first retrace: 1,000,000 ns x 25 MHz / 3,000 = 8,333 instructions.
-    #expect(DimensionPace.batchCap(board, idle: true, cyclesPerInstruction: 3, clockMHz: 25) == 8333)
+    // 13,705,882 ns to the first blanking: x 25 MHz / 3,000 = 114,215 instructions.
+    #expect(DimensionPace.batchCap(board, idle: true, cyclesPerInstruction: 3, clockMHz: 25) == 114_215)
     // Close to the retrace the short batch is the floor.
-    board.advance(nanoseconds: 990_000)
+    board.advance(nanoseconds: 13_695_882)
     #expect(board.nanosecondsToRetrace == 10_000)
     #expect(DimensionPace.batchCap(board, idle: true, cyclesPerInstruction: 3, clockMHz: 25) == 512)
 }

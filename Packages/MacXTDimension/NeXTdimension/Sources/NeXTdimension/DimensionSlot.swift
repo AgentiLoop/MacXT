@@ -1,9 +1,11 @@
 // The board as its host sees it: where it answers in the host's address space, which of the
 // host's accesses its slot's interface chip takes, how far the i860 runs for the host's
-// instructions, and what the board cannot be fitted to. From CLEANROOM_II.md, section 5
-// (5.1 host addresses, 5.2 pace, 5.3 unfit); the same in CLEANROOM_SPEC.md, sections 3.14–3.16.
-// Manual: none held for the NeXTdimension or the NextBus, so the slot's two address ranges and
-//   the interface chip's place in them are [compat]. The i860's side of the pace is the Intel
+// instructions, and what the board cannot be fitted to. From CLEANROOM_SPEC.md, sections
+// 3.14–3.16 (host addresses, pace, unfit).
+// Manual: for the slot's two address ranges and the interface chip's registers in the last
+//   bytes of the slot space, NeXT's NextBus Interface Chip Specification (1990), chapters 1
+//   and 4, and the NeXTbus chapter of NeXT's "Writing Loadable Kernel Servers". The i860's
+//   side of the pace is the Intel
 //   i860 Microprocessor Programmer's Reference Manual (240329-003), Appendix C (one cycle per
 //   instruction or aligned pair); keeping the two processors in proportion, and the batch
 //   sizes, are MacXT's own.
@@ -25,19 +27,18 @@ public extension DimensionBoard {
     /// the i860 sees it on time.
     @inlinable static func isRegister(_ address: UInt32) -> Bool { address >= 0xFF00_0000 }
 
-    /// A board address in the slot's interface chip: the last 24 bytes, a byte wide to the host.
+    /// A board address in the slot's interface chip: the last 24 bytes, from the Interrupt
+    /// register at $FsFFFFE8 to the end of the ID register, a byte wide to the host.
     @inlinable static func isSlotChip(_ address: UInt32) -> Bool { address >= 0xFFFF_FFE8 }
 
-    /// The host reads a byte at a board address; nil when nothing answers (a bus error).
-    @inlinable mutating func hostByte(at address: UInt32) -> UInt8? {
+    /// The host reads a byte at a board address.
+    @inlinable mutating func hostByte(at address: UInt32) -> UInt8 {
         Self.isSlotChip(address) ? nbicRead(address) : readByte(at: address)
     }
 
-    /// The host writes a byte at a board address; false when nothing takes it (a bus error).
-    @inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32) -> Bool {
-        if Self.isSlotChip(address) { return nbicWrite(value, address) }
-        writeByte(value, at: address)
-        return true
+    /// The host writes a byte at a board address.
+    @inlinable mutating func setHostByte(_ value: UInt8, at address: UInt32) {
+        if Self.isSlotChip(address) { nbicWrite(value, address) } else { writeByte(value, at: address) }
     }
 }
 

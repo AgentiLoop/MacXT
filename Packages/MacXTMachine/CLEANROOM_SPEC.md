@@ -40,7 +40,7 @@ specification governs and the text here is kept as the record it was written fro
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
 | What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8); the floppy identity bytes (3.5.2 step 1) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.1 each, held in a `BoardFacts` (`Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md`). What the machine does with each value is still this text |
-| The NeXTdimension seam: which host addresses are the board's, which of them are registers and which the slot's chip, byte access to them and what a refusal is (3.2.3 step 4, 3.2.4 step 4, the word and long rules after them); how far the i860 runs for the host's instructions, the batch limit and what counts as rest (3.8.5); why a machine cannot take the board (3.2.1 step 3) and why it stops when the board's kernel refuses a screen (3.8.5) | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_II.md`, section 5 (the same in its `CLEANROOM_SPEC.md`, 3.14–3.16): `DimensionBoard.address(forHost:)`, `isRegister`, `isSlotChip`, `hostByte`, `setHostByte`; `DimensionPace`; `Dimension.fitted`, `DimensionUnfit`. The machine keeps its own part: `needsAttention`, `dimensionIdle`, `memoryWrites`, `NeXTBusError`, and the texts of `needsCube` and `dimensionScreenUnsupported` |
+| The NeXTdimension seam: which host addresses are the board's, which of them are registers and which the slot's chip, byte access to them and what a refusal is (3.2.3 step 4, 3.2.4 step 4, the word and long rules after them); how far the i860 runs for the host's instructions, the batch limit and what counts as rest (3.8.5); why a machine cannot take the board (3.2.1 step 3) and why it stops when the board's kernel refuses a screen (3.8.5) | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_SPEC.md`, 3.14–3.16: `DimensionBoard.address(forHost:)`, `isRegister`, `isSlotChip`, `hostByte`, `setHostByte`; `DimensionPace`; `Dimension.fitted`, `DimensionUnfit`. The machine keeps its own part: `needsAttention`, `dimensionIdle`, `memoryWrites`, `NeXTBusError`, and the texts of `needsCube` and `dimensionScreenUnsupported` |
 | Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
 | The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
 
@@ -304,7 +304,8 @@ In order:
 4. NeXTdimension present and `DimensionBoard.address(forHost: A)` not nil (board space,
    A >> 28 = 2 → board address A OR $F0000000; slot space, top byte $F2 → A OR $0F000000):
    if `isRegister` (board address ≥ $FF000000) set needsAttention; then the board's
-   `hostByte` (≥ $FFFFFFE8 the slot's chip, else the board's byte read; nil → bus error).
+   `hostByte` (≥ $FFFFFFE8 the slot's chip, else the board's byte read; with no board there
+   is a bus error, with one every byte answers).
 5. With a PV disk attached and A in $40000000–$4000003F: a device access begins (3.2.5) and
    the answer is the addressed byte of the aligned register, most significant first
    (`Packages/MacXTPlus/PVBlock/CLEANROOM_SPEC.md` 3.8).
@@ -329,8 +330,8 @@ bytes, most significant first.
 3. Alias → read target byte, store the combined byte at the target (counts as a RAM or
    video write).
 4. NeXTdimension: if the bus flagged the board idle, set needsAttention and clear the
-   flag; needsAttention for a register as for reads; the board's `setHostByte` (false →
-   bus error); memoryWrites += 1.
+   flag; needsAttention for a register as for reads; the board's `setHostByte` (the
+   board takes every byte); memoryWrites += 1.
 5. A device access begins (3.2.5); D := fold. Board contains D → board write (3.5).
 6. Absent → bus error. $02020000–3 → NBIC control byte (big-endian merge);
    $02020004–7 → NBIC ID byte; $02020008–$0202FFFF → bus error.
