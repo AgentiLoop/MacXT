@@ -120,7 +120,7 @@ spaces); `option` = "WxH".
 | Member | Behaviour |
 |---|---|
 | `var cpu: I860`, `var board: DimensionBoard` | |
-| `var instructionsPerMicrosecond = 33` | |
+| `var instructionsPerMicrosecond = 50` | |
 | `init(rom: Data, slot: Int = 2, banks: [Int]? = nil, screen: ScreenSize = .standard)` | Board with banks ?? banks(screen); kernel-screen flag := screen ≠ standard; cpu.reset(). |
 | `private(set) var kernelRefusesScreen: Bool` | |
 | `@discardableResult func advance(nanoseconds: Int) -> Int` | 3.12. |
@@ -240,7 +240,7 @@ video blanking the guests behave the same (6.4), so neither is modelled.
 | Offset | Read | Write | Basis |
 |---|---|---|---|
 | $0010 | control register 1 | stored. Bit 0 is the board's interrupt to the host (3.8): the i860 writes 1, the host writes 0 | [measured, 6.4] |
-| $0030 | $10 OR slot | ignored | [measured: the ROM reads it; the driver then reports bits 7–4 as "Memory Controller step". Step 1 is **[assumed]**: no source says what real boards had; 0 and 3 were accepted too, 6.5] |
+| $0030 | $10 OR slot | ignored | [measured: the ROM reads it; the driver then reports bits 7–4 as "Memory Controller step". Step 1 is what real boards report (6.8); no manual describes the register; 0 and 3 were accepted too, 6.5] |
 | $2000 | the register | stored. Bit 0: the picture is shown (`displayEnabled`) | [measured: the host writes 1 before it uses the board; the i860 writes 0 and 1] |
 | other | 0 | ignored | the ROM writes 0 to $1000 and reads it once, and writes 1 to $3000; no other offset was seen (6.2) |
 
@@ -407,7 +407,7 @@ remote-interrupt request after every catch-up (3.15); there is no path the other
 
 ### 3.15 Pace: the i860 in step with the host **[compat]**
 
-Emulator policy throughout; the only hardware fact is that the i860 has its own clock (33
+Emulator policy throughout; the only hardware fact is that the i860 has its own clock (50
 MHz here, one instruction a cycle: `instructionsPerMicrosecond`, 3.12).
 
 The host counts instructions; each is `cyclesPerInstruction` cycles of a clock of `clockMHz`
@@ -659,3 +659,19 @@ The same runs with both (6.1; and the 1920 × 1080 screen with NeXTSTEP on the N
 screens the same pixel for pixel at 1500 million instructions, but for OPENSTEP 4.2 on the
 NeXTcube Turbo, whose board picture is still being drawn then and is the same at 2000 and
 2500 million. After the mouse click, the logout and the `reboot` the screens are the same.
+
+### 6.8 The memory controller step: sources
+
+No manual held, and none found on the internet, describes the register at $FF800030. What
+exists is what real boards print. NeXTSTEP's driver reports bits 7–4 as "Memory Controller
+step" and bits 3–0 are the slot, so a board in slot 2 that reports step 1 reads $12.
+
+| Source | What it shows |
+|---|---|
+| NeXT Computers forum, "Problem after NeXTStep 3.3 Installation", https://www.nextcomputers.org/forums/index.php?topic=1715.0 | the system log of a NeXTcube with a real NeXTdimension in slot 2: "ROM Version 43, Memory Controller step 1, i860 step C.1" |
+| comp.sys.next.hardware, 2 September 1997, "Re: ND & callout_dispatch() ?", https://ftp.nice.ch/peanuts/GeneralData/Usenet/news/1997/_Hard-09.html | an owner of a real board: "Memory controller step 1, i860 step C.1" |
+
+Both name step 1 and no other step was found. $12 is therefore a hardware fact, not an
+emulator choice; 6.5 shows steps 0 and 3 only make the driver print a revision real boards
+were not seen to print (and at step 0 the board's picture differed in 6% of its pixels at
+that instant).

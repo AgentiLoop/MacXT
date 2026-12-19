@@ -184,12 +184,12 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
 
 @Test func boardKeepsTimeWithTheHost() throws {
     let board = Dimension(rom: boardROM([branch(-1), nop]))
-    // 33 instructions a microsecond; 68 pictures a second, the last millisecond of each blank.
+    // 50 instructions a microsecond; 68 pictures a second, the last millisecond of each blank.
     #expect(Dimension.framePeriod == 14_705_882 && Dimension.blankDuration == 1_000_000)
     #expect(board.nanosecondsToRetrace == 13_705_882)
     board.advance(nanoseconds: 999_000)
     #expect(board.board.csr0 == 0)
-    #expect(board.cpu.executed + UInt64(board.idleInstructions) >= 32_960 && board.cpu.executed + UInt64(board.idleInstructions) <= 32_972)
+    #expect(board.cpu.executed + UInt64(board.idleInstructions) >= 49_940 && board.cpu.executed + UInt64(board.idleInstructions) <= 49_960)
     board.advance(nanoseconds: 12_706_000)
     #expect(board.board.csr0 == 0)
     board.advance(nanoseconds: 1_000)

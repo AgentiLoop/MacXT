@@ -280,7 +280,14 @@ What was done, and how far it goes:
 - The rest of the I860 and DSP packages, which are separate repositories: after the automated
   checks (shared files, names, comments, strings, number tables, token structure) only the
   readings above were made. I860's own documentation records that it once had a C ancestor and
-  was rewritten; the identifier search it describes was not rerun on 19 December 2026.
+  was rewritten. The identifier search it describes was rerun on 19 December 2026 (after the
+  stepping change), against the whole of Previous's `src/dimension` (r1870 mirror): I860's `Sources/`
+  against it, 10-token windows with identifiers abstracted and numbers kept: 0 shared windows;
+  identifiers of seven characters or more shared: 49, all ordinary English or ISA words
+  (`address`, `register`, `multiplier`, `dirbase`, `pipelined` ...); five-word comment runs shared
+  with I860's `Sources/` and `Documentation/`: 27, all in Documentation quoting Intel's manual (Appendix A's
+  carry rules, section 4.2.5's `DTB:DIR:00` walk, the ld.c/fir rule, the pixel-mask shift) or the one
+  sentence `return true default return false`, which is code shape.
 - Anything before 10 December 2026, which is not in this repository's history.
 
 ## Sources found on the way

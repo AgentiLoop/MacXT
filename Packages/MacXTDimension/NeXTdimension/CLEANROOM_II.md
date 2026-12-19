@@ -164,7 +164,7 @@ public struct DimensionPace: Sendable {
 public final class Dimension: @unchecked Sendable {
     public var cpu = I860()
     public var board: DimensionBoard
-    public var instructionsPerMicrosecond = 33
+    public var instructionsPerMicrosecond = 50
     public private(set) var kernelRefusesScreen = false
     public private(set) var idleInstructions = 0
     public var idle: Bool { get }
@@ -452,7 +452,7 @@ Unless stated, ROM = 128 KiB whose byte i is i AND $FF, slot 2, default banks.
 | 32 | `.hd` board; the five kernel words at $F8000100 + 8k; `describeScreenToKernel()` | true; words $EC150080, $EC130080, $E4151E00, $E41C0780, $E4100780 |
 | 33 | as 32 plus a second $E4151200 at $F8001000 | false; $EC150040 unchanged |
 | 34 | as 32 but the fifth word at $F8100020 (beyond 1 MiB) | false |
-| 35 | `Dimension` with reset code [branch −1, nop] at $FFFFFF00 (bytes least significant first): `nanosecondsToRetrace`, rate, `idle`, `vramBytes`, `rowPixels` | 1 000 000, 33, false, 4 194 304, 1152 |
+| 35 | `Dimension` with reset code [branch −1, nop] at $FFFFFF00 (bytes least significant first): `nanosecondsToRetrace`, rate, `idle`, `vramBytes`, `rowPixels` | 1 000 000, 50, false, 4 194 304, 1152 |
 | 36 | `advance(999_000)` | returns 32 968; `cpu.executed` 32 968; idle 0; to retrace 1000; CSR0 $2 |
 | 37 | `advance(2_000)` | to retrace 7 351 941; CSR0 $2 (the first events unblank) |
 | 38 | `advance(7_350_000)`; `advance(1_000)` | to retrace 1941, then 941; CSR0 $2 |

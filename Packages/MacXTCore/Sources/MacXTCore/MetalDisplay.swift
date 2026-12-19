@@ -18,7 +18,7 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
     }
 
     func clearVideo() {
-        super.upload([0, 0, 0, 255], format: .rgbx, width: 1, height: 1, rowBytes: 4)
+        super.upload([85, 85, 85, 255], format: .rgbx, width: 1, height: 1, rowBytes: 4)
     }
 
     private func uploadPicture(_ bytes: [UInt8], format: PictureFormat, screen: ScreenSize, rowBytes: Int) {

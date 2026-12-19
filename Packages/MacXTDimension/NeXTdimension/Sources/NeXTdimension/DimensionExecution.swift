@@ -11,7 +11,7 @@ import I860
 public final class Dimension: @unchecked Sendable {
     public var cpu = I860()
     public var board: DimensionBoard
-    public var instructionsPerMicrosecond = 33
+    public var instructionsPerMicrosecond = 50
     public private(set) var kernelRefusesScreen = false
     public private(set) var idleInstructions = 0
     public var idle: Bool { sleeping }

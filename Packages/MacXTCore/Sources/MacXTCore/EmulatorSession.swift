@@ -80,6 +80,9 @@ final class EmulatorSession: ObservableObject {
         var frame = -1
         var board = false
     }
+    /// The first second of a start-up is not shown: the display stays black until then.
+    private static let startupBlackout = 1.0
+    private var blackoutEnds = 0.0
 
     // MARK: - The setup (every change is remembered)
 
@@ -590,6 +593,8 @@ final class EmulatorSession: ObservableObject {
                           boardScreen: machine.dimension?.board.screen ?? .standard)
             view?.screen = built.screen
             showing = Showing()
+            renderer?.clearVideo()
+            blackoutEnds = ProcessInfo.processInfo.systemUptime + Self.startupBlackout
             heardEjections = [:]
 
             // From `start` on the machine belongs to the emulation thread.
@@ -792,6 +797,7 @@ final class EmulatorSession: ObservableObject {
 
     /// Hands a new picture to the display: the board's when it is the one to show.
     private func show(_ latest: Emulator.Snapshot) {
+        guard ProcessInfo.processInfo.systemUptime >= blackoutEnds else { return }
         let wantsBoard = screen == .dimension || screen == .automatic && latest.dimensionIsLatest
         let board = wantsBoard ? latest.dimension : nil
         guard latest.frame != showing.frame || (board != nil) != showing.board else { return }
