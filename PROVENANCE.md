@@ -172,29 +172,58 @@ of use; a value with none is measured and says so in the module's specification.
 
 ## Side-by-side readings of I860, DSP and the memory map (19 December 2026)
 
-- **I860 address translation** (`AddressTranslation.swift`, against Previous's
-  `get_address_translation`). The steps and their order are Intel's ten-step walk
-  (PRM 4.2.5) and the effective-permission rule (4.2.4.7: `directory & leaf` for P, U, W;
-  the leaf's WT, CD, D), so the two necessarily agree on them; the structure differs
-  (one `visit` per level with the protection check shared, a recent-page memo, a 4 MB page of the N11,
-  locked-sequence handling, no pseudo-random way choice). Reading the entries at `address ^ 4` is the
-  NeXTdimension's byte lanes, which any emulator of the board must do. Nothing in the file
-  matches a Previous comment or name.
-- **I860 `ld.c` of `fir`** (`ControlInstructions.swift`, against `insn_ld_ctrl`). The two cases
-  (first read after a trap gives the saved value; later reads give the address of the `ld.c`) are
-  the PRM's description of `fir`; MacXT's adds the dual-mode correction. Wording and
-  structure differ.
-- **DSP decoder** (`Decode.swift`, against `dsp_cpu.c`). MacXT selects by opcode bit fields
-  with mask-and-match tests per Motorola's Appendix A; Previous (from Hatari) dispatches
-  through a 512-entry function table and a 16-entry parallel-move table. Nothing shared
-  beyond the instruction set.
-- **Memory map** (`BusMemory.swift`, `NeXTBus.swift`, against `memory.c`). Ranges are
-  NetBSD's `cpu.h` (same as Previous's constants, same machine). The mirror of the device space at
-  `$02100000`, the undecoded block at `$02200000` and the video windows follow the ROM's addressing
-  and NetBSD; the bus-error rules were measured. Left as it is.
-- **Not done**: a line-by-line reading of all 6,000 lines of I860, 78,000 lines in total; what
-  the automated checks (0 identical files, 0 structure matches) and the three readings above
-  show is what is claimed.
+Manuals fetched for these readings (bitsavers.org): Intel's i860 Programmer's Reference Manual
+(240329-003) and i860 XP data book (240874-001); Motorola's DSP56000/DSP56001 User's Manual
+(1990) and DSP56000 Family Manual (1995). Text copies are in `~/Documents/MacXT-provenance/manuals`.
+
+What was done, and how far it goes:
+
+- **Automated, finer than before** (`/tmp/sbs/fine.py`): every 6-token window of the I860 sources
+  and of the DSP sources, identifiers abstracted and numbers kept, against every window of
+  Previous's `i860dec.cpp`, `i860.cpp`, `i860.hpp`, `dsp_cpu.c`, `dsp_core.c`, `dsp.c` and their
+  headers. The windows that matched (3,531 in the I860, 1,835 in the DSP) are fragments of one
+  statement (`x = 4`, `y >> 3 & 7`, shift counts, bit-field extraction), none a sequence of
+  statements. Case-insensitive identifier overlap of seven characters or more: none in the
+  I860 (`continue default private`), none in the DSP but language keywords and `address`,
+  `overflow`, `registers`. Four-word comment runs shared: 12 in the I860, 2 in the DSP; seven of the
+  I860's were MacXT comments that quoted the manual's facts in words close to MAME's and are
+  now reworded (I860 repository); the rest are the manual's title and a copyright-style
+  phrase ("a copy of the").
+- **Read by hand, with the manual open:**
+  - I860 dispatch (`Instructions.swift` against `decode_tbl`, `core_esc_decode_tbl`,
+    `fp_decode_tbl`): Previous has three function-pointer tables of 64, 8 and 128 entries
+    named after the mnemonics; MacXT routes by opcode bit fields with nested switches and a
+    quiet lane. The opcode map is Appendix B's.
+  - I860 dual operations (`DualOperations.swift` against `src_opers[]` and
+    `insn_dualop`): the sixteen rows are Table 6-2 of the manual; both agree with it row by
+    row because it is the hardware's data path (checked line by line against the manual's
+    table). The code that uses them differs: MacXT reads a snapshot of every stage first and
+    routes by port; Previous reads the stages while it writes.
+  - I860 address translation, `ld.c` of `fir`, `fix`, `lock`/`unlock`, `intovr`: Previous
+    leaves `lock` and `unlock` unimplemented (FIXME), writes zero for the pipelined `fix` ("FIXME:
+    pipelined not functional yet") and ignores a source equal to the destination of an
+    autoincrement. MacXT implements all three; none of Previous's gaps is reproduced.
+  - DSP interrupts (`Interrupts.swift` against `dsp_postexecute_interrupts`): Previous makes a
+    long interrupt of a `JMP` as well as of a `JSR` in the vector pair; MacXT follows the
+    manual (`JSR` only). Different structure (a requester enumeration and an arbitration
+    function against a pipeline counter and a state machine).
+  - DSP accumulator and addressing (`Accumulator.swift`, `Addressing.swift` against
+    `dsp_ccr_update_e_u_n_z`, `dsp_add56` ..., `dsp_update_rn*`, `dsp_calc_ea`, `dsp_calc_cc`),
+    read by a second reader with the manual open: 0 overlaps that the manual does not
+    dictate in the accumulator; in the addressing two weak ones, both behaviours the manual
+    calls unpredictable (a reserved modifier leaves Rn unchanged; |Nn| > M does nothing).
+  - DSP data ROM (`Host.swift`, `DataROM`): the companding and sine tables are computed from the
+    µ-law and A-law definitions and sin(); Previous holds literal 256-entry tables.
+  - Condition codes, cycle counts and the addressing-mode order are the manuals'.
+- **Not read line by line:** the rest of the I860 floating-point and trace-compiler code, the
+  rest of the DSP decoder, parallel moves and phrase compiler, and Previous's `dsp.c`. Two
+  readers started on these and wrote nothing usable (their files are `/tmp/sbs`); what is
+  claimed for them is the automated result above and the structural difference found in every
+  place that was read. 78,000 lines were not each compared with their counterparts.
+- **Memory map** (`BusMemory.swift`, `NeXTBus.swift`, against `memory.c`): ranges are
+  NetBSD's `cpu.h`, which Previous's constants repeat; the mirror at `$02100000`, the undecoded
+  block at `$02200000` and the video windows follow the ROM's addressing; the bus-error rules were
+  measured. Left as it is.
 
 ## Not compared side by side
 
