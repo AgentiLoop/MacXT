@@ -47,26 +47,39 @@ public extension DimensionBoard {
     }
 
     static func describingScreen(_ screen: ScreenSize, inDriver data: inout Data) {
-        guard screen.width < 0x8000, screen.height < 0x8000 else { return }
-        let source = [UInt8](data)
-        let prefix: [UInt8] = [0x48, 0x78, 0x03, 0x40, 0x48, 0x78, 0x04, 0x60, 0x42, 0xA7]
-        let tails: [[UInt8]] = [[0x2F, 0x02, 0x2F, 0x0A], [0x32, 0x42, 0x2F, 0x09, 0x2F, 0x0A]]
-        guard source.count >= 14 else { return }
-        for offset in 0...(source.count - 14) {
-            guard source[offset..<offset + 10].elementsEqual(prefix),
-                  tails.contains(where: { offset + 10 + $0.count <= source.count && source[offset + 10..<offset + 10 + $0.count].elementsEqual($0) }) else { continue }
-            let base = data.startIndex + offset
-            data[base + 2] = UInt8(truncatingIfNeeded: screen.height >> 8)
-            data[base + 3] = UInt8(truncatingIfNeeded: screen.height)
-            data[base + 6] = UInt8(truncatingIfNeeded: screen.width >> 8)
-            data[base + 7] = UInt8(truncatingIfNeeded: screen.width)
-        }
+        data.withUnsafeMutableBytes { describingScreen(screen, inDriver: $0) }
     }
 
-    /// The same for bytes read from a disk straight into the guest's memory.
+    /// The same for bytes read from a disk straight into the guest's memory, changed in place:
+    /// memchr (SIMD) finds each candidate first byte, memcmp checks the rest, and nothing is
+    /// copied. The pushes cannot overlap one another (no proper suffix of `screenSizePushes`
+    /// begins it), so after a match the search goes on past it. Every disk read goes through
+    /// here when the board's screen is not the standard one.
     static func describingScreen(_ screen: ScreenSize, inDriver bytes: UnsafeMutableRawBufferPointer) {
-        var data = Data(bytes)
-        describingScreen(screen, inDriver: &data)
-        bytes.copyBytes(from: data)
+        guard screen.width < 0x8000, screen.height < 0x8000, let driverBytes = bytes.baseAddress else { return }
+        // pea $340.w; pea $460.w; clr.l -(a7): the driver pushing height 832 and width 1120.
+        let screenSizePushes: [UInt8] = [0x48, 0x78, 0x03, 0x40, 0x48, 0x78, 0x04, 0x60, 0x42, 0xA7]
+        let followingArgumentPushes: [[UInt8]] = [[0x2F, 0x02, 0x2F, 0x0A], [0x32, 0x42, 0x2F, 0x09, 0x2F, 0x0A]]
+        let lastPossibleStart = bytes.count - (screenSizePushes.count + 4)
+        var searchFrom = 0
+        while searchFrom <= lastPossibleStart,
+              let candidate = memchr(driverBytes + searchFrom, Int32(screenSizePushes[0]), lastPossibleStart - searchFrom + 1) {
+            let pushesAt = driverBytes.distance(to: UnsafeMutableRawPointer(candidate))
+            guard memcmp(candidate, screenSizePushes, screenSizePushes.count) == 0 else {
+                searchFrom = pushesAt + 1
+                continue
+            }
+            let argumentsAt = pushesAt + screenSizePushes.count
+            let followedByArguments = followingArgumentPushes.contains { tail in
+                argumentsAt + tail.count <= bytes.count && memcmp(driverBytes + argumentsAt, tail, tail.count) == 0
+            }
+            if followedByArguments {
+                bytes[pushesAt + 2] = UInt8(truncatingIfNeeded: screen.height >> 8)
+                bytes[pushesAt + 3] = UInt8(truncatingIfNeeded: screen.height)
+                bytes[pushesAt + 6] = UInt8(truncatingIfNeeded: screen.width >> 8)
+                bytes[pushesAt + 7] = UInt8(truncatingIfNeeded: screen.width)
+            }
+            searchFrom = argumentsAt
+        }
     }
 }
