@@ -83,37 +83,73 @@ private enum Port {
         address &- base < length
     }
 
+    /// The device window every register below $020C0000 lies in: 192 KiB, one entry an address.
+    private static let decodeTableBase: UInt32 = 0x0200_0000
+    private static let decodeTableBytes = 0x3_0000
+
+    /// Each board kind's whole decode of the window, worked out once from the priority chain
+    /// (`decodedByPriority`): an access in the window is one table load instead of up to 22
+    /// range tests. A table is built on its board kind's first device access; addresses outside
+    /// the window (the BMAP chip) still go through the chain.
+    private static let plainDecodeTable = decodeTable(color: false, turbo: false)
+    private static let turboDecodeTable = decodeTable(color: false, turbo: true)
+    private static let colorDecodeTable = decodeTable(color: true, turbo: false)
+    private static let turboColorDecodeTable = decodeTable(color: true, turbo: true)
+
+    private static func decodeTable(color: Bool, turbo: Bool) -> [Port?] {
+        (0..<decodeTableBytes).map { decodedByPriority(decodeTableBase &+ UInt32($0), color: color, turbo: turbo) }
+    }
+
     init?(_ a: UInt32, color: Bool, turbo: Bool) {
+        let windowOffset = a &- Self.decodeTableBase
+        let decoded: Port?
+        if windowOffset < UInt32(Self.decodeTableBytes) {
+            switch (color, turbo) {
+            case (false, false): decoded = Self.plainDecodeTable[Int(windowOffset)]
+            case (false, true): decoded = Self.turboDecodeTable[Int(windowOffset)]
+            case (true, false): decoded = Self.colorDecodeTable[Int(windowOffset)]
+            case (true, true): decoded = Self.turboColorDecodeTable[Int(windowOffset)]
+            }
+        } else {
+            decoded = Self.decodedByPriority(a, color: color, turbo: turbo)
+        }
+        guard let decoded else { return nil }
+        self = decoded
+    }
+
+    /// The register an address selects, tested in priority order: the reference the tables
+    /// are built from, and the decode of addresses outside their window.
+    static func decodedByPriority(_ a: UInt32, color: Bool, turbo: Bool) -> Port? {
         let lane = Int(a & 3)
-        if let r = Self.floppyOffset(a) { self = .floppy(r) }
-        else if let r = DSPBoard.hostRegister(a) { self = .dspHost(r) }
-        else if let r = Printer.register(a) { self = .printer(r) }
-        else if ESP.register(a) != nil { self = .esp }
-        else if Ethernet.register(a) != nil { self = .ethernet }
-        else if Self.within(a, 0x0201_A000, 4) { self = .eventCounter(lane) }
-        else if let r = Hardclock.register(a) { self = .hardclock(r) }
-        else if let r = OpticalController.register(a) { self = .optical(r) }
-        else if turbo, let r = ADB.register(a) { self = .adb(r) }
-        else if turbo, let r = TMC.register(a) { self = .tmc(r) }
-        else if color, let register = StationBoard.colorRegister(at: a, turbo: turbo) {
+        if let r = Self.floppyOffset(a) { return .floppy(r) }
+        if let r = DSPBoard.hostRegister(a) { return .dspHost(r) }
+        if let r = Printer.register(a) { return .printer(r) }
+        if ESP.register(a) != nil { return .esp }
+        if Ethernet.register(a) != nil { return .ethernet }
+        if Self.within(a, 0x0201_A000, 4) { return .eventCounter(lane) }
+        if let r = Hardclock.register(a) { return .hardclock(r) }
+        if let r = OpticalController.register(a) { return .optical(r) }
+        if turbo, let r = ADB.register(a) { return .adb(r) }
+        if turbo, let r = TMC.register(a) { return .tmc(r) }
+        if color, let register = StationBoard.colorRegister(at: a, turbo: turbo) {
             switch register {
-            case .dac(let r): self = .ramdac(r)
-            case .videoByte(let i): self = .colorVideo(i)
+            case .dac(let r): return .ramdac(r)
+            case .videoByte(let i): return .colorVideo(i)
             }
         }
-        else if KMS.register(a) != nil { self = .kms }
-        else if SerialPorts.contains(a) { self = .scc }
-        else if a == 0x0201_0000 { self = .brightness }
-        else if Self.within(a, 0x0200_6010, 5) { self = .memoryTiming(Int(a - 0x0200_6010)) }
-        else if Self.within(a, 0x0200_7000, 4) { self = .pendingInterruptBits(Self.shift(a)) }
-        else if Self.within(a, 0x0200_7800, 4) { self = .irqMask(Self.shift(a)) }
-        else if Self.within(a, 0x0200_D000, 4) { self = .scr2(lane) }
-        else if Self.within(a, 0x0200_C000, 4) { self = .scr1(Self.shift(a)) }
-        else if Self.within(a, 0x0200_C800, 4) { self = .slotID(Self.shift(a)) }
-        else if !turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
-            self = .bmap(Int((a & 0x7FFF_FFFF) - 0x020C_0000))
+        if KMS.register(a) != nil { return .kms }
+        if SerialPorts.contains(a) { return .scc }
+        if a == 0x0201_0000 { return .brightness }
+        if Self.within(a, 0x0200_6010, 5) { return .memoryTiming(Int(a - 0x0200_6010)) }
+        if Self.within(a, 0x0200_7000, 4) { return .pendingInterruptBits(Self.shift(a)) }
+        if Self.within(a, 0x0200_7800, 4) { return .irqMask(Self.shift(a)) }
+        if Self.within(a, 0x0200_D000, 4) { return .scr2(lane) }
+        if Self.within(a, 0x0200_C000, 4) { return .scr1(Self.shift(a)) }
+        if Self.within(a, 0x0200_C800, 4) { return .slotID(Self.shift(a)) }
+        if !turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
+            return .bmap(Int((a & 0x7FFF_FFFF) - 0x020C_0000))
         }
-        else { return nil }
+        return nil
     }
 
     private static func floppyOffset(_ a: UInt32) -> UInt32? {
