@@ -241,10 +241,35 @@ What was done, and how far it goes:
     DSP files found only those (opcode values, `$C000`, `$E000`, `$FFFF00`).
   - I860 trace compiler: 8-token windows with numbers kept against Previous: only `x && y != 0
     && z == y`-shaped fragments (the bypass test), nothing else.
-- **Not read statement by statement:** the ARM64 emission mechanics of the I860 trace compiler and
-  the DSP phrase compiler (neither has a counterpart in Previous, which interprets), the DSP
-  parallel moves and memory files, and Previous's `dsp.c`. Two background readers started on these
-  and wrote nothing usable; the automated results above are what stands for them.
+- **Then the rest, also read with the manual or NeXT's documents open:**
+  - DSP parallel moves (`ParallelMoves.swift` against `dsp_pm_0` to `dsp_pm_8`, `dsp_pm_read_accu24`):
+    the forms and their field positions are Motorola's encoding tables (Previous's own comments
+    copy them from the same pages); the order "read sources, run the ALU byte, write destinations"
+    is the manual's. The code differs: MacXT decodes each word once into a `SingleMove`,
+    `ClassOneMove` or `DualMove` value that the Score caches; Previous re-derives the fields in
+    each routine and tracks an `agu_move_indirect_instr` flag that MacXT does not have.
+  - DSP memory (`Memory.swift` against `read_memory`, `write_memory_raw`): the on-chip spaces,
+    the data ROM window at $100 behind OMR DE, the peripheral block at $FFC0 and the host
+    registers' behaviour are the manual's. **One shared choice found:** the external memory's two
+    images (A15 high splits X and Y into half banks, X above Y). It is also Previous's
+    `address &= (DSP_RAMSIZE>>1) - 1` code, but it is NeXT's own board layout (NeXT Developer
+    documentation, Appendix E "Details of the DSP", Memory Map: image 1 all spaces in one memory,
+    image 2 X and Y in separate 4K banks with P overlaying both), so any emulator of the board
+    has it; the comment now cites NeXT (DSP `Memory.swift`). Previous's literal ROM tables are
+    not in MacXT, which computes them.
+  - Previous's `dsp.c` against `DSPBoard.swift`: it is Hatari glue for the host side
+    (HREQ and TXD interrupts, a DMA counter that steps `4 - dma_mode` bytes, memory enable,
+    run loop with `save_cycles`); MacXT's board was re-derived from NeXT's kernel and
+    the host interface chapter (table above) and moves bytes by a different rule (a microsecond
+    of DSP, then bytes while the port asks, at most eight). Names and structure differ.
+  - ARM64 emission (`ARM64Assembler.swift`, I860 `TraceCompiler.swift`, DSP `PhraseCompiler.swift`):
+    Previous has no native-code generator (a search of its tree for AArch64, ARM64, JIT and
+    code-generation terms finds nothing), so there is nothing to copy from. The encodings are the
+    Arm Architecture Reference Manual's, which the files cite; `ARM64Assembler.swift` says it was
+    ported from BeigeBox's PowerPC compiler, which is the same author's repository.
+- **Not compared line by line** (said once): the bodies of 78,000 lines are not each paired with a
+  Previous counterpart; where one exists the files above were read, elsewhere the automated results
+  stand.
 - **Memory map** (`BusMemory.swift`, `NeXTBus.swift`, against `memory.c`): ranges are
   NetBSD's `cpu.h`, which Previous's constants repeat; the mirror at `$02100000`, the undecoded
   block at `$02200000` and the video windows follow the ROM's addressing; the bus-error rules were
