@@ -69,7 +69,7 @@ private enum Port {
     case kms
     case scc
     case memoryTiming(Int)
-    case interruptStatus(UInt32)
+    case pendingInterruptBits(UInt32)
     case irqMask(UInt32)
     case scr2(Int)
     case scr1(UInt32)
@@ -105,7 +105,7 @@ private enum Port {
         else if SerialPorts.contains(a) { self = .scc }
         else if a == 0x0201_0000 { self = .brightness }
         else if Self.within(a, 0x0200_6010, 5) { self = .memoryTiming(Int(a - 0x0200_6010)) }
-        else if Self.within(a, 0x0200_7000, 4) { self = .interruptStatus(Self.shift(a)) }
+        else if Self.within(a, 0x0200_7000, 4) { self = .pendingInterruptBits(Self.shift(a)) }
         else if Self.within(a, 0x0200_7800, 4) { self = .irqMask(Self.shift(a)) }
         else if Self.within(a, 0x0200_D000, 4) { self = .scr2(lane) }
         else if Self.within(a, 0x0200_C000, 4) { self = .scr1(Self.shift(a)) }
@@ -129,7 +129,7 @@ private extension Port {
     func read(_ a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
         switch self {
         case .floppy(let r):
-            return b.floppy.read(r, interrupts: &b.interruptStatus)
+            return b.floppy.read(r, interrupts: &b.pendingInterruptBits)
         case .dspHost(let r):
             b.syncDSP()
             defer { b.updateDSPInterrupt() }
@@ -137,7 +137,7 @@ private extension Port {
         case .printer(let r):
             return b.printer.readByte(r)
         case .esp:
-            return try b.esp.readByte(at: a, interrupts: &b.interruptStatus)
+            return try b.esp.readByte(at: a, interrupts: &b.pendingInterruptBits)
         case .ethernet:
             guard let byte = b.ethernet.readByte(at: a) else { throw NeXTBusError(address: a, write: false) }
             return byte
@@ -146,7 +146,7 @@ private extension Port {
             if lane == 0 { b.eventLatch = UInt32(truncatingIfNeeded: b.microseconds) & 0xF_FFFF }
             return lane == 0 ? 0 : UInt8(truncatingIfNeeded: b.eventLatch >> UInt32(24 - 8 * lane))
         case .hardclock(let r):
-            return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.interruptStatus)
+            return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.pendingInterruptBits)
         case .optical(let r):
             return b.optical.readByte(r)
         case .adb(let r):
@@ -158,15 +158,15 @@ private extension Port {
         case .colorVideo(let i):
             return b.colorVideo[i]
         case .kms:
-            return b.kms.readByte(at: a, interrupts: &b.interruptStatus)
+            return b.kms.readByte(at: a, interrupts: &b.pendingInterruptBits)
         case .scc:
-            return b.scc.readByte(at: a, interrupts: &b.interruptStatus)
+            return b.scc.readByte(at: a, interrupts: &b.pendingInterruptBits)
         case .brightness:
             return b.brightness
         case .memoryTiming(let i):
             return b.memoryTiming[i]
-        case .interruptStatus(let s):
-            return UInt8(truncatingIfNeeded: b.interruptStatus >> s)
+        case .pendingInterruptBits(let s):
+            return UInt8(truncatingIfNeeded: b.pendingInterruptBits >> s)
         case .irqMask(let s):
             return UInt8(truncatingIfNeeded: b.irqMask >> s)
         case .scr2(let i):
@@ -194,7 +194,7 @@ private extension Port {
     func write(_ v: UInt8, _ a: UInt32, _ b: inout BoardRegisters) throws {
         switch self {
         case .floppy(let r):
-            try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.interruptStatus)
+            try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.pendingInterruptBits)
         case .dspHost(let r):
             b.syncDSP()
             b.dspBoard.writeHostPort(v, register: r)
@@ -202,9 +202,9 @@ private extension Port {
         case .printer(let r):
             try b.printer.writeByte(v, register: r)
         case .esp:
-            try b.esp.writeByte(v, at: a, interrupts: &b.interruptStatus)
+            try b.esp.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
         case .ethernet:
-            b.ethernet.writeByte(v, at: a, interrupts: &b.interruptStatus)
+            b.ethernet.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
         case .eventCounter:
             break       // no guest writes it
         case .hardclock(let r):
@@ -214,22 +214,22 @@ private extension Port {
         case .adb(let r):
             throw ADB.Unsupported.byteWrite(r)
         case .tmc(let r):
-            b.tmc.writeByte(v, offset: r, interrupts: &b.interruptStatus)
+            b.tmc.writeByte(v, offset: r, interrupts: &b.pendingInterruptBits)
         case .ramdac(let r):
             b.ramdac.writeByte(v, register: r)
         case .colorVideo(let i):
             b.colorVideo[i] = v
             // NeXT's C16_CMD_CLRINTR.
-            if i == 0, v & 1 == 1 { b.interruptStatus &= ~BoardRegisters.retraceIRQ }
+            if i == 0, v & 1 == 1 { b.pendingInterruptBits &= ~BoardRegisters.retraceIRQ }
         case .kms:
-            try b.kms.writeByte(v, at: a, interrupts: &b.interruptStatus)
+            try b.kms.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
         case .scc:
-            try b.scc.writeByte(v, at: a, interrupts: &b.interruptStatus)
+            try b.scc.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
         case .brightness:
             b.brightness = v
         case .memoryTiming(let i):
             b.memoryTiming[i] = v
-        case .interruptStatus:
+        case .pendingInterruptBits:
             break       // the devices set and clear its bits; no guest writes it
         case .irqMask(let s):
             b.irqMask = Self.merge(v, into: b.irqMask, at: s)
@@ -258,7 +258,7 @@ private enum SystemControl2 {
         case 0:
             guard v & SCR2.remoteInterrupt == 0 else { throw BoardRegisters.UnsupportedControl.remoteInterrupt }
             let softBits = UInt32((b.systemControl2[0] ^ v) & SCR2.softwareInterrupts)
-            b.interruptStatus = b.interruptStatus & ~softBits | UInt32(v) & softBits
+            b.pendingInterruptBits = b.pendingInterruptBits & ~softBits | UInt32(v) & softBits
             b.syncDSP()
             b.dspBoard.writeControl(v)
             b.systemControl2[0] = v

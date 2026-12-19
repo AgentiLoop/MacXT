@@ -101,7 +101,7 @@ public struct DSPBoard {
         guard ran != runs else { return }
         atcFrameCounts.restart()
         guard runs else {
-            dsp.hardReset()
+            dsp.powerOnReset()
             return
         }
         let pinA: UInt32 = value & Control.modeA == 0 ? 1 : 0
@@ -131,7 +131,7 @@ public struct DSPBoard {
     /// The machine's reset.
     public mutating func reset(scr2Byte3: UInt8) {
         control = 0
-        dsp.hardReset()
+        dsp.powerOnReset()
         atcFrameCounts.restart()
         memoryEnable(scr2Byte3: scr2Byte3)
     }

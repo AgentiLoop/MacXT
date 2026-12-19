@@ -70,7 +70,7 @@ public struct DimensionBoard: I860Bus {
     /// The i860's INT pin.
     public private(set) var interruptRequest = false
     /// The slot's interrupt line to the host.
-    public var ndIRQ: Bool { csr1 & 1 != 0 && slotInterruptsEnabled }
+    public var ndIRQ: Bool { interruptRequestRegister & 1 != 0 && slotInterruptsEnabled }
     public var displayEnabled: Bool { vramControl & 1 != 0 }
 
     private let main: BoardMemory
@@ -78,7 +78,7 @@ public struct DimensionBoard: I860Bus {
     private let fitted: [Bool]
     private let rom: [UInt8]
     private var scratch = [UInt8](repeating: 0, count: 512)
-    private var csr1: UInt32 = 0
+    private var interruptRequestRegister: UInt32 = 0
     private var slotInterruptsEnabled = false
     private var watched = false
     private var dac = Bt463()
@@ -98,7 +98,7 @@ public struct DimensionBoard: I860Bus {
 
     /// The host's reset: the registers as at power-on. Memory keeps what it holds.
     public mutating func resetRegisters() {
-        (csr0, csr1, vramControl) = (0, 0, 0)
+        (csr0, interruptRequestRegister, vramControl) = (0, 0, 0)
         slotInterruptsEnabled = false
         resetRequested = false
         updateInterrupt()
@@ -198,7 +198,7 @@ public struct DimensionBoard: I860Bus {
         case 0x80_0000 where width == 4:
             watched = true
             return csr0
-        case 0x80_0010 where width == 4: return csr1
+        case 0x80_0010 where width == 4: return interruptRequestRegister
         case 0x80_0030 where width == 4:
             // Memory controller step 1, and the slot.
             return 0x10 | UInt32(slot)
@@ -223,7 +223,7 @@ public struct DimensionBoard: I860Bus {
             if value & Control.resetProcessor != 0 { resetRequested = true }
             csr0 = value & ~Control.resetProcessor
             updateInterrupt()
-        case 0x80_0010 where width == 4: csr1 = value
+        case 0x80_0010 where width == 4: interruptRequestRegister = value
         case 0x80_2000 where width == 4: vramControl = value
         default: break      // the data path at $000300-$00036F, $801000, $803000: taken, not kept
         }
@@ -249,7 +249,7 @@ public struct DimensionBoard: I860Bus {
     /// first. Each is the first byte of its long word; the other three read 0.
     public func nbicRead(_ register: UInt32) -> UInt8 {
         switch register & 0x1F {
-        case 0x08: return csr1 & 1 != 0 ? 0x80 : 0
+        case 0x08: return interruptRequestRegister & 1 != 0 ? 0x80 : 0
         case 0x0C: return slotInterruptsEnabled ? 0x80 : 0
         case 0x10: return UInt8(truncatingIfNeeded: Self.nbicID >> 24)
         case 0x14: return UInt8(truncatingIfNeeded: Self.nbicID >> 16)

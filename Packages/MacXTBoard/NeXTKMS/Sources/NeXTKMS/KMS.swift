@@ -25,12 +25,12 @@ public struct KMS {
     public enum Unsupported: Error, CustomStringConvertible {
         case command(UInt8, UInt32)
         case dataByte(UInt32)
-        case keyboardReset
+        case keyboardInitiatedCPUReset
         public var description: String {
             switch self {
             case let .command(op, data): return String(format: "Unimplemented KMS command $%02X (data $%08X)", op, data)
             case let .dataByte(offset): return String(format: "Unimplemented byte write to the KMS data register (offset %d)", offset)
-            case .keyboardReset: return "Unimplemented keyboard-initiated CPU reset"
+            case .keyboardInitiatedCPUReset: return "Unimplemented keyboard-initiated CPU reset"
             }
         }
     }
@@ -247,7 +247,7 @@ public struct KMS {
         if word & 0xF000_0000 == Word.keyboard, word & (Word.validKey | Word.keyUp) == Word.validKey {
             let key = word & 0x7F, held = (word >> 8) & 0x7F
             // Command-Alternate-*, the two keys at the lower left: the processor is reset.
-            if key == 0x25 && held & 0x28 == 0x28 { throw Unsupported.keyboardReset }
+            if key == 0x25 && held & 0x28 == 0x28 { throw Unsupported.keyboardInitiatedCPUReset }
             // The ~ key with the right Command key: the non-maskable interrupt. Its routine
             // reads the word to see whether the left one is held as well.
             if key == 0x26 && held & 0x10 != 0 {

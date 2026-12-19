@@ -77,20 +77,20 @@ public struct SSDKernelPatch {
         let slotOffset = dataOffset + bdevsw + 6 * 24 + 8 - dataBase
         let oldBase = word(patched, slotOffset)
         let codeOffset = dataOffset + oldBase - dataBase
-        let oldState = word(patched, codeOffset + 40)
-        var code = Array(patched[codeOffset..<codeOffset + oldState + 4 - oldBase])
+        let oldStateOffset = word(patched, codeOffset + 40)
+        var code = Array(patched[codeOffset..<codeOffset + oldStateOffset + 4 - oldBase])
         guard code.count <= original.count else { throw Failure.layout }
         func put(_ offset: Int, _ value: Int) {
             let v = UInt32(truncatingIfNeeded: value)
             for n in 0..<4 { code[offset + n] = UInt8(truncatingIfNeeded: v >> (24 - n * 8)) }
         }
         let base = donorFunction.lowerBound
-        for offset in [40, 64, 76, 176, 210, 258] { put(offset, base + oldState - oldBase) }
+        for offset in [40, 64, 76, 176, 210, 258] { put(offset, base + oldStateOffset - oldBase) }
         for offset in [58, 138, 288] {
             put(offset, word(patched, codeOffset + offset) + oldBase - base)
         }
         // The driver's state word starts cleared, as in the converter's zero-filled __DATA.
-        put(oldState - oldBase, 0)
+        put(oldStateOffset - oldBase, 0)
         replacement = code
     }
 

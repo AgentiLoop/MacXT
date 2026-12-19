@@ -273,23 +273,23 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
 // MacXT's own: a pass no sooner than the longest frame lasts on a wire of the speed chosen,
 // a quiet link looked at less and less often.
 @Test func timeBetweenPasses() throws {
-    for (speed, frameTime) in [(10, 1230), (100, 123), (1000, 12), (2500, 4)] {
+    for (speed, ticksPerFrame) in [(10, 1230), (100, 123), (1000, 12), (2500, 4)] {
         var chip = Ethernet(), interrupts: UInt32 = 0, ram: [UInt8] = []
         let wire = Wire()
         chip.network = wire
         chip.megabitsPerSecond = speed
-        #expect(chip.pace == frameTime)
+        #expect(chip.pace == ticksPerFrame)
         chip.writeByte(0x03, at: base + 5, interrupts: &interrupts)
         chip.writeByte(0, at: base + 6, interrupts: &interrupts)
         var dma = WireDMA()
         wire.arriving = [[UInt8](repeating: 7, count: 100)]
-        #expect(try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == frameTime)
+        #expect(try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == ticksPerFrame)
         var waits: [Int] = []
         for _ in 0..<9 {
             waits.append(try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) ?? -1)
         }
-        let limit = max(frameTime, 500)
-        #expect(waits == (1...9).map { min(limit, frameTime << $0) })
+        let limit = max(ticksPerFrame, 500)
+        #expect(waits == (1...9).map { min(limit, ticksPerFrame << $0) })
     }
 }
 

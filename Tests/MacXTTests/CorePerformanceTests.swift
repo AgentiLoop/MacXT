@@ -41,8 +41,8 @@ func coreMemoryWriteThroughput() {
             board.irqMask = mask
             for high in 0..<32 {
                 for low in 0..<32 {
-                    board.interruptStatus = (1 << high) | (1 << low)
-                    let pending = board.interruptStatus & mask
+                    board.pendingInterruptBits = (1 << high) | (1 << low)
+                    let pending = board.pendingInterruptBits & mask
                     let expected: Int = rules.first(where: { pending & $0.0 != 0 && (!$0.2 || enabled) }).map { $0.1 } ?? 0
                     #expect(board.interruptLevel == expected)
                 }
@@ -60,7 +60,7 @@ func coreInterruptThroughput() {
         var checksum = 0
         let start = ProcessInfo.processInfo.systemUptime
         for i in 0..<16_777_216 {
-            board.interruptStatus = i & 15 == 0 ? UInt32(1) << (i >> 4 & 31) : 0
+            board.pendingInterruptBits = i & 15 == 0 ? UInt32(1) << (i >> 4 & 31) : 0
             checksum &+= board.interruptLevel
         }
         let elapsed = ProcessInfo.processInfo.systemUptime - start

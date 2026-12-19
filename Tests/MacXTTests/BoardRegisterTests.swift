@@ -89,7 +89,7 @@ private func boardTestROM() -> Data {
     #expect(try bus.longRead(at: 0x0200_7800) == 0x1234_ABCD)
     try bus.writeLong(0x1234_5678, at: 0x0200_7000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
-    bus.interruptStatus = 0x1234_ABCD
+    bus.pendingInterruptBits = 0x1234_ABCD
     #expect(try bus.readWord(at: 0x0200_7000) == 0x1234 && bus.readByte(at: 0x0200_7003) == 0xCD)
     try bus.writeLong(0x0012_8601, at: 0x0200_D000) // Idle configuration; no RTC CE.
     #expect(try bus.longRead(at: 0x0200_D000) == 0x0012_8601)
@@ -106,14 +106,14 @@ private func boardTestROM() -> Data {
     // NeXT's intr.h: two bits of level 7 from the top, twelve of 6, three of 5, one of 4,
     // twelve of 3, one of 2, one of 1.
     for bit in 0..<32 {
-        bus.interruptStatus = UInt32(1) << bit
+        bus.pendingInterruptBits = UInt32(1) << bit
         let level = bit < 2 ? bit + 1 : bit < 14 ? 3 : bit == 14 ? 4 : bit < 18 ? 5 : bit < 30 ? 6 : 7
         #expect(bus.interruptLevel == level)
     }
-    bus.interruptStatus = 0
+    bus.pendingInterruptBits = 0
     #expect(bus.interruptLevel == 0)
     // The ROM's "timeripl7": the system timer at level 7.
-    bus.interruptStatus = 0x2000_0003
+    bus.pendingInterruptBits = 0x2000_0003
     #expect(bus.interruptLevel == 6)
     try bus.writeByte(0x80, at: 0x0200_D002)
     #expect(bus.interruptLevel == 7)
@@ -195,16 +195,16 @@ private func interruptTestROM(mask: UInt8, clearSoftwareInterrupt: Bool) -> Data
 @Test(arguments: CPUModel.allCases) func levelSevenRequiresNewTransition(model: CPUModel) throws {
     let machine = try NeXTMachine(rom: interruptTestROM(mask: 0x27, clearSoftwareInterrupt: false), model: model)
     try machine.run(instructions: 1)
-    machine.bus.interruptStatus = 0x8000_0000
+    machine.bus.pendingInterruptBits = 0x8000_0000
     try machine.bus.writeLong(0x8000_0000, at: 0x0200_7800)
     try machine.run(instructions: 1)
     #expect(machine.cpu.programCounter == 0x202)
     try machine.run(instructions: 1)
     #expect(machine.cpu.programCounter == 0x104) // No repeated NMI while line remains high.
-    machine.bus.interruptStatus = 0
+    machine.bus.pendingInterruptBits = 0
     try machine.run(instructions: 1)
     #expect(machine.cpu.isStopped)
-    machine.bus.interruptStatus = 0x8000_0000
+    machine.bus.pendingInterruptBits = 0x8000_0000
     try machine.run(instructions: 1)
     #expect(machine.cpu.programCounter == 0x202 && !machine.cpu.isStopped)
 }

@@ -47,7 +47,7 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
                 #expect(actual == expected)
                 #expect(batched.microseconds == reference.microseconds)
                 #expect(batched.clockSeconds == reference.clockSeconds)
-                #expect(batched.interruptStatus == reference.interruptStatus)
+                #expect(batched.pendingInterruptBits == reference.pendingInterruptBits)
                 #expect(batched.scsiServices == reference.scsiServices)
                 let (batchedQuiet, referenceQuiet) = (batched.scsiQuiet, reference.scsiQuiet)
                 #expect(batchedQuiet == referenceQuiet)

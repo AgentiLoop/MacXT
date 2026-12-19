@@ -134,10 +134,10 @@ private func startBlock(_ board: inout BoardRegisters) throws {
     #expect(!board.opticalWaiting)
     #expect(board.readDMALong(at: 0x0200_4050) == 0x0400_0400)
     #expect(try board.readByte(at: 0x0201_2004) == 0x08)
-    #expect(board.interruptStatus == 0x0200_0000)
+    #expect(board.pendingInterruptBits == 0x0200_0000)
     board.reset()
     #expect(!board.opticalWaiting)
-    #expect(board.interruptStatus == 0)
+    #expect(board.pendingInterruptBits == 0)
     #expect(try board.readByte(at: 0x0201_2004) == 0)
 }
 
@@ -153,8 +153,8 @@ private func startBlock(_ board: inout BoardRegisters) throws {
     for _ in 0..<256 { try oneTiming.tick(board: &single, ram: &oneRAM) }
     try batchTiming.advance(instructions: 256, board: &batch, ram: &batchRAM)
     #expect(!single.opticalWaiting && !batch.opticalWaiting)
-    #expect(batch.interruptStatus == single.interruptStatus)
-    #expect(batch.interruptStatus & 0x0200_0000 != 0)
+    #expect(batch.pendingInterruptBits == single.pendingInterruptBits)
+    #expect(batch.pendingInterruptBits & 0x0200_0000 != 0)
     #expect(try batch.readByte(at: 0x0201_2004) == 0x08)
     #expect(batch.microseconds == single.microseconds)
     #expect(batchRAM == oneRAM)

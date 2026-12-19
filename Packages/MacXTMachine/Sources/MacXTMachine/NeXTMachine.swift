@@ -281,7 +281,7 @@ extension NeXTMachine {
         let tc = core.translationControlRegister
         if tc & 0x8000 == 0 { return physicalLong(address) }
         let bigPages = tc & 0x4000 != 0
-        let pageMask: UInt32 = bigPages ? 0x1FFF : 0x0FFF
+        let offsetMask: UInt32 = bigPages ? 0x1FFF : 0x0FFF
         let tableMask: UInt32 = bigPages ? 0xFFFF_FF80 : 0xFFFF_FF00
         let pageIndex = bigPages ? address >> 13 & 0x1F : address >> 12 & 0x3F
 
@@ -291,7 +291,7 @@ extension NeXTMachine {
               var leaf = physicalLong((table & tableMask) + pageIndex * 4) else { return nil }
         if leaf & 3 == 2 { leaf = physicalLong(leaf & ~3) ?? 0 }
         if leaf & 1 == 0 { return nil }
-        return physicalLong(leaf & ~pageMask | address & pageMask)
+        return physicalLong(leaf & ~offsetMask | address & offsetMask)
     }
 
     private func observeTrap(at pc: UInt32) {

@@ -54,14 +54,14 @@ func deviceTimeFollowsTheClockInUse(type: MachineType) throws {
 }
 
 /// The microseconds the event counter has counted, read as the guest reads it.
-private func eventCount(_ bus: inout NeXTBus) throws -> UInt32 { try bus.longRead(at: 0x0201_A000) & 0xF_FFFF }
+private func pendingEventCount(_ bus: inout NeXTBus) throws -> UInt32 { try bus.longRead(at: 0x0201_A000) & 0xF_FFFF }
 
 @Test(arguments: [MachineType.cube, .cubeTurbo])
 func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) throws {
     // One instruction at a time: 1000 instructions, the access, the 1001st's own time.
     var stepped = try NeXTBus(rom: idleROM(), machine: type)
     for _ in 0..<1000 { try stepped.tick() }
-    let seenStepped = try eventCount(&stepped)
+    let seenStepped = try pendingEventCount(&stepped)
     try stepped.tick()
 
     // In a batch: device time stands still until the access, which is the batch's last.
@@ -69,7 +69,7 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     batched.needsAttention = false
     batched.deviceTimeExact = false
     batched.runProgress(1000)
-    let seenBatched = try eventCount(&batched)
+    let seenBatched = try pendingEventCount(&batched)
     #expect(batched.deviceTimeExact && batched.needsAttention)
     batched.deviceTimeExact = true
     try batched.catchUp(instructions: 1001)
@@ -80,8 +80,8 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     #expect(seenBatched == seenStepped)
     // The time brought forward at the access is not passed a second time.
     for _ in 0..<999 { try stepped.tick(); try batched.tick() }
-    #expect(try eventCount(&stepped) == eventCount(&batched))
-    #expect(try eventCount(&stepped) == (type.isTurbo ? 122 : 161))
+    #expect(try pendingEventCount(&stepped) == pendingEventCount(&batched))
+    #expect(try pendingEventCount(&stepped) == (type.isTurbo ? 122 : 161))
 
     // An access to memory moves no device time and ends no batch.
     var quiet = try NeXTBus(rom: idleROM(), machine: type)
@@ -93,7 +93,7 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     #expect(!quiet.deviceTimeExact && !quiet.needsAttention)
     quiet.deviceTimeExact = true
     try quiet.catchUp(instructions: 1000)
-    #expect(try eventCount(&quiet) == (type.isTurbo ? 61 : 81))
+    #expect(try pendingEventCount(&quiet) == (type.isTurbo ? 61 : 81))
 }
 
 @Test func resetInsideABatchIsDoneBeforeItsInstructionsOwnTime() throws {

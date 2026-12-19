@@ -8,7 +8,7 @@ import NeXTDSP
 /// the DSP's interrupt, and the start of a DMA transfer. The same particulars are checked
 /// through the machine's bus in the app's tests (DSPBoardTests, DSPHostPortTests).
 
-private let hostPort: UInt32 = 0x0200_8000
+private let hostPortBase: UInt32 = 0x0200_8000
 
 /// System control register 2 as the kernel changes it, a bit at a time, with the BMAP byte
 /// of a board that is not turbo beside it.
@@ -95,9 +95,9 @@ private func word(_ board: DSPBoard, _ space: Int, _ address: UInt32) -> UInt32 
 }
 
 @Test func hostPortIsEightRegisters() {
-    #expect([hostPort, hostPort + 7].map(DSPBoard.hostRegister) == [0, 7])
-    #expect(DSPBoard.hostRegister(hostPort + 8) == nil)
-    #expect(DSPBoard.hostRegister(hostPort - 1) == nil)
+    #expect([hostPortBase, hostPortBase + 7].map(DSPBoard.hostRegister) == [0, 7])
+    #expect(DSPBoard.hostRegister(hostPortBase + 8) == nil)
+    #expect(DSPBoard.hostRegister(hostPortBase - 1) == nil)
     #expect(DSPBoard.hostRegister(0x0200_9FFD) == nil)
     var board = DSPBoard(turbo: false, clockMHz: 50)
     // ICR, CVR, ISR (TXDE, TRDY), IVR and the data bytes at reset (User's Manual, section 10).

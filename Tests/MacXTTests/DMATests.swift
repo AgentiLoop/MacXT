@@ -61,7 +61,7 @@ private func dmaROM() -> Data {
     try bus.writeLong(0x0010_0000, at: csr) // reset
     #expect(try bus.longRead(at: csr) == 0)
     // A CSR write without COMPLETE releases the channel's interrupt.
-    bus.interruptStatus = 0x0400_0000
+    bus.pendingInterruptBits = 0x0400_0000
     try bus.writeLong(0x0004_0000, at: csr) // direction only
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
     try bus.writeLong(0x0001_0000, at: csr)

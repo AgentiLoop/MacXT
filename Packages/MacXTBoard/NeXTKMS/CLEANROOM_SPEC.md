@@ -49,7 +49,7 @@ public protocol SoundOutputDMA {
     mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
 }
 public struct KMS {
-    public enum Unsupported: Error, CustomStringConvertible { case command(UInt8, UInt32), dataByte(UInt32), keyboardReset }
+    public enum Unsupported: Error, CustomStringConvertible { case command(UInt8, UInt32), dataByte(UInt32), keyboardInitiatedCPUReset }
     public static let keyMouseIRQ: UInt32 = 0x0000_0008
     public static let overrunIRQ: UInt32 = 0x0000_0100
     public static let nmiIRQ: UInt32 = 0x8000_0000
@@ -149,7 +149,7 @@ and its address is in the list.
 From a device, as the answer to a `$C5` word, or looped back from `$C6`:
 
 1. If it is a key going down (`$1xxxxxxx`, valid, not up) the interface itself looks at it:
-   - key `$25` with left Command and left Alternate both held: `Unsupported.keyboardReset`
+   - key `$25` with left Command and left Alternate both held: `Unsupported.keyboardInitiatedCPUReset`
      [NeXT doc: "Command-Alternate-*, produced by pressing the Command and Alternate keys at the
      lower left of the keyboard in conjunction with the * key on the numeric keypad, performs a
      reset"; kernel `km_reset` loops the line back and sends `$C6` with `$1000A825` to reset the

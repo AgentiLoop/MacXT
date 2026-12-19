@@ -48,7 +48,7 @@ struct BoardRegisters {
     var twistedPair = false
 
     // Interrupt registers
-    var interruptStatus: UInt32 = 0
+    var pendingInterruptBits: UInt32 = 0
     /// SCSI DMA services so far: the emulator does not sleep through a disk wait.
     private(set) var scsiServices = 0
     var irqMask: UInt32 = 0
@@ -158,18 +158,18 @@ extension BoardRegisters {
     var systemControl1: UInt32 { facts.systemControl1 }
 
     var interruptLevel: Int {
-        let pending = interruptStatus & irqMask
+        let pending = pendingInterruptBits & irqMask
         if pending & InterruptLevels.timer != 0 && systemControl2[2] & SCR2.timerOnLevel7 != 0 { return 7 }
         return Int(InterruptLevels.byLeadingZeros[pending.leadingZeroBitCount])
     }
 
     var remoteInterrupt: Bool {
-        get { interruptStatus & Bit.remote != 0 }
+        get { pendingInterruptBits & Bit.remote != 0 }
         set { raise(Bit.remote, newValue) }
     }
 
     fileprivate mutating func raise(_ bits: UInt32, _ on: Bool) {
-        interruptStatus = on ? interruptStatus | bits : interruptStatus & ~bits
+        pendingInterruptBits = on ? pendingInterruptBits | bits : pendingInterruptBits & ~bits
     }
 
     mutating func updateDSPInterrupt() {
@@ -210,7 +210,7 @@ extension BoardRegisters {
     }
 
     mutating func writeKMSData(_ value: UInt32) throws {
-        try kms.writeData(value, interrupts: &interruptStatus)
+        try kms.writeData(value, interrupts: &pendingInterruptBits)
     }
 
     mutating func writePrinterData(_ value: UInt32) throws {
@@ -226,7 +226,7 @@ extension BoardRegisters {
 
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
         guard let slot = DMAController.register(at: address) else { return false }
-        try dma.writeLong(value, channel: slot.channel, register: slot.register, interrupts: &interruptStatus)
+        try dma.writeLong(value, channel: slot.channel, register: slot.register, interrupts: &pendingInterruptBits)
         if slot.channel == .disk { optical.channelChanged() }
         return true
     }
@@ -236,11 +236,11 @@ extension BoardRegisters {
 
 extension BoardRegisters {
     mutating func key(_ keycode: UInt8, modifiers: UInt8, down: Bool) throws {
-        try kms.key(keycode, modifiers: modifiers, down: down, interrupts: &interruptStatus)
+        try kms.key(keycode, modifiers: modifiers, down: down, interrupts: &pendingInterruptBits)
     }
 
     mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
-        kms.mouse(dx: dx, dy: dy, left: left, right: right, interrupts: &interruptStatus)
+        kms.mouse(dx: dx, dy: dy, left: left, right: right, interrupts: &pendingInterruptBits)
     }
 
     var kmsRecordPending: Bool { kms.recordPending }
@@ -252,14 +252,14 @@ extension BoardRegisters {
     }
 
     mutating func soundMicrosecond(ram: [UInt8]) {
-        kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &interruptStatus)
+        kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &pendingInterruptBits)
     }
 
     var sccDMAActive: Bool { mutating get { scc.transmitRequest && dma.sccTransmitReady } }
 
     mutating func sccMicrosecond(ram: [UInt8]) {
-        guard let byte = dma.sccTransmitByte(ram: ram, interrupts: &interruptStatus) else { return }
-        scc.transmitRequested(byte, interrupts: &interruptStatus)
+        guard let byte = dma.sccTransmitByte(ram: ram, interrupts: &pendingInterruptBits) else { return }
+        scc.transmitRequested(byte, interrupts: &pendingInterruptBits)
     }
 
     var atcFrameCounts: ATCFrameCounts {
@@ -293,7 +293,7 @@ extension BoardRegisters {
 
     mutating func dspMicrosecond(ram: inout [UInt8]) throws {
         syncDSP(through: microseconds - 1)
-        try dspBoard.microsecond(dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        try dspBoard.microsecond(dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
         dspSyncedAt = microseconds
         updateDSPInterrupt()
     }
@@ -306,10 +306,10 @@ extension BoardRegisters {
         let owed = Int(time - dspSyncedAt)
         dspSyncedAt = time
         guard dspBoard.runsFree else { return }
-        let before = interruptStatus & Bit.dsp
+        let before = pendingInterruptBits & Bit.dsp
         dspBoard.catchUp(microseconds: owed)
         updateDSPInterrupt()
-        let moved = interruptStatus & Bit.dsp != before
+        let moved = pendingInterruptBits & Bit.dsp != before
         dspHorizon = moved ? 1 : min(dspHorizon * 2, Self.dspHorizonLimit)
     }
 
@@ -331,20 +331,20 @@ extension BoardRegisters {
 
     mutating func scsiIO(ram: inout [UInt8]) throws {
         scsiServices &+= 1
-        if esp.takeFlushRequest() { try dma.scsiFlush(ram: &ram, interrupts: &interruptStatus) }
+        if esp.takeFlushRequest() { try dma.scsiFlush(ram: &ram, interrupts: &pendingInterruptBits) }
         if esp.dmaSending {
-            if esp.dmaEnabled { _ = try dma.scsiSend(accept: { esp.dmaOut($0) }, ram: ram, interrupts: &interruptStatus) }
+            if esp.dmaEnabled { _ = try dma.scsiSend(accept: { esp.dmaOut($0) }, ram: ram, interrupts: &pendingInterruptBits) }
         } else {
-            _ = try dma.scsiReceive(nextByte: { esp.dmaIn() }, ram: &ram, interrupts: &interruptStatus)
+            _ = try dma.scsiReceive(nextByte: { esp.dmaIn() }, ram: &ram, interrupts: &pendingInterruptBits)
         }
-        esp.dmaPassed(interrupts: &interruptStatus)
+        esp.dmaPassed(interrupts: &pendingInterruptBits)
     }
 
     /// The optical storage processor has a block to move and may now be able to.
     var opticalWaiting: Bool { optical.wantsService }
 
     mutating func opticalService(ram: inout [UInt8]) {
-        optical.service(dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        optical.service(dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
     }
 
     var floppyHasMedia: Bool? { floppy.hasDrive ? floppy.hasMedia : nil }
@@ -358,7 +358,7 @@ extension BoardRegisters {
     var floppyEventDue: Bool { floppy.deadline.map { microseconds >= $0 } ?? false }
 
     mutating func floppyEvent(ram: inout [UInt8]) throws {
-        try floppy.event(now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        try floppy.event(now: microseconds, dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
     }
 }
 
@@ -384,7 +384,7 @@ extension BoardRegisters {
 
     mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
         let link = ethernet.link(twistedPair: twistedPair)
-        return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &interruptStatus)
+        return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
     }
 }
 
@@ -442,19 +442,19 @@ extension BoardRegisters {
             nextRetrace += Timing.retracePeriod
             retrace()
         }
-        esp.advanceMicrosecond(interrupts: &interruptStatus)
-        hardclock.advance(now: microseconds, interrupts: &interruptStatus)
+        esp.advanceMicrosecond(interrupts: &pendingInterruptBits)
+        hardclock.advance(now: microseconds, interrupts: &pendingInterruptBits)
     }
 
     private mutating func retrace() {
         switch facts.retraceSource {
         case .memoryController:
-            tmc.videoRetrace(interrupts: &interruptStatus)
+            tmc.videoRetrace(interrupts: &pendingInterruptBits)
         case .videoDMA:
-            dma.videoRetrace(interrupts: &interruptStatus)
+            dma.videoRetrace(interrupts: &pendingInterruptBits)
         case .colorVideo:
             // NeXT's C16_CMD_INTRENA.
-            if colorVideo[0] & 0x02 != 0 { interruptStatus |= Bit.colorRetrace }
+            if colorVideo[0] & 0x02 != 0 { pendingInterruptBits |= Bit.colorRetrace }
         }
     }
 }
@@ -463,7 +463,7 @@ extension BoardRegisters {
 
 extension BoardRegisters {
     mutating func reset() {
-        floppy.reset(interrupts: &interruptStatus)
+        floppy.reset(interrupts: &pendingInterruptBits)
         (bmap, memoryTiming, brightness) = (Self.zeros(64), Self.zeros(5), 0)
         optical.reset()
         hardclock.reset()
@@ -471,15 +471,15 @@ extension BoardRegisters {
         rtc.reset()
         kms.reset()
         dma.reset()
-        interruptStatus = 0
-        scc.reset(interrupts: &interruptStatus)
-        esp.reset(interrupts: &interruptStatus)
+        pendingInterruptBits = 0
+        scc.reset(interrupts: &pendingInterruptBits)
+        esp.reset(interrupts: &pendingInterruptBits)
         printer.reset()
         nextRetrace = microseconds + Timing.retracePeriod
         colorVideo[0] = 0
         tmc.reset()
         adb = ADB()
-        ethernet.reset(interrupts: &interruptStatus)
+        ethernet.reset(interrupts: &pendingInterruptBits)
         twistedPair = false
         irqMask = 0
         syncDSP()

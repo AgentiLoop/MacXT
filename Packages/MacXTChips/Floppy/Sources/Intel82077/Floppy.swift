@@ -131,7 +131,7 @@ public struct Floppy {
         default: return false
         }
     }
-    private var sectorTime: UInt64 { Self.revolution / UInt64(max(sectors, 9)) }
+    private var perSectorTicks: UInt64 { Self.revolution / UInt64(max(sectors, 9)) }
     private var protected: Bool { disk.map { !$0.isWritable } ?? false }
     /// NeXT's media codes: 3 for a 1 MB disk (720 KB formatted), 2 for 2 MB, 1 for 4 MB.
     private var mediaCode: UInt8 {
@@ -298,7 +298,7 @@ public struct Floppy {
             try onlyDrive0(bytes[1])
             executing = true
             transfer = Transfer(kind: .read, head: Int(bytes[1] >> 2 & 1), sector: 1, last: 1, size: 2)
-            if readable { schedule(.identified, now + sectorTime) }
+            if readable { schedule(.identified, now + perSectorTicks) }
             else { schedule(.end(0x01, 0), now + 2 * Self.revolution) }
         case 0x45, 0x46:
             try onlyDrive0(bytes[1])
@@ -319,7 +319,7 @@ public struct Floppy {
                 // No sector of the track carries the address asked for.
                 schedule(.end(0x04, Int(bytes[2]) != cylinder ? 0x10 : 0), now + moving + 2 * Self.revolution)
             } else {
-                schedule(.sector, now + moving + sectorTime)
+                schedule(.sector, now + moving + perSectorTicks)
             }
         case 0x4D:
             try onlyDrive0(bytes[1])
@@ -329,7 +329,7 @@ public struct Floppy {
             if protected { schedule(.end(0x02, 0), now) }
             else if disk == nil { schedule(.end(0x01, 0), now + 2 * Self.revolution) }
             else if transfer!.last == 0 { schedule(.end(0, 0), now + Self.revolution) }
-            else { schedule(.sector, now + sectorTime) }
+            else { schedule(.sector, now + perSectorTicks) }
         default: throw Unsupported.command(bytes[0])
         }
     }
@@ -413,7 +413,7 @@ public struct Floppy {
             // The board gives the chip no terminal count: the command ends at the last sector
             // asked for, as an end of cylinder.
             if moving.sector - 1 == moving.last { finish(0x80, 0, &interrupts) }
-            else { schedule(.sector, now + sectorTime) }
+            else { schedule(.sector, now + perSectorTicks) }
         case .format:
             guard let id = try fromMemory(4, &dma, ram, &interrupts) else {
                 finish(0x10, 0, &interrupts)
@@ -430,7 +430,7 @@ public struct Floppy {
             moving.sector += 1
             transfer = moving
             if moving.sector == moving.last { finish(0, 0, &interrupts) }
-            else { schedule(.sector, now + sectorTime) }
+            else { schedule(.sector, now + perSectorTicks) }
         }
     }
 

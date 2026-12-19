@@ -21,7 +21,7 @@ private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> In
                 for second in 0..<32 {
                     let status = UInt32(1) << first | UInt32(1) << second
                     for mask in [UInt32.max, UInt32(1) << first, ~(UInt32(1) << first), 0] {
-                        board.interruptStatus = status
+                        board.pendingInterruptBits = status
                         board.irqMask = mask
                         #expect(board.interruptLevel == interruptReference(status: status, mask: mask, scr2: scr2))
                     }
@@ -31,11 +31,11 @@ private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> In
         var random: UInt32 = 0x1234_5678
         for _ in 0..<20_000 {
             random = random &* 1664525 &+ 1013904223
-            board.interruptStatus = random
+            board.pendingInterruptBits = random
             random = random &* 1664525 &+ 1013904223
             board.irqMask = random
             board.systemControl2[2] = UInt8(truncatingIfNeeded: random >> 16)
-            #expect(board.interruptLevel == interruptReference(status: board.interruptStatus,
+            #expect(board.interruptLevel == interruptReference(status: board.pendingInterruptBits,
                 mask: board.irqMask, scr2: board.systemControl2[2]))
         }
     }
@@ -45,7 +45,7 @@ private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> In
 private func decodeInterrupts(_ board: inout BoardRegisters, statuses: [UInt32], rounds: Int) -> Int {
     var total = 0
     for i in 0..<rounds {
-        board.interruptStatus = statuses[i & (statuses.count - 1)]
+        board.pendingInterruptBits = statuses[i & (statuses.count - 1)]
         total += board.interruptLevel
     }
     return total
