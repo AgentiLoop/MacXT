@@ -228,7 +228,7 @@ What was done, and how far it goes:
     value, which is inside that bound.
   - I860 graphics unit (`GraphicsInstructions.swift` against `insn_faddp`, `insn_faddz`,
     `insn_fzchk`, `insn_form`): the MERGE shifts (8, 6, 8, 16 bits) and masks are Table 6-3 of the
-    manual and pages 7011-7094; the code is written with one lane-blending function where Previous
+    manual (Table 6-3 and the text after it); the code is written with one lane-blending function where Previous
     has four hand-written masks.
   - The dual-operation table: **nothing to do.** The sixteen rows are the hardware's data paths
     (Table 6-2); any correct emulator has them. `Tests/DualRoutingTests.swift` in the I860
