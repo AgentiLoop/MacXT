@@ -1,8 +1,8 @@
 # 68040 block compiler (JIT): status
 
 A plan to run straight-line 68040 code as AArch64 code, after BeigeBox's PowerPC compiler
-(`../BeigeBox/Sources/BeigeBoxCore/PowerPC750+JIT.swift`). Nothing is compiled yet; this
-page records the groundwork and what it was measured on.
+(`../BeigeBox/Sources/BeigeBoxCore/PowerPC750+JIT.swift`). This page records the groundwork,
+the work since, and what each step was measured on.
 
 ## Where the time goes (before any compiling)
 
@@ -194,6 +194,35 @@ is about three quarters of the emulation thread's time, so it is what a compiler
 - **Known limit:** a store into a running block's later instructions through another address
   of the same memory (an alias, or a second MMU mapping) is seen only after the block ends,
   as with the 68040's own instruction cache.
+- **Chaining and direct memory, back and on with the JIT** (M68K 50f53ea, 520ab8e; MacXT
+  6eb323a). A block that ends where a block on an unchanged page is already compiled goes
+  straight into it, its registers kept in the register block; a miss costs a table compare,
+  nothing is fetched or compiled (what made the first try slower). Loads and stores to plain
+  main memory (`NeXTBus.directMemory`) go to its bytes and page counters from compiled code,
+  through a 64-entry table of pages an access through the bus has shown to be RAM. Both are
+  host shortcuts the guest cannot see, so they come with `--jit` whatever `--efficiency`
+  says. The NeXTSTEP 3.3 benchmark below at the default efficiency (`060`, so a 68040 does
+  no delay-loop pass-over): 3.9 s to 2.4 s user time.
+- **More compiled, fewer recompiles** (M68K d4b10a7, cfb83fe, facc948, c114d6d, 63814b8): an
+  instruction cut off by the end of a block's 32 words ends the block instead of being
+  interpreted; bit fields with immediate offset and width; MOVES (the access made by the
+  helper in the SFC/DFC space, never through the direct table); DIVU.L/DIVS.L (a zero
+  divisor leaves the block for the interpreter's trap); ADDX/SUBX Dy,Dx; NOT, NEG and TAS
+  of memory; CLR (d8,An,Xn). An address with nothing to compile keeps its first word, so it
+  is not compiled again on every visit (recompiles 15.6k to 8.4k). The lookup reads only
+  the slot; compiling makes no arrays of its own. Interpreted from blocks: 3.7 million to
+  about 0.4 million.
+- **Host overhead in the machine loop** (MacXT 4aada59, af4d386, 23b25b1): single steps go
+  through `run` with a count of 1 (no copy of the processor for simple instructions); the
+  delay-loop check reads RAM in place; a real delay-loop pass runs as one batch of 26.
+
+Benchmark for the entries above: `--windowless --jit --clock 1800000000 --instructions
+375000000`, NeXTSTEP 3.3 from a clone of `boot/nextstep33-hd.img`, Rev 2.5 v66 ROM; the end
+registers (68040 and 68060) and screenshot must not change, and old and new builds are
+timed alternately. Efficient 68040 (`--efficiency all`): about 2.65 s to 2.1 s over these
+steps. What is left is mostly device timing: while the SCSI chip is busy every instruction
+is a single step (about 7.6 million in the boot) because device time moves on after each
+one, and changing that changes what the guest sees.
 
 ## Next
 
