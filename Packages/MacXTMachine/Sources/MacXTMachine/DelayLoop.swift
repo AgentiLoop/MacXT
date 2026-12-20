@@ -74,15 +74,17 @@ extension NeXTMachine {
     /// Runs one pass of the delay loop for real, from its top back to it: the instructions run,
     /// and whether the pass came back to the top without writing memory, touching a device that
     /// matters or changing the mode.
+    /// A pass is 26 or 27 instructions of straight code from the top (only the carry branch
+    /// differs), so it runs as one batch of 26 and, unless that is back at the top, one more.
     private func runDelayPass() throws -> (instructions: Int, completed: Bool) {
         let top = cpu.programCounter
         let writes = bus.memoryWrites
         let status = cpu.m68040.statusRegister & 0x2700
         var count = 0
-        while count < DelayLoop.longestPass {
-            let step = try executeBatch(1)
-            count += step
-            guard step == 1, !bus.needsAttention, bus.memoryWrites == writes,
+        for length in [DelayLoop.longestPass - 1, 1] {
+            let ran = try executeBatch(length)
+            count += ran
+            guard ran == length, !bus.needsAttention, bus.memoryWrites == writes,
                   cpu.m68040.statusRegister & 0x2700 == status else { return (count, false) }
             if cpu.programCounter == top { return (count, true) }
         }
