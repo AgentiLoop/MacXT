@@ -14,18 +14,18 @@ sits at the top right of the screen.
 Rolling up and down plays a short swish; Sound Off in the menu silences it.
 
 How it works: NeXTSTEP's window server lets one application order another
-application's windows in and out and read their pixels, but not resize
-them. A shaded window is therefore ordered out, and a window of Window
-Shade's showing a copy of its title bar takes its place. The copy is a
-picture: its buttons do nothing, and dragging it does not move the window.
-If the application orders a shaded window in again by itself, or closes
-it, the copy goes away within a second; a rolled-up menu or palette that
-hides when its application is not active therefore comes back down when
-the application is next activated. Window Shade's own windows and windows
+application's windows in and out, move them and read their pixels, but not
+resize them. A shaded window is therefore ordered out, and a window of
+Window Shade's showing a copy of its title bar takes its place. The copy
+is a picture: its buttons do nothing. Drag it to move it; the window moves
+with it. A shaded window stays rolled up even if its application puts it
+back on the screen; a menu's or palette's copy is shown only while its
+application is active, as the menu or palette itself would be. Closing a
+shaded window removes its copy. Window Shade's own windows and windows
 without a title bar are never shaded.
 
 Clicks in other applications' windows are not sent to Window Shade, so it
-looks at the mouse 25 times a second. If a double-click also switches
+looks at the mouse 50 times a second. If a double-click also switches
 applications, the first one may only activate the window: double-click
 again.
 

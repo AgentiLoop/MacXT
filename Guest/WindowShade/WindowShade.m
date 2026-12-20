@@ -22,9 +22,12 @@
 #define NX_DOCKLEVEL 5
 #endif
 #define MAXIMUM_SHADED_WINDOWS 32
-#define MOUSE_POLL_SECONDS 0.04
+#define MOUSE_POLL_SECONDS 0.02
 #define DOUBLE_CLICK_MILLISECONDS 500    /* the most time between the two clicks */
-#define POLLS_BETWEEN_SHADE_CHECKS 25    /* shaded windows are looked after once a second */
+#define POLLS_BETWEEN_SHADE_CHECKS 50    /* shaded windows are looked after once a second */
+#define QUICK_SHADE_CHECK_POLLS 50       /* and at every poll for a second after the active
+                                            application changes */
+#define DRAG_THRESHOLD_PIXELS 3
 
 @interface TitleBarPictureView : View
 {
@@ -37,6 +40,8 @@ typedef struct {
     int shadedWindowNumber;              /* the window rolled up (global number) */
     int shadedWindowOwnerContext;        /* its application */
     int shadeWindowNumber;               /* our window in its place (global number) */
+    int shadedWindowLevel;               /* above 0 for menus and floating palettes */
+    NXRect shadeFrame;                   /* where our shade is on the screen */
     id shadeWindow;
 } ShadedWindow;
 
@@ -47,7 +52,10 @@ typedef struct {
     ShadedWindow shadedWindows[MAXIMUM_SHADED_WINDOWS];
     int shadedWindowCount;
     BOOL mouseButtonWasDown;
-    int firstClickWindowNumber, pollsSinceShadeCheck;
+    int pollsSinceShadeCheck;
+    int activeApplicationContext, pollsOfQuickShadeChecks;
+    int lastOtherActiveContext;          /* the active application before a click on a shade */
+    long shadePressMilliseconds;
     float firstClickX, firstClickY;
     long firstClickMilliseconds;
     id rollUpSound, rollDownSound, soundMenuItem;
@@ -55,7 +63,6 @@ typedef struct {
 }
 - unshadeForShadeWindowNumber:(int)shadeWindowNumber;
 - (BOOL)isShadeWindowLocalNumber:(int)localWindowNumber;
-- (BOOL)isShadeWindowNumber:(int)windowNumber;
 - unshadeAll:sender;
 - pollMouse;
 - toggleSound:sender;
@@ -103,6 +110,11 @@ static int measuredTitleBarHeight(id picture)
     int rowCount = [picture pixelsHigh], row;
     if (rowCount < 12 || (!isRowBlack(picture, 0, 2) && !isRowBlack(picture, 1, 2) && !isRowBlack(picture, 2, 2)))
         return 0;
+    /* Titled windows and menus are 23 rows; the key window's title bar is black all the way
+     * down, its title in white, so rows within it must not be taken for its bottom line. */
+    if (rowCount >= TITLE_BAR_HEIGHT + 2 && isRowBlack(picture, TITLE_BAR_HEIGHT - 1, 2)
+        && !isRowBlack(picture, TITLE_BAR_HEIGHT, 2) && !isRowBlack(picture, TITLE_BAR_HEIGHT + 1, 2))
+        return TITLE_BAR_HEIGHT;
     for (row = 8; row + 2 < rowCount; row++)
         if (isRowBlack(picture, row, 2) && !isRowBlack(picture, row + 1, 2) && !isRowBlack(picture, row + 2, 2))
             return row + 1;
@@ -234,6 +246,11 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
         windowLevel = -1;
     NX_ENDHANDLER
     /* The desktop lies below level 0; the dock's tiles have no title bar to roll up into. */
+    NX_DURING
+        WSactiveApplicationContext(&activeApplicationContext);
+    NX_HANDLER
+    NX_ENDHANDLER
+    if (activeApplicationContext != ownContext) lastOtherActiveContext = activeApplicationContext;
     if (windowLevel < 0 || windowLevel == NX_DOCKLEVEL || windowOwner == ownContext
         || windowWidth < 40 || windowHeight < 12) return self;
 
@@ -269,6 +286,14 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
         NXPing();
     NX_HANDLER
     NX_ENDHANDLER
+    /* The shade belongs to the window's application as far as the window server is concerned:
+     * a click on it makes that application active, not us (switching back and forth would
+     * keep the server busy enough to miss the second click of a double-click). */
+    NX_DURING
+        WSsetWindowOwner(shadeGlobalNumber, windowOwner);
+        NXPing();
+    NX_HANDLER
+    NX_ENDHANDLER
     /* AppKit orders the shade in, so that it sends us the shade's clicks; while we are
      * hidden that would unhide us, so then the window server is told directly. */
     if (![NXApp isHidden]) [shadeWindow orderFront:self];
@@ -288,6 +313,9 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     shadedWindows[shadedWindowCount].shadedWindowOwnerContext = windowOwner;
     shadedWindows[shadedWindowCount].shadeWindowNumber = shadeGlobalNumber;
     shadedWindows[shadedWindowCount].shadeWindow = shadeWindow;
+    shadedWindows[shadedWindowCount].shadedWindowLevel = windowLevel;
+    NXSetRect(&shadedWindows[shadedWindowCount].shadeFrame, windowX, windowY + windowHeight - titleBarHeight,
+              windowWidth, titleBarHeight);
     shadedWindowCount++;
     [self playSound:rollUpSound];
     return self;
@@ -298,7 +326,7 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
 - (void)unshadeEntryAtIndex:(int)index restoringWindow:(BOOL)restoringWindow
 {
     ShadedWindow entry = shadedWindows[index];
-    BOOL shadeIsOnScreen = NO;
+    int shadeIsOnScreen = 0;           /* pswrap writes a boolean as an int */
     NX_DURING
         if (restoringWindow) {
             /* In the shade's place, or in front if the shade is out (we were hidden). */
@@ -328,14 +356,6 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     return self;
 }
 
-- (BOOL)isShadeWindowNumber:(int)windowNumber
-{
-    int index;
-    for (index = 0; index < shadedWindowCount; index++)
-        if (shadedWindows[index].shadeWindowNumber == windowNumber) return YES;
-    return NO;
-}
-
 - (BOOL)isShadeWindowLocalNumber:(int)localWindowNumber
 {
     int index;
@@ -350,53 +370,132 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     return self;
 }
 
-/* A shaded window that its application closed, or ordered back in by itself, needs its
- * shade no more. */
-- (void)dropShadesNoLongerNeeded
+/* Looks after the shades. A shaded window its application closed needs its shade no more.
+ * A shaded window its application orders back in (applications do that when they become
+ * active, and with menus and palettes when switching) is put out again: it stays rolled up
+ * until it is double-clicked or Unshade All is chosen. Menus and floating palettes are put
+ * out by their application while another is active, so their shades are shown only while
+ * the window's application is active. */
+- (void)lookAfterShades
 {
     int index;
     for (index = shadedWindowCount - 1; index >= 0; index--) {
-        BOOL isOnScreen = NO, isGone = NO;
+        ShadedWindow *entry = &shadedWindows[index];
+        int windowIsOnScreen = 0, shadeIsOnScreen = 0;   /* pswrap writes a boolean as an int */
+        BOOL windowIsGone = NO, shadeShouldShow;
         float windowX, windowY, windowWidth, windowHeight;
         NX_DURING
-            WSwindowBounds(shadedWindows[index].shadedWindowNumber, &windowX, &windowY, &windowWidth, &windowHeight);
-            WSisWindowOnScreen(shadedWindows[index].shadedWindowNumber, &isOnScreen);
+            WSwindowBounds(entry->shadedWindowNumber, &windowX, &windowY, &windowWidth, &windowHeight);
+            WSisWindowOnScreen(entry->shadedWindowNumber, &windowIsOnScreen);
+            WSisWindowOnScreen(entry->shadeWindowNumber, &shadeIsOnScreen);
         NX_HANDLER
-            isGone = YES;
+            windowIsGone = YES;
         NX_ENDHANDLER
-        if (isGone || isOnScreen) [self unshadeEntryAtIndex:index restoringWindow:NO];
+        if (windowIsGone) {
+            [self unshadeEntryAtIndex:index restoringWindow:NO];
+            continue;
+        }
+        shadeShouldShow = entry->shadedWindowLevel <= 0
+            || entry->shadedWindowOwnerContext == activeApplicationContext;
+        NX_DURING
+            if (windowIsOnScreen) WSorderWindow(NX_OUT, 0, entry->shadedWindowNumber);
+            if (shadeShouldShow && !shadeIsOnScreen) WSorderWindow(NX_ABOVE, 0, entry->shadeWindowNumber);
+            if (!shadeShouldShow && shadeIsOnScreen) WSorderWindow(NX_OUT, 0, entry->shadeWindowNumber);
+            NXPing();
+        NX_HANDLER
+        NX_ENDHANDLER
     }
 }
 
+/* Follows the mouse while the button is down on a shade, moving the shade with it; the
+ * shaded window is moved by as much when the button comes up. Answers whether it moved. */
+- (BOOL)dragShadeWindowNumber:(int)shadeWindowNumber fromX:(float)startX y:(float)startY
+{
+    float mouseX = startX, mouseY = startY, shadeX, shadeY, shadeWidth, shadeHeight;
+    float windowX, windowY, windowWidth, windowHeight, movedX = 0, movedY = 0;
+    int buttonIsDown = 1, index;
+    BOOL moved = NO;
+    NX_DURING
+        WSwindowBounds(shadeWindowNumber, &shadeX, &shadeY, &shadeWidth, &shadeHeight);
+        while (buttonIsDown) {
+            WSmouseLocationAndButton(&mouseX, &mouseY, &buttonIsDown);
+            movedX = mouseX - startX;
+            movedY = mouseY - startY;
+            if (movedX > DRAG_THRESHOLD_PIXELS || -movedX > DRAG_THRESHOLD_PIXELS
+                || movedY > DRAG_THRESHOLD_PIXELS || -movedY > DRAG_THRESHOLD_PIXELS) moved = YES;
+            if (moved) WSmoveWindow(shadeX + movedX, shadeY + movedY, shadeWindowNumber);
+            NXPing();
+            usleep(15000);
+        }
+        if (moved)
+            for (index = 0; index < shadedWindowCount; index++)
+                if (shadedWindows[index].shadeWindowNumber == shadeWindowNumber) {
+                    shadedWindows[index].shadeFrame.origin.x = shadeX + movedX;
+                    shadedWindows[index].shadeFrame.origin.y = shadeY + movedY;
+                    WSwindowBounds(shadedWindows[index].shadedWindowNumber, &windowX, &windowY, &windowWidth, &windowHeight);
+                    WSmoveWindow(windowX + movedX, windowY + movedY, shadedWindows[index].shadedWindowNumber);
+                    NXPing();
+                }
+    NX_HANDLER
+    NX_ENDHANDLER
+    return moved;
+}
+
+/* The shade under the point, from our own records (the front-most is the last made), or -1. */
+- (int)shadeWindowNumberAtX:(float)pointX y:(float)pointY
+{
+    int index;
+    NXPoint point;
+    point.x = pointX;
+    point.y = pointY;
+    for (index = shadedWindowCount - 1; index >= 0; index--)
+        if (NXPointInRect(&point, &shadedWindows[index].shadeFrame)
+            /* a menu's or palette's shade is out while its application is not active */
+            && (shadedWindows[index].shadedWindowLevel <= 0
+                || shadedWindows[index].shadedWindowOwnerContext == activeApplicationContext))
+            return shadedWindows[index].shadeWindowNumber;
+    return -1;
+}
+
+/* A press costs nothing but its place and time unless it is on a shade (then it may be a
+ * drag) or completes a double-click: the first click on another application's window makes
+ * that application active, and while the window server redraws for it any question to the
+ * server waits long enough to miss the second click. */
 - (void)mousePressedAtX:(float)mouseX y:(float)mouseY
 {
     float windowX, windowY, windowWidth, windowHeight;
-    int pressedWindow = -1;
-    BOOL pressedShade;
+    int pressedWindow = -1, pressedShade;
     long now = millisecondsNow();
-    NX_DURING
-        WSfrontWindowAtPoint(mouseX, mouseY, &pressedWindow);
-        if (pressedWindow >= 0) WSwindowBounds(pressedWindow, &windowX, &windowY, &windowWidth, &windowHeight);
-    NX_HANDLER
-        pressedWindow = -1;
-    NX_ENDHANDLER
-    /* A shade, or another application's title bar; our other windows get their clicks
-     * as events. */
-    pressedShade = pressedWindow >= 0 && [self isShadeWindowNumber:pressedWindow];
-    if (pressedWindow < 0 || (!pressedShade && (mouseY < windowY + windowHeight - TALLEST_TITLE_BAR
-                                                || [self isOwnWindow:pressedWindow]))) {
-        firstClickWindowNumber = -1;
-        return;
-    }
-    if (pressedWindow == firstClickWindowNumber && now - firstClickMilliseconds <= DOUBLE_CLICK_MILLISECONDS
+    BOOL completesDoubleClick = now - firstClickMilliseconds <= DOUBLE_CLICK_MILLISECONDS
         && mouseX - firstClickX <= 6 && firstClickX - mouseX <= 6
-        && mouseY - firstClickY <= 6 && firstClickY - mouseY <= 6) {
-        firstClickWindowNumber = -1;
-        if (pressedShade) [self unshadeForShadeWindowNumber:pressedWindow];
-        else [self shadeWindowNumber:pressedWindow clickedAtY:mouseY];
+        && mouseY - firstClickY <= 6 && firstClickY - mouseY <= 6;
+    pressedShade = [self shadeWindowNumberAtX:mouseX y:mouseY];
+    if (pressedShade >= 0) {
+        shadePressMilliseconds = now;
+        /* A shade is dragged like a title bar; a drag is not half of a double-click. */
+        if ([self dragShadeWindowNumber:pressedShade fromX:mouseX y:mouseY]) {
+            firstClickMilliseconds = 0;
+            return;
+        }
+        if (completesDoubleClick) {
+            firstClickMilliseconds = 0;
+            [self unshadeForShadeWindowNumber:pressedShade];
+            return;
+        }
+    } else if (completesDoubleClick) {
+        firstClickMilliseconds = 0;
+        NX_DURING
+            WSfrontWindowAtPoint(mouseX, mouseY, &pressedWindow);
+            if (pressedWindow >= 0) WSwindowBounds(pressedWindow, &windowX, &windowY, &windowWidth, &windowHeight);
+        NX_HANDLER
+            pressedWindow = -1;
+        NX_ENDHANDLER
+        /* Another application's title bar; our own windows get their clicks as events. */
+        if (pressedWindow >= 0 && mouseY >= windowY + windowHeight - TALLEST_TITLE_BAR
+            && ![self isOwnWindow:pressedWindow])
+            [self shadeWindowNumber:pressedWindow clickedAtY:mouseY];
         return;
     }
-    firstClickWindowNumber = pressedWindow;
     firstClickMilliseconds = now;
     firstClickX = mouseX;
     firstClickY = mouseY;
@@ -413,9 +512,30 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     NX_ENDHANDLER
     if (buttonIsDown && !mouseButtonWasDown) [self mousePressedAtX:mouseX y:mouseY];
     mouseButtonWasDown = buttonIsDown;
-    if (shadedWindowCount && ++pollsSinceShadeCheck >= POLLS_BETWEEN_SHADE_CHECKS) {
-        pollsSinceShadeCheck = 0;
-        [self dropShadesNoLongerNeeded];
+    if (shadedWindowCount) {
+        int nowActiveContext = activeApplicationContext;
+        NX_DURING
+            WSactiveApplicationContext(&nowActiveContext);
+        NX_HANDLER
+        NX_ENDHANDLER
+        if (nowActiveContext != activeApplicationContext) {
+            /* The window server makes the application whose window was clicked active: a
+             * click on a shade would make us active and hide the other application's menus
+             * and palettes. Give activation back to that application. */
+            if (nowActiveContext == ownContext && lastOtherActiveContext
+                && millisecondsNow() - shadePressMilliseconds <= 1500) {
+                [NXApp activate:lastOtherActiveContext];
+                nowActiveContext = lastOtherActiveContext;
+            }
+            if (nowActiveContext != ownContext) lastOtherActiveContext = nowActiveContext;
+            activeApplicationContext = nowActiveContext;
+            pollsOfQuickShadeChecks = QUICK_SHADE_CHECK_POLLS;
+        }
+        if (pollsOfQuickShadeChecks > 0 || ++pollsSinceShadeCheck >= POLLS_BETWEEN_SHADE_CHECKS) {
+            if (pollsOfQuickShadeChecks > 0) pollsOfQuickShadeChecks--;
+            pollsSinceShadeCheck = 0;
+            [self lookAfterShades];
+        }
     }
     return self;
 }
@@ -457,7 +577,6 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     [instructionsWindow display]; [instructionsWindow makeKeyAndOrderFront:self];
     NXConvertWinNumToGlobal([instructionsWindow windowNum], (unsigned int *)&instructionsGlobalNumber);
     WSwindowOwner(instructionsGlobalNumber, &ownContext);
-    firstClickWindowNumber = -1;
     rollUpSound = soundFromApplicationFolder("ShadeUp");
     rollDownSound = soundFromApplicationFolder("ShadeDown");
     soundIsOn = YES;

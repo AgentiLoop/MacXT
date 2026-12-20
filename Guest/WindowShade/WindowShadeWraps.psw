@@ -59,3 +59,19 @@ endps
 defineps WSsetWindowLevel(int windowLevel, windowNumber)
     windowLevel windowNumber setwindowlevel
 endps
+
+/* Moves a window, ours or another application's, ordered in or out. */
+defineps WSmoveWindow(float windowX, windowY; int windowNumber)
+    windowX windowY windowNumber movewindow
+endps
+
+/* The context of the active application, as window owners are reported. */
+defineps WSactiveApplicationContext(| int *activeContext)
+    currentactiveapp activeContext
+endps
+
+/* Gives a window of ours to another application's context: clicks on it then make that
+ * application active, as clicks on its own windows do. */
+defineps WSsetWindowOwner(int windowNumber, ownerContext)
+    ownerContext windowNumber setowner
+endps
