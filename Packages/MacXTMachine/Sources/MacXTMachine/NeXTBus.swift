@@ -124,10 +124,10 @@ struct NeXTBus: M68KBus {
     /// has already been moved over (by a device access inside the batch).
     private var batchDone = 0
     private var batchCaughtUp = 0
-    /// Reads of the event counter, which answer without ending the batch: the idle-loop
-    /// detector counts a loop that polls the clock as busy, as it did when every such read
-    /// ended the batch.
-    private(set) var eventCounterReads = 0
+    /// Reads of registers that change nothing when read (`readsWithoutSideEffects`), which
+    /// answer without ending the batch: the idle-loop detector counts a loop that polls one
+    /// as busy, as it did when every such read ended the batch.
+    private(set) var sideEffectFreeDeviceReads = 0
 
     private(set) var memoryWrites = 0
     /// Writes that changed video memory.
@@ -166,7 +166,7 @@ struct NeXTBus: M68KBus {
         let facts = MachineType(color: machine.isColor, turbo: requested || machine.isTurbo).facts
         let (color, turbo) = (facts.color, facts.turbo)
         guard rom.count == 0x1_0000 || rom.count == 0x2_0000 else { throw MachineError.invalidROM(rom.count) }
-        guard model == .m68040 else { throw MachineError.needs68040 }
+        guard model.fits68040Board else { throw MachineError.needs68040 }
 
         var targets = scsiTargets
         if let dimensionROM {
@@ -196,7 +196,7 @@ struct NeXTBus: M68KBus {
             self.rom = image
             video = [UInt8](repeating: 0, count: facts.videoMemoryBytes)
         } else {
-            guard model == .m68040 else { throw MachineError.screenUnsupported }
+            guard model.fits68040Board else { throw MachineError.screenUnsupported }
             self.rom = try Self.describingScreen(screen, rom: image, turbo: turbo, color: color)
             video = [UInt8](repeating: 0, count: Self.videoMemoryBytes(screen, color: color, turbo: turbo))
         }
@@ -210,7 +210,7 @@ struct NeXTBus: M68KBus {
         blendsWrites = facts.blendsWrites
         hasSlots = facts.hasNextBusSlots
         chipInBoardSpace = facts.chipInBoardSpace
-        foldsMirror = model == .m68040
+        foldsMirror = model.fits68040Board
         timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo))
         board = BoardRegisters(color: color, turbo: turbo, screen: screen,
                                scsiTargets: targets, floppyDrive: floppyDrive)
@@ -347,19 +347,40 @@ var verboseBoot: Bool {
     /// The event counter's four bytes ($0201A000, also in the mirror): the kernel's
     /// microsecond clock, which its delay loops poll millions of times in a boot.
     static let eventCounterBase: UInt32 = 0x0201_A000
+    static let interruptStatusBase: UInt32 = 0x0200_7000
+    static let interruptMaskBase: UInt32 = 0x0200_7800
+    /// The keyboard/mouse/sound chip's sound, input and line status bytes: its data word at
+    /// $0200E008–B is not here, since taking it acknowledges the interrupt.
+    static let keyboardMouseStatusBase: UInt32 = 0x0200_E000
+    static let bmapChipBase: UInt32 = 0x020C_0000
 
-    /// A byte of the event counter, read without ending the CPU's batch. The counter is a
-    /// function of device time alone and reading it changes nothing but its own latch, so
-    /// once device time is brought up to the reading instruction the answer is the one a
-    /// step-by-step run gives, and nothing a later instruction of the batch sees has changed:
-    /// the batch was planned short of every device deadline. Device time stays marked behind,
-    /// so a later device access in the batch catches up from here.
-    @inline(never) private mutating func readEventCounterByte(at device: UInt32) throws -> UInt8 {
+    /// Device registers whose reading changes nothing in any device but, for the event
+    /// counter, its own latch, which only its own bytes read: the event counter, the interrupt
+    /// status and mask, the keyboard/mouse/sound chip's three status bytes, and on the
+    /// non-turbo boards the BMAP chip (stored bytes; byte $34 also reflects whether a network
+    /// is attached, which changes only between batches). Measured as the most read device
+    /// registers of a NeXTSTEP 3.3 boot: the kernel polls each in a loop.
+    @inline(__always) private func readsWithoutSideEffects(_ device: UInt32) -> Bool {
+        device &- Self.eventCounterBase < 4
+            || device &- Self.interruptStatusBase < 4
+            || device &- Self.interruptMaskBase < 4
+            || device &- Self.keyboardMouseStatusBase < 3
+            || (!turbo && (device & 0x7FFF_FFFF) &- Self.bmapChipBase < 0x40)
+    }
+
+    /// A byte of such a register, read without ending the CPU's batch. What it answers is a
+    /// function of the devices' state, and the devices change only with device time or with a
+    /// device access that does change something (which still ends the batch). So once device
+    /// time is brought up to the reading instruction the answer is the one a step-by-step run
+    /// gives, and nothing a later instruction of the batch sees has changed: the batch was
+    /// planned short of every device deadline. Device time stays marked behind, so a later
+    /// device access in the batch catches up from here.
+    @inline(never) private mutating func readSideEffectFreeDeviceByte(at device: UInt32) throws -> UInt8 {
         if !deviceTimeExact {
             try advance(instructions: batchDone - batchCaughtUp)
             batchCaughtUp = batchDone
         }
-        eventCounterReads &+= 1
+        sideEffectFreeDeviceReads &+= 1
         return try board.readByteIfMapped(at: device) ?? 0
     }
 
@@ -523,7 +544,7 @@ var verboseBoot: Bool {
 
     private mutating func deviceByte(at address: UInt32) throws -> UInt8 {
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
-        if device &- Self.eventCounterBase < 4 { return try readEventCounterByte(at: device) }
+        if readsWithoutSideEffects(device) { return try readSideEffectFreeDeviceByte(at: device) }
         try enterDeviceSpace()
         if let byte = try board.readByteIfMapped(at: device) { return byte }
 

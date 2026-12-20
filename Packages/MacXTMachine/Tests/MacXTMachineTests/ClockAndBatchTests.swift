@@ -78,11 +78,27 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     batched.runProgress(1600)
     let countSeenBatchedAt1600 = try pendingEventCount(&batched)
     #expect(!batched.deviceTimeExact && !batched.needsAttention)
-    #expect(batched.eventCounterReads == 8)
+    #expect(batched.sideEffectFreeDeviceReads == 8)
     // Any other device access is still the batch's last.
-    _ = try batched.longRead(at: 0x0200_7000)
+    _ = try batched.longRead(at: 0x0200_D000)          // system control register 2
     #expect(batched.deviceTimeExact && batched.needsAttention)
     try batched.catchUp(instructions: 2000)
+
+    // The interrupt status and mask, the keyboard chip's status bytes and (not on turbo boards)
+    // the BMAP chip read the same way; the keyboard chip's data word, which acknowledges its
+    // interrupt, still ends the batch.
+    var polled = try NeXTBus(rom: idleROM(), machine: type)
+    polled.needsAttention = false
+    polled.deviceTimeExact = false
+    polled.runProgress(10)
+    var polledAddresses: [UInt32] = [0x0200_7000, 0x0200_7803, 0x0200_E000, 0x0200_E002]
+    if !type.isTurbo { polledAddresses += [0x020C_0034, 0x820C_0020] }
+    for address in polledAddresses { _ = try polled.readByte(at: address) }
+    #expect(!polled.deviceTimeExact && !polled.needsAttention)
+    #expect(polled.sideEffectFreeDeviceReads == polledAddresses.count)
+    _ = try polled.readByte(at: 0x0200_E008)
+    #expect(polled.deviceTimeExact && polled.needsAttention)
+    try polled.catchUp(instructions: 11)
 
     // 1000 instructions are 4000 clocks. The first microsecond is owed at clock 0 and one
     // more every 50 clocks (66 on a turbo board): 81 of them, or 61.

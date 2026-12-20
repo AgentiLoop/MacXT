@@ -129,6 +129,8 @@ public final class NeXTMachine {
     public enum Drive: Sendable, Hashable, CaseIterable { case cdROM, floppy }
 
     public let model: CPUModel
+    /// The processor core actually running, as the core reports itself.
+    public var coreDescription: String { cpu.coreDescription }
     var bus: NeXTBus
     private(set) var cpu: Processor
 
@@ -169,7 +171,7 @@ public final class NeXTMachine {
     public init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
          dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
-        if model != .m68040 { throw MachineError.needs68040 }
+        if !model.fits68040Board { throw MachineError.needs68040 }
         self.model = model
         cdROMID = scsiTargets.filter { $0.value.isRemovable }.keys.min()
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
@@ -400,7 +402,7 @@ extension NeXTMachine {
         while left > 0 {
             try watchForKernel()
             let writesBefore = bus.memoryWrites
-            let eventCounterReadsBefore = bus.eventCounterReads
+            let sideEffectFreeReadsBefore = bus.sideEffectFreeDeviceReads
             if desk.hasWork { try handOverInput() }
             if withBoard, boardPace.isDue(at: instructions) { try catchUpBoard() }
             try raise(bus.pendingInterruptLevel())
@@ -416,16 +418,16 @@ extension NeXTMachine {
                 left -= 1
                 forceSingle = bus.needsAttention
                 idle.record(clean: !forceSingle && bus.memoryWrites == writesBefore
-                                && bus.eventCounterReads == eventCounterReadsBefore, count: 1)
+                                && bus.sideEffectFreeDeviceReads == sideEffectFreeReadsBefore, count: 1)
             } else if skippingIdle, idle.ready {
                 left -= try passOverIdle(within: length)
             } else {
                 let done = try executeBatch(length)
                 left -= done
-                // A batch that read the event counter ran on to its end, but it touched a
+                // A batch that polled a register read without side effects ran on, but it touched a
                 // device all the same: as when such a read ended it, it is not idle time.
                 let tidy = done == length && !forceSingle && !bus.needsAttention && bus.memoryWrites == writesBefore
-                    && bus.eventCounterReads == eventCounterReadsBefore
+                    && bus.sideEffectFreeDeviceReads == sideEffectFreeReadsBefore
                 idle.record(clean: tidy, count: done)
             }
         }
@@ -457,14 +459,14 @@ extension NeXTMachine {
         let origin = cpu.m68040
         let startedAt = origin.programCounter
         let writes = bus.memoryWrites
-        let eventCounterReadsAtStart = bus.eventCounterReads
+        let sideEffectFreeReadsAtStart = bus.sideEffectFreeDeviceReads
         let modeBits: UInt16 = 0x2700
         var count = 0
         while count < window {
             let step = try executeBatch(1)
             count += step
             let calm = step == 1 && !bus.needsAttention && bus.memoryWrites == writes
-                && bus.eventCounterReads == eventCounterReadsAtStart
+                && bus.sideEffectFreeDeviceReads == sideEffectFreeReadsAtStart
                 && cpu.m68040.statusRegister & modeBits == origin.statusRegister & modeBits
             if !calm { return (count, .working) }
             // Only back where it started can the processor be as it was: the whole state is
