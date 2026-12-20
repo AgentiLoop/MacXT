@@ -25,7 +25,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.17</div>
+<div class="eyebrow">For MacXT 0.1.19</div>
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
@@ -35,6 +35,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li><a href="#need">What you need</a></li>
 <li><a href="#get">Get MacXT</a></li>
 <li><a href="#start">Start a machine</a></li>
+<li><a href="#pointer">Mouse and keyboard</a></li>
 <li><a href="#machines">The machines</a></li>
 <li><a href="#nextstep">Install NeXTSTEP 3.3</a></li>
 <li><a href="#openstep">Install OPENSTEP 4.2</a></li>
@@ -84,8 +85,14 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li>Put a disc or a floppy disk in from the CD-ROM and Floppy menus if you need one.</li>
 <li>Press <strong>Start</strong>. <strong>Pause</strong> and <strong>Reset</strong> are beside it.</li>
 </ol>
-<p>Click the screen to give it the keyboard and capture the mouse. <strong>Escape releases the mouse.</strong> While the mouse is captured every key goes to the NeXT system, Command-Q included (with the mouse released, Command-Q quits MacXT), and Option is the NeXT Alternate key.</p>
+<p>Move into the guest screen to use its pointer and click to focus the keyboard. Move outside to return to macOS; no capture or Escape is needed by default. <a href="#pointer">Mouse and keyboard details →</a></p>
 <p>Shut the system down from its Workspace before you quit. While it shuts down, which takes some twenty seconds with nothing on its screen, the right end of the toolbar says <strong>Please wait for system shutdown...</strong>, then <strong>Safe to quit MacXT</strong> once it has powered itself off; otherwise it says why the machine halted or could not start.</p>
+
+<h2 id="pointer">Mouse and keyboard</h2>
+<p><strong>Pointer following is the default in 0.1.18 and later.</strong> Move over the guest screen and the NeXT pointer follows your Mac's. The Mac cursor hides while it is over the guest, and reappears when it leaves. MacXT accounts for the displayed screen size and resynchronizes the pointer when it re-enters.</p>
+<p><strong>Click to focus the keyboard.</strong> With the guest focused and the pointer over its screen (or during a drag), Command shortcuts go to the NeXT system, including Command-Q. Move outside the guest screen and finish any drag before using Mac shortcuts. Option is the NeXT Alternate key.</p>
+<p><strong>Movement stays ahead of clicks.</strong> Queued movement reaches the guest before the button event that follows it. Version 0.1.19 also corrects acceleration compensation for diagonal motion, with regression tests for measured movement distances and steps that do not overshoot.</p>
+<p>Pointer following sends relative mouse movement with acceleration compensation; it does not set the guest cursor's position directly. The distance tests do not promise the same responsiveness as a native Mac app. If legacy pointer capture is enabled, click to capture and press <strong>Escape</strong> to release it.</p>
 
 <h2 id="machines">The machines</h2>
 <div class="tablewrap"><table>
@@ -222,7 +229,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <h2 id="menus">The menus</h2>
 <div class="tablewrap"><table>
 <tr><th>Menu</th><th>What is in it</th></tr>
-<tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
+<tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse when legacy capture is enabled, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
 <tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Network Connection</strong> (the private network, or bridged to a Mac interface), <strong>NVRAM File</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
 <tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above). <strong>Boot Command…</strong>: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: <code>sd -s</code> starts NeXTSTEP single-user. At most 11 characters; empty boots the Startup menu's disk.</td></tr>
 <tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
