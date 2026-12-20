@@ -4,7 +4,6 @@
 import Foundation
 import GuestScreen
 import MacXTMachine
-import N10Clock
 import NeXTdimension
 import SystemInfoHost
 
