@@ -187,7 +187,7 @@ Building, running and input (behaviour in 3.8):
 | `public private(set) var instructions: Int`, `idleInstructions: Int`, `restInstructions: Int`, `isShuttingDown: Bool` | 3.8. |
 | `public var runsHostRoutines: Bool` | Whether batches run the guest loops of `HostRoutines` as host code; true at first. The result is the same either way. |
 | `public var blocks: MC68040BlockCache?` | Compiled 68040 blocks (M68K), nil at first: nil interprets everything. The result is the same either way. |
-| `public func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool)`, `mouseMove(dx:dy:)`, `mouseButton(left:down:)` | 3.8.2. |
+| `public func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool)`, `mouseMove(dx:dy:)`, `mouseMoveAlone(dx:dy:)`, `mouseButton(left:down:)` | 3.8.2. |
 | `public func hasMedia(in drive: Drive) -> Bool?`, `insert(_ media: Media?, in drive: Drive) throws` | 3.8.3. |
 
 What the app reads and sets (`MachineAccess.swift`). Each member only passes on to the
@@ -694,12 +694,19 @@ cleared. Counters: `instructions`, `idleInstructions`, `restInstructions`.
 
 #### 3.8.2 Input
 - `key(keycode, modifiers, down)` and `mouseButton(left:down:)` append to a FIFO (a button
-  event records both buttons' current state). `mouseMove(dx, dy)` accumulates.
+  event records both buttons' current state). `mouseMove(dx, dy)` accumulates. Before a
+  button event is appended, any accumulated motion is appended as a motion event and the
+  accumulation cleared, so that the click lands where the pointer was moved to.
+  `mouseMoveAlone(dx, dy)` does the same with the accumulated motion and then appends
+  (dx, dy) as a motion event of its own, delivered in full apart from what follows.
 - Delivery (before each batch when anything is pending, only if the guest has read the last
-  KMS record): the next queued event (key → bus.key; buttons → bus.mouse(0, 0, buttons) and
-  remember the delivered buttons); otherwise, if motion is pending and instructions ≥ due:
-  due := now + instructions for 16,000 µs; send one movement record (below) with the
-  delivered buttons and subtract its effect from the accumulated motion.
+  KMS record): while motion taken from a motion event is owed, nothing else is delivered: when
+  instructions ≥ due, one movement record toward the owed motion (as below). Otherwise the
+  next queued event (key → bus.key; buttons → bus.mouse(0, 0, buttons) and remember the
+  delivered buttons; motion → it becomes the owed motion, delivered at once if due);
+  otherwise, if motion is pending and instructions ≥ due: due := now + instructions for
+  16,000 µs; send one movement record (below) with the delivered buttons and subtract its
+  effect from the accumulated motion.
 - Mouse acceleration compensation **[compat]**: NeXTSTEP multiplies a record by a factor
   from size = max(|dx|,|dy|) + min/2: 1 for size ≤ 2, then 2, 4, 6, 8 for sizes 3–6, 10 for
   ≥ 7. Candidate steps: for (limit, factor) in (6,8), (5,6), (4,4), (3,2), (2,1), (1,1), every

@@ -11,6 +11,8 @@ final class Emulator: @unchecked Sendable {
     enum Input: Sendable {
         case key(UInt8, modifiers: UInt8, down: Bool)
         case move(dx: Int, dy: Int)
+        /// A move delivered in full, apart from motion before and after it.
+        case moveAlone(dx: Int, dy: Int)
         case button(left: Bool, down: Bool)
     }
 
@@ -319,6 +321,7 @@ final class Emulator: @unchecked Sendable {
                 switch input {
                 case let .key(code, modifiers, down): machine.key(code, modifiers: modifiers, down: down)
                 case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
+                case let .moveAlone(dx, dy): machine.mouseMoveAlone(dx: dx, dy: dy)
                 case let .button(left, down): machine.mouseButton(left: left, down: down)
                 }
             }

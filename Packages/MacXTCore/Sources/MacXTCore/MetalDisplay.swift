@@ -1,5 +1,5 @@
 // Metal renderer subclass, window scales and the guest view's keyboard, modifier
-// and mouse-capture handling, written from CLEANROOM_SPEC.md (8.4, 8.5) only.
+// and pointer handling, written from CLEANROOM_SPEC.md (8.4, 8.5) only.
 
 import EmulatorDisplay
 import GuestScreen
@@ -214,7 +214,7 @@ final class GuestView: MTKView {
     var onCaptureChange: ((Bool) -> Void)?
     var onScaleChange: ((Int?) -> Void)?
     var screen = ScreenSize.standard {
-        didSet { if screen != oldValue { refit() } }
+        didSet { if screen != oldValue { guestPointer = nil; refit() } }
     }
     private(set) var captured = false
 
@@ -253,7 +253,7 @@ final class GuestView: MTKView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self,
               event.modifierFlags.contains(.command),
-              captured || event.keyCode != KeyLayout.quitKey,
+              pointerIsGuests || event.keyCode != KeyLayout.quitKey,
               let code = KeyLayout.nextCode(for: event.keyCode) else { return false }
         let byte = KeyLayout.modifierByte(event.modifierFlags)
         emit(.key(code, modifiers: byte, down: true), .key(code, modifiers: byte, down: false))
@@ -263,22 +263,107 @@ final class GuestView: MTKView {
     private func dropHeldKeys() { ledger.letGo().forEach { onInput?($0) } }
 
     // Pointer
+    //
+    // By default the guest's pointer follows the Mac's over the guest screen, with the Mac's
+    // hidden there, and nothing is captured. NeXTSTEP only takes relative motion and keeps
+    // no position the host can write, so the view remembers where it has put the guest's
+    // pointer and sends the difference; the machine already compensates NeXTSTEP's
+    // acceleration exactly. The guest's pointer is first pushed into the top left corner,
+    // where it stops, so that both start from a known place; this happens again whenever
+    // the Mac's pointer enters the view (the guest may have moved its pointer, or restarted)
+    // and when the screen size changes. Setting the `CaptureGuestPointer` default brings
+    // back click-to-capture, released with Escape.
+
+    private let followsHostPointer = !UserDefaults.standard.bool(forKey: "CaptureGuestPointer")
+    /// Where the guest's pointer is, in guest pixels from the top left, or nil until it has
+    /// been pushed into the corner.
+    private var guestPointer: (x: Int, y: Int)?
+    private var heldButtons = 0
+    private var hostCursorHidden = false
+
+    /// Where the guest screen is drawn in the view: scaled to fit, centred.
+    private var screenRect: NSRect {
+        let scale = min(bounds.width / CGFloat(screen.width), bounds.height / CGFloat(screen.height))
+        let size = NSSize(width: CGFloat(screen.width) * scale, height: CGFloat(screen.height) * scale)
+        return NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+                      width: size.width, height: size.height)
+    }
+
+    /// Keys belong to the guest (Command keys included) while the pointer is the guest's.
+    private var pointerIsGuests: Bool {
+        if captured { return true }
+        guard followsHostPointer, let window else { return false }
+        return heldButtons > 0 || screenRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    private func setHostCursorHidden(_ hidden: Bool) {
+        guard hidden != hostCursorHidden else { return }
+        hostCursorHidden = hidden
+        if hidden { NSCursor.hide() } else { NSCursor.unhide() }
+    }
+
+    /// Moves the guest's pointer to the guest pixel under the Mac's, kept on the screen.
+    private func followHostPointer(_ event: NSEvent) {
+        let area = screenRect
+        guard area.width > 0, area.height > 0 else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        setHostCursorHidden(heldButtons > 0 || area.contains(point))
+        let x = Int((point.x - area.minX) / area.width * CGFloat(screen.width))
+        let y = Int((isFlipped ? point.y - area.minY : area.maxY - point.y) / area.height * CGFloat(screen.height))
+        let target = (x: max(0, min(screen.width - 1, x)), y: max(0, min(screen.height - 1, y)))
+        let from: (x: Int, y: Int)
+        if let known = guestPointer {
+            from = known
+        } else {
+            emit(.moveAlone(dx: -(screen.width + 64), dy: -(screen.height + 64)))
+            from = (0, 0)
+        }
+        guestPointer = target
+        if target.x != from.x || target.y != from.y { emit(.move(dx: target.x - from.x, dy: target.y - from.y)) }
+    }
+
+    private func press(left: Bool, down: Bool, _ event: NSEvent) {
+        heldButtons = max(0, heldButtons + (down ? 1 : -1))
+        followHostPointer(event)
+        emit(.button(left: left, down: down))
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        if captured {
+        if followsHostPointer {
+            press(left: true, down: true, event)
+        } else if captured {
             emit(.button(left: true, down: true))
         } else {
             grabPointer(event)
         }
     }
 
-    override func mouseUp(with event: NSEvent) { buttonIfCaptured(left: true, down: false) }
-    override func rightMouseDown(with event: NSEvent) { buttonIfCaptured(left: false, down: true) }
-    override func rightMouseUp(with event: NSEvent) { buttonIfCaptured(left: false, down: false) }
+    override func mouseUp(with event: NSEvent) {
+        if followsHostPointer { return press(left: true, down: false, event) }
+        buttonIfCaptured(left: true, down: false)
+    }
+    override func rightMouseDown(with event: NSEvent) {
+        if followsHostPointer { window?.makeFirstResponder(self); return press(left: false, down: true, event) }
+        buttonIfCaptured(left: false, down: true)
+    }
+    override func rightMouseUp(with event: NSEvent) {
+        if followsHostPointer { return press(left: false, down: false, event) }
+        buttonIfCaptured(left: false, down: false)
+    }
     override func mouseMoved(with event: NSEvent) { slide(event) }
     override func mouseDragged(with event: NSEvent) { slide(event) }
     override func rightMouseDragged(with event: NSEvent) { slide(event) }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard followsHostPointer else { return }
+        guestPointer = nil
+        followHostPointer(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if followsHostPointer, heldButtons == 0 { setHostCursorHidden(false) }
+    }
 
     private func buttonIfCaptured(left: Bool, down: Bool) {
         guard captured else { return }
@@ -286,6 +371,7 @@ final class GuestView: MTKView {
     }
 
     private func slide(_ event: NSEvent) {
+        if followsHostPointer { return followHostPointer(event) }
         guard captured, bounds.width > 0, bounds.height > 0 else { return }
         let ratio = min(bounds.width / CGFloat(screen.width), bounds.height / CGFloat(screen.height))
         guard let step = carry.add(event.deltaX, event.deltaY, pointsPerPixel: ratio) else { return }
@@ -303,6 +389,14 @@ final class GuestView: MTKView {
     }
 
     func releaseInput() {
+        if followsHostPointer {
+            setHostCursorHidden(false)
+            if heldButtons > 0 {
+                heldButtons = 0
+                emit(.button(left: true, down: false), .button(left: false, down: false))
+            }
+            return
+        }
         guard captured else { return }
         captured = false
         CGAssociateMouseAndMouseCursorPosition(1)
@@ -318,7 +412,7 @@ final class GuestView: MTKView {
         super.updateTrackingAreas()
         if let old = pointerArea { removeTrackingArea(old) }
         let fresh = NSTrackingArea(rect: .zero,
-                                   options: [.inVisibleRect, .activeInKeyWindow, .enabledDuringMouseDrag, .mouseMoved],
+                                   options: [.inVisibleRect, .activeInKeyWindow, .enabledDuringMouseDrag, .mouseMoved, .mouseEnteredAndExited],
                                    owner: self, userInfo: nil)
         addTrackingArea(fresh)
         pointerArea = fresh
@@ -336,11 +430,12 @@ final class GuestView: MTKView {
         if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
         keyboardMonitor = nil
         guard let host = window else { return }
-        // While the pointer is captured, every key belongs to the guest: host menu shortcuts
-        // (Command-Q included) never see it. Escape releases the capture.
+        // While the pointer is the guest's (captured, or over the guest screen), every key
+        // belongs to the guest: host menu shortcuts (Command-Q included) never see it. Escape
+        // releases a capture.
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
-                guard let self, let window = self.window, window.isKeyWindow, self.captured,
+                guard let self, let window = self.window, window.isKeyWindow, self.pointerIsGuests,
                       (event.window ?? NSApp.keyWindow) === window, window.firstResponder === self else { return false }
                 switch event.type {
                 case .keyDown: self.keyDown(with: event)
@@ -372,7 +467,10 @@ final class GuestView: MTKView {
         dropHeldKeys()
     }
 
-    @objc private func keyboardWentElsewhere(_ note: Notification) { dropHeldKeys() }
+    @objc private func keyboardWentElsewhere(_ note: Notification) {
+        if note.name == NSApplication.didResignActiveNotification { releaseInput() }
+        dropHeldKeys()
+    }
 
     private func refit() {
         guard let host = window else { return }

@@ -64,17 +64,22 @@ private struct InputDesk {
     enum Event {
         case press(UInt8, modifiers: UInt8, down: Bool)
         case buttons(left: Bool, right: Bool)
+        /// Movement made before the button change that follows it: it lands first.
+        case motion(dx: Int, dy: Int)
     }
 
     private var events: [Event] = []
     private var eventHead = 0
     var driftX = 0, driftY = 0
+    /// Movement that must be delivered before any further queued event.
+    var owedX = 0, owedY = 0
     var nextMotionAt = 0
     var heldLeft = false, heldRight = false
     var sentLeft = false, sentRight = false
 
     var hasEvents: Bool { eventHead < events.count }
-    var hasDrift: Bool { driftX != 0 || driftY != 0 }
+    var hasOwed: Bool { owedX != 0 || owedY != 0 }
+    var hasDrift: Bool { driftX != 0 || driftY != 0 || hasOwed }
     var hasWork: Bool { hasEvents || hasDrift }
 
     mutating func append(_ event: Event) { events.append(event) }
@@ -98,6 +103,7 @@ private struct InputDesk {
         events = []
         eventHead = 0
         driftX = 0; driftY = 0
+        owedX = 0; owedY = 0
         nextMotionAt = 0
     }
 }
@@ -238,7 +244,22 @@ extension NeXTMachine {
         desk.driftY += dy
     }
 
+    /// Moves the pointer by `dx`, `dy` in full, apart from any motion before or after it:
+    /// a move far past the screen's edge stops there, so this puts the pointer into a corner
+    /// (motion merely added up would let a later move back cancel part of it).
+    public func mouseMoveAlone(dx: Int, dy: Int) {
+        queuePendingMotion()
+        desk.append(.motion(dx: dx, dy: dy))
+    }
+    /// Queues the motion added up so far, so that it lands before what is queued next.
+    private func queuePendingMotion() {
+        guard desk.driftX != 0 || desk.driftY != 0 else { return }
+        desk.append(.motion(dx: desk.driftX, dy: desk.driftY))
+        (desk.driftX, desk.driftY) = (0, 0)
+    }
     public func mouseButton(left: Bool, down: Bool) {
+        // The click lands where the pointer was moved to before it, not where it still is.
+        queuePendingMotion()
         if left { desk.heldLeft = down } else { desk.heldRight = down }
         desk.append(.buttons(left: desk.heldLeft, right: desk.heldRight))
     }
@@ -248,6 +269,15 @@ extension NeXTMachine {
         // is settled without asking the bus (which costs a copy of the bus).
         if !desk.hasEvents, instructions < desk.nextMotionAt { return }
         if bus.kmsRecordPending { return }
+        if desk.hasOwed {
+            if instructions < desk.nextMotionAt { return }
+            desk.nextMotionAt = instructions + bus.instructions(forMicroseconds: 16_000)
+            let record = MouseRecord.toward(desk.owedX, desk.owedY)
+            desk.owedX -= record.dx * record.factor
+            desk.owedY -= record.dy * record.factor
+            bus.mouse(dx: record.dx, dy: record.dy, left: desk.sentLeft, right: desk.sentRight)
+            return
+        }
         if desk.hasEvents {
             switch desk.takeEvent() {
             case let .press(code, modifiers, down):
@@ -255,10 +285,13 @@ extension NeXTMachine {
             case let .buttons(left, right):
                 (desk.sentLeft, desk.sentRight) = (left, right)
                 bus.mouse(dx: 0, dy: 0, left: left, right: right)
+            case let .motion(dx, dy):
+                (desk.owedX, desk.owedY) = (dx, dy)
+                return try handOverInput()
             }
             return
         }
-        if instructions < desk.nextMotionAt { return }
+        if instructions < desk.nextMotionAt || (desk.driftX == 0 && desk.driftY == 0) { return }
         desk.nextMotionAt = instructions + bus.instructions(forMicroseconds: 16_000)
         let record = MouseRecord.toward(desk.driftX, desk.driftY)
         desk.driftX -= record.dx * record.factor

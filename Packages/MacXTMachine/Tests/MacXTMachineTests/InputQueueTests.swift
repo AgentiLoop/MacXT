@@ -100,3 +100,59 @@ func inputQueueBenchmark() throws {
         print("INPUT queue=\(size) events=32768 samples_ms=\(samples) median_ms=\(samples.sorted()[3]) checksum=\(checksum)")
     }
 }
+
+@Test func buttonWaitsForTheMotionBeforeIt() throws {
+    let machine = try inputMachine()
+    let reference = try inputMachine()
+    // What the guest should see: every record of the motion made before the click, then the
+    // click, then the motion made after it.
+    var expected: [UInt32] = []
+    func expectMotion(_ x: Int, _ y: Int, left: Bool) throws {
+        var (x, y) = (x, y)
+        while x != 0 || y != 0 {
+            let record = MouseRecord.toward(x, y)
+            x -= record.dx * record.factor
+            y -= record.dy * record.factor
+            reference.bus.mouse(dx: record.dx, dy: record.dy, left: left, right: false)
+            expected.append(try reference.bus.longRead(at: 0x0200_E008))
+        }
+    }
+    try expectMotion(300, -200, left: false)
+    reference.bus.mouse(dx: 0, dy: 0, left: true, right: false)
+    expected.append(try reference.bus.longRead(at: 0x0200_E008))
+    try expectMotion(5, 0, left: true)
+
+    machine.mouseMove(dx: 300, dy: -200)
+    machine.mouseButton(left: true, down: true)
+    machine.mouseMove(dx: 5, dy: 0)
+    var seen: [UInt32] = []
+    for _ in 0..<2_000_000 where seen.count < expected.count {
+        try machine.run(instructions: 64)
+        if machine.bus.kmsRecordPending { seen.append(try machine.bus.longRead(at: 0x0200_E008)) }
+    }
+    #expect(expected.count > 2)
+    #expect(seen == expected)
+}
+@Test func moveAloneIsNotCancelledByTheMotionAfterIt() throws {
+    let machine = try inputMachine()
+    let reference = try inputMachine()
+    var expected: [UInt32] = []
+    for (x, y) in [(-2000, -1000), (40, 30)] {
+        var (x, y) = (x, y)
+        while x != 0 || y != 0 {
+            let record = MouseRecord.toward(x, y)
+            x -= record.dx * record.factor
+            y -= record.dy * record.factor
+            reference.bus.mouse(dx: record.dx, dy: record.dy, left: false, right: false)
+            expected.append(try reference.bus.longRead(at: 0x0200_E008))
+        }
+    }
+    machine.mouseMoveAlone(dx: -2000, dy: -1000)
+    machine.mouseMove(dx: 40, dy: 30)
+    var seen: [UInt32] = []
+    for _ in 0..<2_000_000 where seen.count < expected.count {
+        try machine.run(instructions: 64)
+        if machine.bus.kmsRecordPending { seen.append(try machine.bus.longRead(at: 0x0200_E008)) }
+    }
+    #expect(seen == expected)
+}
