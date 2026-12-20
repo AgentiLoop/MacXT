@@ -58,28 +58,38 @@ private func pendingEventCount(_ bus: inout NeXTBus) throws -> UInt32 { try bus.
 
 @Test(arguments: [MachineType.cube, .cubeTurbo])
 func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) throws {
-    // One instruction at a time: 1000 instructions, the access, the 1001st's own time.
+    // One instruction at a time: the counter as the 1001st and the 1601st instructions see it.
     var stepped = try NeXTBus(rom: idleROM(), machine: type)
     for _ in 0..<1000 { try stepped.tick() }
-    let seenStepped = try pendingEventCount(&stepped)
-    try stepped.tick()
+    let countSeenSteppedAt1000 = try pendingEventCount(&stepped)
+    for _ in 0..<600 { try stepped.tick() }
+    let countSeenSteppedAt1600 = try pendingEventCount(&stepped)
+    for _ in 0..<400 { try stepped.tick() }
 
-    // In a batch: device time stands still until the access, which is the batch's last.
+    // In a batch: device time stands still until the access. The event counter changes nothing
+    // when read, so reading it does not end the batch; device time stays behind, and a later
+    // read in the same batch is brought up to its own instruction.
     var batched = try NeXTBus(rom: idleROM(), machine: type)
     batched.needsAttention = false
     batched.deviceTimeExact = false
     batched.runProgress(1000)
-    let seenBatched = try pendingEventCount(&batched)
+    let countSeenBatchedAt1000 = try pendingEventCount(&batched)
+    #expect(!batched.deviceTimeExact && !batched.needsAttention)
+    batched.runProgress(1600)
+    let countSeenBatchedAt1600 = try pendingEventCount(&batched)
+    #expect(!batched.deviceTimeExact && !batched.needsAttention)
+    #expect(batched.eventCounterReads == 8)
+    // Any other device access is still the batch's last.
+    _ = try batched.longRead(at: 0x0200_7000)
     #expect(batched.deviceTimeExact && batched.needsAttention)
-    batched.deviceTimeExact = true
-    try batched.catchUp(instructions: 1001)
+    try batched.catchUp(instructions: 2000)
 
     // 1000 instructions are 4000 clocks. The first microsecond is owed at clock 0 and one
     // more every 50 clocks (66 on a turbo board): 81 of them, or 61.
-    #expect(seenStepped == (type.isTurbo ? 61 : 81))
-    #expect(seenBatched == seenStepped)
-    // The time brought forward at the access is not passed a second time.
-    for _ in 0..<999 { try stepped.tick(); try batched.tick() }
+    #expect(countSeenSteppedAt1000 == (type.isTurbo ? 61 : 81))
+    #expect(countSeenBatchedAt1000 == countSeenSteppedAt1000)
+    #expect(countSeenBatchedAt1600 == countSeenSteppedAt1600)
+    // The time brought forward at the accesses is not passed a second time.
     #expect(try pendingEventCount(&stepped) == pendingEventCount(&batched))
     #expect(try pendingEventCount(&stepped) == (type.isTurbo ? 122 : 161))
 

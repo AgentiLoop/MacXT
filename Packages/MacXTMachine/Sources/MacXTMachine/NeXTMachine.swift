@@ -400,6 +400,7 @@ extension NeXTMachine {
         while left > 0 {
             try watchForKernel()
             let writesBefore = bus.memoryWrites
+            let eventCounterReadsBefore = bus.eventCounterReads
             if desk.hasWork { try handOverInput() }
             if withBoard, boardPace.isDue(at: instructions) { try catchUpBoard() }
             try raise(bus.pendingInterruptLevel())
@@ -414,13 +415,17 @@ extension NeXTMachine {
                 try bus.tick()
                 left -= 1
                 forceSingle = bus.needsAttention
-                idle.record(clean: !forceSingle && bus.memoryWrites == writesBefore, count: 1)
+                idle.record(clean: !forceSingle && bus.memoryWrites == writesBefore
+                                && bus.eventCounterReads == eventCounterReadsBefore, count: 1)
             } else if skippingIdle, idle.ready {
                 left -= try passOverIdle(within: length)
             } else {
                 let done = try executeBatch(length)
                 left -= done
+                // A batch that read the event counter ran on to its end, but it touched a
+                // device all the same: as when such a read ended it, it is not idle time.
                 let tidy = done == length && !forceSingle && !bus.needsAttention && bus.memoryWrites == writesBefore
+                    && bus.eventCounterReads == eventCounterReadsBefore
                 idle.record(clean: tidy, count: done)
             }
         }
@@ -452,12 +457,14 @@ extension NeXTMachine {
         let origin = cpu.m68040
         let startedAt = origin.programCounter
         let writes = bus.memoryWrites
+        let eventCounterReadsAtStart = bus.eventCounterReads
         let modeBits: UInt16 = 0x2700
         var count = 0
         while count < window {
             let step = try executeBatch(1)
             count += step
             let calm = step == 1 && !bus.needsAttention && bus.memoryWrites == writes
+                && bus.eventCounterReads == eventCounterReadsAtStart
                 && cpu.m68040.statusRegister & modeBits == origin.statusRegister & modeBits
             if !calm { return (count, .working) }
             // Only back where it started can the processor be as it was: the whole state is

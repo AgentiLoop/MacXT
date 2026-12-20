@@ -374,6 +374,19 @@ keeps what a device sees the same as if every instruction were followed by its o
   access sees the devices exactly as it would one instruction at a time, and the
   instruction making it is the batch's last. Nothing is thrown and no instruction is run
   twice.
+- **The event counter is the exception** (its four bytes at $0201A000, in either copy of
+  device space). Its value is a function of device time alone, and reading it changes
+  nothing but its own latch (3.5.2 item 4). A read of it brings device time forward exactly
+  as above but leaves device time marked not exact and does not set needsAttention: the
+  batch runs on, and a later device access in the same batch catches up from the
+  instruction of this read. The batch was planned short of every device deadline (3.3), so
+  nothing a later instruction of it sees has changed. Every read adds 1 to
+  `eventCounterReads`; the run loop (3.8.4 steps 5–7) counts a turn or a probe in which it
+  changed as one that made a device access, so a loop that polls the clock is never taken
+  for an idle loop. Measured before this rule (NeXTSTEP 3.3, 600 million instructions):
+  4.68 million counter reads, each four byte reads, were 78% of all device accesses and
+  ended 33 million batches; with it the registers, picture and disk image at the end are the
+  same on the four boards and with OPENSTEP 4.2, in about 5% less host time.
 - `catchUp(instructions: count)` (the machine, after a batch of `count`): owed := count less
   what was already passed inside the batch; forget both batch numbers. Without a reset
   owed: advance owed. With one: advance owed − 1, reset the devices, advance 1 (the RESET

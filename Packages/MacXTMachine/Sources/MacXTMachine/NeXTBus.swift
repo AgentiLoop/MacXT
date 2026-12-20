@@ -124,6 +124,10 @@ struct NeXTBus: M68KBus {
     /// has already been moved over (by a device access inside the batch).
     private var batchDone = 0
     private var batchCaughtUp = 0
+    /// Reads of the event counter, which answer without ending the batch: the idle-loop
+    /// detector counts a loop that polls the clock as busy, as it did when every such read
+    /// ended the batch.
+    private(set) var eventCounterReads = 0
 
     private(set) var memoryWrites = 0
     /// Writes that changed video memory.
@@ -340,6 +344,25 @@ var verboseBoot: Bool {
         deviceTimeExact = true
     }
 
+    /// The event counter's four bytes ($0201A000, also in the mirror): the kernel's
+    /// microsecond clock, which its delay loops poll millions of times in a boot.
+    static let eventCounterBase: UInt32 = 0x0201_A000
+
+    /// A byte of the event counter, read without ending the CPU's batch. The counter is a
+    /// function of device time alone and reading it changes nothing but its own latch, so
+    /// once device time is brought up to the reading instruction the answer is the one a
+    /// step-by-step run gives, and nothing a later instruction of the batch sees has changed:
+    /// the batch was planned short of every device deadline. Device time stays marked behind,
+    /// so a later device access in the batch catches up from here.
+    @inline(never) private mutating func readEventCounterByte(at device: UInt32) throws -> UInt8 {
+        if !deviceTimeExact {
+            try advance(instructions: batchDone - batchCaughtUp)
+            batchCaughtUp = batchDone
+        }
+        eventCounterReads &+= 1
+        return try board.readByteIfMapped(at: device) ?? 0
+    }
+
     /// The board's facts, as read when it was made.
     var facts: BoardFacts { board.facts }
 
@@ -499,8 +522,9 @@ var verboseBoot: Bool {
     }
 
     private mutating func deviceByte(at address: UInt32) throws -> UInt8 {
-        try enterDeviceSpace()
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
+        if device &- Self.eventCounterBase < 4 { return try readEventCounterByte(at: device) }
+        try enterDeviceSpace()
         if let byte = try board.readByteIfMapped(at: device) { return byte }
 
         let nobody = NeXTBusError(address: address, write: false)
