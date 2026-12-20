@@ -88,10 +88,13 @@ public struct Processor {
         try m68040.reset(memory: &bus)
     }
 
-    /// One instruction; answers where the CPU went next.
+    /// One instruction; answers where the CPU went next. Through M68K's `run`, which does what
+    /// `step` does but runs the common simple instructions in place, without copying the
+    /// processor.
     @discardableResult @inline(__always)
     mutating func step(memory bus: inout NeXTBus) throws -> UInt32 {
-        try m68040.step(memory: &bus)
+        var done = 0
+        try m68040.run(memory: &bus, instructions: 1, executed: &done)
         return m68040.programCounter
     }
 
