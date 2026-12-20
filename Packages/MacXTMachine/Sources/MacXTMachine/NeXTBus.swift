@@ -350,6 +350,19 @@ var verboseBoot: Bool {
     /// The CPU, before each instruction of a batch: how many of the batch's are done.
     @inline(__always) mutating func runProgress(_ executed: Int) { batchDone = executed }
 
+    /// Main memory for compiled code to read and write itself (M68K `M68KDirectMemory`): a
+    /// store there needs nothing but its bytes, its page's counter and `memoryWrites`, which
+    /// `noteDirectStores` brings up to date. Video memory and everything else go through the
+    /// bus. The address is fetched for every run, so it is that of the array as it stands.
+    mutating func directMemory() -> M68KDirectMemory? {
+        let base = ramBytes.withUnsafeMutableBytes { $0.baseAddress }
+        guard let base else { return nil }
+        return M68KDirectMemory(base: base, physicalStart: Self.ramBase, bytes: UInt32(ramBytes.count),
+                                pageCounters: ramPages.counts)
+    }
+
+    mutating func noteDirectStores(_ count: Int) { memoryWrites &+= count }
+
     /// For compiled code (M68K's `codeVersion`): RAM pages by the RAM epoch and the page's
     /// write counter, ROM as never changing; nil for everything else.
     @inline(__always) mutating func codeVersion(at address: UInt32) -> UInt64? {

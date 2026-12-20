@@ -143,12 +143,18 @@ public final class NeXTMachine {
     public var runsHostRoutines = true
     /// Compiled 68040 blocks (M68K `MC68040BlockCache`), when the JIT is on; nil interprets
     /// everything. The result is the same either way.
-    public var blocks: MC68040BlockCache? { didSet { blocks?.chaining = efficient } }
+    public var blocks: MC68040BlockCache? { didSet { applyEfficiency() } }
     /// Efficiency mode: the guest's wait loops are passed over as device time where that leaves
     /// it exactly as running them would (DelayLoop.swift), and compiled blocks go straight on
     /// into the next compiled one (M68K `MC68040BlockCache.chaining`). The result is the same
     /// either way.
-    public var efficient = false { didSet { blocks?.chaining = efficient } }
+    public var efficient = false { didSet { applyEfficiency() } }
+
+    /// Chaining and direct memory access in compiled code follow the efficiency mode.
+    private func applyEfficiency() {
+        blocks?.chaining = efficient
+        blocks?.directMemoryAccess = efficient
+    }
     /// Where the kernel's delay loop was found, once.
     var delayLoopTop: UInt32?
     /// Instructions the delay loop's passes were passed over by, so far.
