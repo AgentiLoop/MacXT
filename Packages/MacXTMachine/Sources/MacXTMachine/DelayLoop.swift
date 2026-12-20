@@ -38,25 +38,35 @@ enum DelayLoop {
 }
 
 extension NeXTMachine {
-    /// The words at `address` in RAM, when the address is plain kernel memory (the kernel's
-    /// text is mapped one to one).
-    private func ramWords(at address: UInt32, count: Int) -> [UInt16]? {
+    /// Whether the first `count` words of the loop stand at `address` in RAM, when the address
+    /// is plain kernel memory (the kernel's text is mapped one to one). Read in place: this is
+    /// asked before every batch.
+    private func ramHoldsLoop(at address: UInt32, count: Int = DelayLoop.words.count) -> Bool {
+        guard address >= NeXTBus.ramBase else { return false }
         let at = Int(address &- NeXTBus.ramBase)
-        guard address >= NeXTBus.ramBase, at + count * 2 <= bus.ram.count else { return nil }
-        return (0..<count).map { UInt16(bus.ram[at + 2 * $0]) << 8 | UInt16(bus.ram[at + 2 * $0 + 1]) }
+        return bus.ram.withUnsafeBufferPointer { ram in
+            guard at + count * 2 <= ram.count else { return false }
+            for index in 0..<count where UInt16(ram[at + 2 * index]) << 8 | UInt16(ram[at + 2 * index + 1]) != DelayLoop.words[index] {
+                return false
+            }
+            return true
+        }
     }
 
     private func ramLong(at address: UInt32) -> UInt32? {
-        guard let words = ramWords(at: address, count: 2) else { return nil }
-        return UInt32(words[0]) << 16 | UInt32(words[1])
+        guard address >= NeXTBus.ramBase else { return nil }
+        let at = Int(address &- NeXTBus.ramBase)
+        return bus.ram.withUnsafeBufferPointer { ram in
+            guard at + 4 <= ram.count else { return nil }
+            return UInt32(ram[at]) << 24 | UInt32(ram[at + 1]) << 16 | UInt32(ram[at + 2]) << 8 | UInt32(ram[at + 3])
+        }
     }
 
     /// Whether the processor stands at the top of the kernel's delay loop.
     private func atDelayLoopTop() -> Bool {
         let pc = cpu.programCounter
-        if pc == delayLoopTop { return ramWords(at: pc, count: DelayLoop.words.count) == DelayLoop.words }
-        guard cpu.m68040.statusRegister & 0x2000 != 0, ramWords(at: pc, count: 2) == [0x2415, 0x1014],
-              ramWords(at: pc, count: DelayLoop.words.count) == DelayLoop.words else { return false }
+        if pc == delayLoopTop { return ramHoldsLoop(at: pc) }
+        guard cpu.m68040.statusRegister & 0x2000 != 0, ramHoldsLoop(at: pc, count: 2), ramHoldsLoop(at: pc) else { return false }
         delayLoopTop = pc
         return true
     }
