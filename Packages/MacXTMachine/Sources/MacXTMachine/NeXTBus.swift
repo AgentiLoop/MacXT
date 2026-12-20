@@ -107,7 +107,8 @@ struct NeXTBus: M68KBus {
     var boardClock: Int?
     /// Offsets in RAM of the 68060 names changed so far (ProcessorName.swift).
     var processorNameDigits: [Int] = []
-    /// The RAM epoch and page counters when the 68060 name search last found nothing.
+    /// The RAM epoch and page counters when the 68060 name search last ran: only pages stored
+    /// to since are searched again.
     var processorNameScanned: (epoch: UInt32, counts: [UInt32])?
     /// The PV disk, if the machine has one. Its reads pass through the same guest patches as
     /// SCSI reads do.

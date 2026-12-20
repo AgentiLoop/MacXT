@@ -47,9 +47,6 @@ public enum ProcessorName {
         !digits.isEmpty && digits.allSatisfy { $0 + 1 < ram.count && ram[$0] == replacement && ram[$0 + 1] == UInt8(ascii: "0") }
     }
 
-    /// Both tables: once this many names are changed, the search can stop.
-    public static let tableCount = tables.count
-
     /// What a changed digit becomes.
     public static let replacement = UInt8(ascii: "6")
 }

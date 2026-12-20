@@ -6,20 +6,36 @@ import GuestPatches
 
 extension NeXTBus {
     /// Changes every 68040 name in the guest's shared library text to 68060. Main memory is
-    /// written only where a name is still 68040. Once both tables are changed, only their two
-    /// places are checked; all of RAM is searched again only if one of them changed (the page
-    /// was dropped and read back from disk, or the guest rebooted).
+    /// written only where a name is still 68040. After the first search of all of RAM, only
+    /// the pages stored to since are searched again: the library can be read into RAM more
+    /// than once (another copy found later, a page dropped and read back, a reboot), and
+    /// every copy has to be changed, not just the first one found.
     mutating func reportMC68060Name() {
-        if processorNameDigits.count >= ProcessorName.tableCount,
-           ram.withUnsafeBytes({ ProcessorName.stillChanged(processorNameDigits, in: $0) }) { return }
-        // A search that found nothing finds nothing again until a page of RAM changes.
-        let counts = (0..<(ramBytes.count >> RAMPages.shift)).map { ramPages[$0] }
-        if let seen = processorNameScanned, seen.epoch == ramEpoch, seen.counts == counts { return }
-        let digits = ram.withUnsafeBytes { ProcessorName.digits(in: $0) }
-        processorNameScanned = digits.isEmpty ? (ramEpoch, counts) : nil
-        for offset in digits { ram[offset] = ProcessorName.replacement }
+        let pages = ramBytes.count >> RAMPages.shift
+        let counts = (0..<pages).map { ramPages[$0] }
+        var ranges = [0..<ramBytes.count]
+        if let seen = processorNameScanned, seen.epoch == ramEpoch {
+            ranges = []
+            for page in 0..<pages where seen.counts[page] != counts[page] {
+                // Widened by a table's length on each side: a name can straddle pages.
+                let span = max(0, page << RAMPages.shift - 64)..<min(ramBytes.count, (page + 1) << RAMPages.shift + 64)
+                if let last = ranges.last, last.upperBound >= span.lowerBound { ranges[ranges.count - 1] = last.lowerBound..<span.upperBound }
+                else { ranges.append(span) }
+            }
+            if ranges.isEmpty { return }
+        }
+        let digits = ramBytes.withUnsafeBytes { all in
+            Set(ranges.flatMap { range in
+                ProcessorName.digits(in: UnsafeRawBufferPointer(rebasing: all[range])).map { $0 + range.lowerBound }
+            }).sorted()
+        }
+        _ = patchRAM { ram in
+            for offset in digits { ram[offset] = ProcessorName.replacement }
+            return !digits.isEmpty
+        }
+        processorNameScanned = (ramEpoch, counts)
         let unchanged = processorNameDigits.filter { offset in
-            ram.withUnsafeBytes { ProcessorName.stillChanged([offset], in: $0) } }
+            ramBytes.withUnsafeBytes { ProcessorName.stillChanged([offset], in: $0) } }
         processorNameDigits = Array(Set(unchanged + digits)).sorted()
     }
 }

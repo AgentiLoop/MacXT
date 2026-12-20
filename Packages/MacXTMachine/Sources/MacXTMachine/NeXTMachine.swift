@@ -386,8 +386,8 @@ extension NeXTMachine {
             // The MC68060 core: the guest's 68040 names become 68060. All of RAM is searched
             // (shared library pages lie anywhere), so less often than the clock.
             if model == .m68060, instructions >= processorNameLookAt {
-                // Until found, a full search of RAM every 100 million instructions; once found,
-                // the cheap check of its two places every 20 million.
+                // Until found, every 100 million instructions; once found, every 20 million. Only
+                // the pages stored to since the last search are searched again.
                 processorNameLookAt = instructions + (bus.processorNameDigits.isEmpty ? 100_000_000 : 20_000_000)
                 bus.reportMC68060Name()
             }
