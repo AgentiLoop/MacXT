@@ -398,18 +398,30 @@ var verboseBoot: Bool {
     /// $0200E008–B is not here, since taking it acknowledges the interrupt.
     static let keyboardMouseStatusBase: UInt32 = 0x0200_E000
     static let bmapChipBase: UInt32 = 0x020C_0000
+    /// System control register 2: stored bytes (the clock chip's serial data line in byte 2
+    /// is stored when written).
+    static let systemControl2Base: UInt32 = 0x0200_D000
+    /// The optical disk controller's 23 registers, each a stored byte its reading leaves alone.
+    static let opticalControllerBase: UInt32 = 0x0201_2000
+    /// The hardclock timer's two count bytes: its control byte at $02016004 is not here, since
+    /// reading it takes back the timer's interrupt.
+    static let hardclockCountBase: UInt32 = 0x0201_6000
 
     /// Device registers whose reading changes nothing in any device but, for the event
     /// counter, its own latch, which only its own bytes read: the event counter, the interrupt
-    /// status and mask, the keyboard/mouse/sound chip's three status bytes, and on the
-    /// non-turbo boards the BMAP chip (stored bytes; byte $34 also reflects whether a network
-    /// is attached, which changes only between batches). Measured as the most read device
-    /// registers of a NeXTSTEP 3.3 boot: the kernel polls each in a loop.
+    /// status and mask, the keyboard/mouse/sound chip's three status bytes, system control
+    /// register 2, the optical controller, the hardclock's count, and on the non-turbo boards
+    /// the BMAP chip (stored bytes; byte $34 also reflects whether a network is attached,
+    /// which changes only between batches). Measured as the most read device registers of a
+    /// NeXTSTEP 3.3 boot: the ROM and kernel poll each in a loop.
     @inline(__always) private func readsWithoutSideEffects(_ device: UInt32) -> Bool {
         device &- Self.eventCounterBase < 4
             || device &- Self.interruptStatusBase < 4
             || device &- Self.interruptMaskBase < 4
             || device &- Self.keyboardMouseStatusBase < 3
+            || device &- Self.systemControl2Base < 4
+            || device &- Self.opticalControllerBase < 23
+            || device &- Self.hardclockCountBase < 2
             || (!turbo && (device & 0x7FFF_FFFF) &- Self.bmapChipBase < 0x40)
     }
 

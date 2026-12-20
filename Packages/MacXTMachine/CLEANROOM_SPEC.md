@@ -377,7 +377,10 @@ keeps what a device sees the same as if every instruction were followed by its o
 - **Registers read without side effects are the exception**: the event counter's four bytes
   ($0201A000), the interrupt status and mask ($02007000–3, $02007800–3), the
   keyboard/mouse/sound chip's three status bytes ($0200E000–2; not its data word at
-  $0200E008–B, whose reading acknowledges its interrupt) and, on the boards that are not
+  $0200E008–B, whose reading acknowledges its interrupt), system control register 2
+  ($0200D000–3, stored bytes), the optical controller's 23 registers ($02012000–16, stored
+  bytes), the hardclock timer's two count bytes ($02016000–1; not its control byte at
+  $02016004, whose reading takes back its interrupt) and, on the boards that are not
   turbo, the BMAP chip's 64 bytes ($020C0000, also with bit 31 set), each in either copy of
   device space. Reading one changes no device (the event counter only its own latch, 3.5.2
   item 4); what it answers depends on device state, which changes only with device time or
@@ -391,8 +394,10 @@ keeps what a device sees the same as if every instruction were followed by its o
   registers is never taken for an idle loop. Measured (NeXTSTEP 3.3, 600 million
   instructions, before the rule): 4.68 million event-counter reads (four bytes each, 78% of
   all device accesses), 200,000 keyboard-chip status reads, 64,600 BMAP and 28,200 interrupt
-  status long reads, each of which ended a batch; with the rule the registers, picture and
-  disk image at the end are the same on the four boards and with OPENSTEP 4.2.
+  status long reads, each of which ended a batch; after those, about 65,500 reads each of the
+  optical status byte ($02012004) and the two hardclock count bytes, and 22,900 long reads of
+  system control register 2. With the rule the registers, picture and disk image at the end
+  are the same on the four boards and with OPENSTEP 4.2.
 - `catchUp(instructions: count)` (the machine, after a batch of `count`): owed := count less
   what was already passed inside the batch; forget both batch numbers. Without a reset
   owed: advance owed. With one: advance owed − 1, reset the devices, advance 1 (the RESET

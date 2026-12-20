@@ -88,18 +88,20 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     #expect(!batched.deviceTimeExact && !batched.needsAttention)
     #expect(batched.sideEffectFreeDeviceReads == 8)
     // Any other device access is still the batch's last.
-    _ = try batched.longRead(at: 0x0200_D000)          // system control register 2
+    _ = try batched.readByte(at: 0x0201_6004)          // hardclock control: takes back its interrupt
     #expect(batched.deviceTimeExact && batched.needsAttention)
     try batched.catchUp(instructions: 2000)
 
-    // The interrupt status and mask, the keyboard chip's status bytes and (not on turbo boards)
-    // the BMAP chip read the same way; the keyboard chip's data word, which acknowledges its
-    // interrupt, still ends the batch.
+    // The interrupt status and mask, the keyboard chip's status bytes, system control register
+    // 2, the optical controller, the hardclock's count and (not on turbo boards) the BMAP chip
+    // read the same way; the keyboard chip's data word, which acknowledges its interrupt,
+    // still ends the batch.
     var polled = try NeXTBus(rom: idleROM(), machine: type)
     polled.needsAttention = false
     polled.deviceTimeExact = false
     polled.runProgress(10)
-    var polledAddresses: [UInt32] = [0x0200_7000, 0x0200_7803, 0x0200_E000, 0x0200_E002]
+    var polledAddresses: [UInt32] = [0x0200_7000, 0x0200_7803, 0x0200_E000, 0x0200_E002,
+                                     0x0200_D000, 0x0200_D003, 0x0201_2004, 0x0201_6000, 0x0201_6001]
     if !type.isTurbo { polledAddresses += [0x020C_0034, 0x820C_0020] }
     for address in polledAddresses { _ = try polled.readByte(at: address) }
     #expect(!polled.deviceTimeExact && !polled.needsAttention)
