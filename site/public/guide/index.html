@@ -37,6 +37,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li><a href="#start">Start a machine</a></li>
 <li><a href="#pointer">Mouse and keyboard</a></li>
 <li><a href="#machines">The machines</a></li>
+<li><a href="#cpu">68060 accelerator CPUs</a></li>
 <li><a href="#nextstep">Install NeXTSTEP 3.3</a></li>
 <li><a href="#openstep">Install OPENSTEP 4.2</a></li>
 <li><a href="#screen">A 1920 by 1080 screen</a></li>
@@ -81,7 +82,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <h2 id="start">Start a machine</h2>
 <ol>
 <li>Open MacXT. The window opens the way you left it and waits.</li>
-<li>Choose the machine from the first menu in the toolbar. A machine whose ROM file was never chosen asks for it once, and the panel says which ROM it wants.</li>
+<li>Choose the machine from the machine menu in the toolbar, then choose a <a href="#cpu">68040 or 68060 CPU</a>. A machine whose ROM file was never chosen asks for it once, and the panel says which ROM it wants.</li>
 <li>Choose the hard disk image next to it. <strong>The image is written in place</strong>, so work on a copy of anything you want to keep.</li>
 <li>Put a disc or a floppy disk in from the CD-ROM and Floppy menus if you need one.</li>
 <li>Press <strong>Start</strong>. <strong>Pause</strong> and <strong>Reset</strong> are beside it.</li>
@@ -105,6 +106,17 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <tr><td>NeXTcube with NeXTdimension</td><td>Rev 2.5 v66, and the board's EEPROM</td><td>24-bit RGB color in a 32-bit framebuffer</td></tr>
 </table></div>
 <p><strong>My Machines</strong> in the same menu keeps machines you saved under a name with their ROM, disks, screen size and settings (<strong>Save Current as…</strong>, <strong>Manage Machines…</strong>). <strong>ROM Files</strong> shows and changes the three ROM files.</p>
+
+<h2 id="cpu">68060 accelerator CPUs</h2>
+<p>Every machine offers a choice of <strong>68040</strong> or <strong>68060</strong>. MacXT's emulated 68060 uses the M68K MC68060 core while retaining the 68040 instructions and registers needed by the same NeXT boards.</p>
+<div class="tablewrap"><table>
+<tr><th>Processor</th><th>NeXTcube / NeXTstation Color</th><th>Turbo models</th></tr>
+<tr><td>68040</td><td>25 MHz</td><td>33 MHz</td></tr>
+<tr><td><strong>68060 accelerator</strong></td><td><strong>50 MHz</strong></td><td><strong>66 MHz</strong></td></tr>
+</table></div>
+<p>Choose your machine, then select the processor in the <strong>CPU</strong> menu or the toolbar's <strong>CPU</strong> picker. Shut down a running guest before pressing <strong>Start</strong> to build the machine with the new CPU. <strong>Reset does not apply a CPU change.</strong> These are emulated clock rates, not a promise of twice the performance on your Mac.</p>
+<p><strong>Boot &gt; Efficiency</strong> can skip eligible guest wait loops while advancing device time. Choose <strong>Off</strong>, <strong>68060 Only</strong> (the default), or <strong>68040 and 68060</strong>. This setting also applies at the next Start.</p>
+<p>From Terminal, add <code>--cpu 68060</code> to your launch options, or <code>--cpu 68040</code> to choose the 68040 explicitly. <code>--efficiency off</code>, <code>--efficiency 060</code> and <code>--efficiency all</code> select the corresponding efficiency modes.</p>
 
 <h2 id="nextstep">Install NeXTSTEP 3.3</h2>
 <ol>
@@ -130,7 +142,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <h2 id="screen">A 1920 by 1080 screen</h2>
 <p><strong>Machine &gt; Screen Size</strong> gives the next machine started a larger screen instead of NeXT's 1120 by 832, under NeXTSTEP 3.3 and OPENSTEP 4.2: 1920 × 1080, or 1920 × 1088, 1680 × 1280 or 2048 × 1280, whose heights are whole 64-pixel tiles to suit the NeXT Dock. Neither your disk image nor your ROM file is changed for it.</p>
 <ul>
-<li>It needs a 68040, which all the machines in the table have.</li>
+<li>It works with either CPU choice, 68040 or 68060, on the machines in the table.</li>
 <li>With a NeXTdimension board the big screen is the board's; the MegaPixel Display beside it keeps 1120 by 832.</li>
 <li>The <strong>Window</strong> menu sets the window's size in percent. 100% is one point of the Mac's display for each pixel of the NeXT screen.</li>
 </ul>
@@ -242,6 +254,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><th>Menu</th><th>What is in it</th></tr>
 <tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse when legacy capture is enabled, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
 <tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Network Connection</strong> (the private network, or bridged to a Mac interface), <strong>NVRAM File</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
+<tr><td><strong>CPU</strong></td><td>Choose the <a href="#cpu">68040 or 68060 accelerator</a> for the next Start, not Reset. The toolbar's CPU picker offers the same choices. <strong>Boot &gt; Efficiency</strong> selects Off, 68060 Only (default), or 68040 and 68060, also for the next Start.</td></tr>
 <tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above). <strong>Boot Command…</strong>: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: <code>sd -s</code> starts NeXTSTEP single-user. At most 11 characters; empty boots the Startup menu's disk.</td></tr>
 <tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
 <tr><td><strong>Window</strong></td><td>The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off.</td></tr>
@@ -268,7 +281,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--i860 xr</code> or <code>xp</code></td><td>The NeXTdimension board's processor: the XR at 33 MHz or the XP at 50 MHz (without the option, the XP on a turbo machine and the XR on the others).</td></tr>
 <tr><td><code>--color</code></td><td>NeXTstation Color instead of the NeXTcube.</td></tr>
 <tr><td><code>--turbo</code></td><td>NeXTcube Turbo; with <code>--color</code>, NeXTstation Turbo Color. Needs a turbo ROM.</td></tr>
-<tr><td><code>--dimension PATH</code></td><td>NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. A 68040 NeXTcube or NeXTcube Turbo only.</td></tr>
+<tr><td><code>--dimension PATH</code></td><td>NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. NeXTcube or NeXTcube Turbo only, with either the 68040 or 68060 CPU.</td></tr>
 <tr><td><code>--screen 1920x1080</code></td><td>A 1920 by 1080 guest screen instead of 1120 by 832, on any of the four machines. With <code>--dimension</code> it is the NeXTdimension board's screen that has that size, and the MegaPixel Display keeps 1120 by 832.</td></tr>
 <tr><td><code>--network-speed N</code></td><td>The speed of the Ethernet link in megabits a second: <code>10</code> (the real boards', and the default), <code>100</code>, <code>1000</code> or <code>2500</code>.</td></tr>
 <tr><td><code>--no-network</code></td><td>Leave the Ethernet connector empty.</td></tr>
