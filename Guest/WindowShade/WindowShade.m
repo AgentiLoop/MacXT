@@ -17,6 +17,10 @@
 #import "WindowShadeWraps.h"
 
 #define TITLE_BAR_HEIGHT 23              /* a titled window's title bar, its borders included */
+#define TALLEST_TITLE_BAR 30             /* how far down a title bar's bottom line is looked for */
+#ifndef NX_DOCKLEVEL
+#define NX_DOCKLEVEL 5
+#endif
 #define MAXIMUM_SHADED_WINDOWS 32
 #define MOUSE_POLL_SECONDS 0.04
 #define DOUBLE_CLICK_MILLISECONDS 500    /* the most time between the two clicks */
@@ -63,9 +67,10 @@ static long millisecondsNow(void)
     return now.tv_sec % 1000000 * 1000 + now.tv_usec / 1000;   /* fits in 32 bits */
 }
 
-/* Whether a row of the picture is black from end to end, as the border lines above and
- * below a title bar are. */
-static BOOL isRowBlackFromEndToEnd(id picture, int row)
+/* Whether a row of the picture is black from end to end, leaving out edgePixels at each
+ * end: the border lines above and below a title bar are black all the way, a menu's black
+ * bar is black inside its light left edge. */
+static BOOL isRowBlack(id picture, int row, int edgePixels)
 {
     unsigned char *pixelBytes = (unsigned char *)[(NXBitmapImageRep *)picture data];
     int bitsPerSample = [picture bitsPerSample], samplesPerPixel = [picture samplesPerPixel];
@@ -74,8 +79,9 @@ static BOOL isRowBlackFromEndToEnd(id picture, int row)
     int sampleMask = (1 << bitsPerSample) - 1;
     int blackSampleValue = [picture colorSpace] == NX_OneIsBlackColorSpace ? sampleMask : 0;
     int pixelColumn, sampleIndex;
-    if ([picture isPlanar] || bitsPerSample > 8 || row >= [picture pixelsHigh]) return YES;
-    for (pixelColumn = 0; pixelColumn < pixelsWide; pixelColumn++)
+    /* One sample per pixel is the same planar or not; several planes are not read here. */
+    if (([picture isPlanar] && samplesPerPixel > 1) || bitsPerSample > 8 || row >= [picture pixelsHigh]) return NO;
+    for (pixelColumn = edgePixels; pixelColumn < pixelsWide - edgePixels; pixelColumn++)
         for (sampleIndex = 0; sampleIndex < colorSampleCount && sampleIndex < samplesPerPixel; sampleIndex++) {
             /* 12-bit pixels are stored in 16 bits: step by whole pixels. */
             int bitOffset = pixelColumn * bitsPerPixel + sampleIndex * bitsPerSample;
@@ -84,6 +90,22 @@ static BOOL isRowBlackFromEndToEnd(id picture, int row)
             if (sampleValue != blackSampleValue) return NO;
         }
     return YES;
+}
+
+/* The height of the bar at the top of the picture, or 0 if there is none. A window's title
+ * bar starts with a black line; a menu's starts with light edge lines and then a black bar.
+ * Both end with a black line followed by two rows that are not black (a menu has a gray
+ * line between its black bar and its bottom line). The ends of each row are left out:
+ * a menu's edges are light. */
+static int measuredTitleBarHeight(id picture)
+{
+    int rowCount = [picture pixelsHigh], row;
+    if (rowCount < 12 || (!isRowBlack(picture, 0, 2) && !isRowBlack(picture, 1, 2) && !isRowBlack(picture, 2, 2)))
+        return 0;
+    for (row = 8; row + 2 < rowCount; row++)
+        if (isRowBlack(picture, row, 2) && !isRowBlack(picture, row + 1, 2) && !isRowBlack(picture, row + 2, 2))
+            return row + 1;
+    return 0;
 }
 
 @implementation TitleBarPictureView
@@ -169,12 +191,34 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     return ownerContext == ownContext;
 }
 
-- shadeWindowNumber:(int)windowNumber
+/* Reads the top rows of another window as a picture, or nil. */
+- readTopRows:(int)rowCount ofWindow:(int)windowNumber width:(float)windowWidth height:(float)windowHeight
+      focusingOn:focusView
+{
+    NXRect topStrip;
+    id picture = nil;
+    [focusView lockFocus];
+    NX_DURING
+        WSreadFromWindow(windowNumber);
+        NXSetRect(&topStrip, 0, windowHeight - rowCount, windowWidth, rowCount);
+        picture = [[NXBitmapImageRep alloc] initData:NULL fromRect:&topStrip];
+        WSstopReadingFromWindow();
+        NXPing();
+    NX_HANDLER
+        picture = nil;
+    NX_ENDHANDLER
+    [focusView unlockFocus];
+    return picture;
+}
+
+/* Rolls up any window with a black-edged bar at its top: titled windows, panels, floating
+ * palettes and menus, whatever their level. clickY is where the double-click was. */
+- shadeWindowNumber:(int)windowNumber clickedAtY:(float)clickY
 {
     float windowX, windowY, windowWidth, windowHeight;
-    int windowLevel = -1, windowOwner = -1, shadeGlobalNumber = 0;
-    NXRect shadeFrame, titleBarStrip;
-    id shadeWindow, titleBarPicture = nil;
+    int windowLevel = -1, windowOwner = -1, shadeGlobalNumber = 0, titleBarHeight, probeRows;
+    NXRect shadeFrame;
+    id shadeWindow, titleBarPicture;
     if (shadedWindowCount == MAXIMUM_SHADED_WINDOWS || [NXApp isHidden]
         || [self indexOfShadedWindow:windowNumber] >= 0) return self;
     NX_DURING
@@ -184,38 +228,44 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     NX_HANDLER
         windowLevel = -1;
     NX_ENDHANDLER
-    if (windowLevel != 0 || windowOwner == ownContext || windowWidth < 60
-        || windowHeight < TITLE_BAR_HEIGHT + 8) return self;
+    /* The desktop lies below level 0; the dock's tiles have no title bar to roll up into. */
+    if (windowLevel < 0 || windowLevel == NX_DOCKLEVEL || windowOwner == ownContext
+        || windowWidth < 40 || windowHeight < 12) return self;
 
     NXSetRect(&shadeFrame, windowX, windowY + windowHeight - TITLE_BAR_HEIGHT, windowWidth, TITLE_BAR_HEIGHT);
     shadeWindow = [[Window alloc] initContent:&shadeFrame style:NX_PLAINSTYLE backing:NX_BUFFERED
                                    buttonMask:0 defer:NO];
     [shadeWindow setDynamicDepthLimit:YES];
-    [[shadeWindow contentView] lockFocus];
-    NX_DURING
-        WSreadFromWindow(windowNumber);
-        NXSetRect(&titleBarStrip, 0, windowHeight - TITLE_BAR_HEIGHT, windowWidth, TITLE_BAR_HEIGHT);
-        titleBarPicture = [[NXBitmapImageRep alloc] initData:NULL fromRect:&titleBarStrip];
-        WSstopReadingFromWindow();
-        NXPing();
-    NX_HANDLER
-        titleBarPicture = nil;
-    NX_ENDHANDLER
-    [[shadeWindow contentView] unlockFocus];
-    /* Only titled windows: the lines above and below a title bar are black. */
-    if (!titleBarPicture || !isRowBlackFromEndToEnd(titleBarPicture, 0)
-        || !isRowBlackFromEndToEnd(titleBarPicture, TITLE_BAR_HEIGHT - 1)) {
-        [titleBarPicture free];
+    probeRows = windowHeight < TALLEST_TITLE_BAR ? (int)windowHeight : TALLEST_TITLE_BAR;
+    titleBarPicture = [self readTopRows:probeRows ofWindow:windowNumber width:windowWidth
+                                 height:windowHeight focusingOn:[shadeWindow contentView]];
+    titleBarHeight = titleBarPicture ? measuredTitleBarHeight(titleBarPicture) : 0;
+    [titleBarPicture free];
+    /* Only a double-click inside the bar counts. */
+    if (titleBarHeight == 0 || clickY < windowY + windowHeight - titleBarHeight) {
         [shadeWindow free];
         return self;
     }
-    NXSetRect(&shadeFrame, 0, 0, windowWidth, TITLE_BAR_HEIGHT);
+    titleBarPicture = [self readTopRows:titleBarHeight ofWindow:windowNumber width:windowWidth
+                                 height:windowHeight focusingOn:[shadeWindow contentView]];
+    if (!titleBarPicture) {
+        [shadeWindow free];
+        return self;
+    }
+    NXSetRect(&shadeFrame, windowX, windowY + windowHeight - titleBarHeight, windowWidth, titleBarHeight);
+    [shadeWindow placeWindow:&shadeFrame];
+    NXSetRect(&shadeFrame, 0, 0, windowWidth, titleBarHeight);
     [[shadeWindow setContentView:[[TitleBarPictureView alloc] initFrame:&shadeFrame
                                                        titleBarPicture:titleBarPicture]] free];
     [shadeWindow display];
+    NXConvertWinNumToGlobal([shadeWindow windowNum], (unsigned int *)&shadeGlobalNumber);
+    NX_DURING
+        if (windowLevel != NX_NORMALLEVEL) WSsetWindowLevel(windowLevel, shadeGlobalNumber);
+        NXPing();
+    NX_HANDLER
+    NX_ENDHANDLER
     /* AppKit orders the shade in, so that it sends us the shade's clicks. */
     [shadeWindow orderFront:self];
-    NXConvertWinNumToGlobal([shadeWindow windowNum], (unsigned int *)&shadeGlobalNumber);
     NX_DURING
         WSorderWindow(NX_OUT, 0, windowNumber);
         NXPing();
@@ -308,7 +358,7 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     NX_ENDHANDLER
     /* Our own windows get their clicks as events; only another application's title bar
      * is looked at here. */
-    if (pressedWindow < 0 || mouseY < windowY + windowHeight - TITLE_BAR_HEIGHT
+    if (pressedWindow < 0 || mouseY < windowY + windowHeight - TALLEST_TITLE_BAR
         || [self isOwnWindow:pressedWindow]) {
         firstClickWindowNumber = -1;
         return;
@@ -317,7 +367,7 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
         && mouseX - firstClickX <= 6 && firstClickX - mouseX <= 6
         && mouseY - firstClickY <= 6 && firstClickY - mouseY <= 6) {
         firstClickWindowNumber = -1;
-        [self shadeWindowNumber:pressedWindow];
+        [self shadeWindowNumber:pressedWindow clickedAtY:mouseY];
         return;
     }
     firstClickWindowNumber = pressedWindow;
@@ -357,6 +407,16 @@ static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
     [[menu addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
     [[menu addItem:"Quit" action:@selector(terminate:) keyEquivalent:'q'] setTarget:NXApp];
     [menu sizeToFit]; [NXApp setMainMenu:menu];
+    /* Clicking a shade makes us the active application and shows our main menu: at the
+     * top right it stays clear of the other applications' menus, which sit at the top left,
+     * so it never covers a rolled-up menu. */
+    {
+        NXRect menuFrame;
+        NXSize screenSize;
+        [NXApp getScreenSize:&screenSize];
+        [menu getFrame:&menuFrame];
+        [menu moveTopLeftTo:screenSize.width - menuFrame.size.width :screenSize.height];
+    }
     instructionsWindow = [[Window alloc] initContent:&instructionsFrame style:NX_TITLEDSTYLE
                                              backing:NX_BUFFERED buttonMask:NX_MINIATURIZEBUTTONMASK defer:NO];
     [instructionsWindow setTitle:"Window Shade"];

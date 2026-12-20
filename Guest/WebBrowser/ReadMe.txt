@@ -15,8 +15,8 @@ budgets, and CPU MHz is an emulated timing equivalent, not measured clocks.
 See Source/SystemInfo/ReadMe.txt for details and build instructions.
 
 WindowShade.app rolls windows up: while it runs, double-click the title
-bar of any application's window and the window rolls up into its title
-bar; double-click the rolled-up bar to roll it down again. Unshade All
+bar of any application's window, panel, tool palette or menu and it rolls
+up into its title bar; double-click the rolled-up bar to roll it down. Unshade All
 (Command-U), Hide and Quit roll every window down.
 See Source/WindowShade/ReadMe.txt for details and build instructions.
 

@@ -53,3 +53,9 @@ endps
 defineps WSstopReadingFromWindow()
     grestore
 endps
+
+/* Puts our shade in the shaded window's level, so a menu's or a floating panel's shade
+ * stays in front the way the menu or panel did. */
+defineps WSsetWindowLevel(int windowLevel, windowNumber)
+    windowLevel windowNumber setwindowlevel
+endps
