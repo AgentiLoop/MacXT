@@ -24,62 +24,64 @@ import NeXTstation
 /// Byte-wide access to the board's device registers.
 enum BoardRegisterIO {
     static func readByte(at address: UInt32, board: inout BoardRegisters) throws -> UInt8 {
-        guard let port = Port(address, color: board.color, turbo: board.turbo) else {
+        guard let selectedRegister = DeviceRegisterSelection(address, color: board.color, turbo: board.turbo) else {
             throw MachineError.unmapped(address, write: false)
         }
-        return try port.read(address, &board)
+        return try selectedRegister.readByte(at: address, from: &board)
     }
 
     static func readByteIfMapped(at address: UInt32, board: inout BoardRegisters) throws -> UInt8? {
-        guard let port = Port(address, color: board.color, turbo: board.turbo) else { return nil }
-        return try port.read(address, &board)
+        guard let selectedRegister = DeviceRegisterSelection(address, color: board.color, turbo: board.turbo) else { return nil }
+        return try selectedRegister.readByte(at: address, from: &board)
     }
 
     static func writeByteIfMapped(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws -> Bool {
-        guard let port = Port(address, color: board.color, turbo: board.turbo) else { return false }
-        try port.write(value, address, &board)
+        guard let selectedRegister = DeviceRegisterSelection(address, color: board.color, turbo: board.turbo) else { return false }
+        try selectedRegister.writeByte(value, at: address, into: &board)
         return true
     }
 
     static func writeByte(_ value: UInt8, at address: UInt32, board: inout BoardRegisters) throws {
-        guard let port = Port(address, color: board.color, turbo: board.turbo) else {
+        guard let selectedRegister = DeviceRegisterSelection(address, color: board.color, turbo: board.turbo) else {
             throw MachineError.unmapped(address, write: true)
         }
-        try port.write(value, address, &board)
+        try selectedRegister.writeByte(value, at: address, into: &board)
     }
 }
 
 // MARK: - Address decoding
 
-/// The register an address selects, tried in a fixed priority order.
-private enum Port {
-    case floppy(UInt32)
-    case dspHost(Int)
-    case printer(UInt32)
-    case esp
-    case ethernet
-    case eventCounter(Int)
-    case brightness
-    case hardclock(Int)
-    case optical(Int)
-    case adb(UInt32)
-    case tmc(UInt32)
-    case ramdac(UInt32)
-    case colorVideo(Int)
-    case kms
-    case scc
-    case memoryTiming(Int)
-    case pendingInterruptBits(UInt32)
-    case irqMask(UInt32)
-    case scr2(Int)
-    case scr1(UInt32)
-    case slotID(UInt32)
-    case bmap(Int)
+/// The device register an address selects, with what the device needs to know of it: a
+/// register number, a byte lane, or the bit shift of that byte within a 32-bit register.
+private enum DeviceRegisterSelection {
+    case floppyController(registerOffset: UInt32)
+    case dspHostPort(registerIndex: Int)
+    case printerInterface(registerOffset: UInt32)
+    case scsiController
+    case ethernetController
+    case eventCounter(byteLane: Int)
+    case displayBrightness
+    case hardclockTimer(registerIndex: Int)
+    case opticalController(registerIndex: Int)
+    case appleDesktopBus(registerOffset: UInt32)
+    case turboMemoryController(registerOffset: UInt32)
+    case colorPaletteDAC(registerIndex: UInt32)
+    case colorVideoControl(byteIndex: Int)
+    case keyboardMouseSound
+    case serialPorts
+    case memoryTiming(byteIndex: Int)
+    case pendingInterruptStatus(byteShift: UInt32)
+    case interruptMask(byteShift: UInt32)
+    case systemControlRegister2(byteLane: Int)
+    case systemControlRegister1(byteShift: UInt32)
+    case slotIdentity(byteShift: UInt32)
+    case bmapChip(byteOffset: Int)
 
-    /// Bit shift that puts byte `lane` (0 = most significant) of a long into the low byte.
-    private static func shift(_ lane: UInt32) -> UInt32 { (3 &- (lane & 3)) &* 8 }
+    /// The right shift that brings byte `byteLane` (0 = most significant) of a 32-bit register
+    /// down to the low byte.
+    private static func rightShiftForByteLane(_ byteLane: UInt32) -> UInt32 { (3 &- (byteLane & 3)) &* 8 }
 
-    private static func within(_ address: UInt32, _ base: UInt32, _ length: UInt32) -> Bool {
+    private static func addressFallsInside(_ address: UInt32, startingAt base: UInt32, length: UInt32) -> Bool {
         address &- base < length
     }
 
@@ -91,241 +93,255 @@ private enum Port {
     /// (`decodedByPriority`): an access in the window is one table load instead of up to 22
     /// range tests. A table is built on its board kind's first device access; addresses outside
     /// the window (the BMAP chip) still go through the chain.
-    private static let plainDecodeTable = decodeTable(color: false, turbo: false)
-    private static let turboDecodeTable = decodeTable(color: false, turbo: true)
-    private static let colorDecodeTable = decodeTable(color: true, turbo: false)
-    private static let turboColorDecodeTable = decodeTable(color: true, turbo: true)
+    private static let plainBoardDecodeTable = decodeTable(color: false, turbo: false)
+    private static let turboBoardDecodeTable = decodeTable(color: false, turbo: true)
+    private static let colorBoardDecodeTable = decodeTable(color: true, turbo: false)
+    private static let turboColorBoardDecodeTable = decodeTable(color: true, turbo: true)
 
-    private static func decodeTable(color: Bool, turbo: Bool) -> [Port?] {
+    private static func decodeTable(color: Bool, turbo: Bool) -> [DeviceRegisterSelection?] {
         (0..<decodeTableBytes).map { decodedByPriority(decodeTableBase &+ UInt32($0), color: color, turbo: turbo) }
     }
 
-    init?(_ a: UInt32, color: Bool, turbo: Bool) {
-        let windowOffset = a &- Self.decodeTableBase
-        let decoded: Port?
-        if windowOffset < UInt32(Self.decodeTableBytes) {
+    init?(_ address: UInt32, color: Bool, turbo: Bool) {
+        let offsetIntoDecodeWindow = address &- Self.decodeTableBase
+        let decodedSelection: DeviceRegisterSelection?
+        if offsetIntoDecodeWindow < UInt32(Self.decodeTableBytes) {
+            let tableIndex = Int(offsetIntoDecodeWindow)
             switch (color, turbo) {
-            case (false, false): decoded = Self.plainDecodeTable[Int(windowOffset)]
-            case (false, true): decoded = Self.turboDecodeTable[Int(windowOffset)]
-            case (true, false): decoded = Self.colorDecodeTable[Int(windowOffset)]
-            case (true, true): decoded = Self.turboColorDecodeTable[Int(windowOffset)]
+            case (false, false): decodedSelection = Self.plainBoardDecodeTable[tableIndex]
+            case (false, true): decodedSelection = Self.turboBoardDecodeTable[tableIndex]
+            case (true, false): decodedSelection = Self.colorBoardDecodeTable[tableIndex]
+            case (true, true): decodedSelection = Self.turboColorBoardDecodeTable[tableIndex]
             }
         } else {
-            decoded = Self.decodedByPriority(a, color: color, turbo: turbo)
+            decodedSelection = Self.decodedByPriority(address, color: color, turbo: turbo)
         }
-        guard let decoded else { return nil }
-        self = decoded
+        guard let decodedSelection else { return nil }
+        self = decodedSelection
     }
 
     /// The register an address selects, tested in priority order: the reference the tables
     /// are built from, and the decode of addresses outside their window.
-    static func decodedByPriority(_ a: UInt32, color: Bool, turbo: Bool) -> Port? {
-        let lane = Int(a & 3)
-        if let r = Self.floppyOffset(a) { return .floppy(r) }
-        if let r = DSPBoard.hostRegister(a) { return .dspHost(r) }
-        if let r = Printer.register(a) { return .printer(r) }
-        if ESP.register(a) != nil { return .esp }
-        if Ethernet.register(a) != nil { return .ethernet }
-        if Self.within(a, 0x0201_A000, 4) { return .eventCounter(lane) }
-        if let r = Hardclock.register(a) { return .hardclock(r) }
-        if let r = OpticalController.register(a) { return .optical(r) }
-        if turbo, let r = ADB.register(a) { return .adb(r) }
-        if turbo, let r = TMC.register(a) { return .tmc(r) }
-        if color, let register = StationBoard.colorRegister(at: a, turbo: turbo) {
-            switch register {
-            case .dac(let r): return .ramdac(r)
-            case .videoByte(let i): return .colorVideo(i)
+    static func decodedByPriority(_ address: UInt32, color: Bool, turbo: Bool) -> DeviceRegisterSelection? {
+        let byteLane = Int(address & 3)
+        if let registerOffset = Self.floppyRegisterOffset(address) { return .floppyController(registerOffset: registerOffset) }
+        if let registerIndex = DSPBoard.hostRegister(address) { return .dspHostPort(registerIndex: registerIndex) }
+        if let registerOffset = Printer.register(address) { return .printerInterface(registerOffset: registerOffset) }
+        if ESP.register(address) != nil { return .scsiController }
+        if Ethernet.register(address) != nil { return .ethernetController }
+        if Self.addressFallsInside(address, startingAt: 0x0201_A000, length: 4) { return .eventCounter(byteLane: byteLane) }
+        if let registerIndex = Hardclock.register(address) { return .hardclockTimer(registerIndex: registerIndex) }
+        if let registerIndex = OpticalController.register(address) { return .opticalController(registerIndex: registerIndex) }
+        if turbo, let registerOffset = ADB.register(address) { return .appleDesktopBus(registerOffset: registerOffset) }
+        if turbo, let registerOffset = TMC.register(address) { return .turboMemoryController(registerOffset: registerOffset) }
+        if color, let colorRegister = StationBoard.colorRegister(at: address, turbo: turbo) {
+            switch colorRegister {
+            case .dac(let registerIndex): return .colorPaletteDAC(registerIndex: registerIndex)
+            case .videoByte(let byteIndex): return .colorVideoControl(byteIndex: byteIndex)
             }
         }
-        if KMS.register(a) != nil { return .kms }
-        if SerialPorts.contains(a) { return .scc }
-        if a == 0x0201_0000 { return .brightness }
-        if Self.within(a, 0x0200_6010, 5) { return .memoryTiming(Int(a - 0x0200_6010)) }
-        if Self.within(a, 0x0200_7000, 4) { return .pendingInterruptBits(Self.shift(a)) }
-        if Self.within(a, 0x0200_7800, 4) { return .irqMask(Self.shift(a)) }
-        if Self.within(a, 0x0200_D000, 4) { return .scr2(lane) }
-        if Self.within(a, 0x0200_C000, 4) { return .scr1(Self.shift(a)) }
-        if Self.within(a, 0x0200_C800, 4) { return .slotID(Self.shift(a)) }
-        if !turbo, Self.within(a & 0x7FFF_FFFF, 0x020C_0000, 0x40) {
-            return .bmap(Int((a & 0x7FFF_FFFF) - 0x020C_0000))
+        if KMS.register(address) != nil { return .keyboardMouseSound }
+        if SerialPorts.contains(address) { return .serialPorts }
+        if address == 0x0201_0000 { return .displayBrightness }
+        if Self.addressFallsInside(address, startingAt: 0x0200_6010, length: 5) {
+            return .memoryTiming(byteIndex: Int(address - 0x0200_6010))
+        }
+        if Self.addressFallsInside(address, startingAt: 0x0200_7000, length: 4) {
+            return .pendingInterruptStatus(byteShift: Self.rightShiftForByteLane(address))
+        }
+        if Self.addressFallsInside(address, startingAt: 0x0200_7800, length: 4) {
+            return .interruptMask(byteShift: Self.rightShiftForByteLane(address))
+        }
+        if Self.addressFallsInside(address, startingAt: 0x0200_D000, length: 4) { return .systemControlRegister2(byteLane: byteLane) }
+        if Self.addressFallsInside(address, startingAt: 0x0200_C000, length: 4) {
+            return .systemControlRegister1(byteShift: Self.rightShiftForByteLane(address))
+        }
+        if Self.addressFallsInside(address, startingAt: 0x0200_C800, length: 4) {
+            return .slotIdentity(byteShift: Self.rightShiftForByteLane(address))
+        }
+        let addressWithoutTopBit = address & 0x7FFF_FFFF
+        if !turbo, Self.addressFallsInside(addressWithoutTopBit, startingAt: 0x020C_0000, length: 0x40) {
+            return .bmapChip(byteOffset: Int(addressWithoutTopBit - 0x020C_0000))
         }
         return nil
     }
 
-    private static func floppyOffset(_ a: UInt32) -> UInt32? {
-        let offset = a &- 0x0201_4100
-        return offset <= 8 ? offset : nil
+    private static func floppyRegisterOffset(_ address: UInt32) -> UInt32? {
+        let registerOffset = address &- 0x0201_4100
+        return registerOffset <= 8 ? registerOffset : nil
     }
-
 }
 
 // MARK: - Reads
 
-private extension Port {
-    func read(_ a: UInt32, _ b: inout BoardRegisters) throws -> UInt8 {
+private extension DeviceRegisterSelection {
+    func readByte(at address: UInt32, from board: inout BoardRegisters) throws -> UInt8 {
         switch self {
-        case .floppy(let r):
-            return b.floppy.read(r, interrupts: &b.pendingInterruptBits)
-        case .dspHost(let r):
-            b.syncDSP()
-            defer { b.updateDSPInterrupt() }
-            return b.dspBoard.readHostPort(r)
-        case .printer(let r):
-            return b.printer.readByte(r)
-        case .esp:
-            return try b.esp.readByte(at: a, interrupts: &b.pendingInterruptBits)
-        case .ethernet:
-            guard let byte = b.ethernet.readByte(at: a) else { throw NeXTBusError(address: a, write: false) }
+        case .floppyController(let registerOffset):
+            return board.floppy.read(registerOffset, interrupts: &board.pendingInterruptBits)
+        case .dspHostPort(let registerIndex):
+            board.syncDSP()
+            defer { board.updateDSPInterrupt() }
+            return board.dspBoard.readHostPort(registerIndex)
+        case .printerInterface(let registerOffset):
+            return board.printer.readByte(registerOffset)
+        case .scsiController:
+            return try board.esp.readByte(at: address, interrupts: &board.pendingInterruptBits)
+        case .ethernetController:
+            guard let byte = board.ethernet.readByte(at: address) else { throw NeXTBusError(address: address, write: false) }
             return byte
-        case .eventCounter(let lane):
+        case .eventCounter(let byteLane):
             // Reading the first byte latches the count; the three after it are its 20 bits.
-            if lane == 0 { b.eventLatch = UInt32(truncatingIfNeeded: b.microseconds) & 0xF_FFFF }
-            return lane == 0 ? 0 : UInt8(truncatingIfNeeded: b.eventLatch >> UInt32(24 - 8 * lane))
-        case .hardclock(let r):
-            return b.hardclock.readByte(r, now: b.microseconds, interrupts: &b.pendingInterruptBits)
-        case .optical(let r):
-            return b.optical.readByte(r)
-        case .adb(let r):
-            return Self.lane(of: b.adb.longRead(r), a)
-        case .tmc(let r):
-            return b.tmc.readByte(r)
-        case .ramdac(let r):
-            return b.ramdac.readByte(r)
-        case .colorVideo(let i):
-            return b.colorVideo[i]
-        case .kms:
-            return b.kms.readByte(at: a, interrupts: &b.pendingInterruptBits)
-        case .scc:
-            return b.scc.readByte(at: a, interrupts: &b.pendingInterruptBits)
-        case .brightness:
-            return b.brightness
-        case .memoryTiming(let i):
-            return b.memoryTiming[i]
-        case .pendingInterruptBits(let s):
-            return UInt8(truncatingIfNeeded: b.pendingInterruptBits >> s)
-        case .irqMask(let s):
-            return UInt8(truncatingIfNeeded: b.irqMask >> s)
-        case .scr2(let i):
-            return b.systemControl2[i]
-        case .scr1(let s):
-            return UInt8(truncatingIfNeeded: b.systemControl1 >> s)
-        case .slotID:
+            if byteLane == 0 { board.eventLatch = UInt32(truncatingIfNeeded: board.microseconds) & 0xF_FFFF }
+            return byteLane == 0 ? 0 : UInt8(truncatingIfNeeded: board.eventLatch >> UInt32(24 - 8 * byteLane))
+        case .hardclockTimer(let registerIndex):
+            return board.hardclock.readByte(registerIndex, now: board.microseconds, interrupts: &board.pendingInterruptBits)
+        case .opticalController(let registerIndex):
+            return board.optical.readByte(registerIndex)
+        case .appleDesktopBus(let registerOffset):
+            return Self.byteOfLongRegister(board.adb.longRead(registerOffset), selectedBy: address)
+        case .turboMemoryController(let registerOffset):
+            return board.tmc.readByte(registerOffset)
+        case .colorPaletteDAC(let registerIndex):
+            return board.ramdac.readByte(registerIndex)
+        case .colorVideoControl(let byteIndex):
+            return board.colorVideo[byteIndex]
+        case .keyboardMouseSound:
+            return board.kms.readByte(at: address, interrupts: &board.pendingInterruptBits)
+        case .serialPorts:
+            return board.scc.readByte(at: address, interrupts: &board.pendingInterruptBits)
+        case .displayBrightness:
+            return board.brightness
+        case .memoryTiming(let byteIndex):
+            return board.memoryTiming[byteIndex]
+        case .pendingInterruptStatus(let byteShift):
+            return UInt8(truncatingIfNeeded: board.pendingInterruptBits >> byteShift)
+        case .interruptMask(let byteShift):
+            return UInt8(truncatingIfNeeded: board.irqMask >> byteShift)
+        case .systemControlRegister2(let byteLane):
+            return board.systemControl2[byteLane]
+        case .systemControlRegister1(let byteShift):
+            return UInt8(truncatingIfNeeded: board.systemControl1 >> byteShift)
+        case .slotIdentity:
             // The board's slot in the most significant four bits: slot 0.
             return 0
-        case .bmap(let i):
+        case .bmapChip(let byteOffset):
             // Bit $20 of byte $34 reads 1 while nothing is attached to the network connector.
-            guard i == 0x34 else { return b.bmap[i] }
-            return b.ethernet.network == nil ? b.bmap[i] | 0x20 : b.bmap[i] & ~0x20
+            guard byteOffset == 0x34 else { return board.bmap[byteOffset] }
+            return board.ethernet.network == nil ? board.bmap[byteOffset] | 0x20 : board.bmap[byteOffset] & ~0x20
         }
     }
 
-    static func lane(of long: UInt32, _ a: UInt32) -> UInt8 {
-        UInt8(truncatingIfNeeded: long >> ((3 - (a & 3)) * 8))
+    static func byteOfLongRegister(_ longRegister: UInt32, selectedBy address: UInt32) -> UInt8 {
+        UInt8(truncatingIfNeeded: longRegister >> ((3 - (address & 3)) * 8))
     }
 }
 
 // MARK: - Writes
 
-private extension Port {
-    func write(_ v: UInt8, _ a: UInt32, _ b: inout BoardRegisters) throws {
+private extension DeviceRegisterSelection {
+    func writeByte(_ value: UInt8, at address: UInt32, into board: inout BoardRegisters) throws {
         switch self {
-        case .floppy(let r):
-            try b.floppy.write(v, to: r, now: b.microseconds, interrupts: &b.pendingInterruptBits)
-        case .dspHost(let r):
-            b.syncDSP()
-            b.dspBoard.writeHostPort(v, register: r)
-            b.updateDSPInterrupt()
-        case .printer(let r):
-            try b.printer.writeByte(v, register: r)
-        case .esp:
-            try b.esp.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
-        case .ethernet:
-            b.ethernet.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
+        case .floppyController(let registerOffset):
+            try board.floppy.write(value, to: registerOffset, now: board.microseconds, interrupts: &board.pendingInterruptBits)
+        case .dspHostPort(let registerIndex):
+            board.syncDSP()
+            board.dspBoard.writeHostPort(value, register: registerIndex)
+            board.updateDSPInterrupt()
+        case .printerInterface(let registerOffset):
+            try board.printer.writeByte(value, register: registerOffset)
+        case .scsiController:
+            try board.esp.writeByte(value, at: address, interrupts: &board.pendingInterruptBits)
+        case .ethernetController:
+            board.ethernet.writeByte(value, at: address, interrupts: &board.pendingInterruptBits)
         case .eventCounter:
             break       // no guest writes it
-        case .hardclock(let r):
-            b.hardclock.writeByte(v, register: r, now: b.microseconds)
-        case .optical(let r):
-            b.optical.writeByte(v, register: r)
-        case .adb(let r):
-            throw ADB.Unsupported.byteWrite(r)
-        case .tmc(let r):
-            b.tmc.writeByte(v, offset: r, interrupts: &b.pendingInterruptBits)
-        case .ramdac(let r):
-            b.ramdac.writeByte(v, register: r)
-        case .colorVideo(let i):
-            b.colorVideo[i] = v
+        case .hardclockTimer(let registerIndex):
+            board.hardclock.writeByte(value, register: registerIndex, now: board.microseconds)
+        case .opticalController(let registerIndex):
+            board.optical.writeByte(value, register: registerIndex)
+        case .appleDesktopBus(let registerOffset):
+            throw ADB.Unsupported.byteWrite(registerOffset)
+        case .turboMemoryController(let registerOffset):
+            board.tmc.writeByte(value, offset: registerOffset, interrupts: &board.pendingInterruptBits)
+        case .colorPaletteDAC(let registerIndex):
+            board.ramdac.writeByte(value, register: registerIndex)
+        case .colorVideoControl(let byteIndex):
+            board.colorVideo[byteIndex] = value
             // NeXT's C16_CMD_CLRINTR.
-            if i == 0, v & 1 == 1 { b.pendingInterruptBits &= ~BoardRegisters.retraceIRQ }
-        case .kms:
-            try b.kms.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
-        case .scc:
-            try b.scc.writeByte(v, at: a, interrupts: &b.pendingInterruptBits)
-        case .brightness:
-            b.brightness = v
-        case .memoryTiming(let i):
-            b.memoryTiming[i] = v
-        case .pendingInterruptBits:
+            if byteIndex == 0, value & 1 == 1 { board.pendingInterruptBits &= ~BoardRegisters.retraceIRQ }
+        case .keyboardMouseSound:
+            try board.kms.writeByte(value, at: address, interrupts: &board.pendingInterruptBits)
+        case .serialPorts:
+            try board.scc.writeByte(value, at: address, interrupts: &board.pendingInterruptBits)
+        case .displayBrightness:
+            board.brightness = value
+        case .memoryTiming(let byteIndex):
+            board.memoryTiming[byteIndex] = value
+        case .pendingInterruptStatus:
             break       // the devices set and clear its bits; no guest writes it
-        case .irqMask(let s):
-            b.irqMask = Self.merge(v, into: b.irqMask, at: s)
-        case .scr2(let lane):
-            try SystemControl2.write(v, lane: lane, &b)
-        case .scr1, .slotID:
+        case .interruptMask(let byteShift):
+            board.irqMask = Self.longRegister(board.irqMask, replacingByteAt: byteShift, with: value)
+        case .systemControlRegister2(let byteLane):
+            try SystemControlRegister2Writes.write(value, toByteLane: byteLane, of: &board)
+        case .systemControlRegister1, .slotIdentity:
             break
-        case .bmap(let i):
+        case .bmapChip(let byteOffset):
             // The kernels write $90 to byte $34 for the twisted-pair connector and $00 or $20
             // for the other.
-            if i == 0x34 { b.twistedPair = v & 0x90 == 0x90 }
-            b.bmap[i] = v
-            if i == 0x0C { b.updateDSPInterrupt() }
+            if byteOffset == 0x34 { board.twistedPair = value & 0x90 == 0x90 }
+            board.bmap[byteOffset] = value
+            if byteOffset == 0x0C { board.updateDSPInterrupt() }
         }
     }
 
-    static func merge(_ byte: UInt8, into long: UInt32, at shift: UInt32) -> UInt32 {
-        long & ~(UInt32(0xFF) << shift) | UInt32(byte) << shift
+    static func longRegister(_ longRegister: UInt32, replacingByteAt byteShift: UInt32, with byte: UInt8) -> UInt32 {
+        longRegister & ~(UInt32(0xFF) << byteShift) | UInt32(byte) << byteShift
     }
 }
 
 /// System control register 2, one byte lane at a time.
-private enum SystemControl2 {
-    static func write(_ v: UInt8, lane: Int, _ b: inout BoardRegisters) throws {
-        switch lane {
+private enum SystemControlRegister2Writes {
+    static func write(_ value: UInt8, toByteLane byteLane: Int, of board: inout BoardRegisters) throws {
+        switch byteLane {
         case 0:
-            guard v & SCR2.remoteInterrupt == 0 else { throw BoardRegisters.UnsupportedControl.remoteInterrupt }
-            let softBits = UInt32((b.systemControl2[0] ^ v) & SCR2.softwareInterrupts)
-            b.pendingInterruptBits = b.pendingInterruptBits & ~softBits | UInt32(v) & softBits
-            b.syncDSP()
-            b.dspBoard.writeControl(v)
-            b.systemControl2[0] = v
-            b.updateDSPInterrupt()
-        case 1 where b.turbo:
-            b.systemControl2[1] = v
-            b.updateDSPInterrupt()
+            guard value & SCR2.remoteInterrupt == 0 else { throw BoardRegisters.UnsupportedControl.remoteInterrupt }
+            let changedSoftwareInterruptBits = UInt32((board.systemControl2[0] ^ value) & SCR2.softwareInterrupts)
+            board.pendingInterruptBits = board.pendingInterruptBits & ~changedSoftwareInterruptBits
+                | UInt32(value) & changedSoftwareInterruptBits
+            board.syncDSP()
+            board.dspBoard.writeControl(value)
+            board.systemControl2[0] = value
+            board.updateDSPInterrupt()
+        case 1 where board.turbo:
+            board.systemControl2[1] = value
+            board.updateDSPInterrupt()
         case 2:
-            b.systemControl2[2] = try clockRTC(v, before: b.systemControl2[2], &b.rtc)
+            board.systemControl2[2] = try clockRealTimeClockSerialLines(value, previousLaneValue: board.systemControl2[2],
+                                                                        &board.rtc)
         case 3:
-            b.syncDSP()
-            b.dspBoard.memoryEnable(scr2Byte3: v)
-            b.systemControl2[3] = v
-            b.updateDSPInterrupt()
+            board.syncDSP()
+            board.dspBoard.memoryEnable(scr2Byte3: value)
+            board.systemControl2[3] = value
+            board.updateDSPInterrupt()
         default:
-            b.systemControl2[lane] = v
+            board.systemControl2[byteLane] = value
         }
     }
 
     /// The clock chip's three lines, as NetBSD's next68k rtc.c drives them: "rtce" enables the
     /// serial interface, a falling "rtclk" clocks one bit out of "rtdata" and the chip's reply
     /// back into it. Returns what the lane then holds.
-    private static func clockRTC(_ v: UInt8, before: UInt8, _ rtc: inout RTCSerial) throws -> UInt8 {
-        guard v & SCR2.clockEnable != 0 else {
-            rtc.resetInterface()
-            return v
+    private static func clockRealTimeClockSerialLines(_ value: UInt8, previousLaneValue: UInt8,
+                                                      _ realTimeClock: inout RTCSerial) throws -> UInt8 {
+        guard value & SCR2.clockEnable != 0 else {
+            realTimeClock.resetInterface()
+            return value
         }
-        if before & SCR2.clockEnable == 0 { rtc.startInterface() }
-        let clockFell = before & SCR2.clockClock != 0 && v & SCR2.clockClock == 0
-        guard clockFell else { return v }
-        let reply = try rtc.exchange(v & SCR2.clockData != 0)
-        return reply ? v | SCR2.clockData : v & ~SCR2.clockData
+        if previousLaneValue & SCR2.clockEnable == 0 { realTimeClock.startInterface() }
+        let serialClockFell = previousLaneValue & SCR2.clockClock != 0 && value & SCR2.clockClock == 0
+        guard serialClockFell else { return value }
+        let chipReplyBit = try realTimeClock.exchange(value & SCR2.clockData != 0)
+        return chipReplyBit ? value | SCR2.clockData : value & ~SCR2.clockData
     }
 }
