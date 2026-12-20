@@ -17,7 +17,7 @@ See Source/SystemInfo/ReadMe.txt for details and build instructions.
 WindowShade.app rolls windows up: while it runs, double-click the title
 bar of any application's window, panel, tool palette or menu and it rolls
 up into its title bar; double-click the rolled-up bar to roll it down. Unshade All
-(Command-U), Hide and Quit roll every window down.
+(Command-U) and Quit roll every window down; it keeps working while hidden.
 See Source/WindowShade/ReadMe.txt for details and build instructions.
 
 WebBrowser.app is a web browser for NeXTSTEP 3.3 and OPENSTEP 4.2 running in

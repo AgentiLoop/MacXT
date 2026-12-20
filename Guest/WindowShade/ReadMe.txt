@@ -8,9 +8,9 @@ Open WindowShade.app from MacXT Tools, or copy it to your Apps folder.
 While it runs, double-click the title bar of any application's window,
 panel, tool palette or menu and it rolls up into its title bar.
 Double-click the rolled-up title bar to roll it down again. Unshade All
-(Command-U) rolls every window down; so do Hide and Quit. Windows are not
-rolled up while Window Shade is hidden: miniaturize its small window to
-keep it out of the way. Its own menu sits at the top right of the screen.
+(Command-U) and Quit roll every window down. Window Shade keeps working
+while hidden (Command-H), so it can stay out of the way. Its own menu
+sits at the top right of the screen.
 Rolling up and down plays a short swish; Sound Off in the menu silences it.
 
 How it works: NeXTSTEP's window server lets one application order another
