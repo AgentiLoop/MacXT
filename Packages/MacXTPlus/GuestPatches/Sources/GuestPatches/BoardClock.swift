@@ -37,9 +37,24 @@ public enum BoardClock {
             bytes.indices.allSatisfy { ram[offset + $0] == bytes[$0] }
         }
         func find(_ needle: [UInt8]) -> Int? {
-            guard let origin = ram.baseAddress,
-                  let found = memmem(origin, window, needle, needle.count) else { return nil }
-            return origin.distance(to: UnsafeRawPointer(found))
+            guard let origin = ram.baseAddress, window >= needle.count else { return nil }
+            // memmem keys on the needle's first byte, and a zero first byte matches nearly all
+            // of a mostly blank memory: key on the first nonzero byte instead (memchr), and
+            // compare the whole needle at each candidate. Candidates come in address order, so
+            // the first match is memmem's.
+            guard let anchorIndex = needle.firstIndex(where: { $0 != 0 }) else {
+                return memmem(origin, window, needle, needle.count).map { origin.distance(to: UnsafeRawPointer($0)) }
+            }
+            let anchorByte = Int32(needle[anchorIndex])
+            let lastAnchor = window - needle.count + anchorIndex
+            var searchFrom = anchorIndex
+            while searchFrom <= lastAnchor,
+                  let anchorHit = memchr(origin + searchFrom, anchorByte, lastAnchor - searchFrom + 1) {
+                let start = origin.distance(to: UnsafeRawPointer(anchorHit)) - anchorIndex
+                if memcmp(origin + start, needle, needle.count) == 0 { return start }
+                searchFrom = start + anchorIndex + 1
+            }
+            return nil
         }
         if let slot = reported, slot + 0x20 <= window, holds([0, 0, 0, to], at: slot + 0x1C) { return nil }
         // m68k_init's turbo branch, present in every kernel, names cpu_clk:
