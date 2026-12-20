@@ -17,7 +17,15 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         try super.init(device: device, width: w, height: h)
     }
 
+    private(set) var hasGuestPicture = false {
+        didSet {
+            if hasGuestPicture != oldValue { onPictureAvailabilityChange?(hasGuestPicture) }
+        }
+    }
+    var onPictureAvailabilityChange: ((Bool) -> Void)?
+
     func clearVideo() {
+        hasGuestPicture = false
         super.upload([85, 85, 85, 255], format: .rgbx, width: 1, height: 1, rowBytes: 4)
     }
 
@@ -27,6 +35,7 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         guard bytes.count >= (h - 1) * rowBytes + row else { return clearVideo() }
         guard !Self.pictureIsWhite(bytes, format: format, width: w, height: h, rowBytes: rowBytes) else { return clearVideo() }
         super.upload(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
+        hasGuestPicture = !Self.pictureIsBlack(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
     }
 
     // Ignore row padding and unused bits: only visible RGB determines a white flash.
@@ -45,6 +54,28 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
                     for x in 0..<w {
                         let p = start + x * 4
                         if pixels[p] != 255 || pixels[p + 1] != 255 || pixels[p + 2] != 255 { return false }
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    nonisolated static func pictureIsBlack(_ bytes: [UInt8], format: PictureFormat, width w: Int, height h: Int, rowBytes: Int) -> Bool {
+        bytes.withUnsafeBufferPointer { pixels in
+            for y in 0..<h {
+                let start = y * rowBytes
+                switch format {
+                case .gray2:
+                    for byte in 0..<(w / 4) where pixels[start + byte] != 255 { return false }
+                    let tail = w & 3
+                    if tail != 0, pixels[start + w / 4] >> (8 - tail * 2) != (1 << (tail * 2)) - 1 { return false }
+                case .rgb444:
+                    for x in 0..<w where pixels[start + x * 2] != 0 || pixels[start + x * 2 + 1] & 0xF0 != 0 { return false }
+                case .rgba, .rgbx:
+                    for x in 0..<w {
+                        let p = start + x * 4
+                        if pixels[p] != 0 || pixels[p + 1] != 0 || pixels[p + 2] != 0 { return false }
                     }
                 }
             }
@@ -217,6 +248,13 @@ final class GuestView: MTKView {
         didSet { if screen != oldValue { guestPointer = nil; refit() } }
     }
     private(set) var captured = false
+    var hasGuestPicture = false {
+        didSet {
+            guard hasGuestPicture != oldValue else { return }
+            guestPointer = nil
+            if !hasGuestPicture { releaseInput() }
+        }
+    }
 
     private var ledger = KeyLedger()
     private var carry = MotionCarry()
@@ -279,7 +317,7 @@ final class GuestView: MTKView {
     /// been pushed into the corner.
     private var guestPointer: (x: Int, y: Int)?
     private var heldButtons = 0
-    private var hostCursorHidden = false
+    private(set) var hostCursorHidden = false
 
     /// Where the guest screen is drawn in the view: scaled to fit, centred.
     private var screenRect: NSRect {
@@ -292,7 +330,7 @@ final class GuestView: MTKView {
     /// Keys belong to the guest (Command keys included) while the pointer is the guest's.
     private var pointerIsGuests: Bool {
         if captured { return true }
-        guard followsHostPointer, let window else { return false }
+        guard hasGuestPicture, followsHostPointer, let window else { return false }
         return heldButtons > 0 || screenRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
@@ -304,6 +342,10 @@ final class GuestView: MTKView {
 
     /// Moves the guest's pointer to the guest pixel under the Mac's, kept on the screen.
     private func followHostPointer(_ event: NSEvent) {
+        guard hasGuestPicture else {
+            setHostCursorHidden(false)
+            return
+        }
         let area = screenRect
         guard area.width > 0, area.height > 0 else { return }
         let point = convert(event.locationInWindow, from: nil)
@@ -379,7 +421,7 @@ final class GuestView: MTKView {
     }
 
     private func grabPointer(_ event: NSEvent) {
-        guard window?.isKeyWindow == true,
+        guard hasGuestPicture, window?.isKeyWindow == true,
               CGAssociateMouseAndMouseCursorPosition(0) == .success else { return }
         captured = true
         carry.reset()
@@ -515,6 +557,10 @@ struct MetalScreen: NSViewRepresentable {
         let renderer = session.renderer
         let view = GuestView(frame: .zero, device: renderer?.device)
         view.delegate = renderer
+        view.hasGuestPicture = renderer?.hasGuestPicture ?? false
+        renderer?.onPictureAvailabilityChange = { [weak view] available in
+            view?.hasGuestPicture = available
+        }
         view.colorPixelFormat = .bgra8Unorm
         view.clearColor = MTLClearColor(red: 1.0 / 3, green: 1.0 / 3, blue: 1.0 / 3, alpha: 1)
         view.preferredFramesPerSecond = 120
