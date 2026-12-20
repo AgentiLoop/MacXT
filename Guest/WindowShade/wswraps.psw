@@ -1,0 +1,36 @@
+/* WindowShade's PostScript, run in the Window Server. Window numbers here are global ones. */
+
+/* The front-most window on screen holding the point (px, py): its number, level and bounds. */
+defineps WSunder(float px, py | int *win, *level; float *x, *y, *w, *h)
+    12 dict begin
+    /found false def /fw 0 def /fl 0 def /fx 0 def /fy 0 def /fww 0 def /fh 0 def
+    0 countscreenlist array 0 screenlist {
+        found { pop } {
+            /cw exch def
+            cw currentwindowbounds /ch exch def /cww exch def /cy exch def /cx exch def
+            px cx ge px cx cww add lt and py cy ge and py cy ch add lt and {
+                /found true def /fw cw def cw currentwindowlevel /fl exch def
+                /fx cx def /fy cy def /fww cww def /fh ch def
+            } if
+        } ifelse
+    } forall
+    fw win fl level fx x fy y fww w fh h
+    end
+endps
+
+defineps WSbounds(int win | float *x, *y, *w, *h)
+    win currentwindowbounds h w y x
+endps
+
+defineps WSmouse(| float *x, *y; boolean *down)
+    0 currentmouse y x
+    buttondown down
+endps
+
+defineps WSorder(int op, other, win)
+    op other win orderwindow
+endps
+
+defineps WSmove(float x, y; int win)
+    x y win movewindow
+endps

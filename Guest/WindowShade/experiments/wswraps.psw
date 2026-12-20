@@ -1,0 +1,50 @@
+defineps WScount(| int *n)
+    0 countscreenlist n
+endps
+defineps WSlistA(int n | int list[n])
+    n array 0 screenlist list
+endps
+defineps WSlistB(int n | int list[n])
+    0 n array screenlist list
+endps
+defineps WSlevel(int win | int *level)
+    win currentwindowlevel level
+endps
+defineps WSowner(int win | int *owner)
+    win currentowner owner
+endps
+defineps WSbounds(int win | float *x, *y, *w, *h)
+    win currentwindowbounds h w y x
+endps
+defineps WSfind(float x, y; int op, other | float *lx, *ly; int *win; boolean *found)
+    x y op other findwindow found win ly lx
+endps
+defineps WSnth(int n, i | int *len; char *ty; int *val)
+    n array 0 screenlist dup length len dup length i gt { i get dup type 40 string cvs ty dup type /integertype eq { val } { pop } ifelse } { pop } ifelse
+endps
+defineps WSmouse(| float *x, *y; boolean *down)
+    0 currentmouse y x
+    buttondown down
+endps
+defineps WSorder(int op, other, win)
+    op other win orderwindow
+endps
+defineps WScopytitle(int win; float sx, sy, w, h, dx, dy)
+    sx sy w h gsave win windowdeviceround gstate grestore dx dy 1 composite
+endps
+defineps WSgrab(float sx, sy, w, h, dx, dy | int *g; float *bx, *by, *bw, *bh; int *cw, *fw)
+    sx sy w h Nonretained window false 1 index setautofill
+    dup g
+    dup 1 0 3 -1 roll orderwindow
+    gsave dup windowdeviceround gstate grestore
+    0 0 w h 5 -1 roll dx dy 1 composite
+    dup 0 0 3 -1 roll orderwindow termwindow
+endps
+defineps WSselftest()
+    0 setgray 0 0 20 23 rectfill
+    0 0 20 23 null 40 0 1 composite
+    0.5 setgray 80 0 20 23 rectfill
+endps
+defineps WSfrom(int win; float sx, sy, w, h, dx, dy, op)
+    sx sy w h gsave win windowdeviceround gstate grestore dx dy op cvi composite
+endps
