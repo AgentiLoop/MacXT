@@ -26,8 +26,8 @@ private let supervisorBit: UInt16 = 0x2000
 struct MouseRecord: Equatable {
     var dx: Int, dy: Int, factor: Int
 
-    /// The size NeXTSTEP uses to pick its acceleration: the long axis plus half the short.
-    static func size(_ a: Int, _ b: Int) -> Int { Swift.max(a, b) + Swift.min(a, b) / 2 }
+    /// The size NeXTSTEP uses to pick its acceleration: the sum of the absolute axes.
+    static func size(_ a: Int, _ b: Int) -> Int { a + b }
 
     /// Every small record worth considering, largest acceleration band first.
     static let ladder: [MouseRecord] = [(6, 8), (5, 6), (4, 4), (3, 2), (2, 1), (1, 1)].flatMap { band in
