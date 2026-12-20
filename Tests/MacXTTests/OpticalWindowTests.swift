@@ -149,8 +149,8 @@ private func startBlock(_ board: inout BoardRegisters) throws {
     var batchRAM = oneRAM
     var oneTiming = BusTiming(baseCPUFrequencyMHz: 25)
     var batchTiming = oneTiming
-    #expect(batchTiming.quietInstructions(batch.outlook) == 0)
-    for _ in 0..<256 { try oneTiming.tick(board: &single, ram: &oneRAM) }
+    #expect(batchTiming.instructionsUntilNextDeviceDeadline(batch.outlook) == 0)
+    for _ in 0..<256 { try oneTiming.advanceDevicesByOneInstruction(board: &single, ram: &oneRAM) }
     try batchTiming.advance(instructions: 256, board: &batch, ram: &batchRAM)
     #expect(!single.opticalWaiting && !batch.opticalWaiting)
     #expect(batch.pendingInterruptBits == single.pendingInterruptBits)

@@ -41,9 +41,9 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
             var actual = [UInt8](repeating: 0xA5, count: 16384)
             var expected = actual
             for count in [1, 3, 29, 100, 500, 10_000] {
-                if !batched.scsiQuiet { #expect(fast.quietInstructions(batched.outlook) == 0) }
+                if !batched.scsiQuiet { #expect(fast.instructionsUntilNextDeviceDeadline(batched.outlook) == 0) }
                 try fast.advance(instructions: count, board: &batched, ram: &actual)
-                for _ in 0..<count { try slow.tick(board: &reference, ram: &expected) }
+                for _ in 0..<count { try slow.advanceDevicesByOneInstruction(board: &reference, ram: &expected) }
                 #expect(actual == expected)
                 #expect(batched.microseconds == reference.microseconds)
                 #expect(batched.clockSeconds == reference.clockSeconds)
@@ -52,7 +52,7 @@ private func scheduledBoard(turbo: Bool, transfer: Bool) throws -> BoardRegister
                 let (batchedQuiet, referenceQuiet) = (batched.scsiQuiet, reference.scsiQuiet)
                 #expect(batchedQuiet == referenceQuiet)
                 #expect(batched.floppy.deadline == reference.floppy.deadline)
-                #expect(fast.quietInstructions(batched.outlook) == slow.quietInstructions(reference.outlook))
+                #expect(fast.instructionsUntilNextDeviceDeadline(batched.outlook) == slow.instructionsUntilNextDeviceDeadline(reference.outlook))
                 for address: UInt32 in [0x0200_0010, 0x0200_4010, 0x0200_4014] {
                     #expect(batched.readDMALong(at: address) == reference.readDMALong(at: address))
                 }
@@ -72,7 +72,7 @@ private func schedulingQueries(_ board: inout BoardRegisters, timing: BusTiming,
     var total = 0
     for i in 0..<rounds {
         board.microseconds = UInt64(i % 997)
-        total += timing.quietInstructions(board.outlook)
+        total += timing.instructionsUntilNextDeviceDeadline(board.outlook)
     }
     return total
 }
@@ -83,7 +83,7 @@ func scsiSchedulingBenchmark() throws {
         var board = try scheduledBoard(turbo: false, transfer: transfer)
         var timing = BusTiming(baseCPUFrequencyMHz: 25)
         var ram = [UInt8](repeating: 0, count: 16384)
-        try timing.tick(board: &board, ram: &ram)
+        try timing.advanceDevicesByOneInstruction(board: &board, ram: &ram)
         let expected = schedulingQueries(&board, timing: timing, rounds: 1_000_000)
         if transfer { #expect(expected == 0) }
         var samples: [Double] = []

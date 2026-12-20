@@ -267,7 +267,7 @@ var verboseBoot: Bool {
 
     /// Device time for one instruction.
     mutating func tick() throws {
-        try timing.tick(board: &board, ram: &ramBytes)
+        try timing.advanceDevicesByOneInstruction(board: &board, ram: &ramBytes)
         noteDMAStores()
     }
 
@@ -282,7 +282,7 @@ var verboseBoot: Bool {
     }
 
     /// Instructions that may pass before a device needs more than its clock moved on.
-    mutating func quietInstructionCount() -> Int { timing.quietInstructions(board.outlook) }
+    mutating func quietInstructionCount() -> Int { timing.instructionsUntilNextDeviceDeadline(board.outlook) }
 
     mutating func advance(instructions count: Int) throws {
         try timing.advance(instructions: count, board: &board, ram: &ramBytes)
