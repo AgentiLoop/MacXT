@@ -29,7 +29,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
-<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP and System Info. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a> and <a href="#sysinfo">System Info</a> below have each.</p>
+<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP, System Info and Window Shade. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a>, <a href="#sysinfo">System Info</a> and <a href="#windowshade">Window Shade</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
 <li><a href="#systems">Supported systems</a></li>
 <li><a href="#need">What you need</a></li>
@@ -47,6 +47,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li><a href="#print">Printing to an HP Color LaserJet</a></li>
 <li><a href="#browser">The web browser</a></li>
 <li><a href="#sysinfo">System Info</a></li>
+<li><a href="#windowshade">Window Shade</a></li>
 <li><a href="#speed">Speed</a></li>
 <li><a href="#boot">Verbose or graphical boot</a></li>
 <li><a href="#menus">The menus</a></li>
@@ -188,7 +189,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p>The queue window on the Mac shows each job's title and copies as set in NeXTSTEP.</p>
 
 <h2 id="browser">The web browser</h2>
-<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a write-protected floppy disk in the drive that holds <strong>WebBrowser.app</strong> and <strong>SystemInfo.app</strong> for NeXTSTEP, with their source. Start WebBrowser from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
+<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a write-protected floppy disk in the drive that holds <strong>WebBrowser.app</strong> and <strong>SystemInfo.app</strong> for NeXTSTEP, with their source, plus <a href="#windowshade"><strong>WindowShade.app</strong></a>. Start WebBrowser from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
 <p>Type an address, or words to search for, and press Return. <strong>Back</strong>, <strong>Forward</strong> and <strong>Reload</strong> are buttons and menu commands. Click, drag and type in the page as in any window. A file that a page downloads is saved in <code>Downloads</code> in your home folder on the NeXT side.</p>
 <p>Three of WebBrowser's menus set how the page looks:</p>
 <ul>
@@ -204,6 +205,16 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <li><strong>Copy</strong> (Command-C) puts the report on the NeXT pasteboard and on the Mac's clipboard.</li>
 </ul>
 <p>The numbers are the settings of the emulation, not measurements: the network speed is the link you chose.</p>
+<h2 id="windowshade">Window Shade</h2>
+<p><strong>WindowShade.app</strong> rolls guest windows up into their title bars in NeXTSTEP 3.3 and OPENSTEP 4.2 on MacXT. Choose <strong>Disk &gt; Insert MacXT Tools Disk</strong>, then open WindowShade.app from the disk in the guest, or copy it to your Apps folder.</p>
+<ul>
+<li><strong>Double-click a title bar</strong> to roll up a window, panel, tool palette or menu. Double-click the rolled-up bar to restore it. Drag the bar to move the window.</li>
+<li><strong>Unshade All</strong> (Command-U) restores every shaded window. Quitting Window Shade restores them too.</li>
+<li><strong>Hide</strong> (Command-H) keeps Window Shade working out of the way. Its menu sits at the top right of the guest screen.</li>
+<li><strong>Sound Off</strong> in its menu silences the short swish that plays when shading or unshading.</li>
+</ul>
+<p>A rolled-up bar is a picture of the original title bar, so its buttons do nothing. Shaded menus and palettes appear only while their application is active. Closing a shaded window removes its bar. Windows without title bars and Window Shade's own windows are not shaded.</p>
+<p>If a double-click also switches applications, the first click may only activate the window. Double-click again to shade it.</p>
 
 <h2 id="speed">Speed</h2>
 <p>The machine runs as fast as the Mac lets it while it has work to do, and while a sound plays it keeps the sound's pace.</p>
