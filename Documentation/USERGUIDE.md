@@ -343,7 +343,7 @@ once:
 | `--color`, `--turbo` | A NeXTstation Color; a NeXTcube Turbo; with both, a NeXTstation Turbo Color. |
 | `--dimension PATH` | A NeXTdimension board with this EEPROM image, in a NeXTcube. |
 | `--screen 1920x1080`, `1920x1088`, `1680x1280` or `2048x1280` | A larger screen than 1120 by 832. |
-| `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860): the XR at 50 MHz, the XP at 66 MHz. |
+| `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860): the XR at 33 MHz (the real board's speed) or the XP at 50 MHz. With no choice, a turbo machine gets the XP and the others the XR. |
 | `--startup hd`, `ssd`, `cd` (or `iso`), `floppy` | The toolbar's **Startup** menu. |
 | `--boot-command TEXT` | **Boot > Boot Command…**: what the ROM boots, with kernel arguments (`sd -s` for single-user), at most 11 characters. |
 | `--nvram PATH` | **Machine > NVRAM File**: keep the NVRAM in this file between runs. |

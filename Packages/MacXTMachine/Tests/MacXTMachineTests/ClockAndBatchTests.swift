@@ -12,23 +12,31 @@ private func idleROM() -> Data {
     return rom
 }
 
-@Test func boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn() {
+@Test func the68040RunsTheRealClockAndThe68060Twice() {
     #expect(NeXTBus.clocksPerInstruction == 4)
-    #expect(NeXTBus.cpuFrequencyMHz(turbo: false) == 50 && NeXTBus.cpuFrequencyMHz(turbo: true) == 66)
-    #expect(NeXTBus.romCPUFrequencyMHz(turbo: false) == 25 && NeXTBus.romCPUFrequencyMHz(turbo: true) == 66)
-    // 1000 microseconds: 12,500 instructions at 50 MHz, 16,500 at 66.
-    #expect(NeXTBus.instructions(forMicroseconds: 1000) == 12_500)
-    #expect(NeXTBus.instructions(forMicroseconds: 1000, turbo: true) == 16_500)
-    #expect(NeXTBus.instructions(forMicroseconds: 1, turbo: true) == 17)   // rounded up
+    #expect(NeXTBus.clocksPerInstruction(model: .m68040) == 4 && NeXTBus.clocksPerInstruction(model: .m68060) == 4)
+    #expect(NeXTBus.cpuFrequencyMHz(turbo: false) == 25 && NeXTBus.cpuFrequencyMHz(turbo: true) == 33)
+    #expect(NeXTBus.romCPUFrequencyMHz(turbo: false) == 25 && NeXTBus.romCPUFrequencyMHz(turbo: true) == 33)
+    #expect(NeXTBus.romCPUFrequencyMHz(turbo: true, model: .m68060) == 66)
+    // 1000 microseconds: 6,250 instructions at 25 MHz, 8,250 at 33; the 68060 at 50 and 66
+    // MHz, 12,500 and 16,500.
+    #expect(NeXTBus.instructions(forMicroseconds: 1000) == 6_250)
+    #expect(NeXTBus.instructions(forMicroseconds: 1000, turbo: true) == 8_250)
+    #expect(NeXTBus.instructions(forMicroseconds: 1, turbo: true) == 9)   // rounded up
+    #expect(NeXTBus.instructions(forMicroseconds: 1000, model: .m68060) == 12_500)
+    #expect(NeXTBus.instructions(forMicroseconds: 1000, turbo: true, model: .m68060) == 16_500)
     for type in MachineType.allCases {
-        #expect(type.facts.boardMHz * 2 == NeXTBus.cpuFrequencyMHz(turbo: type.isTurbo))
+        #expect(type.facts.boardMHz == NeXTBus.cpuFrequencyMHz(turbo: type.isTurbo))
+        #expect(type.facts.boardMHz * 2 == NeXTBus.cpuFrequencyMHz(turbo: type.isTurbo, model: .m68060))
     }
+    // The DSP keeps the clocks it always had.
+    #expect(NeXTBus.dspClockMHz(turbo: false) == 50 && NeXTBus.dspClockMHz(turbo: true) == 66)
 }
 
 @Test(arguments: MachineType.allCases)
 func deviceTimeFollowsTheClockInUse(type: MachineType) throws {
     var bus = try NeXTBus(rom: idleROM(), machine: type)
-    let full = type.isTurbo ? 66 : 50, inROM = type.isTurbo ? 66 : 25
+    let full = type.isTurbo ? 33 : 25, inROM = type.isTurbo ? 33 : 25
     // A new bus has the full clock.
     #expect(bus.baseCPUFrequencyMHz == full && bus.instructionsPerSecond == full * 250_000)
     bus.useCPUClock(inROM: true)
@@ -101,13 +109,13 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     try polled.catchUp(instructions: 11)
 
     // 1000 instructions are 4000 clocks. The first microsecond is owed at clock 0 and one
-    // more every 50 clocks (66 on a turbo board): 81 of them, or 61.
-    #expect(countSeenSteppedAt1000 == (type.isTurbo ? 61 : 81))
+    // more every 25 clocks (33 on a turbo board): 161 of them, or 122.
+    #expect(countSeenSteppedAt1000 == (type.isTurbo ? 122 : 161))
     #expect(countSeenBatchedAt1000 == countSeenSteppedAt1000)
     #expect(countSeenBatchedAt1600 == countSeenSteppedAt1600)
     // The time brought forward at the accesses is not passed a second time.
     #expect(try pendingEventCount(&stepped) == pendingEventCount(&batched))
-    #expect(try pendingEventCount(&stepped) == (type.isTurbo ? 122 : 161))
+    #expect(try pendingEventCount(&stepped) == (type.isTurbo ? 243 : 321))
 
     // An access to memory moves no device time and ends no batch.
     var quiet = try NeXTBus(rom: idleROM(), machine: type)
@@ -119,7 +127,7 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     #expect(!quiet.deviceTimeExact && !quiet.needsAttention)
     quiet.deviceTimeExact = true
     try quiet.catchUp(instructions: 1000)
-    #expect(try pendingEventCount(&quiet) == (type.isTurbo ? 61 : 81))
+    #expect(try pendingEventCount(&quiet) == (type.isTurbo ? 122 : 161))
 }
 
 @Test func resetInsideABatchIsDoneBeforeItsInstructionsOwnTime() throws {
@@ -138,9 +146,13 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     #expect(try bus.longRead(at: 0x0200_7800) == 0)
 }
 
-@Test func onlyThe68040IsAModel() {
-    #expect(CPUModel.allCases == [.m68040] && CPUModel.m68040.rawValue == "68040")
-    for name in ["68000", "68020", "68030", "68060", ""] { #expect(CPUModel(rawValue: name) == nil) }
+@Test func the68040AndThe68060AreTheModels() {
+    #expect(CPUModel.allCases == [.m68040, .m68060] && CPUModel.m68060.rawValue == "68060")
+    for name in ["68000", "68020", "68030", ""] { #expect(CPUModel(rawValue: name) == nil) }
+    // The 68060 runs at 50 MHz and 66 MHz on Turbo boards, the 68040 at 25 and 33.
+    #expect(NeXTBus.cpuFrequencyMHz(turbo: false, model: .m68060) == 50)
+    #expect(NeXTBus.cpuFrequencyMHz(turbo: true, model: .m68060) == 66)
+    #expect(NeXTBus.cpuFrequencyMHz(turbo: false, model: .m68040) == 25)
     #expect(throws: DecodingError.self) { _ = try JSONDecoder().decode([CPUModel].self, from: Data(#"["68030"]"#.utf8)) }
     #expect("\(MachineError.needs68040)" == "MacXT supports only 68040 machines.")
 }

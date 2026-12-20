@@ -90,7 +90,7 @@ struct BoardRegisters {
          scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
         (self.color, self.turbo) = (color, turbo)
         facts = MachineType(color: color, turbo: turbo).facts
-        dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.cpuFrequencyMHz(turbo: turbo))
+        dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.dspClockMHz(turbo: turbo))
         floppy = Floppy(drive: floppyDrive)
         dma.turbo = turbo
         ethernet.turbo = turbo

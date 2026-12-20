@@ -11,7 +11,7 @@ extension NeXTBus {
     /// speed is made to report the speed MacXT runs. Main memory is written only when there
     /// is something to change, so asking again leaves compiled code as it is.
     mutating func reportBoardClock() {
-        let running = Self.cpuFrequencyMHz(turbo: turbo)
+        let running = cpuFrequencyMHz
         // A search that found nothing finds nothing again until a page of the area changes.
         let pages = min(ramBytes.count, 0x20_0000) >> RAMPages.shift
         let counts = (0..<pages).map { ramPages[$0] }

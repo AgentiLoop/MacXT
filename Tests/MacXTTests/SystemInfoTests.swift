@@ -38,7 +38,11 @@ func systemInfoReportsNetworkSpeed(speed: Int) throws {
 func systemInfoReportsConfiguredFPU(model: CPUModel) throws {
     let machine = try NeXTMachine(rom: Data(repeating: 0, count: 128 * 1024), model: model)
     let text = SystemInfoReport(machine: machine).text
-    #expect(text.contains("FPU: 68040 integrated FPU (emulated)\n"))
+    #expect(text.contains("FPU: \(model.rawValue) integrated FPU (emulated)\n"))
+    // The 68060: twice the 68040's clock, 4 clocks an instruction for both.
+    let (megahertz, clocks) = model == .m68060 ? (50, 4) : (25, 4)
+    #expect(text.contains("CPU timing: \(megahertz) MHz equivalent\n"))
+    #expect(text.contains("Timing model: \(clocks) clocks/instruction"))
 }
 
 @Test func systemInfoServiceSendsOneBoundedReport() throws {

@@ -68,6 +68,8 @@ struct MachineSetup: Codable, Equatable {
     var bootCommand: String? = nil
     /// Run the 68040 as compiled code (M68K's block cache); nil: interpreted, as before.
     var jit: Bool? = nil
+    /// Efficiency mode ("off", "060", "all"); nil: the default, the 68060 only.
+    var efficiency: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -75,7 +77,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case n11 = "i860XP"
-        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency
     }
 }
 
@@ -93,7 +95,7 @@ struct MachinePreset: Equatable, Identifiable {
     var id: String { name }
 
     private init(_ machine: MachineType, _ name: String, withDimension: Bool = false) {
-        self.name = withDimension ? name + " with NeXTdimension" : name
+        self.name = withDimension ? name + " Dimension" : name
         self.model = .m68040
         self.machine = machine
         self.dimension = withDimension
@@ -196,19 +198,23 @@ extension EmulatorSession {
         machines.first { $0.name == savedName && $0.setup.identity == identity }
     }
 
+    /// A ready-made machine is a board; the processor is chosen apart from it (the CPU menu),
+    /// so a preset counts as selected whichever processor is chosen.
     func isSelected(_ preset: MachinePreset) -> Bool {
-        savedMachine == nil && preset.identity == identity
+        savedMachine == nil
+            && Identity(model: model, machine: preset.machine, withDimension: preset.dimension) == identity
     }
 
     var machineName: String {
         savedMachine?.name
             ?? MachinePreset.all.first(where: isSelected)?.name
-            ?? [model.rawValue, machine.rawValue].joined(separator: " ") + (dimensionURL != nil ? " with NeXTdimension" : "")
+            ?? machine.rawValue + (dimensionURL != nil ? " Dimension" : "")
     }
 
+    /// The board of `preset`; the processor stays as the CPU menu has it.
     func select(_ preset: MachinePreset) {
         savedName = nil
-        (model, machine) = (preset.model, preset.machine)
+        machine = preset.machine
         dimensionURL = preset.dimension ? roms[.dimension] : nil
     }
 
@@ -321,7 +327,6 @@ struct MachineItems: View {
             }
         }
         Menu("Custom") {
-            Text("CPU: 68040")
             Picker("Board", selection: $session.machine) {
                 ForEach(MachineType.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -342,7 +347,7 @@ struct MachineList: View {
     @Environment(\.dismiss) private var dismiss
 
     private func boardLabel(_ setup: MachineSetup) -> String {
-        setup.machine.rawValue + (setup.dimension != nil ? " with NeXTdimension" + (setup.n11 == true ? " (i860 XP)" : "") : "")
+        setup.machine.rawValue + (setup.dimension != nil ? " Dimension" + (setup.n11 == true ? " (i860 XP)" : "") : "")
     }
 
     var body: some View {

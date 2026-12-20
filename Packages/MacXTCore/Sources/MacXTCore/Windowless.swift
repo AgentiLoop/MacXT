@@ -137,7 +137,7 @@ struct Windowless {
 
         let board = try file("--dimension").map { try Data(contentsOf: $0) }
         do {
-            machine = try NeXTMachine(rom: Data(contentsOf: rom), model: .m68040,
+            machine = try NeXTMachine(rom: Data(contentsOf: rom), model: value("--cpu").flatMap(CPUModel.init(rawValue:)) ?? .m68040,
                                       machine: MachineType(color: has("--color"), turbo: has("--turbo")),
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
                                       dimensionROM: board, dimensionScreen: screen, floppyDrive: true)
@@ -145,7 +145,8 @@ struct Windowless {
                 machine.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }
             if let board = machine.dimension {
-                N10Clock.fit(board, model: value("--i860")?.lowercased() == "xp" ? .n11 : .n10)
+                let chosen = value("--i860")?.lowercased()
+                N10Clock.fit(board, model: chosen == nil ? (has("--turbo") ? .n11 : .n10) : chosen == "xp" ? .n11 : .n10)
             }
             if let floppy = try file("--floppy") {
                 try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)
@@ -184,6 +185,10 @@ struct Windowless {
             bridge = nil
         }
         machine.runsHostRoutines = !has("--no-host-routines")
+        guard let efficiency = EfficiencyMode(rawValue: value("--efficiency") ?? EfficiencyMode.mc68060.rawValue) else {
+            throw Refusal(words: "--efficiency must be off, 060 or all")
+        }
+        machine.efficient = efficiency.applies(to: machine.model)
         if has("--jit") {
             machine.blocks = MC68040BlockCache()
             if machine.blocks == nil { print("JIT: not available on this host; interpreting") }
@@ -271,11 +276,16 @@ struct Windowless {
                      done, Double(done) / Double(machine.instructionsPerSecond), seconds,
                      Double(done) / max(seconds, 1e-9) / 1_000_000, machine.programCounter))
         print(machine.registerSnapshot.description)
+        print("CPU: \(machine.coreDescription)")
+        if machine.efficient {
+            print("Efficiency: \(machine.delayInstructionsPassed) delay-loop instructions passed over as device time")
+        }
         if let blocks = machine.blocks {
             print(String(format: "JIT: %ld blocks compiled, %ld runs, %ld instructions (%.1f%%), of which %ld compiled (%.1f%%) and %ld run by the interpreter from a block",
                          blocks.compiled, blocks.runs, blocks.instructions, Double(blocks.instructions) * 100 / Double(max(1, done)),
                          blocks.instructions - blocks.interpreted,
                          Double(blocks.instructions - blocks.interpreted) * 100 / Double(max(1, done)), blocks.interpreted))
+            if blocks.chaining { print("JIT: \(blocks.chained) of the runs entered straight from the block before") }
         }
         if let screenshot { write(to: screenshot) }
         if let nvram {

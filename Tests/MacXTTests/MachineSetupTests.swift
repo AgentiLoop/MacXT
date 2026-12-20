@@ -97,8 +97,8 @@ private let noOptions = ["MacXT"]
 }
 
 @MainActor @Test func readyMadeMachinesSetTheProcessorTheBoardAndTheROM() throws {
-    #expect(MachinePreset.all.map(\.name) == ["NeXTcube", "NeXTcube with NeXTdimension", "NeXTcube Turbo",
-                                               "NeXTcube Turbo with NeXTdimension", "NeXTstation Color",
+    #expect(MachinePreset.all.map(\.name) == ["NeXTcube", "NeXTcube Dimension", "NeXTcube Turbo",
+                                               "NeXTcube Turbo Dimension", "NeXTstation Color",
                                                "NeXTstation Turbo Color"])
     try withStore { store, folder in
         let standard = try file("v66.rom", in: folder), turbo = try file("v74.rom", in: folder)
@@ -175,10 +175,29 @@ private let noOptions = ["MacXT"]
         next.rename(next.machines[0], to: "Mega")
         #expect(next.machines.map(\.name) == ["Mega", "Wide"] && next.machineName == "Mega")
         next.delete(next.machines[0])
-        #expect(next.machines.map(\.name) == ["Wide"] && next.machineName == "NeXTcube with NeXTdimension")
+        #expect(next.machines.map(\.name) == ["Wide"] && next.machineName == "NeXTcube Dimension")
         #expect(store.machines == next.machines && store.last?.name == "")
     }
 }
+@MainActor @Test func theI860FollowsTheMachineUntilOneIsChosen() throws {
+    try withStore { store, _ in
+        let session = EmulatorSession(store: store, arguments: noOptions)
+        for (machine, expected) in [(MachineType.cube, I860Model.n10), (.colorStation, .n10),
+                                    (.cubeTurbo, .n11), (.colorStationTurbo, .n11)] {
+            session.machine = machine
+            #expect(session.i860Model == expected && session.setup.n11 == nil)
+        }
+        session.machine = .cubeTurbo
+        session.i860Model = .n10
+        #expect(session.i860Model == .n10 && session.setup.n11 == false)
+        session.machine = .cube
+        session.i860Model = .n11
+        #expect(session.i860Model == .n11 && session.setup.n11 == true)
+        session.setup = MachineSetup(machine: .cubeTurbo)
+        #expect(session.i860Model == .n11 && session.i860Choice == nil)
+    }
+}
+
 @MainActor @Test(arguments: [false, true])
 func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
     try withStore { store, folder in
@@ -211,7 +230,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
                                     cdDrive: enabled, network: enabled,
                                     sound: enabled, display: .dimension,
                                     atcSoundFix: enabled ? nil : false, networkSpeed: 2500,
-                                    n11: enabled ? true : nil, jit: enabled ? true : nil)
+                                    n11: enabled, jit: enabled ? true : nil)
         session.save(named: "All settings")
         #expect(store.machines == [SavedMachine(name: "All settings", setup: expected)])
         // Leave a different configuration selected, with all drives empty.

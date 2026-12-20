@@ -75,6 +75,8 @@ struct NeXTBus: M68KBus {
     let rom: [UInt8]
     let color: Bool
     let turbo: Bool
+    /// The processor: the 68060 runs at a higher clock than the 68040 (`cpuFrequencyMHz`).
+    let model: CPUModel
     let screen: ScreenSize
     /// Main memory. Anything that changes it through this property (DMA, the PV disk, guest
     /// patches, tests) advances `ramEpoch`; the CPU's own stores go to `ramBytes` and advance
@@ -103,6 +105,10 @@ struct NeXTBus: M68KBus {
     private var dmaStoresSeen = 0
     /// Offset in RAM of `machine_slot[0]`, once its clock has been rewritten.
     var boardClock: Int?
+    /// Offsets in RAM of the 68060 names changed so far (ProcessorName.swift).
+    var processorNameDigits: [Int] = []
+    /// The RAM epoch and page counters when the 68060 name search last found nothing.
+    var processorNameScanned: (epoch: UInt32, counts: [UInt32])?
     /// The PV disk, if the machine has one. Its reads pass through the same guest patches as
     /// SCSI reads do.
     var pvBlock: PVBlockDevice? {
@@ -203,6 +209,7 @@ struct NeXTBus: M68KBus {
 
         self.color = color
         self.turbo = turbo
+        self.model = model
         self.screen = screen
         mainMemory = Span(first: Self.ramBase, bytes: UInt32(ramBytes.count))
         videoMask = UInt32(video.count - 1)
@@ -211,7 +218,8 @@ struct NeXTBus: M68KBus {
         hasSlots = facts.hasNextBusSlots
         chipInBoardSpace = facts.chipInBoardSpace
         foldsMirror = model.fits68040Board
-        timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo))
+        timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo, model: model),
+                           clocksPerInstruction: Self.clocksPerInstruction(model: model))
         board = BoardRegisters(color: color, turbo: turbo, screen: screen,
                                scsiTargets: targets, floppyDrive: floppyDrive)
     }
@@ -242,30 +250,51 @@ var verboseBoot: Bool {
     // MARK: - Time
 
     var baseCPUFrequencyMHz: Int { timing.baseCPUFrequencyMHz }
-    var instructionsPerSecond: Int { Self.cpuFrequencyMHz(turbo: turbo) * 1_000_000 / Self.clocksPerInstruction }
+    /// Board clocks per instruction in use now (the ROM's 4 while the boot ROM runs).
+    var clocksPerInstructionInUse: Int { timing.clocksPerInstruction }
+    /// The clock this board's processor runs after the boot ROM.
+    var cpuFrequencyMHz: Int { Self.cpuFrequencyMHz(turbo: turbo, model: model) }
+    /// Guest instructions in a second of device time after the boot ROM.
+    var instructionsPerSecond: Int { cpuFrequencyMHz * 1_000_000 / Self.clocksPerInstruction(model: model) }
 
-    /// The board clock MacXT runs: 50 MHz equivalent, or 66 MHz on Turbo boards (real boards
-    /// ran at 25 and 33). Device time stays real time; the guest gets more instructions per microsecond.
-    static func cpuFrequencyMHz(turbo: Bool) -> Int { turbo ? 66 : 50 }
+    /// The processor clock: the 68040 at the real boards' 25 MHz, or 33 MHz on Turbo boards;
+    /// the 68060 at 50 MHz, or 66 MHz on Turbo boards. Device time stays real time.
+    static func cpuFrequencyMHz(turbo: Bool, model: CPUModel = .m68040) -> Int {
+        switch model {
+        case .m68040: return turbo ? 33 : 25
+        case .m68060: return turbo ? 66 : 50
+        }
+    }
+
+    /// Board clocks one instruction takes after the boot ROM: 4 for both processors.
+    static func clocksPerInstruction(model: CPUModel) -> Int { clocksPerInstruction }
+
+    /// The DSP's clocks per microsecond: the 50 MHz (66 MHz Turbo) it has always been given,
+    /// whatever the processor.
+    static func dspClockMHz(turbo: Bool) -> Int { turbo ? 66 : 50 }
 
     /// The clock while the boot ROM runs. The Rev 2.5 ROM's self test times its timer against
-    /// the processor and fails with error c3 above 25 MHz; the turbo ROM passes at full speed.
-    static func romCPUFrequencyMHz(turbo: Bool) -> Int { turbo ? cpuFrequencyMHz(turbo: true) : 25 }
+    /// the processor and fails with error c3 above 25 MHz; the turbo ROM passes at the full
+    /// clock. The ROM always runs at 4 clocks an instruction.
+    static func romCPUFrequencyMHz(turbo: Bool, model: CPUModel = .m68040) -> Int {
+        turbo ? cpuFrequencyMHz(turbo: true, model: model) : 25
+    }
 
     /// Device time follows the ROM's clock or the full clock from here on.
     mutating func useCPUClock(inROM: Bool) {
-        timing.baseCPUFrequencyMHz = inROM ? Self.romCPUFrequencyMHz(turbo: turbo) : Self.cpuFrequencyMHz(turbo: turbo)
+        timing.baseCPUFrequencyMHz = inROM ? Self.romCPUFrequencyMHz(turbo: turbo, model: model) : cpuFrequencyMHz
+        timing.clocksPerInstruction = inROM ? Self.clocksPerInstruction : Self.clocksPerInstruction(model: model)
     }
 
     /// Instructions that take at least `microseconds` of device time, rounded up.
-    static func instructions(forMicroseconds microseconds: Int, turbo: Bool = false) -> Int {
-        let cost = clocksPerInstruction
-        return (microseconds * cpuFrequencyMHz(turbo: turbo) + cost - 1) / cost
+    static func instructions(forMicroseconds microseconds: Int, turbo: Bool = false, model: CPUModel = .m68040) -> Int {
+        let cost = clocksPerInstruction(model: model)
+        return (microseconds * cpuFrequencyMHz(turbo: turbo, model: model) + cost - 1) / cost
     }
 
     /// At the clock in use now (the ROM's while the boot ROM runs).
     func instructions(forMicroseconds microseconds: Int) -> Int {
-        let cost = Self.clocksPerInstruction
+        let cost = timing.clocksPerInstruction
         return (microseconds * baseCPUFrequencyMHz + cost - 1) / cost
     }
 
@@ -347,6 +376,9 @@ var verboseBoot: Bool {
     /// The event counter's four bytes ($0201A000, also in the mirror): the kernel's
     /// microsecond clock, which its delay loops poll millions of times in a boot.
     static let eventCounterBase: UInt32 = 0x0201_A000
+    /// Device time in microseconds, and the event counter as its first byte last latched it.
+    var deviceMicroseconds: UInt64 { board.microseconds }
+    var eventCounterLatch: UInt32 { board.eventLatch }
     static let interruptStatusBase: UInt32 = 0x0200_7000
     static let interruptMaskBase: UInt32 = 0x0200_7800
     /// The keyboard/mouse/sound chip's sound, input and line status bytes: its data word at

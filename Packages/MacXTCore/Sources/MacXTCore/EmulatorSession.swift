@@ -59,9 +59,9 @@ final class EmulatorSession: ObservableObject {
             flags.lazy.compactMap { value($0) }.first.flatMap { Int($0) }
         }
 
-        /// Whether some `--cpu` names anything but the one processor there is.
+        /// Whether some `--cpu` names a processor MacXT does not have.
         var refusesCPU: Bool {
-            words.indices.contains { words[$0] == "--cpu" && value(at: $0 + 1) != "68040" }
+            words.indices.contains { words[$0] == "--cpu" && CPUModel(rawValue: value(at: $0 + 1) ?? "") == nil }
         }
 
         private func value(at index: Int) -> String? { words.indices.contains(index) ? words[index] : nil }
@@ -132,8 +132,14 @@ final class EmulatorSession: ObservableObject {
     @Published var bridgeInterface: String? { didSet { remember() } }
     /// The boot command, kernel arguments included (BootCommand); empty: the Startup menu decides.
     @Published var bootCommand = "" { didSet { remember() } }
-    /// The processor of the next machine's NeXTdimension board.
-    @Published var i860Model = I860Model.n10 { didSet { remember() } }
+    /// The processor the user chose for the next machine's NeXTdimension board; nil leaves it to the machine.
+    @Published var i860Choice: I860Model? { didSet { remember() } }
+    /// The processor of the next machine's NeXTdimension board: the choice, else the XP on a
+    /// turbo machine and the XR on the others.
+    var i860Model: I860Model {
+        get { i860Choice ?? (machine.isTurbo ? .n11 : .n10) }
+        set { i860Choice = newValue }
+    }
 
     @Published var soundOn = true {
         didSet {
@@ -148,6 +154,11 @@ final class EmulatorSession: ObservableObject {
     /// `MC68040BlockCache`, Documentation/JIT.md); the result is the same as interpreting. Applies at the
     /// next Start and is kept with the machine. Off by default.
     @Published var compiledCode = false { didSet { remember() } }
+
+    /// Boot > Efficiency, or `--efficiency off|060|all`: which processors pass over the guest's
+    /// wait loops as device time, where that leaves the guest exactly as running them would.
+    /// Applies at the next Start and is kept with the machine. The 68060 only by default.
+    @Published var efficiency = EfficiencyMode.mc68060 { didSet { remember() } }
 
     /// Whether this Mac can run compiled code at all (Apple silicon only).
     static let compiledCodeAvailable: Bool = {
@@ -277,8 +288,9 @@ final class EmulatorSession: ObservableObject {
     /// A scripted window: the options say what the machine is, and a ROM starts it.
     private func follow(_ options: Options) {
         if options.refusesCPU {
-            return say("MacXT supports only 68040 machines; --cpu requires 68040.")
+            return say("MacXT supports 68040 and 68060 machines; --cpu requires 68040 or 68060.")
         }
+        if let named = options.value("--cpu").flatMap(CPUModel.init(rawValue:)) { model = named }
         // The board first, so that its ROM follows it.
         machine = MachineType(color: options.has("--color"), turbo: options.has("--turbo"))
         let rom = options.file("--rom")
@@ -308,11 +320,12 @@ final class EmulatorSession: ObservableObject {
         soundOn = !options.has("--no-sound")
         atcSoundFix = !options.has("--no-atc-fix")
         compiledCode = options.has("--jit")
+        if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
         networkOn = !options.has("--no-network")
         if let speed = options.number("--network-speed"), Ethernet.speeds.contains(speed) { networkSpeed = speed }
         switch options.value("--i860")?.lowercased() {
-        case "xp": i860Model = .n11
-        case "xr": i860Model = .n10
+        case "xp": i860Choice = .n11
+        case "xr": i860Choice = .n10
         default: break
         }
         if let board = options.file("--dimension") { dimensionURL = board }
@@ -336,14 +349,15 @@ final class EmulatorSession: ObservableObject {
                          cdDrive: cdDrive, network: networkOn, sound: soundOn, display: screen,
                          atcSoundFix: atcSoundFix ? nil : false,
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
-                         n11: i860Model == .n11 ? true : nil,
+                         n11: i860Choice.map { $0 == .n11 },
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
                          startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
                          verboseBoot: verboseBoot ? nil : false,
                          startup: startup == .cd || startup == .floppy ? startup : nil,
                          nvram: nvramURL?.path, bridge: bridgeInterface,
                          bootCommand: bootCommand.isEmpty ? nil : bootCommand,
-                         jit: compiledCode ? true : nil)
+                         jit: compiledCode ? true : nil,
+                         efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -371,8 +385,9 @@ final class EmulatorSession: ObservableObject {
             nvramURL = file(newValue.nvram)
             bridgeInterface = newValue.bridge
             bootCommand = newValue.bootCommand.flatMap { BootCommand.problem($0) == nil ? $0 : nil } ?? ""
-            i860Model = newValue.n11 == true ? .n11 : .n10
+            i860Choice = newValue.n11.map { $0 ? .n11 : .n10 }
             compiledCode = newValue.jit == true
+            efficiency = newValue.efficiency.flatMap(EfficiencyMode.init(rawValue:)) ?? .mc68060
             restoring = false
             if validateSSDPairForSaving() { remember() }
         }
@@ -393,7 +408,7 @@ final class EmulatorSession: ObservableObject {
     }
 
     /// Another screen size is only for a 68040.
-    func takes(_ size: ScreenSize) -> Bool { size == .standard || model == .m68040 }
+    func takes(_ size: ScreenSize) -> Bool { size == .standard || model.fits68040Board }
 
     var screenSizeAtStart: ScreenSize { takes(screenSizeChoice) ? screenSizeChoice : .standard }
 
@@ -540,7 +555,7 @@ final class EmulatorSession: ObservableObject {
 
     func start() {
         guard !checkingDisk else { return }
-        guard model == .m68040 else {
+        guard model.fits68040Board else {
             say("Could not start: MacXT supports only 68040 machines. Choose a supported machine from the Machine menu.")
             return report(ownNotice ?? "")
         }
@@ -666,6 +681,7 @@ final class EmulatorSession: ObservableObject {
         }
         machine.atcFrameCountsEnabled = atcSoundFix
         if compiledCode, Self.compiledCodeAvailable { machine.blocks = MC68040BlockCache() }
+        machine.efficient = efficiency.applies(to: machine.model)
 
         if networkOn, let bridgeInterface {
             // Bridged: the guest is on the LAN with the address in its ROM; no gateway services.

@@ -28,8 +28,10 @@ public extension NeXTMachine {
     var turbo: Bool { bus.turbo }
 
     /// The board clock MacXT runs, and the instructions a second of device time is worth.
-    var cpuFrequencyMHz: Int { NeXTBus.cpuFrequencyMHz(turbo: bus.turbo) }
+    var cpuFrequencyMHz: Int { bus.cpuFrequencyMHz }
     var instructionsPerSecond: Int { bus.instructionsPerSecond }
+    /// Board clocks one instruction takes after the boot ROM (4 for the 68040, 2 for the 68060).
+    var clocksPerInstruction: Int { NeXTBus.clocksPerInstruction(model: bus.model) }
 
     /// Instructions that take at least `microseconds` of device time at the clock in use now.
     func instructions(forMicroseconds microseconds: Int) -> Int {

@@ -35,9 +35,9 @@ private struct Words {
         all.indices.contains(index + 1) ? all[index + 1] : nil
     }
 
-    /// MacXT builds 68040 machines only: any `--cpu` must say so.
+    /// MacXT builds 68040 and 68060 machines: any `--cpu` must name one of them.
     var asksForAnotherCPU: Bool {
-        all.indices.contains { all[$0] == "--cpu" && follower(of: $0) != "68040" }
+        all.indices.contains { all[$0] == "--cpu" && CPUModel(rawValue: follower(of: $0) ?? "") == nil }
     }
 }
 
@@ -166,7 +166,7 @@ public enum MacXTEntry {
     public static func main() {
         let words = Words(all: CommandLine.arguments)
         if words.asksForAnotherCPU {
-            print("MacXT supports only 68040 machines; --cpu requires 68040.")
+            print("MacXT supports 68040 and 68060 machines; --cpu requires 68040 or 68060.")
             exit(1)
         }
         if words.has("--web-host") { WebHostServer.run() }
@@ -286,6 +286,14 @@ struct MenuCommands: Commands {
             switchItem("Sound", \.soundOn)
             switchItem("ATC Sound Fix", \.atcSoundFix)
         }
+        CommandMenu("CPU") {
+            Text(Self.nextStart)
+            Picker("Processor", selection: setting(\.model, idle: .m68040)) {
+                ForEach(CPUModel.allCases) { Text(CPUMenu.title($0)).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .disabled(session == nil)
+        }
         CommandMenu("Boot") {
             Text(Self.nextStart)
             Picker("Boot Mode", selection: setting(\.verboseBoot, idle: true)) {
@@ -295,8 +303,14 @@ struct MenuCommands: Commands {
             .pickerStyle(.inline)
             .disabled(session == nil)
             Divider()
-            Toggle("Compiled 68040 Code (JIT)", isOn: setting(\.compiledCode, idle: false))
+            Toggle("Compiled Code (JIT)", isOn: setting(\.compiledCode, idle: false))
                 .disabled(session == nil || !EmulatorSession.compiledCodeAvailable)
+            Picker("Efficiency", selection: setting(\.efficiency, idle: .mc68060)) {
+                Text("Off").tag(EfficiencyMode.off)
+                Text("68060 Only").tag(EfficiencyMode.mc68060)
+                Text("68040 and 68060").tag(EfficiencyMode.all)
+            }
+            .disabled(session == nil)
             Divider()
             Button("Boot Command" + ((session?.bootCommand).map { $0.isEmpty ? "…" : ": " + $0 + "…" } ?? "…")) {
                 session?.chooseBootCommand()
@@ -328,6 +342,16 @@ struct MenuCommands: Commands {
                                                           set: { _ in session?.setWindowScale(percent) }))
                     .disabled(!(session?.windowFits(percent) ?? false))
             }
+        }
+    }
+}
+
+/// The CPU choices, for the CPU menu and the toolbar's CPU menu.
+enum CPUMenu {
+    static func title(_ model: CPUModel) -> String {
+        switch model {
+        case .m68040: "68040 (25 MHz, Turbo 33 MHz)"
+        case .m68060: "68060 (50 MHz, Turbo 66 MHz)"
         }
     }
 }
@@ -437,6 +461,14 @@ struct EmulatorView: View {
                         .disabled(!session.hasMachine)
                     Button("Reset", action: session.reset)
                         .disabled(!session.hasMachine)
+                    Menu("CPU: " + session.model.rawValue) {
+                        Text("Applies on Next Start (Not Reset)")
+                        Picker("Processor", selection: $session.model) {
+                            ForEach(CPUModel.allCases) { Text(CPUMenu.title($0)).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    .help("The processor Start builds the machine with: 68040, or the 68060 (a superset of the 68040)")
                     Menu(session.machineName) { MachineItems(session: session) }
                         .help("The machine that Start builds: a ready-made one, or one you saved with its disks")
                     Menu("Startup: " + session.startup.short) {

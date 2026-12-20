@@ -143,7 +143,16 @@ public final class NeXTMachine {
     public var runsHostRoutines = true
     /// Compiled 68040 blocks (M68K `MC68040BlockCache`), when the JIT is on; nil interprets
     /// everything. The result is the same either way.
-    public var blocks: MC68040BlockCache?
+    public var blocks: MC68040BlockCache? { didSet { blocks?.chaining = efficient } }
+    /// Efficiency mode: the guest's wait loops are passed over as device time where that leaves
+    /// it exactly as running them would (DelayLoop.swift), and compiled blocks go straight on
+    /// into the next compiled one (M68K `MC68040BlockCache.chaining`). The result is the same
+    /// either way.
+    public var efficient = false { didSet { blocks?.chaining = efficient } }
+    /// Where the kernel's delay loop was found, once.
+    var delayLoopTop: UInt32?
+    /// Instructions the delay loop's passes were passed over by, so far.
+    public internal(set) var delayInstructionsPassed = 0
     var ssdKernelPatch: SSDKernelPatch?
 
     private let cdROMID: Int?
@@ -161,6 +170,8 @@ public final class NeXTMachine {
     /// How long the kernel search goes on after it last changed something.
     private static let kernelSettleInstructions = 50_000_000
     private var clockLookAt = 0
+    /// When the 68060's name is next looked for in guest memory (ProcessorName.swift).
+    private var processorNameLookAt = 0
     private var romSamples = 0
 
     private var trapFourTarget: UInt32?
@@ -188,6 +199,7 @@ public final class NeXTMachine {
         (instructions, kernelLookAt, kernelWatchUntil, lastLevel) = (0, 0, 0, 0)
         kernelChangedAt = nil
         clockLookAt = 0
+        processorNameLookAt = 0
         romSamples = 0
         bus.useCPUClock(inROM: true)
         desk.clear()
@@ -365,6 +377,14 @@ extension NeXTMachine {
             // Checked throughout, not once: a reboot keeps the old kernel's values in RAM
             // until the new kernel stores the real board's speed again.
             bus.reportBoardClock()
+            // The MC68060 core: the guest's 68040 names become 68060. All of RAM is searched
+            // (shared library pages lie anywhere), so less often than the clock.
+            if model == .m68060, instructions >= processorNameLookAt {
+                // Until found, a full search of RAM every 100 million instructions; once found,
+                // the cheap check of its two places every 20 million.
+                processorNameLookAt = instructions + (bus.processorNameDigits.isEmpty ? 100_000_000 : 20_000_000)
+                bus.reportMC68060Name()
+            }
             // The ROM runs at its board's clock (its self test needs it), everything after
             // at the full clock. Two samples in a row in ROM mean the guest rebooted.
             // User programs also run at low addresses: only supervisor code there is the ROM.
@@ -421,6 +441,9 @@ extension NeXTMachine {
                                 && bus.sideEffectFreeDeviceReads == sideEffectFreeReadsBefore, count: 1)
             } else if skippingIdle, idle.ready {
                 left -= try passOverIdle(within: length)
+            } else if efficient, case let passed = try passOverDelayLoop(within: length), passed > 0 {
+                left -= passed
+                forceSingle = bus.needsAttention
             } else {
                 let done = try executeBatch(length)
                 left -= done
@@ -442,10 +465,8 @@ extension NeXTMachine {
         case .repeats:
             idle.foundLoop()
             let skip = length - ran
-            try bus.advance(instructions: skip)
-            instructions += skip
+            try passOverAsRest(skip)
             idleInstructions += skip
-            if withBoard { boardPace.passedOver(skip) } else { restInstructions += skip }
             return ran + skip
         case .inconclusive where window < IdleGovernor.probeLength:
             return ran
@@ -453,6 +474,13 @@ extension NeXTMachine {
             idle.backOff()
             return ran
         }
+    }
+
+    /// `count` instructions passed over: device time moves on, the processor does not run.
+    func passOverAsRest(_ count: Int) throws {
+        try bus.advance(instructions: count)
+        instructions += count
+        if withBoard { boardPace.passedOver(count) } else { restInstructions += count }
     }
 
     private func probe(upTo window: Int) throws -> (Int, ProbeVerdict) {
@@ -476,7 +504,7 @@ extension NeXTMachine {
         return (count, .inconclusive)
     }
 
-    private func executeBatch(_ count: Int) throws -> Int {
+    func executeBatch(_ count: Int) throws -> Int {
         var executed = 0
         var pending: (any Error)?
         bus.needsAttention = false

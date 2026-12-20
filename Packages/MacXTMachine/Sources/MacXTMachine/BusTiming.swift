@@ -10,6 +10,9 @@
 /// (`advance`) at a time.
 struct BusTiming {
     var baseCPUFrequencyMHz: Int
+    /// Board clocks one instruction is worth: 4 for the 68040 and for any processor in the
+    /// boot ROM, 2 for the 68060 after it (`NeXTBus.clocksPerInstruction(model:)`).
+    var clocksPerInstruction: Int
 
     /// Clocks since the machine was built.
     private var boardClocksElapsed = 0
@@ -29,11 +32,10 @@ struct BusTiming {
     /// Ethernet's pace when the chip names none, in microseconds.
     private static let ethernetIdlePaceMicroseconds = 500
 
-    init(baseCPUFrequencyMHz: Int) {
+    init(baseCPUFrequencyMHz: Int, clocksPerInstruction: Int = NeXTBus.clocksPerInstruction) {
         self.baseCPUFrequencyMHz = baseCPUFrequencyMHz
+        self.clocksPerInstruction = clocksPerInstruction
     }
-
-    private var clocksPerInstruction: Int { NeXTBus.clocksPerInstruction }
 
     private func boardClocks(forMicroseconds microseconds: Int) -> Int { microseconds * baseCPUFrequencyMHz }
 

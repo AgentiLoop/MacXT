@@ -33,8 +33,8 @@ N11 are the names the `I860` package uses for the XR and the XP; the model switc
 
 | Member | Behaviour |
 |---|---|
-| `public static func megahertz(_ model: I860Model) -> Int` | 66 for `.n11`, 50 for every other model. **[compat]** |
-| `public static func name(_ model: I860Model) -> String` | "i860 XP (66 MHz)" for `.n11`, else "i860 XR (50 MHz)": the model's name, a space, and its `megahertz` in parentheses followed by " MHz". |
+| `public static func megahertz(_ model: I860Model) -> Int` | 50 for `.n11`, 33 for every other model. **[compat]** |
+| `public static func name(_ model: I860Model) -> String` | "i860 XP (50 MHz)" for `.n11`, else "i860 XR (33 MHz)": the model's name, a space, and its `megahertz` in parentheses followed by " MHz". |
 | `public static func fit(_ board: Dimension, model: I860Model)` | Part 3. |
 
 ## Part 3 — Detailed behaviour
@@ -45,13 +45,15 @@ processor is as after its RESET pin, with that model's registers and rules), the
 its memory, registers and time stay.
 
 Because it resets the processor, it is called once, after the machine is made and before it
-runs. Why 50 and 66: MacXT runs its 68040 boards at 50 MHz and its turbo boards at 66 MHz
-(MacXTMachine `CLEANROOM_SPEC.md`, Status item 1), twice the real boards' 25 and 33, and
-gives the i860 the same two numbers.
+runs. Why 33 and 50: 33 MHz is the speed of the real NeXTdimension's XR. The XP never
+shipped on a NeXTdimension, so its 50 MHz is MacXT's own choice (the XR's clock stepped up to
+the XP's), and the XP is the model a turbo machine gets when none is named. The clocks are the
+same for the 68040 and the 68060 boards: the i860's clock counts instructions to a microsecond
+of guest time, which is real time on either.
 
 How the application uses it: `EmulatorSession.build` and the windowless runner call `fit`
-for a machine with a board, with the model chosen in the machine's setup or by `--i860 xp`
-(any other value: the XR); the two menus that offer the choice show `name`.
+for a machine with a board, with the model chosen in the machine's setup or by `--i860 xr|xp`; with none chosen, the XP on
+a turbo machine and the XR on any other; the two menus that offer the choice show `name`.
 
 ## Part 4 — Test file
 
