@@ -5,7 +5,7 @@ import Testing
 
 @Test func mouseStepsMatchExhaustiveSearch() {
     func reference(_ x: Int, _ y: Int) -> (dx: Int, dy: Int, factor: Int) {
-        func size(_ dx: Int, _ dy: Int) -> Int { max(dx, dy) + min(dx, dy) / 2 }
+        func size(_ dx: Int, _ dy: Int) -> Int { dx + dy }
         var best = (dx: 0, dy: 0, factor: 1)
         let far = (dx: min(63, abs(x) / 10), dy: min(63, abs(y) / 10))
         if size(far.dx, far.dy) >= 7 { best = (far.dx, far.dy, 10) }
