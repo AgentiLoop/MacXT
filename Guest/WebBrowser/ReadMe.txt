@@ -1,10 +1,10 @@
 MacXT Tools
 
-WebBrowser.app and SystemInfo.app by Todd Bruss
+WebBrowser.app, SystemInfo.app and WindowShade.app by Todd Bruss
 Copyright (c) 2026 AgentiLoop.ai. MIT License: see LICENSE.txt.
-Written from scratch on macOS. Both support NeXTSTEP 3.3 and OPENSTEP 4.2
-on 68k, and are designed to work with the MacXT emulator only: they talk to
-services that MacXT provides on its private network.
+Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 on 68k,
+and designed to work with the MacXT emulator only. WebBrowser and
+SystemInfo talk to services that MacXT provides on its private network.
 
 SystemInfo.app by Todd Bruss shows the running CPU, Super Charger timing,
 RAM, FPU, video RAM capacity/speed, network link speed, screens and their
@@ -13,6 +13,12 @@ running configuration and Copy puts the report on both the NeXTSTEP and
 Mac clipboards. RAM, video RAM and bus speeds are Super Charger transfer
 budgets, and CPU MHz is an emulated timing equivalent, not measured clocks.
 See Source/SystemInfo/ReadMe.txt for details and build instructions.
+
+WindowShade.app rolls windows up: while it runs, double-click the title
+bar of any application's window and the window rolls up into its title
+bar; double-click the rolled-up bar to roll it down again. Unshade All
+(Command-U), Hide and Quit roll every window down.
+See Source/WindowShade/ReadMe.txt for details and build instructions.
 
 WebBrowser.app is a web browser for NeXTSTEP 3.3 and OPENSTEP 4.2 running in
 MacXT. Copy it to

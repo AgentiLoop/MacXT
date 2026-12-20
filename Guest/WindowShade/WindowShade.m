@@ -1,0 +1,413 @@
+/* Window Shade for NeXTSTEP 3.3 and OPENSTEP 4.2 (68k) under MacXT.
+ * Copyright (c) 2026 Todd Bruss, AgentiLoop.ai. MIT License; see LICENSE.txt.
+ * Written from scratch on macOS; designed to work with the MacXT emulator only.
+ * Build using the command in ReadMe.txt.
+ *
+ * Double-click a window's title bar and it rolls up into the title bar; double-click the
+ * rolled-up title bar to roll it down. The window server lets one application order
+ * another's windows in and out and read their pixels, but not resize them, so a shaded
+ * window is ordered out and a window of ours showing a copy of its title bar takes its
+ * place. Clicks in other applications' windows are not sent to us: the mouse is polled.
+ * Rolling up and down plays a short swish (ShadeUp.snd, ShadeDown.snd, made by MakeSound.py). */
+#import <appkit/appkit.h>
+#import <soundkit/soundkit.h>
+#import <dpsclient/wraps.h>
+#import <sys/time.h>
+#import <libc.h>
+#import "WindowShadeWraps.h"
+
+#define TITLE_BAR_HEIGHT 23              /* a titled window's title bar, its borders included */
+#define MAXIMUM_SHADED_WINDOWS 32
+#define MOUSE_POLL_SECONDS 0.04
+#define DOUBLE_CLICK_MILLISECONDS 500    /* the most time between the two clicks */
+#define POLLS_BETWEEN_SHADE_CHECKS 25    /* shaded windows are looked after once a second */
+
+@interface TitleBarPictureView : View
+{
+    id titleBarPicture;
+    long previousClickMilliseconds;
+}
+- initFrame:(const NXRect *)viewFrame titleBarPicture:picture;
+@end
+
+typedef struct {
+    int shadedWindowNumber;              /* the window rolled up (global number) */
+    int shadedWindowOwnerContext;        /* its application */
+    int shadeWindowNumber;               /* our window in its place (global number) */
+    id shadeWindow;
+} ShadedWindow;
+
+@interface WindowShade : Object
+{
+    id instructionsWindow;
+    int ownContext;                      /* ours, as the window server reports owners */
+    ShadedWindow shadedWindows[MAXIMUM_SHADED_WINDOWS];
+    int shadedWindowCount;
+    BOOL mouseButtonWasDown;
+    int firstClickWindowNumber, pollsSinceShadeCheck;
+    float firstClickX, firstClickY;
+    long firstClickMilliseconds;
+    id rollUpSound, rollDownSound, soundMenuItem;
+    BOOL soundIsOn;
+}
+- unshadeForShadeWindow:shadeWindow;
+- unshadeAll:sender;
+- pollMouse;
+- toggleSound:sender;
+@end
+
+static long millisecondsNow(void)
+{
+    struct timeval now;
+    gettimeofday(&now, 0);
+    return now.tv_sec % 1000000 * 1000 + now.tv_usec / 1000;   /* fits in 32 bits */
+}
+
+/* Whether a row of the picture is black from end to end, as the border lines above and
+ * below a title bar are. */
+static BOOL isRowBlackFromEndToEnd(id picture, int row)
+{
+    unsigned char *pixelBytes = (unsigned char *)[(NXBitmapImageRep *)picture data];
+    int bitsPerSample = [picture bitsPerSample], samplesPerPixel = [picture samplesPerPixel];
+    int colorSampleCount = [picture numColors], bitsPerPixel = [picture bitsPerPixel];
+    int pixelsWide = [picture pixelsWide], bytesPerRow = [picture bytesPerRow];
+    int sampleMask = (1 << bitsPerSample) - 1;
+    int blackSampleValue = [picture colorSpace] == NX_OneIsBlackColorSpace ? sampleMask : 0;
+    int pixelColumn, sampleIndex;
+    if ([picture isPlanar] || bitsPerSample > 8 || row >= [picture pixelsHigh]) return YES;
+    for (pixelColumn = 0; pixelColumn < pixelsWide; pixelColumn++)
+        for (sampleIndex = 0; sampleIndex < colorSampleCount && sampleIndex < samplesPerPixel; sampleIndex++) {
+            /* 12-bit pixels are stored in 16 bits: step by whole pixels. */
+            int bitOffset = pixelColumn * bitsPerPixel + sampleIndex * bitsPerSample;
+            int sampleValue = (pixelBytes[row * bytesPerRow + bitOffset / 8]
+                               >> (8 - bitsPerSample - bitOffset % 8)) & sampleMask;
+            if (sampleValue != blackSampleValue) return NO;
+        }
+    return YES;
+}
+
+@implementation TitleBarPictureView
+- initFrame:(const NXRect *)viewFrame titleBarPicture:picture
+{
+    [super initFrame:viewFrame];
+    titleBarPicture = picture;
+    return self;
+}
+- drawSelf:(const NXRect *)rects :(int)rectCount
+{
+    [titleBarPicture draw];
+    return self;
+}
+- (BOOL)acceptsFirstMouse { return YES; }
+- mouseDown:(NXEvent *)event
+{
+    /* The first click may also make us the active application, and the second then
+     * arrives with a click count of 1: the time between the two is what counts. */
+    long now = millisecondsNow();
+    if (event->data.mouse.click >= 2 || now - previousClickMilliseconds <= DOUBLE_CLICK_MILLISECONDS) {
+        previousClickMilliseconds = 0;
+        [[NXApp delegate] unshadeForShadeWindow:window];
+    } else
+        previousClickMilliseconds = now;
+    return self;
+}
+- free
+{
+    [titleBarPicture free];
+    return [super free];
+}
+@end
+
+@implementation WindowShade
+
+/* A sound in the application's folder, or nil if it is missing. */
+static id soundFromApplicationFolder(const char *soundName)
+{
+    char soundPath[MAXPATHLEN + 1];
+    if (![[NXBundle mainBundle] getPath:soundPath forResource:soundName ofType:"snd"]) return nil;
+    return [[Sound alloc] initFromSoundfile:soundPath];
+}
+
+- (void)playSound:sound
+{
+    if (!soundIsOn || !sound) return;
+    [sound stop];
+    [sound play];
+}
+
+- toggleSound:sender
+{
+    soundIsOn = !soundIsOn;
+    [soundMenuItem setTitle:soundIsOn ? "Sound Off" : "Sound On"];
+    [[NXApp mainMenu] display];
+    return self;
+}
+
+static void pollTimedEntry(DPSTimedEntry entry, double now, void *windowShade)
+{
+    [(id)windowShade pollMouse];
+}
+
+- (int)indexOfShadedWindow:(int)windowNumber
+{
+    int index;
+    for (index = 0; index < shadedWindowCount; index++)
+        if (shadedWindows[index].shadedWindowNumber == windowNumber) return index;
+    return -1;
+}
+
+- (BOOL)isOwnWindow:(int)windowNumber
+{
+    int index, ownerContext = -1;
+    for (index = 0; index < shadedWindowCount; index++)
+        if (shadedWindows[index].shadeWindowNumber == windowNumber) return YES;
+    NX_DURING
+        WSwindowOwner(windowNumber, &ownerContext);
+    NX_HANDLER
+        ownerContext = ownContext;
+    NX_ENDHANDLER
+    return ownerContext == ownContext;
+}
+
+- shadeWindowNumber:(int)windowNumber
+{
+    float windowX, windowY, windowWidth, windowHeight;
+    int windowLevel = -1, windowOwner = -1, shadeGlobalNumber = 0;
+    NXRect shadeFrame, titleBarStrip;
+    id shadeWindow, titleBarPicture = nil;
+    if (shadedWindowCount == MAXIMUM_SHADED_WINDOWS || [NXApp isHidden]
+        || [self indexOfShadedWindow:windowNumber] >= 0) return self;
+    NX_DURING
+        WSwindowLevel(windowNumber, &windowLevel);
+        WSwindowOwner(windowNumber, &windowOwner);
+        WSwindowBounds(windowNumber, &windowX, &windowY, &windowWidth, &windowHeight);
+    NX_HANDLER
+        windowLevel = -1;
+    NX_ENDHANDLER
+    if (windowLevel != 0 || windowOwner == ownContext || windowWidth < 60
+        || windowHeight < TITLE_BAR_HEIGHT + 8) return self;
+
+    NXSetRect(&shadeFrame, windowX, windowY + windowHeight - TITLE_BAR_HEIGHT, windowWidth, TITLE_BAR_HEIGHT);
+    shadeWindow = [[Window alloc] initContent:&shadeFrame style:NX_PLAINSTYLE backing:NX_BUFFERED
+                                   buttonMask:0 defer:NO];
+    [shadeWindow setDynamicDepthLimit:YES];
+    [[shadeWindow contentView] lockFocus];
+    NX_DURING
+        WSreadFromWindow(windowNumber);
+        NXSetRect(&titleBarStrip, 0, windowHeight - TITLE_BAR_HEIGHT, windowWidth, TITLE_BAR_HEIGHT);
+        titleBarPicture = [[NXBitmapImageRep alloc] initData:NULL fromRect:&titleBarStrip];
+        WSstopReadingFromWindow();
+        NXPing();
+    NX_HANDLER
+        titleBarPicture = nil;
+    NX_ENDHANDLER
+    [[shadeWindow contentView] unlockFocus];
+    /* Only titled windows: the lines above and below a title bar are black. */
+    if (!titleBarPicture || !isRowBlackFromEndToEnd(titleBarPicture, 0)
+        || !isRowBlackFromEndToEnd(titleBarPicture, TITLE_BAR_HEIGHT - 1)) {
+        [titleBarPicture free];
+        [shadeWindow free];
+        return self;
+    }
+    NXSetRect(&shadeFrame, 0, 0, windowWidth, TITLE_BAR_HEIGHT);
+    [[shadeWindow setContentView:[[TitleBarPictureView alloc] initFrame:&shadeFrame
+                                                       titleBarPicture:titleBarPicture]] free];
+    [shadeWindow display];
+    /* AppKit orders the shade in, so that it sends us the shade's clicks. */
+    [shadeWindow orderFront:self];
+    NXConvertWinNumToGlobal([shadeWindow windowNum], (unsigned int *)&shadeGlobalNumber);
+    NX_DURING
+        WSorderWindow(NX_OUT, 0, windowNumber);
+        NXPing();
+    NX_HANDLER
+        shadeGlobalNumber = 0;
+    NX_ENDHANDLER
+    if (!shadeGlobalNumber) {
+        [shadeWindow orderOut:self];
+        [shadeWindow free];
+        return self;
+    }
+    shadedWindows[shadedWindowCount].shadedWindowNumber = windowNumber;
+    shadedWindows[shadedWindowCount].shadedWindowOwnerContext = windowOwner;
+    shadedWindows[shadedWindowCount].shadeWindowNumber = shadeGlobalNumber;
+    shadedWindows[shadedWindowCount].shadeWindow = shadeWindow;
+    shadedWindowCount++;
+    [self playSound:rollUpSound];
+    return self;
+}
+
+/* Puts the window back in place of its shade (or only drops the shade if the window has
+ * gone) and forgets it. */
+- (void)unshadeEntryAtIndex:(int)index restoringWindow:(BOOL)restoringWindow
+{
+    ShadedWindow entry = shadedWindows[index];
+    BOOL shadeIsOnScreen = NO;
+    NX_DURING
+        if (restoringWindow) {
+            /* In the shade's place, or in front if the shade is out (we were hidden). */
+            WSisWindowOnScreen(entry.shadeWindowNumber, &shadeIsOnScreen);
+            WSorderWindow(NX_ABOVE, shadeIsOnScreen ? entry.shadeWindowNumber : 0, entry.shadedWindowNumber);
+        }
+        NXPing();
+    NX_HANDLER
+    NX_ENDHANDLER
+    [entry.shadeWindow orderOut:self];
+    [entry.shadeWindow free];
+    shadedWindows[index] = shadedWindows[--shadedWindowCount];
+    if (restoringWindow) [self playSound:rollDownSound];
+}
+
+- unshadeForShadeWindow:shadeWindow
+{
+    int index, ownerContext;
+    for (index = 0; index < shadedWindowCount; index++)
+        if (shadedWindows[index].shadeWindow == shadeWindow) {
+            ownerContext = shadedWindows[index].shadedWindowOwnerContext;
+            [self unshadeEntryAtIndex:index restoringWindow:YES];
+            /* Clicking our shade made us the active application; give that back. */
+            [NXApp activate:ownerContext];
+            break;
+        }
+    return self;
+}
+
+- unshadeAll:sender
+{
+    while (shadedWindowCount) [self unshadeEntryAtIndex:shadedWindowCount - 1 restoringWindow:YES];
+    return self;
+}
+
+/* A shaded window that its application closed, or ordered back in by itself, needs its
+ * shade no more. */
+- (void)dropShadesNoLongerNeeded
+{
+    int index;
+    for (index = shadedWindowCount - 1; index >= 0; index--) {
+        BOOL isOnScreen = NO, isGone = NO;
+        float windowX, windowY, windowWidth, windowHeight;
+        NX_DURING
+            WSwindowBounds(shadedWindows[index].shadedWindowNumber, &windowX, &windowY, &windowWidth, &windowHeight);
+            WSisWindowOnScreen(shadedWindows[index].shadedWindowNumber, &isOnScreen);
+        NX_HANDLER
+            isGone = YES;
+        NX_ENDHANDLER
+        if (isGone || isOnScreen) [self unshadeEntryAtIndex:index restoringWindow:NO];
+    }
+}
+
+- (void)mousePressedAtX:(float)mouseX y:(float)mouseY
+{
+    float windowX, windowY, windowWidth, windowHeight;
+    int pressedWindow = -1;
+    long now = millisecondsNow();
+    NX_DURING
+        WSfrontWindowAtPoint(mouseX, mouseY, &pressedWindow);
+        if (pressedWindow >= 0) WSwindowBounds(pressedWindow, &windowX, &windowY, &windowWidth, &windowHeight);
+    NX_HANDLER
+        pressedWindow = -1;
+    NX_ENDHANDLER
+    /* Our own windows get their clicks as events; only another application's title bar
+     * is looked at here. */
+    if (pressedWindow < 0 || mouseY < windowY + windowHeight - TITLE_BAR_HEIGHT
+        || [self isOwnWindow:pressedWindow]) {
+        firstClickWindowNumber = -1;
+        return;
+    }
+    if (pressedWindow == firstClickWindowNumber && now - firstClickMilliseconds <= DOUBLE_CLICK_MILLISECONDS
+        && mouseX - firstClickX <= 6 && firstClickX - mouseX <= 6
+        && mouseY - firstClickY <= 6 && firstClickY - mouseY <= 6) {
+        firstClickWindowNumber = -1;
+        [self shadeWindowNumber:pressedWindow];
+        return;
+    }
+    firstClickWindowNumber = pressedWindow;
+    firstClickMilliseconds = now;
+    firstClickX = mouseX;
+    firstClickY = mouseY;
+}
+
+- pollMouse
+{
+    float mouseX, mouseY;
+    int buttonIsDown = 0;
+    NX_DURING
+        WSmouseLocationAndButton(&mouseX, &mouseY, &buttonIsDown);
+    NX_HANDLER
+        buttonIsDown = mouseButtonWasDown;
+    NX_ENDHANDLER
+    if (buttonIsDown && !mouseButtonWasDown) [self mousePressedAtX:mouseX y:mouseY];
+    mouseButtonWasDown = buttonIsDown;
+    if (shadedWindowCount && ++pollsSinceShadeCheck >= POLLS_BETWEEN_SHADE_CHECKS) {
+        pollsSinceShadeCheck = 0;
+        [self dropShadesNoLongerNeeded];
+    }
+    return self;
+}
+
+- appDidInit:sender
+{
+    NXRect instructionsFrame = {{100, 600}, {340, 96}}, instructionsTextFrame = {{12, 8}, {316, 80}};
+    id menu, instructionsText;
+    int instructionsGlobalNumber = 0;
+    menu = [[Menu alloc] initTitle:"Window Shade"];
+    [[menu addItem:"Info..." action:@selector(about:) keyEquivalent:0] setTarget:self];
+    [[menu addItem:"Unshade All" action:@selector(unshadeAll:) keyEquivalent:'u'] setTarget:self];
+    soundMenuItem = [menu addItem:"Sound Off" action:@selector(toggleSound:) keyEquivalent:0];
+    [soundMenuItem setTarget:self];
+    [[menu addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
+    [[menu addItem:"Quit" action:@selector(terminate:) keyEquivalent:'q'] setTarget:NXApp];
+    [menu sizeToFit]; [NXApp setMainMenu:menu];
+    instructionsWindow = [[Window alloc] initContent:&instructionsFrame style:NX_TITLEDSTYLE
+                                             backing:NX_BUFFERED buttonMask:NX_MINIATURIZEBUTTONMASK defer:NO];
+    [instructionsWindow setTitle:"Window Shade"];
+    instructionsText = [[TextField alloc] initFrame:&instructionsTextFrame];
+    [instructionsText setEditable:NO]; [instructionsText setSelectable:NO]; [instructionsText setBezeled:NO];
+    [instructionsText setBackgroundGray:NX_LTGRAY];
+    [[instructionsText cell] setWrap:YES];
+    [instructionsText setStringValue:"Double-click the title bar of any window to roll it up. "
+        "Double-click the rolled-up title bar to roll it down again. "
+        "Hiding or quitting Window Shade rolls every window down."];
+    [[instructionsWindow contentView] addSubview:instructionsText];
+    [instructionsWindow display]; [instructionsWindow makeKeyAndOrderFront:self];
+    NXConvertWinNumToGlobal([instructionsWindow windowNum], (unsigned int *)&instructionsGlobalNumber);
+    WSwindowOwner(instructionsGlobalNumber, &ownContext);
+    firstClickWindowNumber = -1;
+    rollUpSound = soundFromApplicationFolder("ShadeUp");
+    rollDownSound = soundFromApplicationFolder("ShadeDown");
+    soundIsOn = YES;
+    DPSAddTimedEntry(MOUSE_POLL_SECONDS, pollTimedEntry, self, NX_BASETHRESHOLD);
+    return self;
+}
+
+/* Hiding the application orders all its windows out, shades included, and a hidden
+ * application's windows stay out: every window is rolled down, and none is rolled up
+ * while we are hidden. */
+- appDidHide:sender
+{
+    return [self unshadeAll:self];
+}
+
+- appWillTerminate:sender
+{
+    [self unshadeAll:self];
+    return self;
+}
+
+- about:sender
+{
+    NXRunAlertPanel("About Window Shade",
+        "Window Shade by Todd Bruss. Copyright (c) 2026 AgentiLoop.ai. MIT License. "
+        "Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 (68k), for the MacXT emulator only.",
+        "OK", 0, 0);
+    return self;
+}
+@end
+
+int main(int argc, char *argv[])
+{
+    NXApp = [Application new];
+    [NXApp setDelegate:[[WindowShade alloc] init]];
+    [NXApp run];
+    [NXApp free];
+    return 0;
+}

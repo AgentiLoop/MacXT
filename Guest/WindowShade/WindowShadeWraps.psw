@@ -1,0 +1,55 @@
+/* Window server operations for Window Shade. Copyright (c) 2026 Todd Bruss, AgentiLoop.ai.
+ * MIT License; see LICENSE.txt. Window numbers are the server's global numbers. */
+
+defineps WSmouseLocationAndButton(| float *mouseX, *mouseY; boolean *buttonIsDown)
+    0 currentmouse mouseY mouseX
+    buttondown buttonIsDown
+endps
+
+/* The front-most window on the screen that contains the point, or -1. */
+defineps WSfrontWindowAtPoint(float pointX, pointY | int *frontWindowNumber)
+    10 dict begin
+    /foundWindow -1 def
+    0 countscreenlist array 0 screenlist {
+        foundWindow -1 eq {
+            /candidateWindow exch def
+            candidateWindow currentwindowbounds
+            /candidateHeight exch def /candidateWidth exch def /candidateY exch def /candidateX exch def
+            pointX candidateX ge pointX candidateX candidateWidth add lt and
+            pointY candidateY ge and pointY candidateY candidateHeight add lt and
+            { /foundWindow candidateWindow def } if
+        } { pop } ifelse
+    } forall
+    foundWindow end frontWindowNumber
+endps
+
+/* Whether the window is ordered in (on the screen list). */
+defineps WSisWindowOnScreen(int windowNumber | boolean *isOnScreen)
+    false 0 countscreenlist array 0 screenlist { windowNumber eq or } forall isOnScreen
+endps
+
+defineps WSwindowLevel(int windowNumber | int *windowLevel)
+    windowNumber currentwindowlevel windowLevel
+endps
+
+defineps WSwindowOwner(int windowNumber | int *ownerContext)
+    windowNumber currentowner ownerContext
+endps
+
+defineps WSwindowBounds(int windowNumber | float *windowX, *windowY, *windowWidth, *windowHeight)
+    windowNumber currentwindowbounds windowHeight windowWidth windowY windowX
+endps
+
+defineps WSorderWindow(int placement, relativeToWindow, windowNumber)
+    placement relativeToWindow windowNumber orderwindow
+endps
+
+/* Makes another window the current device, to read its pixels; WSstopReadingFromWindow
+ * puts the previous device back. */
+defineps WSreadFromWindow(int windowNumber)
+    gsave windowNumber windowdeviceround
+endps
+
+defineps WSstopReadingFromWindow()
+    grestore
+endps
