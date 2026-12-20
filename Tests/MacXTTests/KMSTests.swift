@@ -224,9 +224,28 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(!machine.bus.kmsRecordPending) // nothing is left to send
 }
 
+// Measured in a booted NeXTSTEP 3.3 color station, December 20, 2026:
+// raw KMS record -> actual pixel movement, independent of the compensation formula.
+@Test func mouseStepsMatchMeasuredDiagonalMovement() {
+    let observations = [(4, 0, 16, 0), (0, 4, 0, 16), (2, 2, 8, 8), (3, 1, 12, 4),
+                        (2, 1, 4, 2), (3, 2, 18, 12), (3, 3, 24, 24), (4, 2, 32, 16),
+                        (4, 3, 40, 30), (4, 4, 40, 40), (5, 3, 50, 30), (6, 6, 60, 60),
+                        (1, 1, 1, 1), (7, 0, 70, 0), (5, 5, 50, 50)]
+    for (rawX, rawY, movedX, movedY) in observations {
+        for signX in [-1, 1] {
+            for signY in [-1, 1] {
+                let step = NeXTMachine.mouseStep(toward: movedX * signX, movedY * signY)
+                #expect(step.dx == rawX * signX && step.dy == rawY * signY)
+                #expect(step.dx * step.factor == movedX * signX)
+                #expect(step.dy * step.factor == movedY * signY)
+            }
+        }
+    }
+}
+
 @Test func mouseStepsNeverOvershoot() {
     func factor(_ dx: Int, _ dy: Int) -> Int {
-        let size = max(abs(dx), abs(dy)) + min(abs(dx), abs(dy)) / 2
+        let size = abs(dx) + abs(dy)
         return size <= 2 ? 1 : size >= 7 ? 10 : (size - 2) * 2
     }
     for x in -140...140 {
