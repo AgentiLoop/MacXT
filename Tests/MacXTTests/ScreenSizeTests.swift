@@ -491,3 +491,77 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
         #expect(scale == expected)
     }
 }
+
+struct BankedScreenPatchTests {
+    private let pointer: [UInt8] = [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0x0C, 0x46, 0x01, 0x39, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8]
+
+    private func load(_ bus: inout NeXTBus, at offset: Int) throws {
+        for (index, byte) in pointer.enumerated() {
+            try bus.writeByte(byte, at: NeXTBus.ramBase + UInt32(offset + index))
+        }
+    }
+
+    private func check(_ bus: inout NeXTBus, at offset: Int, turbo: Bool) throws {
+        let changed = turbo ? 1 : 13
+        let address = NeXTBus.ramBase + UInt32(offset + changed)
+        let version = bus.codeVersion(at: address)
+        let patched = bus.extendKernelVideoMemory()
+        #expect(patched)
+        var expected = pointer
+        expected[changed] = 120
+        let actual = try pointer.indices.map { try bus.readByte(at: NeXTBus.ramBase + UInt32(offset + $0)) }
+        #expect(actual == expected)
+        #expect(bus.codeVersion(at: address) != version)
+        let epoch = bus.ramEpoch
+        let repeated = bus.extendKernelVideoMemory()
+        #expect(!repeated)
+        #expect(bus.ramEpoch == epoch)
+        try bus.writeByte(pointer[changed], at: address)
+        let reapplied = bus.extendKernelVideoMemory()
+        #expect(reapplied)
+        #expect(try bus.readByte(at: address) == 120)
+    }
+
+    @Test func mirrorsAndCrossings() throws {
+        for offset in [0x10_1000, 0x10_0000 - 1, 0x10_0000 - 13, 0x10_0000 - 14, 4090] {
+            var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: 16)), machine: .cube,
+                                  screen: .hd, ramBankMegabytes: [1, 0, 0, 0])
+            let initial = bus.extendKernelVideoMemory()
+            #expect(!initial)
+            try load(&bus, at: offset)
+            try check(&bus, at: offset, turbo: false)
+            #expect(bus.ram[0x10_0000..<0x20_0000].allSatisfy { $0 == 0 })
+        }
+    }
+
+    @Test(arguments: MachineType.allCases)
+    func emptyFirstBank(board: MachineType) throws {
+        let small = board.isTurbo || board.isColor ? 2 : 1
+        var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: board.isColor ? 2 : 16)), machine: board,
+                              screen: .hd, ramBankMegabytes: [0, small, 0, 0])
+        bus.ram.replaceSubrange(100..<100 + pointer.count, with: pointer)
+        let epoch = bus.ramEpoch
+        let changed = bus.extendKernelVideoMemory()
+        #expect(!changed)
+        #expect(bus.ramEpoch == epoch)
+        #expect(Array(bus.ram[100..<100 + pointer.count]) == pointer)
+    }
+
+    @Test(arguments: MachineType.allCases)
+    func populatedAndDefaultLayouts(board: MachineType) throws {
+        let small = board.isTurbo || board.isColor ? 2 : 1
+        for banks in [nil, [small, 0, 0, 0]] as [[Int]?] {
+            var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: board.isColor ? 2 : 16)), machine: board,
+                                  screen: .hd, ramBankMegabytes: banks)
+            let initial = bus.extendKernelVideoMemory()
+            #expect(!initial)
+            try load(&bus, at: 4090)
+            if banks == nil { try load(&bus, at: 0x20_0000 + 100) }
+            try check(&bus, at: 4090, turbo: board.isTurbo)
+            if banks == nil {
+                #expect(try bus.readByte(at: NeXTBus.ramBase + 0x20_0000 + 100 + UInt32(board.isTurbo ? 1 : 13))
+                        == pointer[board.isTurbo ? 1 : 13])
+            }
+        }
+    }
+}

@@ -28,9 +28,12 @@ extension NeXTBus {
     /// Answers whether the kernel's memory was changed.
     @discardableResult
     mutating func extendKernelVideoMemory() -> Bool {
-        let pages = min(ramBytes.count, 0x20_0000) >> RAMPages.shift
+        guard ramBanks.megabytes[0] != 0 else { return false }
+        let window = min(ramBytes.count, 0x20_0000)
+        let populated = min(window, ramBanks.megabytes[0] << 20)
+        let pages = populated >> RAMPages.shift
         let counts = (0..<pages).map { ramPages[$0] }
-        var ranges = [0..<pages << RAMPages.shift]
+        var ranges = [0..<populated]
         if let seen = kernelScanned, seen.epoch == ramEpoch {
             ranges = []
             for page in 0..<pages where seen.counts[page] != counts[page] {
@@ -41,9 +44,28 @@ extension NeXTBus {
             if ranges.isEmpty { return false }
         }
         let (width, height, color, turbo, videoBytes) = (screen.width, screen.height, color, turbo, video.count)
-        let changed = patchRAM {
-            HDScreen.extendKernel(ram: &$0, width: width, height: height, color: color, turbo: turbo,
-                                  videoBytes: videoBytes, ranges: ranges)
+        let changed: Bool
+        if populated == window {
+            changed = patchRAM {
+                HDScreen.extendKernel(ram: &$0, width: width, height: height, color: color, turbo: turbo,
+                                      videoBytes: videoBytes, ranges: ranges)
+            }
+        } else {
+            // The 1 MiB first bank repeats in the kernel's 2 MiB search window.
+            // Scan both aliases so signatures crossing the mirror remain contiguous.
+            var visible = Array(ramBytes.prefix(populated))
+            visible += visible
+            let original = visible
+            ranges += ranges.map { $0.lowerBound + populated..<$0.upperBound + populated }
+            let patched = HDScreen.extendKernel(ram: &visible, width: width, height: height, color: color, turbo: turbo,
+                                               videoBytes: videoBytes, ranges: ranges)
+            changed = patchRAM { ram in
+                guard patched else { return false }
+                for offset in visible.indices where visible[offset] != original[offset] {
+                    ram[offset % populated] = visible[offset]
+                }
+                return true
+            }
         }
         kernelScanned = (ramEpoch, counts)
         return changed
