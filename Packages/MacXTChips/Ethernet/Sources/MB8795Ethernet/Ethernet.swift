@@ -19,8 +19,13 @@
 public protocol EthernetDMA {
     var rxArmed: Bool { get }
     var txFault: Bool { get }
+    var rxFault: Bool { get }
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
+}
+
+public extension EthernetDMA {
+    var rxFault: Bool { false }
 }
 
 public protocol NetworkAttachment: AnyObject, Sendable {
@@ -247,7 +252,7 @@ public struct Ethernet {
                                               ram: inout [UInt8], interrupts: inout UInt32) throws -> Int? {
         guard !inReset else { return nil }
         var activity = false
-        if incoming == nil && link == .twistedPair {
+        if incoming == nil && link == .twistedPair && !dma.rxFault {
             // A fast link with no receive buffers ready is left alone for a while.
             var look = true
             if megabitsPerSecond > 10 && !dma.rxArmed {
