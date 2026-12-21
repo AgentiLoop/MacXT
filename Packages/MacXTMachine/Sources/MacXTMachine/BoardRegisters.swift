@@ -87,7 +87,7 @@ struct BoardRegisters {
     static let retraceIRQ: UInt32 = Bit.colorRetrace
 
     init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
-         scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false) {
+         scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false, ramBanks: RAMBanks? = nil) {
         (self.color, self.turbo) = (color, turbo)
         facts = MachineType(color: color, turbo: turbo).facts
         dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.dspClockMHz(turbo: turbo))
@@ -99,7 +99,20 @@ struct BoardRegisters {
         ethernet.reset(interrupts: &discarded)
         tmc = TMC(station: color, color: color)
         tmc.displaySize = screen == .standard ? nil : (screen.width, screen.height)
-        rtc = RTCSerial(memoryCode: facts.memoryCode)
+        var memoryCode = facts.memoryCode
+        if let ramBanks {
+            memoryCode = 0
+            // MacXT2 ParameterMemory's three-bit size fields; retain this board's
+            // measured parity flags only for populated banks (Turbo has none).
+            for (bank, megabytes) in ramBanks.megabytes.enumerated() where megabytes != 0 {
+                let ratio = ramBanks.windowBytes / (megabytes << 20)
+                let kind = (color || turbo ? 1 : 5) + (ratio == 1 ? 0 : ratio == 4 ? 1 : 2)
+                memoryCode |= UInt16(kind) << (3 * bank)
+                memoryCode |= facts.memoryCode & (UInt16(1) << (12 + bank))
+            }
+            dma.ramBanks = ramBanks
+        }
+        rtc = RTCSerial(memoryCode: memoryCode)
         esp = ESP(targets: scsiTargets)
         systemControl2 = scr2AtReset
         dspBoard.memoryEnable(scr2Byte3: systemControl2[3])
