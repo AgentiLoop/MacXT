@@ -89,7 +89,9 @@ public struct Hardclock {
         guard let zero = deadline, now >= zero else { return }
         interrupts |= Self.interrupt
         count = latch
-        since = zero
-        deadline = latch != 0 ? zero + UInt64(latch) : nil
+        // Catch up whole periods as MacXT2's SystemTimer.advance does, but retain
+        // this timer's stopped-at-zero rule rather than treating zero as 65536.
+        since = latch != 0 ? now - (now - zero) % UInt64(latch) : zero
+        deadline = latch != 0 ? since + UInt64(latch) : nil
     }
 }
