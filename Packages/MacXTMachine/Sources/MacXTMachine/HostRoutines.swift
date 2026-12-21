@@ -38,6 +38,14 @@ struct HostRoutines: M68KHostRoutines {
             : try runCopyLoop(&cpu, memory: &memory, limit: limit, executed: &executed)
     }
 
+    private func holds<Memory: M68KBus>(_ words: [UInt16], at head: UInt32,
+                                        memory: inout Memory) -> Bool {
+        for (index, word) in words.enumerated() {
+            guard (try? memory.readWord(at: head &+ UInt32(index * 2))) == word else { return false }
+        }
+        return true
+    }
+
     /// Whole passes only, from the loop's first move, with the twelve words on one page, A0
     /// and A1 long-aligned (where each move is one long access; unaligned ones are split
     /// into words) and no pass writing over them. Every long is read and written through `memory` in the
@@ -67,13 +75,17 @@ struct HostRoutines: M68KHostRoutines {
             for move in 0..<8 {
                 at = head &+ UInt32(move * 2)
                 memory.runProgress(executed + done)
+                let version = memory.codeVersion(at: head)
                 let value = try memory.longRead(at: source)
                 try memory.writeLong(value, at: target)
                 source &+= 4
                 target &+= 4
                 done += 1
                 status = status & 0xFFF0 | (value & 0x8000_0000 != 0 ? 8 : 0) | (value == 0 ? 4 : 0)
-                if memory.needsAttention {
+                // Different guest addresses can still share the loop's RAM through an alias.
+                if memory.needsAttention
+                    || ((version == nil || memory.codeVersion(at: head) != version)
+                        && !holds(Self.copyLoop, at: head, memory: &memory)) {
                     at = head &+ UInt32(move * 2 + 2)
                     return true
                 }
@@ -119,11 +131,14 @@ struct HostRoutines: M68KHostRoutines {
         }
         while limit - done >= 4, target &- head >= 8 {
             memory.runProgress(executed + done)
+            let version = memory.codeVersion(at: head)
             try memory.writeWord(value, at: target)
             target &+= 2
-            if memory.needsAttention {
-                // The machine is to hear of this write before the next instruction: stop after
-                // the MOVE.W, with its flags.
+            if memory.needsAttention
+                || ((version == nil || memory.codeVersion(at: head) != version)
+                    && !holds(Self.pixelLoop, at: head, memory: &memory)) {
+                // Stop after the MOVE.W, with its flags, if the bus needs attention or an
+                // alias changed the instructions the host routine would otherwise skip.
                 cpu.programCounter = head &+ 2
                 cpu.statusRegister = kept | (value & 0x8000 != 0 ? 8 : 0) | (value == 0 ? 4 : 0)
                 done += 1
