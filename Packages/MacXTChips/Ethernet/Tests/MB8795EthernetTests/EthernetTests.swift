@@ -156,7 +156,7 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     #expect(chip.readByte(at: base + 2) == 0)
     #expect(interrupts == 0)
     #expect(try chip.io(link: .loopback, now: 134, dma: &dma, ram: &ram, interrupts: &interrupts) == 1230)
-    #expect(dma.taken == frame + [0, 0, 0, 0])
+    #expect(dma.taken == frame + [0xE8, 0x27, 0x2A, 0x55]) // Python zlib.crc32 fixture
     #expect(chip.readByte(at: base + 2) == 0x80)         // packet OK
     #expect(chip.readByte(at: base) == 0xA0)             // ready, transmitted packet was received
     #expect(interrupts == Ethernet.rxIRQ)
@@ -244,7 +244,7 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     _ = try chip.io(link: chip.link(twistedPair: false), now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(chip.readByte(at: base) == 0xC0)
     _ = try chip.io(link: chip.link(twistedPair: false), now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(dma.taken == frame + [0, 0, 0, 0])
+    #expect(dma.taken == frame + [0xE8, 0x27, 0x2A, 0x55]) // Python zlib.crc32 fixture
     #expect(chip.readByte(at: base) == 0xA0)
     #expect(chip.readByte(at: base + 2) == 0x80)
     #expect(chip.readByte(at: base + 5) == 0x82)
@@ -254,19 +254,53 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
 }
 
 @Test func shortFramesArePaddedAndCarryFourMoreBytes() throws {
-    for length in [14, 59, 60, 61, 1514] {
-        var chip = Ethernet(), interrupts: UInt32 = 0, ram: [UInt8] = []
-        let wire = Wire()
-        chip.network = wire
-        chip.writeByte(0x03, at: base + 5, interrupts: &interrupts)
-        chip.writeByte(0, at: base + 6, interrupts: &interrupts)
-        var dma = WireDMA()
-        let frame = (0..<length).map { UInt8(truncatingIfNeeded: $0 &+ 1) }
-        wire.arriving = [frame]
-        _ = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
-        #expect(dma.taken.count == max(60, length) + 4)
-        #expect(Array(dma.taken.prefix(length)) == frame)
-        #expect(dma.taken.dropFirst(length).allSatisfy { $0 == 0 })
+    // Independent fixtures: Python zlib.crc32(frame + bytes(max(0, 60 - len(frame)))),
+    // serialized with to_bytes(4, 'little'). No production checksum helper is used.
+    let lengths = [14, 59, 60, 61, 1514]
+    let checksums: [[UInt8]] = [[0x0B, 0x7B, 0x76, 0x8B], [0xB3, 0x30, 0xCF, 0x4D],
+                              [0x34, 0x4C, 0xA0, 0x62], [0x65, 0xF7, 0xBC, 0xAB],
+                              [0xD6, 0x4D, 0xDA, 0x8F]]
+    var fixtures: [(frame: [UInt8], crc: [UInt8])] = zip(lengths, checksums).map { length, crc in
+        ((0..<length).map { UInt8(truncatingIfNeeded: $0 + 1) }, crc)
+    }
+    fixtures += [([UInt8](repeating: 0, count: 60), [0x08, 0x89, 0x12, 0x04]),
+                 ([UInt8](repeating: 255, count: 60), [0x4D, 0xF1, 0x8C, 0xF4]),
+                 ((0..<256).map { UInt8($0) }, [0x73, 0x8C, 0x05, 0x29])]
+    for turbo in [false, true] {
+        for loopback in [false, true] {
+            for (frame, crc) in fixtures {
+                var chip = Ethernet(), interrupts: UInt32 = 0, ram: [UInt8] = []
+                chip.turbo = turbo
+                let wire = Wire()
+                chip.network = wire
+                chip.writeByte(turbo ? 0x83 : 0x03, at: base + 5, interrupts: &interrupts)
+                chip.writeByte(0x80, at: base + 3, interrupts: &interrupts)
+                chip.writeByte(loopback ? (turbo ? 0x82 : 0) : 0x04, at: base + 4, interrupts: &interrupts)
+                chip.writeByte(0, at: base + 6, interrupts: &interrupts)
+                let padded = frame + [UInt8](repeating: 0, count: max(0, 60 - frame.count))
+                let expected = padded + crc
+                var dma = WireDMA()
+                // Split within the checksum: packet completion must wait for its last bytes.
+                dma.room = padded.count + 2
+                let link = chip.link(twistedPair: !loopback)
+                if loopback {
+                    dma.queued = [(frame + [UInt8](repeating: 0xEE, count: turbo ? 0 : 15), true)]
+                    _ = try chip.io(link: link, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+                } else {
+                    wire.arriving = [frame]
+                }
+                _ = try chip.io(link: link, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
+                #expect(dma.taken == Array(expected.prefix(padded.count + 2)))
+                #expect(chip.readByte(at: base + 2) == 0)
+                #expect(interrupts == 0)
+                _ = try chip.io(link: link, now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
+                #expect(dma.taken == expected)
+                #expect(chip.readByte(at: base + 2) == 0x80)
+                #expect(interrupts == Ethernet.rxIRQ)
+                #expect(wire.sent.isEmpty)
+                #expect(wire.arriving.isEmpty)
+            }
+        }
     }
 }
 
