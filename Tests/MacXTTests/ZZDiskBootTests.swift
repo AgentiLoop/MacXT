@@ -1,3 +1,4 @@
+import M68K
 import EmulatorMedia // TEMP
 import N10Clock
 import GuestScreen
@@ -74,7 +75,31 @@ func dimensionBoot() throws {
     try checkDiskBoot(env)
 }
 
-func checkDiskBoot(_ env: [String: String]) throws {
+/// Mixed banks include an empty window and mirrored smaller banks. Each case
+/// boots a disposable copy of MACXT_BANKED_BOOT_HD with the supplied board ROM.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BANKED_BOOT_HD"] != nil),
+      .serialized, arguments: MachineType.allCases, [false, true])
+func bankedGuestBoot(board: MachineType, jit: Bool) throws {
+    let input = ProcessInfo.processInfo.environment
+    let source = URL(fileURLWithPath: try #require(input["MACXT_BANKED_BOOT_HD"]))
+    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-banked-boot-\(UUID().uuidString).img")
+    try FileManager.default.copyItem(at: source, to: disk)
+    defer { try? FileManager.default.removeItem(at: disk) }
+    var env = ["MACXT_BOOT_HD": disk.path, "MACXT_BOOT_MODEL": "68040",
+               "MACXT_BOOT_SECONDS": input["MACXT_BOOT_SECONDS"] ?? "240",
+               "MACXT_BOOT_ROM": try #require(input[board.isTurbo ? "MACXT_BOOT_TURBO_ROM" : "MACXT_BOOT_ROM"])]
+    if board.isColor { env["MACXT_BOOT_COLOR"] = "1" }
+    if board.isTurbo { env["MACXT_BOOT_TURBO"] = "1" }
+    if let out = input["MACXT_BOOT_OUT"] {
+        env["MACXT_BOOT_OUT"] = URL(fileURLWithPath: out)
+            .appendingPathComponent("\(board.rawValue)-jit-\(jit)").path
+    }
+    let banks = board.isTurbo ? [8, 0, 2, 32] : board.isColor ? [2, 0, 8, 2] : [4, 0, 1, 16]
+    print("BANKED BOOT \(board.rawValue) jit=\(jit) banks=\(banks)")
+    try checkDiskBoot(env, ramBankMegabytes: banks, jit: jit)
+}
+
+func checkDiskBoot(_ env: [String: String], ramBankMegabytes: [Int]? = nil, jit: Bool = false) throws {
     var hd = try SCSITarget(writableDisk: URL(fileURLWithPath: try #require(env["MACXT_BOOT_HD"])))
     hd.clockTime = Int(Date().timeIntervalSince1970)
     var targets = [0: hd]
@@ -88,7 +113,25 @@ func checkDiskBoot(_ env: [String: String]) throws {
                                   machine: MachineType(color: env["MACXT_BOOT_COLOR"] != nil, turbo: env["MACXT_BOOT_TURBO"] != nil),
                                   scsiTargets: targets, dimensionROM: board,
                                   dimensionScreen: ScreenSize.all.first { $0.option == env["MACXT_BOOT_DIMENSION_SCREEN"] } ?? .standard,
-                                  floppyDrive: model == .m68040)
+                                  floppyDrive: model == .m68040, ramBankMegabytes: ramBankMegabytes)
+    if jit {
+        machine.blocks = MC68040BlockCache()
+        _ = try #require(machine.blocks)
+    }
+    defer {
+        if let ramBankMegabytes {
+            #expect(machine.ramBankMegabytes == ramBankMegabytes)
+            #expect(machine.mainMemoryBytes == ramBankMegabytes.reduce(0, +) << 20)
+            let translation = machine.cpu.m68040.translationControlRegister
+            print("BANKED BOOT final TC=$\(String(translation, radix: 16))")
+            #expect(translation & 0x8000 != 0)
+            #expect(machine.bus.directMemory() == nil)
+            if let blocks = machine.blocks {
+                #expect(blocks.instructions > blocks.interpreted)
+                #expect(!blocks.directMemoryAccess && blocks.directStores == 0)
+            }
+        }
+    }
     if env["MACXT_BOOT_GRAPHICAL"] != nil { machine.bus.verboseBoot = false }
     if let board = machine.bus.dimension {
         N10Clock.fit(board, model: env["MACXT_BOOT_I860XP"] != nil ? .n11 : .n10)
