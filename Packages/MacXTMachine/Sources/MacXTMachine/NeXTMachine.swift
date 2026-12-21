@@ -324,9 +324,17 @@ extension NeXTMachine {
 
 extension NeXTMachine {
     private func physicalLong(_ address: UInt32) -> UInt32? {
-        let at = Int(address &- NeXTBus.ramBase)
-        guard at < bus.ram.count - 3 else { return nil }
-        return bus.ram[at ..< at + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let offset = Int(address &- NeXTBus.ramBase)
+        if let at = bus.ramBanks.index(offset: offset, count: 4) {
+            return bus.ram[at ..< at + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        }
+        guard offset < bus.ramBanks.addressBytes - 3 else { return nil }
+        var value: UInt32 = 0
+        for lane in 0..<4 {
+            guard let at = bus.ramBanks.index(offset: offset + lane) else { return nil }
+            value = value << 8 | UInt32(bus.ram[at])
+        }
+        return value
     }
 
     /// Walks the 68040 user tables (root, pointer, page; 4 or 8 KiB pages) to read a long.
