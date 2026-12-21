@@ -507,3 +507,82 @@ revalidation is blocked by the dependency build failure. The overall originality
 goal is not established. No further speculative behavioral changes are justified
 by this record. The unsupported web-reader-failure statement in the earlier manual
 section and project memory was corrected without changing the manual evidence.
+
+## Follow-up: playback, ECC benchmark and F5 correction
+
+The following supersedes the earlier playback blocker, but separates successful
+pre-correction runs from the unexecuted post-correction tests. No Previous source
+or comparison harness was consulted; this task changed no DSP or I860 source.
+
+### Completed before the mute-boundary correction
+
+MacXT was `9ccb264bab8c00a8b62844a09ae4ea5055315752`; observed I860 HEAD was
+`0da820a11bcdea4a4826395d30830f092f379fb8`. MultiplierUnit was present in
+`I860/Sources/FloatingPointMultiplier.swift:17`. Release builds succeeded without
+a dependency edit. The cause of the earlier missing-symbol failure is unknown.
+
+Both playback runs used `swift test -c release --filter guestAlertPlayback`,
+`MACXT_SOUND_ROM` = `roms/68040/Rev_2.5_v66.BIN`, `MACXT_SOUND_TURBO_ROM` =
+`roms/68040 (turbo)/Rev_3.3_v74.BIN`, and `MACXT_PLAYBACK_HD` = the disk below
+under `boot/` (absolute paths passed).
+
+| Check | Observed result | Log under `/tmp/` |
+|---|---|---|
+| `nextstep33-hd.img` | Four boards passed in 95.489 s; build 111.15 s. Each alert: 6,784 samples / 6,768 nonzero. | `macxt-followup-playback-nextstep.log` |
+| `openstep42-hd.img` | Four boards passed in 76.376 s; build 81.33 s. Each alert: 23,296 samples / 23,140 nonzero. | `macxt-followup-playback-openstep.log` |
+| ECC benchmark | 5,000 iterations per phase: encode 0.144395 s, clean decode 0.071034 s, damaged decode 0.060021 s; checksum 681553. | `macxt-followup-ecc-benchmark.log` |
+
+All control/quiet intervals produced zero samples; all 16 alerts produced nonzero
+samples. These runs precede `c1328ba` and do not validate its mute-boundary change.
+Benchmark command: `MACXT_ECC_BENCHMARK=1 swift test -c release --package-path
+Packages/MacXTChips --filter reedSolomonBenchmark`. One synthetic run supplies
+neither performance equivalence nor real-media compatibility.
+
+| Log suffix after `/tmp/macxt-followup-` | SHA-256 |
+|---|---|
+| `playback-nextstep.log` | `376166b79db5d69d7cc557f07528e4fb5fb39ed37199746f90c23346362fd15f` |
+| `playback-openstep.log` | `a00185cc58f24367b551e44864b5bf61396e4a4b18d3662d9bc683452fba7328` |
+| `ecc-benchmark.log` | `581943f56cc37f39c677b2189edff29887162c9f3d7e97e050f0ab5446970a29` |
+
+### F5 manufacturer evidence and changes
+
+Source: NeXT *Spec,Asic,Monitor*, document 1162.00, production release
+November 13, 1990, sheets 11 and 14:
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Monitor_ASIC/ASIC-2.pdf`.
+The PDF and both page images were directly retrieved and inspected. Earlier
+unsupported citation claims are not relied upon. Shell download failed with
+HTTP 403 (curl exit 56); no local PDF fingerprint is claimed.
+
+Sheet 11 specifies 2 dB fine steps and 8 dB coarse steps through coarse code 9;
+coarse code 10 means infinite attenuation, supporting mute at raw counts 40...43.
+Sheet 14 section 6.0 connects the serial-pin and volume-byte paths. Silence for
+unspecified counts 44...63 remains policy, not measured hardware behavior.
+
+| Commit | Location | Change |
+|---|---|---|
+| `c1328ba` | `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:110–118` | Derive gain from coarse/fine fields; counts 40...42 now mute rather than attenuate finitely. |
+| `b6e07da` | `Packages/MacXTBoard/NeXTKMS/Tests/NeXTKMSTests/KMSTests.swift:328–332,378–393` | Check four mute counts via pins and update all-count/channel expectations. |
+| `166311d` | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:218–235` | Record source and policy limits. |
+
+### Post-correction verification limits
+
+`swift build --package-path Packages/MacXTBoard` passed in 2.27 s after the
+implementation edit (`/tmp/macxt-f5-manual-build.log`). The focused test command
+failed compiling DSP, including `DSP/Sources/DSP/DSP.swift:434` at
+`resumeFromStop()` (`/tmp/macxt-f5-manual-tests.log`). DSP had an existing modified
+`Sources/DSP/DSP.swift`; it was left untouched.
+
+`swift build --package-path Packages/MacXTBoard --target NeXTKMSTests` passed
+in 1.91 s (`/tmp/macxt-f5-test-target-build.log`). The subsequent `swift test
+--package-path Packages/MacXTBoard --skip-build --filter NeXTKMSTests` failed
+loading the unrelated unsigned `NeXTDMATests.xctest` library
+(`/tmp/macxt-f5-target-tests.log`). Compilation is not test execution. No passing
+post-correction focused suite or playback matrix is claimed.
+
+**Remaining:** obtain a buildable dependency tree without overwriting concurrent
+DSP work, run the updated KMS suite and both playback matrices. F2 real-media
+format, F3 control-mask semantics, F4 acknowledgement behavior and F6 filter
+constants remain unresolved. This lookup supports part of F5 only. Attribution
+and historical qualifications are preserved; repository-wide originality is
+not established.
+
