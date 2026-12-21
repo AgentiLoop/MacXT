@@ -36,7 +36,7 @@ struct Windowless {
 
     /// How a run ended, and the process's exit status for it.
     enum Ending: Equatable {
-        case budget, script, poweredOff
+        case budget, script, poweredOff, diagnostic
         case halted(String)
 
         var status: Int32 {
@@ -52,6 +52,7 @@ struct Windowless {
     /// NVStore file: read at the start, written at the end of the run.
     let nvram: URL?
     private var bridge: BPFLink?
+    let diagnostics: WindowlessDiagnostics
 
     // MARK: - Reading the command line
 
@@ -67,6 +68,7 @@ struct Windowless {
             return URL(fileURLWithPath: path)
         }
         let has = { (flag: String) in arguments.contains(flag) }
+        diagnostics = try WindowlessDiagnostics(arguments: arguments)
 
         guard let rom = try file("--rom") else { throw Refusal(words: "--windowless requires --rom PATH") }
         if has("--instructions") {
@@ -193,6 +195,17 @@ struct Windowless {
             machine.blocks = MC68040BlockCache()
             if machine.blocks == nil { print("JIT: not available on this host; interpreting") }
         }
+        let diagnostics = diagnostics
+        if diagnostics.traceRegisters {
+            machine.registerAccessObserver = { diagnostics.record($0) }
+        }
+        if diagnostics.stopAddress != nil || !diagnostics.loggedAddresses.isEmpty {
+            machine.beforeInstruction = { [weak machine] registers, instruction in
+                guard let machine else { return false }
+                return diagnostics.visit(pc: machine.programCounter, instruction: instruction, registers: registers)
+            }
+        }
+        if diagnostics.enabled { print("Diagnostics: interpreted single steps; JIT, host routines and idle skipping bypassed.") }
     }
 
     /// The commands of a script: one a line, words separated by spaces, `#` to the end of a
@@ -269,6 +282,7 @@ struct Windowless {
         case .budget: print("Instruction budget used up.")
         case .script: print("Script finished.")
         case .poweredOff: print("The guest switched the machine off.")
+        case .diagnostic: print("Stopped before the selected PC.")
         case let .halted(reason): print("Halted: \(reason)")
         }
         let done = machine.instructions
@@ -277,6 +291,12 @@ struct Windowless {
                      Double(done) / max(seconds, 1e-9) / 1_000_000, machine.programCounter))
         print(machine.registerSnapshot.description)
         print("CPU: \(machine.coreDescription)")
+        let input = machine.inputStatistics
+        print("Input consumed by guest: \(input.keyboard) keyboard words, \(input.mouse) mouse words.")
+        if diagnostics.traceRegisters {
+            print("CPU motherboard register accesses (first instruction, PC, direction, address, width, count):")
+            for line in diagnostics.report { print(line) }
+        }
         if machine.efficient {
             print("Efficiency: \(machine.delayInstructionsPassed) delay-loop instructions passed over as device time")
         }
@@ -306,6 +326,7 @@ struct Windowless {
             } catch let error as RTCSerial.Unsupported where error == .powerDown {
                 throw Stopped(ending: .poweredOff)
             }
+            if diagnostics.stopped { throw Stopped(ending: .diagnostic) }
             if machine.instructions == before { throw Stopped(ending: .halted("CPU stopped")) }
         }
         if let budget, machine.instructions >= budget, count > 0 { throw Stopped(ending: .budget) }
