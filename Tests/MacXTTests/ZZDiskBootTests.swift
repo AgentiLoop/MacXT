@@ -75,28 +75,43 @@ func dimensionBoot() throws {
     try checkDiskBoot(env)
 }
 
-/// Mixed banks include an empty window and mirrored smaller banks. Each case
-/// boots a disposable copy of MACXT_BANKED_BOOT_HD with the supplied board ROM.
+enum GuestRAMLayout: CaseIterable {
+    case mixed, singleBank, smallBanks, full
+
+    func banks(for board: MachineType) -> [Int] {
+        switch self {
+        case .mixed: return board.isTurbo ? [8, 0, 2, 32] : board.isColor ? [2, 0, 8, 2] : [4, 0, 1, 16]
+        case .singleBank: return board.isTurbo ? [32, 0, 0, 0] : board.isColor ? [8, 0, 0, 0] : [16, 0, 0, 0]
+        case .smallBanks: return Array(repeating: board.isTurbo ? 8 : board.isColor ? 2 : 4, count: 4)
+        case .full: return Array(repeating: board.facts.mainMemoryBytes / (4 << 20), count: 4)
+        }
+    }
+}
+
+/// Each layout boots a disposable copy of MACXT_BANKED_BOOT_HD in both execution
+/// modes. The source installation is never opened writable.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BANKED_BOOT_HD"] != nil),
-      .serialized, arguments: MachineType.allCases, [false, true])
-func bankedGuestBoot(board: MachineType, jit: Bool) throws {
+      .serialized, arguments: MachineType.allCases, GuestRAMLayout.allCases)
+func bankedGuestBoot(board: MachineType, layout: GuestRAMLayout) throws {
     let input = ProcessInfo.processInfo.environment
     let source = URL(fileURLWithPath: try #require(input["MACXT_BANKED_BOOT_HD"]))
-    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-banked-boot-\(UUID().uuidString).img")
-    try FileManager.default.copyItem(at: source, to: disk)
-    defer { try? FileManager.default.removeItem(at: disk) }
-    var env = ["MACXT_BOOT_HD": disk.path, "MACXT_BOOT_MODEL": "68040",
-               "MACXT_BOOT_SECONDS": input["MACXT_BOOT_SECONDS"] ?? "240",
-               "MACXT_BOOT_ROM": try #require(input[board.isTurbo ? "MACXT_BOOT_TURBO_ROM" : "MACXT_BOOT_ROM"])]
-    if board.isColor { env["MACXT_BOOT_COLOR"] = "1" }
-    if board.isTurbo { env["MACXT_BOOT_TURBO"] = "1" }
-    if let out = input["MACXT_BOOT_OUT"] {
-        env["MACXT_BOOT_OUT"] = URL(fileURLWithPath: out)
-            .appendingPathComponent("\(board.rawValue)-jit-\(jit)").path
+    for jit in [false, true] {
+        let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-banked-boot-\(UUID().uuidString).img")
+        try FileManager.default.copyItem(at: source, to: disk)
+        defer { try? FileManager.default.removeItem(at: disk) }
+        var env = ["MACXT_BOOT_HD": disk.path, "MACXT_BOOT_MODEL": "68040",
+                   "MACXT_BOOT_SECONDS": input["MACXT_BOOT_SECONDS"] ?? "240",
+                   "MACXT_BOOT_ROM": try #require(input[board.isTurbo ? "MACXT_BOOT_TURBO_ROM" : "MACXT_BOOT_ROM"])]
+        if board.isColor { env["MACXT_BOOT_COLOR"] = "1" }
+        if board.isTurbo { env["MACXT_BOOT_TURBO"] = "1" }
+        if let out = input["MACXT_BOOT_OUT"] {
+            env["MACXT_BOOT_OUT"] = URL(fileURLWithPath: out)
+                .appendingPathComponent("\(board.rawValue)-\(layout)-jit-\(jit)").path
+        }
+        let banks = layout.banks(for: board)
+        print("BANKED BOOT \(board.rawValue) layout=\(layout) jit=\(jit) banks=\(banks)")
+        try checkDiskBoot(env, ramBankMegabytes: banks, jit: jit)
     }
-    let banks = board.isTurbo ? [8, 0, 2, 32] : board.isColor ? [2, 0, 8, 2] : [4, 0, 1, 16]
-    print("BANKED BOOT \(board.rawValue) jit=\(jit) banks=\(banks)")
-    try checkDiskBoot(env, ramBankMegabytes: banks, jit: jit)
 }
 
 func checkDiskBoot(_ env: [String: String], ramBankMegabytes: [Int]? = nil, jit: Bool = false) throws {
@@ -125,10 +140,12 @@ func checkDiskBoot(_ env: [String: String], ramBankMegabytes: [Int]? = nil, jit:
             let translation = machine.cpu.m68040.translationControlRegister
             print("BANKED BOOT final TC=$\(String(translation, radix: 16))")
             #expect(translation & 0x8000 != 0)
-            #expect(machine.bus.directMemory() == nil)
+            let full = machine.bus.ramBanks.isFull
+            #expect((machine.bus.directMemory() != nil) == full)
             if let blocks = machine.blocks {
                 #expect(blocks.instructions > blocks.interpreted)
-                #expect(!blocks.directMemoryAccess && blocks.directStores == 0)
+                #expect(blocks.directMemoryAccess == full)
+                if !full { #expect(blocks.directStores == 0) }
             }
         }
     }
