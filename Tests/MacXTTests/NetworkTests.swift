@@ -719,7 +719,7 @@ private func ethernetROM() -> Data {
     #expect(network.waiting.isEmpty)
     #expect(try bus.readByte(at: 0x0200_6002) & 0x80 != 0)                  // packet OK
     #expect(try bus.longRead(at: 0x0200_0150) & 0x0800_0000 != 0)           // RX complete
-    incoming += [0, 0, 0, 0]                                                // with its checksum's four bytes
+    incoming += [0x4E, 0x8F, 0xD0, 0x31]                                    // Python zlib.crc32 fixture, little-endian
     for (index, byte) in incoming.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
     #expect(bus.ram[0x2000 + incoming.count] == 0)
     // Unplugged again, a transmission collides as before.
