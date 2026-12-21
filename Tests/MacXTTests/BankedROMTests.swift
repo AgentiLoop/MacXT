@@ -31,14 +31,25 @@ import Testing
         }
     }
 
+    enum Layout: CaseIterable {
+        case mixed, minimum, smallBanks, full
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_BANKED_ROM_TEST"] != nil),
-          arguments: MachineType.allCases)
-    func mixedBanksReachMonitor(board: MachineType) throws {
+          arguments: MachineType.allCases, Layout.allCases)
+    func banksReachMonitor(board: MachineType, layout: Layout) throws {
         let env = ProcessInfo.processInfo.environment
         // Separate opt-in keeps interpreter and compiled boot runs independently selectable.
         let jit = env["MACXT_BANKED_ROM_JIT"] == "1"
         let path = try #require(env[board.isTurbo ? "MACXT_DIAG_TURBO_ROM" : "MACXT_DIAG_ROM"])
-        let banks = board.isTurbo ? [8, 0, 2, 32] : board.isColor ? [2, 0, 8, 2] : [4, 0, 1, 16]
+        let smallest = board.isTurbo || board.isColor ? 2 : 1
+        let banks: [Int]
+        switch layout {
+        case .mixed: banks = board.isTurbo ? [8, 0, 2, 32] : board.isColor ? [2, 0, 8, 2] : [4, 0, 1, 16]
+        case .minimum: banks = [smallest, 0, 0, 0]
+        case .smallBanks: banks = Array(repeating: smallest, count: 4)
+        case .full: banks = Array(repeating: board.facts.mainMemoryBytes / (4 << 20), count: 4)
+        }
         let machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: path)), model: .m68040,
                                       machine: board, ramBankMegabytes: banks)
         if jit {
@@ -64,9 +75,11 @@ import Testing
             #expect(Array(machine.clockRAM[10...11]) == memoryCode)
             #expect(machine.mainMemoryBytes == banks.reduce(0, +) << 20)
             #expect(machine.ramBankMegabytes == banks)
-            #expect(machine.bus.directMemory() == nil)
+            #expect((machine.bus.directMemory() != nil) == (layout == .full))
             if let blocks = machine.blocks {
-                #expect(blocks.instructions > 0 && blocks.directStores == 0)
+                #expect(blocks.instructions > 0)
+                #expect(blocks.directMemoryAccess == (layout == .full))
+                if layout != .full { #expect(blocks.directStores == 0) }
             }
         }
     }
