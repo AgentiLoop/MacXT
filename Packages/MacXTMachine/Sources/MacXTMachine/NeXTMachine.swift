@@ -140,6 +140,17 @@ public final class NeXTMachine {
     var bus: NeXTBus
     private(set) var cpu: Processor
 
+    /// Lifetime KMS words acknowledged by reading pending input data, including across resets.
+    public var inputStatistics: (keyboard: Int, mouse: Int) { bus.inputStatistics }
+    /// Observes CPU accesses to motherboard register space, never debugger or DMA reads.
+    public var registerAccessObserver: ((RegisterAccess) -> Void)? {
+        get { bus.registerAccessObserver }
+        set { bus.registerAccessObserver = newValue }
+    }
+    /// Called after interrupt delivery, before each instruction. Return false to stop before it.
+    /// Either diagnostic hook selects interpreted single steps, without idle or host shortcuts.
+    public var beforeInstruction: ((Processor.Registers, Int) -> Bool)?
+
     public private(set) var instructions = 0
     public private(set) var idleInstructions = 0
     public private(set) var restInstructions = 0
@@ -455,7 +466,7 @@ extension NeXTMachine {
     }
 
     private func batchLength(_ remaining: Int, skipping: Bool) -> Int {
-        if forceSingle { return 1 }
+        if forceSingle || beforeInstruction != nil || bus.registerAccessObserver != nil { return 1 }
         // A running minimum: this is asked before every batch, so no array is built.
         var length = Swift.min(remaining, bus.quietInstructionCount() + 1)
         if withBoard { length = Swift.min(length, boardBatchCap) }
@@ -474,11 +485,12 @@ extension NeXTMachine {
             if withBoard, boardPace.isDue(at: instructions) { try catchUpBoard() }
             try raise(bus.pendingInterruptLevel())
             if cpu.isStopped { break }
+            if let beforeInstruction, !beforeInstruction(cpu.registerSnapshot, instructions) { break }
 
             let length = batchLength(left, skipping: skippingIdle)
             if length == 1 {
                 bus.needsAttention = false
-                let pc = try cpu.step(memory: &bus)
+                let pc = try diagnosticStep()
                 instructions += 1
                 observeTrap(at: pc)
                 try bus.tick()
@@ -502,6 +514,14 @@ extension NeXTMachine {
             }
         }
         if withBoard { try catchUpBoard() }
+    }
+
+    private func diagnosticStep() throws -> UInt32 {
+        if bus.registerAccessObserver != nil {
+            bus.registerAccessContext = (cpu.programCounter, instructions)
+        }
+        defer { bus.registerAccessContext = nil }
+        return try cpu.step(memory: &bus)
     }
 
     /// Probes for an idle loop inside a batch of `length`; returns instructions consumed.
