@@ -270,4 +270,84 @@ qualifications remain preserved. Repository-wide originality is not established.
 No parity destinations were supplied; the preceding configuration check found none.
 Assumed none configured; unrelated worktrees were left untouched.
 
+## F1 guest alert-playback regression — December 20, 2026, 21:14 EST
+
+Starting revision: `9e61d6c`. New test committed as `8221db7`:
+`Tests/MacXTTests/GuestAlertPlaybackTests.swift:1–59`. No emulator implementation
+changed. Previous source, comparison extracts and legacy comparison harnesses were
+not opened or run. No manufacturer manual was consulted in this cycle.
+
+### Basis and acceptance criteria
+
+`Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:234–256` records prior guest
+Command-key alert observations. That supplied a test hypothesis, not a waveform
+oracle. This cycle independently exercised key code `2D` with left Command (`08`)
+in the supplied installed guests and observed the resulting captured audio.
+The test uses current MacXT interfaces and the existing `guestScreenText` helper;
+it does not reuse an old comparison harness or its expected checksums.
+
+Each board boots a separate disposable copy of the installed image for 240 device
+seconds; only that copy is opened writable and it is deleted afterward. The test
+requires File Viewer on screen and a two-second idle control with zero samples.
+It then sends the key down for 80 ms and releases it, captures another two seconds,
+and requires nonzero samples. Another two-second interval must contain no samples.
+This alert/quiet sequence runs twice to exercise playback restarting after silence.
+The audio buffer is drained every 10 ms throughout boot and measurement, so boot
+sound cannot remain queued to satisfy an alert assertion. Each execution slice
+requires the CPU not to be stopped. No network attachment is installed.
+
+### Reproduction and observed results
+
+At the repository root, run the following once for each disk (`nextstep33-hd.img`
+and `openstep42-hd.img`):
+
+```sh
+MACXT_PLAYBACK_HD="$PWD/boot/nextstep33-hd.img" \
+MACXT_SOUND_ROM="$PWD/roms/68040/Rev_2.5_v66.BIN" \
+MACXT_SOUND_TURBO_ROM="$PWD/roms/68040 (turbo)/Rev_3.3_v74.BIN" \
+swift test -c release --filter guestAlertPlayback
+```
+
+Both release builds passed on the first attempt. Both parameterized runs passed
+all four boards (NeXTcube, NeXTstation Color, NeXTcube Turbo, NeXTstation Turbo
+Color): eight guest boots, sixteen alert probes. NeXTSTEP completed in 40.773 host
+seconds; OPENSTEP in 78.064. Every idle control and every post-alert quiet interval
+contained zero samples. Every alert produced nonzero samples:
+
+| Guest | Samples per alert, on every board and both attempts | Nonzero samples per alert |
+|---|---:|---:|
+| NeXTSTEP 3.3 | 6784 | 6768 |
+| OPENSTEP 4.2 | 23296 | 23140 |
+
+Counts are individual Int16 channel samples, not frames. They are observations,
+not hard-coded test expectations or independently measured hardware waveforms.
+
+Local logs and SHA-256 (not committed fixtures):
+
+- `/tmp/macxt-provenance-f1-playback-nextstep.log`: `4038a0b9b75a2315f567efe7364438474b4700d181edfb24e2aeb0e6a5024a8c`.
+- `/tmp/macxt-provenance-f1-playback-openstep.log`: `4e1cf42af55c2d73109d5d652ddea230b0ebc8ef6de454612cbff9feed0f5394`.
+
+Post-run hashes of both original disk images and both ROMs exactly matched the
+input hashes recorded at lines 188–191 above. The source disks were not booted
+writable. No rerun of the earlier standalone boot or ROM diagnostic matrices was
+needed: these new boots specifically exercised guest-triggered audio.
+
+### Disposition and remaining limits
+
+F1 now has the previously requested Workspace, ROM diagnostic and dedicated guest
+playback regression coverage, with the latter limited to system alerts and restart
+after silence. Its disposition remains **explicit emulator policy**, not a measured
+hardware retry interval or proof of independent historical origin. These tests do
+not establish waveform fidelity, full media/codec playback, all underrun/IRQ paths,
+or long-duration streaming stability. No hardware-equivalence claim is made.
+
+F2–F6 remain unresolved independent hardware/format-evidence questions. F7's
+historical qualifications are unchanged. Repository-wide originality is not
+established. Next valuable work is first-party hardware/format documentation for
+those assumptions, not another run of these unchanged regression matrices.
+
+No parity folders were supplied in this cycle; the existing progress record says
+none were configured. Assumed none; unrelated worktrees were not modified.
+
+
 
