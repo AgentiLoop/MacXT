@@ -180,7 +180,14 @@ command `$07` with bit 3 until one without, and is driven a microsecond at a tim
 
 - When the frames it has are played (1 µs after the start) and the line is on, it asks
   `soundOut` for the next bytes.
-- None: bit 5 of byte 0 is set and the overrun interrupt; it asks again 100 µs later [MacXT].
+- None: bit 5 of byte 0 is set and the overrun interrupt; it asks again after
+  `ceil(1 000 000 / 44100)` = 23 µs [MacXT policy, F1 follow-up]. This chooses the smallest
+  whole-microsecond wait spanning one output-frame period, rather than an unexplained fixed
+  delay. The output rate is documented above; polling at that rate is a new emulator choice,
+  not a claim about the hardware's underrun timing. The same wait is used while the line is
+  disabled, without requesting DMA or setting underrun. Doubled/zero-filled modes retain the
+  44.1 kHz output-frame retry period. Retry waits do not consume the buffer-duration remainder.
+  The former 100 µs policy is superseded; this does not establish its historical origin.
 - Some: they are played (3.6), and the next are asked for when they have lasted: frames ×
   1 000 000 ÷ 44100 µs, twice that with bit 4 of the command, the remainder carried.
 
@@ -210,7 +217,9 @@ its low six bits [kernel: `$C0` + count when both are equal, else `$80` + the ri
 the count: 2 dB a step — "The range is -84 decibels (inaudible) to 0 decibels (no
 attenuation)" [NeXT doc, the sound device's output attenuation in the Driver Kit reference],
 which the 42 steps from level 43 to level 1 cover — and nothing at count 43 or above (level 0)
-[the even division **assumed**].
+[the even division and the silence boundary **assumed**, F5]. The documented endpoints
+and level range do not establish the intermediate hardware transfer curve or the treatment
+of count 43 and larger. The tests check this model, not a measured attenuator.
 
 The low-pass filter undoes the emphasis of sounds recorded with it ("automatically turned on
 while sounds whose format is `SND_FORMAT_EMPHASIZED` … are being played" [NeXT doc]): the
