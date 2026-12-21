@@ -90,8 +90,8 @@ struct NeXTBus: M68KBus {
     let ramBanks: RAMBanks
     /// Main memory for a guest patch that says whether it changed anything: the RAM epoch,
     /// which makes every compiled block check its words again, advances only if it did.
-    mutating func patchRAM(_ body: (inout [UInt8]) -> Bool) -> Bool {
-        let changed = body(&ramBytes)
+    mutating func patchRAM(_ body: (inout [UInt8]) throws -> Bool) rethrows -> Bool {
+        let changed = try body(&ramBytes)
         if changed { ramEpoch &+= 1 }
         return changed
     }
