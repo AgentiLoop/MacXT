@@ -278,7 +278,8 @@ public struct KMS {
         guard soundOutActive else { return }
         countdown -= 1
         guard countdown <= 0 else { return }
-        countdown = 100
+        // MacXT policy: one output-frame period, rounded up; not measured hardware timing.
+        countdown = (1_000_000 + 44100 - 1) / 44100
         guard enabled else { return }
         let range = dma.soundOut(ram: ram, interrupts: &interrupts)
         guard !range.isEmpty else {
