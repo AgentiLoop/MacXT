@@ -21,6 +21,52 @@ private struct Rig {
     }
 }
 
+
+
+@Test(arguments: [UInt16(0), 1, 7, 65535], [0, 9, 10, 11, 17, 24, 65_545, 131_083])
+func batchedAdvanceMatchesMicrosecondSteps(reload: UInt16, elapsed: Int) {
+    var stepped = Rig()
+    stepped.write(1, 10)
+    stepped.write(4, 0xC0)
+    // The first expiry uses the loaded count; subsequent periods use the new latch.
+    stepped.write(0, UInt8(reload >> 8))
+    stepped.write(1, UInt8(truncatingIfNeeded: reload))
+    var batched = stepped
+    stepped.pass(elapsed)
+    batched.now += UInt64(elapsed)
+    batched.timer.advance(now: batched.now, interrupts: &batched.interrupts)
+    #expect(batched.count == stepped.count)
+    #expect(batched.timer.deadline == stepped.timer.deadline)
+    #expect(batched.interrupts == stepped.interrupts)
+    #expect(batched.read(4) == stepped.read(4))
+    #expect(batched.interrupts == 0x4000_0000)
+    // Acknowledging and advancing at the same time must not replay old expiries.
+    batched.timer.advance(now: batched.now, interrupts: &batched.interrupts)
+    #expect(!batched.pending)
+    stepped.pass(1)
+    batched.pass(1)
+    #expect(batched.count == stepped.count)
+    #expect(batched.timer.deadline == stepped.timer.deadline)
+    #expect(batched.interrupts == stepped.interrupts)
+}
+
+@Test func aLargeAdvanceKeepsTheReloadPhase() {
+    var rig = Rig()
+    rig.write(1, 10)
+    rig.write(4, 0xC0)
+    rig.write(1, 7)
+    rig.now += 1_000_000_000_003
+    rig.timer.advance(now: rig.now, interrupts: &rig.interrupts)
+    #expect(rig.pending && rig.count == 6)
+    #expect(rig.timer.deadline == rig.now + 6)
+    _ = rig.read(4)
+    rig.pass(5)
+    #expect(!rig.pending && rig.count == 1)
+    rig.pass(1)
+    #expect(rig.pending && rig.count == 7)
+    #expect(rig.timer.deadline == rig.now + 7)
+}
+
 @Test func threeRegisters() {
     #expect(Hardclock.register(0x0201_6000) == 0)
     #expect(Hardclock.register(0x0201_6001) == 1)
