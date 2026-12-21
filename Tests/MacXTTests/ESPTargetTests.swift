@@ -168,6 +168,12 @@ func espTargetPIOReadAndCompletion(model: CPUModel) throws {
     try host.write(8, 7)
     try host.write(0x20, 0x20)
     try host.bus.writeLong(0x1000, at: 0x0200_7800)
+    _ = try host.execute([0x12, 0, 0, 0, 36, 0], count: 36)
+    let absentSense = try host.execute([3, 0, 0, 0, 18, 0], count: 18, identify: 0x81)
+    #expect(absentSense[2] == 5 && absentSense[12] == 0x25)
+    _ = try host.execute([0, 0, 0, 0, 0, 0], status: 2)
+    let resetSense = try host.execute([3, 0, 0, 0, 18, 0], count: 18)
+    #expect(resetSense[2] == 6 && resetSense[12] == 0x29)
     _ = try host.execute([0, 0, 0, 0, 0, 0])
 }
 
