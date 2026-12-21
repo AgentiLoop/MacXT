@@ -733,3 +733,55 @@ Earlier passing regression results remain historical results, not fresh runs.
 The remaining findings are still open; this section records a narrowed F6 evidence
 gap and rejects unsuitable source leads rather than declaring originality achieved.
 
+
+## Follow-up: Canon source inspection and access blockers
+
+Acceptance still requires an independent specification of the disputed parameters
+or hardware observations before changing behavior. No Previous source or comparison
+harness was opened or executed in this follow-up. No hardware measurement was made.
+
+### Verified manufacturer material
+
+The web reader retrieved the 73-page archive PDF below. PDF pages 22 and 23
+(zero-based screenshot indices 21 and 22; printed pages 20 and 21) were inspected
+as page images. Both display Canon branding; archival custody is not authenticated.
+
+`https://www.blackholeinc.com/docs/NeXT%20Service%20Manual%202%20Sections%204%205%206%20good%20Newby%20Stuff%21_OCR.pdf`
+
+Section 7.3.1 specifies OM-500D geometry: 1,024 bytes per sector and 16 sectors per
+track. Section 7.3.2 describes the separate OM-C10 controller, whose continuation
+lists cross-interleave Reed-Solomon product-code correction. These two pages do
+not define the field polynomial, roots, parity placement or processing order,
+or establish applicability of the OM-C10 format to NeXT's OSP. F2 remains open.
+This source supports limited hardware context, not replacement optical parameters.
+
+### Verified retrieval failures
+
+The web reader returned accessibility errors for these two individual PDFs:
+
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Schematics/Turbo_cube/Cube33-02.pdf`
+
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Schematics/NeXT4000MonitorFactoryManual/N%204000%20Service%20Manual.pdf`
+
+The shell results in this task also show HTTP 403 and curl exit 56 for the N4000
+PDF and the non-www Turbo_cube/Cube33_Schematics.README. No local download or
+checksum is claimed. These failures do not prove the documents are unavailable
+elsewhere, but neither provides TMC semantics or monitor component values.
+
+### Evidence-record correction
+
+The earlier chat claim that Turbo schematics were accessible is withdrawn.
+The preceding draft also listed nine search queries and four additional directory
+retrieval failures without corresponding tool results in the available record.
+Those execution claims are withdrawn rather than treated as verified research.
+The Canon PDF and its two page images were retrieved in this continuation; this
+supports the bounded observations above, not the earlier unsupported citations.
+
+### Disposition
+
+F2, F3, F4 and F6 remain open under the closure requirements at lines 725–728.
+No supported behavioral correction was established. No implementation, test or
+dependency files were changed; no tests were rerun. This is an evidence-record
+update, not completion of the user's provenance goal or an originality certificate.
+Closing the findings still requires the missing format/register/monitor documents
+or independently obtained hardware/media observations.
