@@ -202,3 +202,72 @@ The overall originality goal is **not** established.
 No parity destinations were supplied or found in the checked `.agent` JSON or this
 tab's progress file. Assumed none configured; unrelated worktrees were not modified.
 
+## F1 ROM sound diagnostic regression — December 20, 2026, 21:07 EST
+
+Starting revision: `554a71b`. Test committed as `659be24`,
+`Tests/MacXTTests/ROMSoundTests.swift:1–63`. No emulator implementation changed.
+No Previous source, comparison extracts or legacy comparison harnesses were opened or run.
+No new manufacturer research was performed. The flag's evidence is the existing
+`Packages/MacXTChips/Clock/CLEANROOM_SPEC.md:272–285`, documenting the ROM's own
+configuration prompt: NVRAM byte 14 bit 6 selects sound-out tests. This is a regression
+check against the vendor ROMs, not a new derivation of hardware timing.
+
+### Reproducible method
+
+Run at the repository root (the ROMs are external assets, not added by this change):
+
+```sh
+MACXT_SOUND_ROM="$PWD/roms/68040/Rev_2.5_v66.BIN" \
+MACXT_SOUND_TURBO_ROM="$PWD/roms/68040 (turbo)/Rev_3.3_v74.BIN" \
+swift test -c release --filter romSoundDiagnostics
+```
+
+The test runs all four boards, each twice on a fresh machine, with no disks and an
+empty boot command. It uses NVRAM byte 14 = `09` for the control and `49` for sound
+self-tests, recomputes the NVRAM checksum, and captures the existing `SoundBuffer`
+output every 10 ms over 40 device seconds. It requires that the processor does not
+stop; screen recognition must contain `test passed`, must not contain `failed`, and
+must include `Sound Out` exactly when the flag is enabled. Enabled runs must deliver
+nonzero samples; control runs must deliver no samples. Counts below are individual
+Int16 channel samples, not stereo frames. Exact counts are observations, not test
+oracles copied from another emulator.
+
+### Results and test repair
+
+The first build succeeded, but the native-size OCR assertions failed in all eight
+runs: text was split into `System` and `test passed`, and small bitmap glyphs were
+misrecognized (`p88seo`, `p8sseo`, `passec`). Audio assertions did not fail. This was
+not represented as a passing test. The test now magnifies the framebuffer threefold
+before accurate OCR, requires the intact phrase `test passed`, checks absence of
+`failed`, and additionally checks `Sound Out` against the flag. It does not accept
+misspelled variants as success.
+
+The repaired release build passed; all four parameterized cases (eight ROM runs)
+passed in 35.501 host seconds. Every run reported `test passed`; only enabled runs
+listed `Sound Out` and produced samples:
+
+| Board | Control samples | Enabled samples | Enabled nonzero samples |
+|---|---:|---:|---:|
+| NeXTcube | 0 | 23168 | 6768 |
+| NeXTstation Color | 0 | 23168 | 6768 |
+| NeXTcube Turbo | 0 | 8192 | 4084 |
+| NeXTstation Turbo Color | 0 | 8192 | 4084 |
+
+Local logs and SHA-256 (not committed fixtures):
+
+- Initial failing OCR run: `/tmp/macxt-provenance-f1-romsound.log`, `f6cdab7cc2a1a3831427f5b9de43dee33808681ad365438f130e7d32a26442ad`.
+- Passing repaired run: `/tmp/macxt-provenance-f1-romsound-scaled.log`, `471b75f1dc5c80ee9960b205e5470570426067d750804817c9c499c9e0faf5fd`.
+
+### Disposition and remaining work
+
+F1's ROM sound self-test regression is now exercised with both ROM revisions and
+all four boards; its Workspace regression was completed in the preceding section.
+Dedicated NeXTSTEP/OPENSTEP playback validation remains pending. Nonzero captured
+samples and a ROM pass do not prove acoustic fidelity, all IRQ-recovery paths, or
+hardware underrun timing. The 23 µs retry remains explicit emulator policy.
+F2–F6 still require independent hardware/format evidence; F7's historical
+qualifications remain preserved. Repository-wide originality is not established.
+No parity destinations were supplied; the preceding configuration check found none.
+Assumed none configured; unrelated worktrees were left untouched.
+
+
