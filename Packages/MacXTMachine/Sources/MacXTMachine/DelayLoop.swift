@@ -45,9 +45,16 @@ extension NeXTMachine {
         guard address >= NeXTBus.ramBase else { return false }
         let at = Int(address &- NeXTBus.ramBase)
         return bus.ram.withUnsafeBufferPointer { ram in
-            guard at + count * 2 <= ram.count else { return false }
-            for index in 0..<count where UInt16(ram[at + 2 * index]) << 8 | UInt16(ram[at + 2 * index + 1]) != DelayLoop.words[index] {
-                return false
+            if let mapped = bus.ramBanks.index(offset: at, count: count * 2) {
+                for index in 0..<count where UInt16(ram[mapped + 2 * index]) << 8 | UInt16(ram[mapped + 2 * index + 1]) != DelayLoop.words[index] {
+                    return false
+                }
+                return true
+            }
+            for index in 0..<count {
+                guard let high = bus.ramBanks.index(offset: at + 2 * index),
+                      let low = bus.ramBanks.index(offset: at + 2 * index + 1),
+                      UInt16(ram[high]) << 8 | UInt16(ram[low]) == DelayLoop.words[index] else { return false }
             }
             return true
         }
@@ -57,8 +64,15 @@ extension NeXTMachine {
         guard address >= NeXTBus.ramBase else { return nil }
         let at = Int(address &- NeXTBus.ramBase)
         return bus.ram.withUnsafeBufferPointer { ram in
-            guard at + 4 <= ram.count else { return nil }
-            return UInt32(ram[at]) << 24 | UInt32(ram[at + 1]) << 16 | UInt32(ram[at + 2]) << 8 | UInt32(ram[at + 3])
+            if let mapped = bus.ramBanks.index(offset: at, count: 4) {
+                return UInt32(ram[mapped]) << 24 | UInt32(ram[mapped + 1]) << 16 | UInt32(ram[mapped + 2]) << 8 | UInt32(ram[mapped + 3])
+            }
+            var value: UInt32 = 0
+            for offset in 0..<4 {
+                guard let mapped = bus.ramBanks.index(offset: at + offset) else { return nil }
+                value = value << 8 | UInt32(ram[mapped])
+            }
+            return value
         }
     }
 
