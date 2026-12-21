@@ -132,12 +132,18 @@ screen size from these display counts.
 
 ### 3.6 writeByte(value, offset, interrupts)
 
+F3/F4 provenance follow-up: these rows describe the retained MacXT model, not independently
+verified TMC hardware. No new manufacturer evidence was examined in this follow-up. In
+particular, the name "no parity memory" does not establish the meaning or write semantics of
+control byte 18 bit 2. The measurements in 3.2 do not settle that mask or video acknowledgement
+with bit 0 clear. Both remain unresolved; changing them solely for dissimilarity would be guessing.
+
 | Offset | Effect |
 |---|---|
-| 18 | control byte at offset 18 := value AND NOT $04 (no parity memory). |
+| 18 | control byte at offset 18 := value AND NOT $04. **[unresolved assumption, F3]** Previously described as "no parity memory" without an independent field definition. |
 | 16, 17, 19 | control byte at that offset := value. |
 | 35 | NMI := value AND 1; if NMI = 1 set `nmiInterrupt`, else clear it. |
-| 128 | video control := value AND NOT 1 (the pending bit is always cleared). If value bit 0 is set, clear `videoInterrupt`. Bit 1 enables the retrace interrupt, bit 2 the display (stored only). **[compat]** Writing with bit 0 clear clears the stored pending bit but leaves the interrupt line as it was. |
+| 128 | video control := value AND NOT 1 (the pending bit is always cleared). If value bit 0 is set, clear `videoInterrupt`. Bit 1 enables the retrace interrupt, bit 2 the display (stored only). **[compat; unresolved hardware semantics, F4]** Writing with bit 0 clear clears the stored pending bit but leaves the interrupt line as it was. A model test would not independently validate this split state. |
 | 136–139 | horizontal timing byte := value. |
 | 140–143 | vertical timing byte := value. |
 | others (including 0–3) | ignored. |
