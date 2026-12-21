@@ -218,6 +218,65 @@ func scsiDMAWriteReachesTheDiskFile(model: CPUModel) throws {
         }
     }
 }
+// Adapted from MacXT2's writesSpanMultipleDMACommands, using 129 real disk
+// blocks and the board DMA path rather than an arbitrary-length mock target.
+@Test func scsiDMAWriteSpansZeroCountBoundary() throws {
+    try withTemporaryDisk(blocks: 132) { url in
+        var host = try WriteHost(disk: url)
+        let boundary = 65_536, total = 129 * 512
+        // Include high address bits so repeated/reordered blocks cannot look identical.
+        let data = (0..<total).map { UInt8(truncatingIfNeeded: $0 * 13 + $0 / 256 + $0 / 65_536 * 71) }
+        for (index, byte) in data.enumerated() { try host.bus.writeByte(byte, at: host.buffer + UInt32(index)) }
+        try host.select(1, [0x2A, 0, 0, 0, 0, 1, 0, 0, 129, 0])
+        #expect(try host.read(4) == 0x80 && host.read(5) == 0x18)
+        try host.transfer(count: 0, limit: boundary, csr: 0x0001_0000, control: 0x30)
+        #expect(try host.read(0) == 0 && host.read(1) == 0)
+        #expect(try host.read(4) == 0) // zero register value is not terminal count yet
+        try host.ticks(32_768 / 16)
+        #expect(try host.read(0) == 0 && host.read(1) == 0x80)
+        #expect(try host.read(4) == 0)
+        #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 32_768)
+        try host.ticks(32_768 / 16)
+        #expect(try host.read(0) == 0 && host.read(1) == 0)
+        #expect(try host.read(4) == 0x90) // terminal count, still DATA OUT
+        #expect(try host.read(5) == 0x10)
+        #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + UInt32(boundary))
+        #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+        var expected = Data(count: 132 * 512)
+        expected.replaceSubrange(512..<(512 + boundary), with: data.prefix(boundary))
+        #expect(try Data(contentsOf: url) == expected)
+        try host.ticks(4)
+        #expect(try host.read(4) == 0x10 && host.read(5) == 0)
+        #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + UInt32(boundary))
+
+        // Rearm only the DMA channel; keep the same SCSI command and target position.
+        try host.bus.writeLong(0x0030_0000, at: 0x0200_0010)
+        try host.bus.writeLong(host.buffer + UInt32(boundary), at: 0x0200_4210)
+        try host.bus.writeLong(host.buffer + UInt32(total), at: 0x0200_4014)
+        try host.bus.writeLong(0x0001_0000, at: 0x0200_0010)
+        try host.write(0, 0)
+        try host.write(1, 2)
+        try host.write(3, 0x90)
+        #expect(try host.read(4) == 0)
+        try host.ticks(256 / 16)
+        #expect(try host.read(0) == 0 && host.read(1) == 1)
+        #expect(try host.read(4) == 0 && host.read(5) == 0)
+        #expect(try Data(contentsOf: url) == expected) // partial block not committed
+        try host.ticks(256 / 16)
+        #expect(try host.read(4) == 0x93 && host.read(5) == 0x10)
+        #expect(try host.read(0) == 0 && host.read(1) == 0)
+        #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + UInt32(total))
+        #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0800_0000)
+        try host.complete()
+        expected.replaceSubrange((512 + boundary)..<(512 + total), with: data.suffix(512))
+        #expect(try Data(contentsOf: url) == expected) // includes untouched surrounding blocks
+        try host.ticks(4)
+        #expect(try host.read(5) == 0)
+        #expect(try Data(contentsOf: url) == expected)
+    }
+}
+
+
 
 @Test func scsiWriteShortCountPadAndDMAMode() throws {
     try withTemporaryDisk(blocks: 16) { url in
