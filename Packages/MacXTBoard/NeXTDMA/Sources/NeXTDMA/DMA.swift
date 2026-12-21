@@ -262,7 +262,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     /// set by every write (SETWRITE is no bit).
     private mutating func command(_ value: UInt32, channel: Channel, interrupts: inout UInt32) throws {
         var csr = self[channel].csr
-        if value & Command.reset != 0 { csr &= ~(State.complete | State.singleUpdate | State.enable) }
+        if value & Command.reset != 0 { csr &= ~(State.complete | State.singleUpdate | State.enable | State.busException) }
         if value & Command.setSingleUpdate != 0 { csr |= State.singleUpdate }
         if value & Command.setEnable != 0 { csr |= State.enable }
         // "clear complete conditional": only on a channel that runs (or is started by the same
