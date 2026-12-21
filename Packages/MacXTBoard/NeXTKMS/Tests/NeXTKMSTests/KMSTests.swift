@@ -253,10 +253,49 @@ private struct Rig {
     rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
     #expect(dma.requests == 2)
     #expect(rig.interrupts == KMS.overrunIRQ)
-    #expect(rig.chip.soundOutQuietMicroseconds == 100)
+    // MacXT policy: the smallest whole microsecond interval spanning one output frame.
+    #expect(rig.chip.soundOutQuietMicroseconds == 23)
     rig.chip.reset()
     rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
     #expect(dma.requests == 2)
+}
+
+@Test(arguments: [UInt8(0x0F), 0x1F, 0x3F])
+func soundRetryUsesOneOutputFrameAndRecovers(command: UInt8) throws {
+    var rig = try Rig()
+    var dma = TestDMA()
+    try rig.send(command, 0)
+    rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
+    #expect(dma.requests == 1)
+    let retry = rig.chip.soundOutQuietMicroseconds
+    // Independent policy invariant, not a hardware-timing assertion.
+    #expect((retry - 1) * 44100 < 1_000_000 && retry * 44100 >= 1_000_000)
+    #expect(rig.read(0) & 0x20 != 0 && rig.interrupts == KMS.overrunIRQ)
+    try rig.write(0, 0x20)
+    rig.chip.passSoundOut(quietMicroseconds: retry - 2)
+    rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
+    #expect(dma.requests == 1 && rig.interrupts == 0)
+    rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
+    #expect(dma.requests == 2 && rig.interrupts == KMS.overrunIRQ)
+    #expect(rig.chip.soundOutQuietMicroseconds == retry)
+    try rig.write(0, 0x20)
+    try rig.write(2, 0)
+    rig.chip.passSoundOut(quietMicroseconds: retry - 1)
+    rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
+    #expect(dma.requests == 2 && rig.interrupts == 0)
+    #expect(rig.chip.soundOutQuietMicroseconds == retry)
+    try rig.write(2, 2)
+    rig.chip.passSoundOut(quietMicroseconds: retry - 1)
+    rig.chip.soundOutMicrosecond(dma: &dma, ram: [0, 1, 0, 2], interrupts: &rig.interrupts)
+    #expect(dma.requests == 3 && rig.interrupts == 0)
+    let frames = command & 0x10 == 0 ? 1 : 2
+    #expect(rig.chip.soundOutQuietMicroseconds == frames * 1_000_000 / 44100)
+    let expected: [Int16] = command == 0x0F ? [1, 2] : command == 0x1F ? [1, 2, 1, 2] : [1, 2, 0, 0]
+    #expect(rig.sink.take(frames: 2) == expected)
+    try rig.send(0x07, 0)
+    rig.chip.passSoundOut(quietMicroseconds: retry)
+    rig.chip.soundOutMicrosecond(dma: &dma, ram: [], interrupts: &rig.interrupts)
+    #expect(dma.requests == 3)
 }
 
 /// The level a full-scale frame comes out at, in decibels below full scale, each channel.
