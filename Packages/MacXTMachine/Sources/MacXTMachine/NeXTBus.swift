@@ -805,9 +805,21 @@ var verboseBoot: Bool {
             // Through `ramBytes`, not `ram`: a read into memory marks the pages it filled
             // rather than advancing the RAM epoch, which every compiled block and the kernel
             // patches' search would then have to answer with a full pass over memory.
-            pvBlock.writeRegister(value, at: pvOffset, ram: &ramBytes, ramBase: Self.ramBase)
+            let banks = ramBanks
+            let mapping: ((UInt32) -> Int?)? = banks.isFull ? nil : { address in
+                banks.index(offset: Int(address &- Self.ramBase))
+            }
+            pvBlock.writeRegister(value, at: pvOffset, ram: &ramBytes, ramBase: Self.ramBase, ramIndex: mapping)
             if pvOffset == 36, value == 1, pvBlock.completed > 0 {
-                ramPages.wrote(from: Int(pvBlock.address &- Self.ramBase), count: Int(pvBlock.completed))
+                var offset: UInt32 = 0
+                while offset < pvBlock.completed {
+                    let address = pvBlock.address + offset
+                    let count = min(pvBlock.completed - offset, 0x1000 - (address & 0xFFF))
+                    if let index = ramIndex(of: address, width: count) {
+                        ramPages.wrote(from: index, count: Int(count))
+                    }
+                    offset += count
+                }
                 memoryWrites &+= 1
             }
             return
