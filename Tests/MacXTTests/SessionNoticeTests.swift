@@ -160,23 +160,48 @@ private func temporaryFile(_ data: Data) throws -> URL {
 /// is `handler`, by default a branch to itself. The call is made some 10,000 instructions
 /// after the vector is set: a machine looks only every so often where the trap leads.
 private func systemCallROM(_ number: UInt8, _ arguments: (UInt32, UInt32) = (0, 0), offset: UInt32 = 4,
-                           handler: [UInt8] = [0x60, 0xFE]) -> Data {
+                           handler: [UInt8] = [0x60, 0xFE], vectorBase: UInt32 = 0x0400_0000,
+                           userStack: UInt32 = 0x0400_8000) -> Data {
     var rom = Data(repeating: 0, count: 64 * 1024)
     rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
     func long(_ value: UInt32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> (24 - $0 * 8)) } }
-    var program: [UInt8] = [0x20, 0x7C, 0x04, 0x00, 0x00, 0x00, 0x4E, 0x7B, 0x88, 0x01] // MOVEA.L #$04000000,A0; MOVEC A0,VBR
-    program += [0x23, 0xFC] + long(0x0400_0100) + long(0x0400_0090) // MOVE.L #handler,vector 36
+    var program: [UInt8] = [0x20, 0x7C] + long(vectorBase) + [0x4E, 0x7B, 0x88, 0x01] // MOVEA.L #vectorBase,A0; MOVEC A0,VBR
+    program += [0x23, 0xFC] + long(0x0400_0100) + long(vectorBase + 0x90) // MOVE.L #handler,vector 36
     for (index, byte) in handler.enumerated() { // MOVE.B #byte,handler
         program += [0x13, 0xFC, 0x00, byte] + long(0x0400_0100 + UInt32(index))
     }
-    program += [0x20, 0x7C, 0x04, 0x00, 0x80, 0x00, 0x4E, 0x60] // MOVEA.L #$04008000,A0; MOVE A0,USP
-    program += [0x23, 0xFC] + long(arguments.0) + long(0x0400_8000 + offset) // MOVE.L #argument,stack
-    program += [0x23, 0xFC] + long(arguments.1) + long(0x0400_8004 + offset)
+    program += [0x20, 0x7C] + long(userStack) + [0x4E, 0x60] // MOVEA.L #userStack,A0; MOVE A0,USP
+    program += [0x23, 0xFC] + long(arguments.0) + long(userStack + offset) // MOVE.L #argument,stack
+    program += [0x23, 0xFC] + long(arguments.1) + long(userStack + 4 + offset)
     program += [0x22, 0x3C] + long(5000) + [0x53, 0x81, 0x66, 0xFC] // MOVE.L #5000,D1; SUBQ.L #1,D1; BNE.S to it
     program += [0x70, number, 0x46, 0xFC, 0x00, 0x00, 0x4E, 0x44] // MOVEQ #number,D0; MOVE #0,SR; TRAP #4
     rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
     rom.replaceSubrange(0x200..<0x202, with: [0x60, 0xFE]) // BRA.S to itself
     return rom
+}
+
+@Test(arguments: MachineType.allCases)
+func shutdownObserverReadsBankMirrors(board: MachineType) throws {
+    let small = board.isTurbo || board.isColor ? 2 : 1
+    let mirror = UInt32(small << 20)
+    let base = NeXTBus.ramBase
+    for (vector, stack) in [(base + mirror + 0x2000, base + 0x8000),
+                            (base + 0x2000, base + mirror + 0x8000),
+                            (base + mirror + 0x2000, base + 2 * mirror - 6)] {
+        for (number, signal, expected): (UInt8, UInt32, Bool) in [(55, 0, true), (37, 18, true), (37, 15, false)] {
+            let machine = try NeXTMachine(
+                rom: systemCallROM(number, (1, signal), vectorBase: vector, userStack: stack),
+                model: .m68040, machine: board, ramBankMegabytes: [small, 0, 0, 0])
+            try machine.run(instructions: 20_000)
+            #expect(machine.programCounter == base + 0x100)
+            #expect(machine.isShuttingDown == expected)
+            #expect(try machine.bus.longRead(at: vector + 0x90) == base + 0x100)
+            #expect(try machine.bus.longRead(at: stack + 4) == 1)
+            #expect(try machine.bus.longRead(at: stack + 8) == signal)
+            try machine.reset()
+            #expect(!machine.isShuttingDown)
+        }
+    }
 }
 
 /// The system calls a shutdown is made of say that the guest's system shuts down, others
