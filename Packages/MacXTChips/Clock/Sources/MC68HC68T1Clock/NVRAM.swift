@@ -63,12 +63,15 @@ extension RTCSerial {
     }
 
     /// Bytes 30 and 31 (ni_cksum): the fifteen 16-bit words before them added with end-around
-    /// carry, complemented.
+    /// carry, complemented. Adapted from MacXT2's ParameterMemory.checksum(of:), which cites
+    /// Rev 2.5 v66 ROM routine $0100643C and callers $010075FA/$0100764A.
     private mutating func updateChecksum() {
-        var sum = 0
-        for index in stride(from: 0, to: 30, by: 2) { sum += Int(ram[index]) * 256 + Int(ram[index + 1]) }
-        while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
-        let checksum = UInt16(sum) ^ 0xFFFF
+        var sum: UInt32 = 0
+        for index in stride(from: 0, to: 30, by: 2) {
+            sum += UInt32(ram[index]) << 8 | UInt32(ram[index + 1])
+            if sum >= 0x1_0000 { sum = sum - 0x1_0000 + 1 }
+        }
+        let checksum = ~UInt16(truncatingIfNeeded: sum)
         ram[30] = UInt8(checksum >> 8); ram[31] = UInt8(checksum & 255)
     }
 }
