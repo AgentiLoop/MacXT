@@ -325,8 +325,11 @@ private func levels(_ rig: inout Rig) throws -> [Double?] {
     #expect(try levels(&rig) == [10, 10])
     try shift(0x780 | 20)                       // the right channel alone
     #expect(try levels(&rig) == [10, 40])
-    try shift(0x740 | 42)                       // the left channel alone: level 1, the lowest
-    #expect(try levels(&rig) == [84, 40])
+    // NeXT Monitor ASIC 1162.00, sheet 11: coarse code 10 is infinite attenuation.
+    for count: UInt32 in 40...43 {
+        try shift(0x740 | count)
+        #expect(try levels(&rig) == [nil, 40])
+    }
     try shift(0x7C0 | 43)                       // level 0
     #expect(try levels(&rig) == [nil, nil])
     try shift(0x7C0)
@@ -372,14 +375,14 @@ private func levels(_ rig: inout Rig) throws -> [Double?] {
     #expect(abs(Int(last) - 16384 * 15 / 50) <= 1)
 }
 
-// These are policy/model checks, not measurements of a physical sound box.
+// Sheet 11 of NeXT Monitor ASIC 1162.00; counts 44...63 are MacXT silence policy.
 @Test func attenuationCoversEveryCountAndChannelSelection() throws {
     for select: UInt32 in [0, 0x40, 0x80, 0xC0] {
         var rig = try Rig(revision: 1)
         try rig.send(0x0F, 0)
         for count: UInt32 in 0..<64 {
             try rig.send(0xC2, (select | count) << 24)
-            let gain = count < 43 ? pow(10.0, -Double(count) / 10.0) : 0.0
+            let gain = count < 40 ? pow(10.0, -Double(count) / 10.0) : 0.0
             let expected = [Int16(30000), -30000].enumerated().map { channel, input in
                 let selected = select & (channel == 0 ? 0x40 : 0x80) != 0
                 return Int16((Double(input) * (selected ? gain : 1)).rounded())
