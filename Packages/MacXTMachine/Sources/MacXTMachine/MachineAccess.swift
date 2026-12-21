@@ -38,7 +38,10 @@ public extension NeXTMachine {
         bus.instructions(forMicroseconds: microseconds)
     }
 
-    var mainMemoryBytes: Int { bus.ramBytes.count }
+    /// Installed RAM, excluding empty bank windows and mirrored addresses.
+    var mainMemoryBytes: Int { bus.ramBanks.installedBytes }
+    /// Megabytes installed in each of the four fixed bank windows.
+    var ramBankMegabytes: [Int] { bus.ramBanks.megabytes }
 
     /// SCSI DMA services so far: a change says the guest is in a disk transfer.
     var scsiServices: Int { bus.scsiServices }
