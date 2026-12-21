@@ -14,6 +14,7 @@ import GuestScreen
 import M68K
 import MB8795Ethernet
 import NeXTBoardFacts
+import NeXTDMA
 import NeXTDSP
 import NeXTInterfaceChip
 import NeXTdimension
@@ -86,6 +87,7 @@ struct NeXTBus: M68KBus {
         _modify { ramEpoch &+= 1; yield &ramBytes }
     }
     private(set) var ramBytes: [UInt8]
+    let ramBanks: RAMBanks
     /// Main memory for a guest patch that says whether it changed anything: the RAM epoch,
     /// which makes every compiled block check its words again, advances only if it did.
     mutating func patchRAM(_ body: (inout [UInt8]) -> Bool) -> Bool {
@@ -168,10 +170,11 @@ struct NeXTBus: M68KBus {
 
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, ramBankMegabytes: [Int]? = nil) throws {
         // What this board has and where: the board's own module says (NeXTcube, NeXTstation).
         let facts = MachineType(color: machine.isColor, turbo: requested || machine.isTurbo).facts
         let (color, turbo) = (facts.color, facts.turbo)
+        ramBanks = try RAMBanks(megabytes: ramBankMegabytes, color: color, turbo: turbo)
         guard rom.count == 0x1_0000 || rom.count == 0x2_0000 else { throw MachineError.invalidROM(rom.count) }
         guard model.fits68040Board else { throw MachineError.needs68040 }
 
@@ -223,6 +226,7 @@ struct NeXTBus: M68KBus {
                            clocksPerInstruction: Self.clocksPerInstruction(model: model))
         board = BoardRegisters(color: color, turbo: turbo, screen: screen,
                                scsiTargets: targets, floppyDrive: floppyDrive)
+        board.dma.ramBanks = ramBanks
     }
 
 var verboseBoot: Bool {
@@ -356,6 +360,7 @@ var verboseBoot: Bool {
     /// `noteDirectStores` brings up to date. Video memory and everything else go through the
     /// bus. The address is fetched for every run, so it is that of the array as it stands.
     mutating func directMemory() -> M68KDirectMemory? {
+        guard ramBanks.isFull else { return nil }
         let base = ramBytes.withUnsafeMutableBytes { $0.baseAddress }
         guard let base else { return nil }
         return M68KDirectMemory(base: base, physicalStart: Self.ramBase, bytes: UInt32(ramBytes.count),
@@ -367,7 +372,7 @@ var verboseBoot: Bool {
     /// For compiled code (M68K's `codeVersion`): RAM pages by the RAM epoch and the page's
     /// write counter, ROM as never changing; nil for everything else.
     @inline(__always) mutating func codeVersion(at address: UInt32) -> UInt64? {
-        if let index = mainMemory.index(of: address, width: 1) {
+        if let index = ramIndex(of: address, width: 1) {
             return UInt64(ramEpoch) << 32 | UInt64(ramPages[index >> RAMPages.shift])
         }
         return romIndex(address, width: 1) != nil ? .max : nil
@@ -544,6 +549,11 @@ var verboseBoot: Bool {
 
     // MARK: - Address decode
 
+    @inline(__always) private func ramIndex(of address: UInt32, width: UInt32) -> Int? {
+        guard let offset = mainMemory.index(of: address, width: width) else { return nil }
+        return ramBanks.isFull ? offset : ramBanks.index(offset: offset, count: Int(width))
+    }
+
     @inline(__always) private func romIndex(_ address: UInt32, width: UInt32) -> Int? {
         lowROM.index(of: address, width: width) ?? highROM.index(of: address, width: width)
     }
@@ -583,7 +593,8 @@ var verboseBoot: Bool {
     // MARK: - Reads
 
     mutating func readByte(at address: UInt32) throws -> UInt8 {
-        if let index = mainMemory.index(of: address, width: 1) { return ramBytes[index] }
+        if let index = ramIndex(of: address, width: 1) { return ramBytes[index] }
+        if mainMemory.holds(address) { return RAMBanks.emptyByte(at: address) }
         if let index = romIndex(address, width: 1) { return rom[index] }
         if videoWindow.holds(address) { return video[Int(address & videoMask)] }
         if let alias = blend(at: address) { return alias.function == 0 ? 0xFF : 0 }
@@ -621,7 +632,7 @@ var verboseBoot: Bool {
     }
 
     mutating func readWord(at address: UInt32) throws -> UInt16 {
-        if let index = mainMemory.index(of: address, width: 2) { return Cells.word(in: ramBytes, at: index) }
+        if let index = ramIndex(of: address, width: 2) { return Cells.word(in: ramBytes, at: index) }
         if let index = romIndex(address, width: 2) { return Cells.word(in: rom, at: index) }
         if let index = videoIndex(address, width: 2) { return Cells.word(in: video, at: index) }
         if let slot = slotAddress(address), !isSlotChip(slot) {
@@ -633,7 +644,7 @@ var verboseBoot: Bool {
     }
 
     mutating func longRead(at address: UInt32) throws -> UInt32 {
-        if let index = mainMemory.index(of: address, width: 4) { return Cells.long(in: ramBytes, at: index) }
+        if let index = ramIndex(of: address, width: 4) { return Cells.long(in: ramBytes, at: index) }
         if let index = romIndex(address, width: 4) { return Cells.long(in: rom, at: index) }
         if let index = videoIndex(address, width: 4) { return Cells.long(in: video, at: index) }
         if let slot = slotAddress(address), !isSlotChip(slot) {
@@ -657,7 +668,7 @@ var verboseBoot: Bool {
               let last = blend(at: address &+ UInt32(width - 1)),
               last.function == alias.function,
               last.target == alias.target &+ UInt32(width - 1) else { return false }
-        if let index = mainMemory.index(of: alias.target, width: UInt32(width)) {
+        if let index = ramIndex(of: alias.target, width: UInt32(width)) {
             ramPages.wrote(index, width: width)
             ramBytes.withUnsafeMutableBufferPointer { bytes in
                 for lane in 0..<width {
@@ -688,12 +699,13 @@ var verboseBoot: Bool {
     }
 
     mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
-        if let index = mainMemory.index(of: address, width: 1) {
+        if let index = ramIndex(of: address, width: 1) {
             ramBytes[index] = value
             ramPages.wrote(index, width: 1)
             memoryWrites &+= 1
             return
         }
+        if mainMemory.holds(address) { return }
         if romIndex(address, width: 1) != nil { throw MachineError.readOnly(address) }
         if videoWindow.holds(address) {
             let index = Int(address & videoMask)
@@ -740,7 +752,7 @@ var verboseBoot: Bool {
     }
 
     mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
-        if let index = mainMemory.index(of: address, width: 2) {
+        if let index = ramIndex(of: address, width: 2) {
             Cells.put(value, in: &ramBytes, at: index)
             ramPages.wrote(index, width: 2)
             memoryWrites &+= 1
@@ -766,7 +778,7 @@ var verboseBoot: Bool {
     }
 
     mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
-        if let index = mainMemory.index(of: address, width: 4) {
+        if let index = ramIndex(of: address, width: 4) {
             Cells.put(value, in: &ramBytes, at: index)
             ramPages.wrote(index, width: 4)
             memoryWrites &+= 1
