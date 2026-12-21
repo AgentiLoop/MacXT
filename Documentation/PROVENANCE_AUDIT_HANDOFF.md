@@ -1,0 +1,138 @@
+# Provenance audit findings and independent-verification handoff
+
+## Purpose and status
+
+This document records the completed MacXT/Previous resemblance audit reported in the accompanying conversation. The original audit was documentation-only: no implementation corrections were made then. The comparison and scans have not been rerun. The appended independent follow-up records the subsequent MacXT changes and their verification; it does not revise the historical comparison results.
+
+The intended next task should investigate MacXT's evidence gaps without opening Previous's source or using its implementation as a specification. No Previous source excerpts or replacement algorithms are included here. This document was prepared from a source-comparison audit; it is **not an independently derived clean-room specification** or a certification of independent origin.
+
+Resemblance does not establish copying. Conversely, negative text and identifier scans do not establish independent origin. Findings below are unresolved questions, not instructions to change working behavior merely to make it different.
+
+## Audit snapshot and scope
+
+| Item | Recorded scope |
+|---|---|
+| MacXT revision | `59c6ded3a550d6f114f6c191773282c0b0f1058c` |
+| M68K revision | `e7c806b4934341cd1ba2317aff0fbc73f08ea131` |
+| I860 revision | `eb2bc43e294708e6a061c45f719011ea0f90f07f` |
+| DSP revision | `8cd3bc1839b4b122ec3eaec66c55e1047672c4e0` |
+| Comparison snapshot | Previous SVN revision 1870, fresh export |
+| Automated coverage | 282 MacXT source files; 71 dependency source files: M68K 26, I860 33, DSP 12; compared against 376 Previous source files |
+| Detailed review | Selective behavioral inspection, not exhaustive semantic review |
+
+All line references below refer to the audited snapshot, not a promise about future line numbering. Scan totals and comparison observations are retained from the completed audit; they are not fresh verification results from writing this handoff.
+
+## Findings chart
+
+The behavior described here is the audited **MacXT behavior**, not a required target for a replacement.
+
+| ID | Area and finding | Assessment | Independent follow-up |
+|---|---|---|---|
+| F1 | Sound underrun retry uses 100 µs; the audit reported the same delay in the comparison implementation. The MacXT specification labels it `[MacXT]`. | Unresolved rationale for a matching scheduling choice. | Establish whether hardware or guest behavior constrains the delay. Otherwise document and test it as an explicit emulator scheduling policy. |
+| F2 | OpticalECC uses field polynomial `0x11D`, coefficients `0F 36 78 40`, a 32×32-to-36×36 arrangement, column-first encoding and row-first decoding. The audit reported matching choices but different decoder implementations. | MacXT's specification explicitly leaves polynomial, roots, byte placement and codeword order assumed; passing the described ROM test does not settle those assumptions. | Seek independently sourced format documentation or real-drive data with known provenance. Separate ROM-test compatibility from real-media compatibility. |
+| F3 | TMC clears `0x04` in the third control-register byte. The audit reported matching masking behavior. | The inspected specification states the rule without establishing its derivation. | Establish the register field and write behavior from independent documentation or hardware observation; retain an explicit assumption if unavailable. |
+| F4 | A TMC video-register write clears the stored pending bit, but only a write with bit 0 set releases the interrupt line. The audit reported matching behavior. | The MacXT specification labels the write-with-bit-0-clear behavior `[compat]`. | Independently determine pending-bit and IRQ semantics, including writes with bit 0 clear while an IRQ is asserted. |
+| F5 | Sound attenuation uses 2 dB per step and silence at count 43. The audit reported matching choices. | Weaker resemblance: MacXT documents a rationale but calls even spacing assumed. | Verify the attenuation curve and mute boundary from device documentation or measurements; distinguish measured facts from interpolation. |
+| F6 | MacXT's sound filter derives coefficients from 50/15 µs constants; the inspected comparison used different fixed coefficients and calculation. | Difference, not a literal coefficient reproduction. MacXT's time constants remain documented assumptions. | Independently support the time constants and validate the intended response; no rewrite is justified by this comparison alone. |
+| F7 | MacXT's provenance record says some names were previously taken and renamed, and that specifications initially described existing code. | Historical statements in project documentation, not independently reconstructed history. Specification titles and renaming do not prove independent origin. | Preserve the historical qualifications and attach traceable independent evidence to any future derivation claims. |
+
+### MacXT evidence locations
+
+Paths are relative to the repository root. These are the evidence locations recorded by the audit.
+
+| Findings | Source | Specification or provenance record |
+|---|---|---|
+| F1 | `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:277–291` | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:181–185` |
+| F2 | `Packages/MacXTChips/OpticalECC/Sources/OpticalECC/ReedSolomon.swift:6–36,67–105,108–136` | `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md:75–108` |
+| F3 | `Packages/MacXTBoard/NeXTTurboMemoryController/Sources/NeXTTurboMemoryController/TMC.swift:46–52` | `Packages/MacXTBoard/NeXTTurboMemoryController/CLEANROOM_SPEC.md:137` |
+| F4 | `Packages/MacXTBoard/NeXTTurboMemoryController/Sources/NeXTTurboMemoryController/TMC.swift:56–58` | `Packages/MacXTBoard/NeXTTurboMemoryController/CLEANROOM_SPEC.md:140` |
+| F5 | `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:316–323` | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:204–213` |
+| F6 | `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:332–347` | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:215–220` |
+| F7 | `Documentation/PROVENANCE.md:9–16,26–35` | Remaining assumptions and coverage qualifications: `Documentation/PROVENANCE.md:78–82,270–290` |
+
+## Negative scan results and their limits
+
+| Check | Reported result | What it does not establish |
+|---|---|---|
+| Whole-source-file byte hashes | No identical source files in the scanned MacXT and CPU dependency sets. | Does not exclude partial copying, translation or rewriting. |
+| Eight-word comment sequences | No shared sequences in the scanned MacXT and CPU dependency sets. | Does not exclude shorter or paraphrased material. |
+| Quoted strings longer than 20 characters | No identical strings in the MacXT scan. | This result does not claim equivalent string coverage for the CPU dependencies. |
+| Targeted distinctive identifiers | No hits for the audit's targeted identifier list across the scanned sets. | Not an exhaustive audit of expressive naming or semantic structure. The comparison-specific names are intentionally omitted from this implementation handoff. |
+| Other long identifier overlaps | The audit characterized observed overlaps as generic or API names. | Not a blanket clearance of every name or implementation. |
+
+These results concern the recorded snapshots only. The audit's initial scan against an empty comparison directory was discarded; the reported results came from the fresh revision-1870 export. No usable subagent reports contributed to the completed audit. No builds or tests were run for that read-only audit.
+
+## Instructions for an independent follow-up task
+
+1. Do not open Previous source, comparison extracts or comparison-derived implementation notes. This handoff identifies questions; it does not supply authoritative answers.
+2. For each finding, distinguish hardware facts, observable guest requirements, mathematical consequences of independently established parameters, and emulator policy choices.
+3. Prefer first-party hardware manuals, original vendor documentation, independently examined guest code, or reproducible real-hardware/media observations. Record exact source locations and provenance. Assess any other source's independence before relying on it.
+4. A successful boot or self-test establishes only what that test observes. Tests that repeat existing MacXT constants do not independently justify those constants.
+5. Do not rename variables, alter constants or rewrite algorithms merely to reduce similarity. If independent evidence confirms existing behavior, retain it and document the evidence. If evidence contradicts it, make a narrowly scoped correction with tests.
+6. If evidence is unavailable, leave the finding explicitly unresolved. Do not promote an assumption to a hardware fact or claim real-media compatibility from a ROM round trip alone.
+
+### Acceptance criteria per finding
+
+- Record the finding ID and the current MacXT revision reviewed.
+- Cite independent evidence precisely, including its limitations and how it supports the decision.
+- State the disposition: confirmed behavior, corrected behavior, explicit emulator policy, or unresolved assumption.
+- For any implementation change, add or update focused tests whose expected results have a documented basis; run the relevant tests and guest regression checks and record actual results.
+- Update the affected specification/provenance text without erasing the historical record.
+- Do not claim that resolving these findings certifies the entire repository's provenance. Detailed semantic review and processor-core provenance remain outside the conclusions of the recorded automated scans.
+
+## Independent follow-up — December 20, 2026 (local EST)
+
+Starting MacXT revision: `59c6ded3a550d6f114f6c191773282c0b0f1058c`.
+Previous source was not opened, fetched, searched, or compared in this follow-up. The handoff
+and the KMS, TMC, OpticalECC and provenance Markdown records were the evidence inputs;
+MacXT's KMS implementation, tests and board manifest were read to implement and verify the
+change. No new manufacturer manual, guest disassembly, real hardware or real-media capture
+was examined. Existing documents' accounts of earlier measurements are not new measurements.
+
+### Dispositions
+
+| ID | Disposition and action | Evidence and limits |
+|---|---|---|
+| F1 | **Explicit emulator policy; implementation changed.** Replace the unexplained 100 µs fallback with the smallest whole-microsecond interval spanning one 44.1 kHz output frame: 23 µs. Use it after empty DMA and while the line is off. | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:175–192` cites NeXT's `sound/soundstruct.h` for the output rate and now separately labels the retry choice. The rate does not prove the retry timing; the policy deliberately limits refill polling to about one attempt per output frame. Normal buffer durations and their fractional remainder are unchanged (`Sources/NeXTKMS/KMS.swift:277–293`). More empty-DMA polling than before is an accepted policy cost, not a measured performance improvement. Guest-boot validation remains pending. |
+| F2 | **Unresolved assumption; implementation unchanged.** | `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md:75–108` separates the ROM round-trip observations from unknown field/format parameters. No independent drive-format source or captured codeword was obtained. Substituting another polynomial or layout solely to differ would not establish authenticity. Real-media compatibility is not established. |
+| F3 | **Unresolved assumption; documentation corrected.** Retain the mask, remove the unqualified hardware explanation. | `Packages/MacXTBoard/NeXTTurboMemoryController/CLEANROOM_SPEC.md:133–149` now explicitly identifies the old "no parity memory" label as unsupported. Section 3.2's register/boot observations do not establish byte 18 bit 2's write semantics. |
+| F4 | **Unresolved assumption; documentation clarified.** Retain the split pending/IRQ behavior. | Same TMC specification, section 3.6: bit-0-clear writes remain an unresolved hardware question. Neither a plausible alternative latch model nor a test that reproduces current behavior supplies independent evidence. |
+| F5 | **Unresolved assumption; documentation clarified.** No arbitrary attenuation change. | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:211–222` distinguishes the documented level/range endpoints from both assumed equal spacing and assumed silence at count 43+. Passing gain tests validates the chosen model only. |
+| F6 | **Unresolved time constants; implementation unchanged.** | KMS specification, section 3.6, retains the 50/15 µs assumption. The existing step/high-frequency test passed, but it checks the assumed model rather than NeXT hardware. The handoff does not justify a resemblance-driven filter rewrite. |
+| F7 | **Historical qualifications preserved.** | `Documentation/PROVENANCE.md:9–16,26–35` was not altered. No names, notices, attribution or historical admissions were removed. This work is not a clean-room certification or an assertion that all resemblance has been eliminated. |
+
+### Changed files and commits
+
+- `b75a573`: `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift` — only the fallback retry scheduling and its policy comment.
+- `160a1d7`: `Packages/MacXTBoard/NeXTKMS/Tests/NeXTKMSTests/KMSTests.swift:245–299` — update the old delay expectation; add a three-mode boundary/recovery test. It verifies the rounding inequality, no early request, repeated underrun, IRQ acknowledgement, disabled-line suppression, re-enable, resumed sample output and normal timing, and stopping.
+- `76e1d36`: `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md` — rationale for F1 and explicit mute-boundary uncertainty for F5.
+- `c183669`: `Packages/MacXTBoard/NeXTTurboMemoryController/CLEANROOM_SPEC.md` — F3/F4 evidence qualifications, no TMC implementation change.
+- This handoff: preserve the original snapshot and append the change record and remaining gaps.
+
+### Verification actually performed
+
+Commands ran from the MacXT checkout; paths below are relative to that checkout.
+
+| Command | Actual result | Local log |
+|---|---|---|
+| `swift test --package-path Packages/MacXTBoard --filter NeXTKMSTests` before edits | 19 tests passed; opt-in benchmarks not exercised | `/tmp/macxt-provenance-kms-baseline.log` |
+| `swift build --package-path Packages/MacXTBoard --target NeXTKMS` after repair | Build passed | `/tmp/macxt-provenance-kms-build-fixed.log` |
+| `swift test --package-path Packages/MacXTBoard --filter NeXTKMSTests` after edits | 20 tests passed, including three retry-mode cases; reported sample checksum vector identical to baseline | `/tmp/macxt-provenance-kms-tests.log` |
+| `swift test --package-path .` | Runner reported 386 tests passed; opt-in boot/media/benchmark cases skipped | `/tmp/macxt-provenance-root-tests.log` |
+| `swift test --package-path Packages/MacXTBoard` | Exit 0; all 13 target-run summaries passed (6, 5, 6, 6, 3, 5, 20, 5, 6, 13, 12, 2, 5 tests); four opt-in benchmarks skipped | `/tmp/macxt-provenance-board-tests.log` |
+
+An initial edit-tool application landed on the wrong countdown assignment and malformed the
+divisor. The first Swift build rejected it; the start countdown was restored to 1 and the
+intended fallback changed before the successful build or any commit. The Xcode build tool
+also rejected the package-path invocation; verification used SwiftPM instead. No failed
+build is represented as passing.
+
+**Not performed:** ROM sound self-tests, NeXTSTEP/OPENSTEP Workspace boots with this change,
+real-drive tests, new manufacturer-manual research, comparison scans, or processor-core
+provenance review. The root suite explicitly skipped `boardBootMatrix`, `bootModeRealBoot`,
+`nvramROMBootDiagnostic` and other opt-in guest tests. Unit/integration passes do not close
+that guest-regression gap. Temporary logs are local execution records, not archived fixtures.
+
+**Overall status:** F1 has a documented, tested replacement scheduling policy, pending guest
+regression validation. F2–F6 remain hardware-evidence gaps; F7's historical record is preserved.
+This bounded pass does not establish repository-wide originality.
