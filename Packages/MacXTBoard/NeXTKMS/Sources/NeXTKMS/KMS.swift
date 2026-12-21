@@ -19,6 +19,13 @@ import Foundation
 
 public protocol SoundOutputDMA {
     mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
+    func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8]
+}
+
+public extension SoundOutputDMA {
+    func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8] {
+        Array(ram[range])
+    }
 }
 
 public struct KMS {
@@ -303,7 +310,7 @@ public struct KMS {
         remainder += (range.count / 4) * (doubled ? 2 : 1) * 1_000_000
         countdown = remainder / 44100
         remainder %= 44100
-        play(Array(ram[range]))
+        play(dma.soundBytes(in: range, ram: ram))
     }
 
     // MARK: The sound box
