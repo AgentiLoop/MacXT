@@ -467,9 +467,56 @@ snap before.png
 ```
 
 It prints how the run ended, the instructions run in guest and host time, the
-registers, and each picture it wrote. Exit status: 0 when the budget or the script
-ran out or the guest switched the machine off, 1 for an option, script or file error,
-2 when the machine halted.
+registers, input words consumed, and each picture it wrote. Exit status: 0 when the
+budget or the script ran out, the guest switched the machine off, or a diagnostic
+stop address was reached; 1 for an option, script or file error; 2 when the machine halted.
+
+### Input and execution diagnostics
+
+Every windowless run reports the keyboard and mouse words acknowledged through the
+KMS input-data register. Each pending word counts once, even when read byte by byte;
+status reads, repeated reads without new input, monitor replies and overwritten unread
+words do not count. The counters survive machine resets. They count device-register
+acknowledgments, not host events queued or proof that a guest application acted on them.
+The machine API exposes the same counts as `inputStatistics`.
+
+These windowless-only options adapt MacXT2's runtime diagnostics:
+
+| Option | Meaning |
+| --- | --- |
+| `--trace-registers` | Summarize CPU accesses to motherboard register space at the end of the run, including failed accesses. |
+| `--trace-registers-from N` | Enable summaries, recording only instructions numbered N or later. N is a nonnegative decimal count; the first instruction is 0. |
+| `--stop-at HEX` | Stop before executing this PC, after interrupt delivery. Print registers and the recent apparent control-flow history. Addresses are 32-bit hexadecimal, with or without `0x`. |
+| `--stop-after N` | Arm `--stop-at` and `--log-pc` after N instructions (default 0). This is not an instruction budget and does not enable tracing by itself. |
+| `--log-pc HEX` | Print D0–D7, A0–A7 and SR before instructions at this PC. May be repeated; at most 400 hits are printed across all selected addresses. |
+
+A register summary groups by original bus address, guest instruction PC, read/write
+and byte width. It prints the first instruction number, access count, failure count
+and first six write values. Byte operations used internally to implement a word or
+long do not produce duplicate records. Mirrored addresses retain their original
+address. Ordinary RAM/ROM accesses, host/debugger accesses outside a CPU step and
+DMA are not included; this is not a trace of NeXTdimension or all expansion devices.
+The number of distinct summary groups is not capped.
+
+The history retains 48 addresses (24 from/to pairs), oldest first. It treats a
+backward PC change or a forward change greater than ten bytes as apparent control
+flow. This is a heuristic, not decoded branch tracing. Only populated pairs print,
+and the history is dumped when `--stop-at` is reached.
+
+Enabling summaries, a stop address or PC logging selects interpreted single steps:
+JIT execution, host routines, idle skipping and delay-loop shortcuts are bypassed
+for that run, including before the arming threshold. Without these options the normal
+batched execution path remains in use. Keep `--instructions` or a script as a bound
+in case the selected PC is never reached. A diagnostic stop ends the script too;
+final screenshots, NVRAM saving and the normal run report still take place.
+
+```sh
+MacXT --windowless --rom Rev_2.5_v66.BIN --instructions 1000000 \
+      --trace-registers-from 1000 --stop-at 0x01001234 --stop-after 1000 \
+      --log-pc 0x01005678
+```
+
+The addresses above are placeholders: substitute the PCs being investigated.
 
 ### The JIT
 
