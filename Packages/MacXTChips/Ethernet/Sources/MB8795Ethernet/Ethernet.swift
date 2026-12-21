@@ -210,11 +210,23 @@ public struct Ethernet {
     /// A frame arrives at the receiver, from the network or from the chip's own transmitter.
     private mutating func arrive(_ frame: [UInt8]) {
         guard incoming == nil, accepts(frame) else { return }
-        // No frame on a wire is shorter than 60 bytes and its CRC, and the boards hand the
-        // host the four CRC bytes with the frame. They are not computed here: no guest was
-        // seen to look at them.
-        incoming = frame + [UInt8](repeating: 0, count: max(60, frame.count) - frame.count + 4)
+        // Pad to 60 bytes before computing the four CRC bytes handed to the host.
+        let padded = frame + [UInt8](repeating: 0, count: max(0, 60 - frame.count))
+        incoming = padded + Self.frameCheckSequence(of: padded)
         received = 0
+    }
+
+    // Adapted from MacXT2's EthernetController.frameCheckSequence(of:).
+    // IEEE 802.3 CRC, least-significant byte first after the padded frame.
+    private static func frameCheckSequence(of frame: [UInt8]) -> [UInt8] {
+        var remainder: UInt32 = 0xFFFF_FFFF
+        for byte in frame {
+            remainder ^= UInt32(byte)
+            for _ in 0..<8 { remainder = remainder & 1 != 0 ? remainder >> 1 ^ 0xEDB8_8320 : remainder >> 1 }
+        }
+        let checksum = ~remainder
+        return [UInt8(truncatingIfNeeded: checksum), UInt8(truncatingIfNeeded: checksum >> 8),
+                UInt8(truncatingIfNeeded: checksum >> 16), UInt8(truncatingIfNeeded: checksum >> 24)]
     }
 
     // MARK: Time
