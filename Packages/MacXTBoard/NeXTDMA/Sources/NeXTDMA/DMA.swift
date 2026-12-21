@@ -509,6 +509,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     // MARK: Ethernet
 
     public var txFault: Bool { self[.ethernetTransmit].csr & State.busException != 0 }
+    public var rxFault: Bool { self[.ethernetReceive].csr & State.busException != 0 }
     /// The receive channel is enabled with a buffer to go on with.
     public var rxArmed: Bool { self[.ethernetReceive].csr & (State.enable | State.singleUpdate) == State.enable | State.singleUpdate }
     /// Where the last whole frame received ended.
