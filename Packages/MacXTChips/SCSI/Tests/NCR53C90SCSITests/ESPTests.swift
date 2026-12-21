@@ -330,6 +330,18 @@ private func withWritableDisk(blocks: Int, _ body: (URL) throws -> Void) throws 
     try rig.write(8, 0x17)
     try rig.select([0, 0, 0, 0, 0, 0])
     #expect(try rig.cause() == (0x83, 4, 0x18))
+    #expect(try rig.finish() == 2)                       // reset unit attention
+    try rig.select([3, 0, 0, 0, 18, 0])
+    _ = try rig.cause()
+    try rig.count(18)
+    try rig.write(0x20, 0x38)
+    try rig.write(3, 0x90)
+    let sense = rig.receive()
+    #expect(sense.count == 18 && sense[2] == 6 && sense[12] == 0x29)
+    #expect(try rig.read(5) == 0x10)
+    #expect(try rig.finish() == 0)
+    try rig.select([0, 0, 0, 0, 0, 0])
+    #expect(try rig.read(5) == 0x18)
     #expect(try rig.finish() == 0)
 }
 
@@ -428,6 +440,99 @@ private func withWritableDisk(blocks: Int, _ body: (URL) throws -> Void) throws 
     #expect(try rig.read(0x20) == 0 && rig.read(0x21) == 0 && rig.read(0) == 0 && rig.read(4) == 0)
     #expect(rig.chip[target: 0]?.hasMedia == true)
 }
+// Reset/abort scenarios adapted from MacXT2's SCSIBusResetTests and
+// SCSIControllerTransferTests, retaining MacXT's completed whole-block writes.
+@Test(arguments: [false, true], [0, 1, 2, 3])
+func espPartialTransferResetRejectsStaleDMA(writing: Bool, reset: Int) throws {
+    for prefix in [17, 529] {
+        try withWritableDisk(blocks: 8) { url in
+            let original = (0..<4096).map { UInt8(truncatingIfNeeded: $0 * 7 + $0 / 512) }
+            try Data(original).write(to: url)
+            var expected = original
+            var rig = Rig(chip: ESP(targets: [0: try SCSITarget(writableDisk: url)]))
+            try rig.write(8, 7)
+            try rig.write(0x20, 0x30)
+            try rig.select([writing ? 0x0A : 0x08, 0, 0, 1, 2, 0])
+            #expect(try rig.cause() == (writing ? 0x80 : 0x81, 4, 0x18))
+            try rig.count(1024)
+            try rig.write(3, 0x90)
+            let partial = [UInt8](repeating: 0xA5, count: prefix)
+            if writing {
+                var accepted = 0
+                for byte in partial where rig.chip.dmaOut(byte) { accepted += 1 }
+                #expect(accepted == prefix)
+                rig.chip.dmaPassed(interrupts: &rig.interrupts)
+                let whole = prefix / 512 * 512
+                expected.replaceSubrange(512..<(512 + whole), with: partial.prefix(whole))
+            } else {
+                #expect(rig.receive(atMost: prefix) == Array(original[512..<(512 + prefix)]))
+            }
+            #expect(!rig.chip.dmaIdle && rig.interrupts == 0)
+            #expect(try rig.read(0) == UInt8(truncatingIfNeeded: 1024 - prefix))
+            #expect(try rig.read(1) == UInt8((1024 - prefix) >> 8))
+            switch reset {
+            case 0: try rig.write(3, 3)             // SCSI bus reset
+            case 1: try rig.write(3, 2)             // chip command
+            case 2:
+                try rig.write(0x20, 0x32)          // board glue reset
+                try rig.write(0x20, 0x30)
+            default: rig.chip.reset(interrupts: &rig.interrupts)
+            }
+            #expect(rig.chip.dmaIdle && !rig.chip.dmaSending)
+            #expect(try rig.read(5) == (reset == 0 ? 0x80 : 0))
+            let low = try rig.read(0), high = try rig.read(1)
+            for _ in 0..<3 {
+                let staleIn = rig.chip.dmaIn(), staleOut = rig.chip.dmaOut(0xEE)
+                rig.chip.dmaPassed(interrupts: &rig.interrupts)
+                #expect(staleIn == nil && !staleOut)
+                #expect(try rig.read(5) == 0)
+            }
+            #expect(try rig.read(0) == low && rig.read(1) == high)
+            #expect(rig.interrupts == 0)
+            #expect(try Data(contentsOf: url) == Data(expected))
+            // Even a new transfer command cannot revive the disconnected transfer.
+            try rig.count(1024 - prefix)
+            try rig.write(3, 0x90)
+            #expect(try rig.read(5) == 0x40)
+            let staleIn = rig.chip.dmaIn(), staleOut = rig.chip.dmaOut(0xEE)
+            rig.chip.dmaPassed(interrupts: &rig.interrupts)
+            #expect(staleIn == nil && !staleOut && rig.chip.dmaIdle)
+            #expect(try rig.read(5) == 0)
+            #expect(try Data(contentsOf: url) == Data(expected))
+
+            try rig.write(8, 7)
+            try rig.write(0x20, 0x30)
+            // Clear reset unit attention through the controller, not by bypassing it.
+            try rig.select([3, 0, 0, 0, 18, 0])
+            #expect(try rig.read(5) == 0x18)
+            try rig.count(18)
+            try rig.write(3, 0x90)
+            #expect(rig.receive().count == 18)
+            #expect(try rig.read(5) == 0x10)
+            #expect(try rig.finish() == 0)
+            try rig.select([writing ? 0x0A : 0x08, 0, 0, 4, 1, 0])
+            #expect(try rig.read(5) == 0x18)
+            try rig.count(512)
+            try rig.write(3, 0x90)
+            if writing {
+                let fresh = (0..<512).map { UInt8(truncatingIfNeeded: $0 * 11 + 3) }
+                var accepted = 0
+                for byte in fresh where rig.chip.dmaOut(byte) { accepted += 1 }
+                #expect(accepted == fresh.count)
+                rig.chip.dmaPassed(interrupts: &rig.interrupts)
+                expected.replaceSubrange(2048..<2560, with: fresh)
+            } else {
+                #expect(rig.receive() == Array(original[2048..<2560]))
+            }
+            #expect(try rig.cause() == (0x93, 0, 0x10))
+            #expect(rig.chip.dmaIdle)
+            #expect(try rig.finish() == 0)
+            #expect(try Data(contentsOf: url) == Data(expected))
+        }
+    }
+}
+
+
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ESP_FIFO_BENCHMARK"] == "1"))
 func espFIFOBenchmark() throws {
