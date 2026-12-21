@@ -225,8 +225,7 @@ struct NeXTBus: M68KBus {
         timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo, model: model),
                            clocksPerInstruction: Self.clocksPerInstruction(model: model))
         board = BoardRegisters(color: color, turbo: turbo, screen: screen,
-                               scsiTargets: targets, floppyDrive: floppyDrive)
-        board.dma.ramBanks = ramBanks
+                               scsiTargets: targets, floppyDrive: floppyDrive, ramBanks: ramBanks)
     }
 
 var verboseBoot: Bool {
