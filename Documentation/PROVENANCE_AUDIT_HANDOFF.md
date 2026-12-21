@@ -349,5 +349,77 @@ those assumptions, not another run of these unchanged regression matrices.
 No parity folders were supplied in this cycle; the existing progress record says
 none were configured. Assumed none; unrelated worktrees were not modified.
 
+## F5/F6 first-party sound documentation — December 20, 2026, 21:19 EST
+
+Starting revision: `5a0ed42`. Specification update: `a2f9248`,
+`Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md:220–228`. This cycle narrows F5's
+uncertainty using a vendor manual; no emulator behavior changed. No Previous
+source or legacy comparison harness was opened or run.
+
+### Sources and reproduction
+
+Downloaded NeXT's *Sound, Music, and Signal Processing: Reference* from the
+Bitsavers `Release_1_Dec90` archive using curl; extracted text with
+`mutool draw -q -F txt`. Bitsavers hosts the scan of NeXT's documentation.
+Page references below are one-based PDF pages, with printed labels separately.
+
+Reference source URL:
+`https://www.bitsavers.org/pdf/next/Release_1_Dec90/Sound_Music_and_Signal_Processing_Reference_Dec90.pdf`
+
+Local PDF: `/tmp/macxt-next-sound-reference-dec90.pdf`, 22,950,979 bytes.
+SHA-256: `c5499ac971cb8e772b552e84d0a04f76dcb39e2333ef7dcb826ef68466d7f875`.
+Text: `/tmp/macxt-next-sound-reference-dec90.txt`.
+
+The companion *Concepts* scan was also downloaded and searched. Its matches
+concerned sound formats and general audio concepts, not the disputed parameters.
+Source URL:
+`https://www.bitsavers.org/pdf/next/Release_1_Dec90/Sound_Music_and_Signal_Processing_Concepts_Dec90.pdf`
+
+Local PDF: `/tmp/macxt-next-sound-dec90.pdf`, 10,978,405 bytes.
+SHA-256: `b11ccc089a7d5d6e4748b3711ae19ea1e5d43f73f97e2d6856b2b1fcb95253e5`.
+
+The file-search tool returned no matches despite populated extracted text;
+Python searches of the extracted pages located the passages below. No negative
+conclusion rests on that failed search. The web PDF reader returned an access
+error; successful curl downloads and local text extraction supplied the evidence.
+Vendor PDFs remain local research files, not committed copies. An initial handoff
+edit was rejected by the tool's diff-format detector; this replacement uses prose
+rather than hyphen-prefixed lists. The rejected edit changed no file.
+
+### Evidence and disposition
+
+F5: Reference PDF p. 413, printed p. 3-66, `snddriver_set_volume`, specifies levels
+0–43, with level 0 inaudible and 43 maximum. Speaker/headphone level changes leave
+line-out unaffected. This independently supports an inaudible API endpoint at
+level 0. It does not specify exact-zero samples, uniform 2 dB steps, or raw counts
+above 43. Mapping count 43 to API level 0 still relies on the separately recorded
+kernel observation, not this manual. The specification now makes that distinction.
+
+Reference PDF p. 388, printed p. 3-41, `SNDSetVolume`, documents the narrower
+higher-level API range 1–43. That range does not mean the driver lacks level 0.
+
+F6: Reference PDF pp. 388 and 412, printed pp. 3-41 and 3-65, describes automatic
+filter selection for emphasized formats; p. 412 describes restoration of prior
+filter state afterward. These passages give neither 50/15 µs time constants nor
+an analog transfer function. F6 remains unresolved.
+
+**F5 is partially supported, not closed.** Inaudibility documented by the vendor
+is distinct from exact digital silence in the model. No constant was changed to
+reduce resemblance. No new F2–F4 evidence was obtained; F7 history is preserved.
+
+### Verification and next work
+
+`swift test --package-path Packages/MacXTBoard --filter NeXTKMSTests` exited 0:
+build completed in 2.28 seconds; 20 tests passed in 0.039 seconds, with opt-in
+benchmarks skipped. This checks the existing model, not physical attenuation or
+filter parameters. Log: `/tmp/macxt-provenance-f5-manual-tests.log`;
+SHA-256: `e94bf5de0f7d6b087dcb7435c63327c166c427b3252f0724b3f6cdfc0b18e698`.
+No source/test implementation changed; prior guest matrices were not repeated.
+
+Next: component/board documentation or independent measurements for F5's step
+curve and raw mute behavior and F6's filter constants. F2 drive format and F3/F4
+TMC semantics also remain open. No blocker to further documentation research is
+known. Repository-wide originality remains unestablished. No parity destinations
+were supplied; assumed none per this tab's existing record.
 
 
