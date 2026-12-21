@@ -157,6 +157,38 @@ struct NeXTBus: M68KBus {
     private let foldsMirror: Bool
 
     private var board: BoardRegisters
+    var registerAccessObserver: ((RegisterAccess) -> Void)?
+    var registerAccessContext: (pc: UInt32, instruction: Int)?
+
+    var inputStatistics: (keyboard: Int, mouse: Int) {
+        (board.kms.keyboardWordsReadByGuest, board.kms.mouseWordsReadByGuest)
+    }
+
+    /// Record the original CPU width once, not its implementation's byte accesses.
+    private mutating func tracedAccess<T: FixedWidthInteger>(at address: UInt32, bytes: Int, write: T? = nil,
+        operation: (inout NeXTBus) throws -> T) throws -> T {
+        let context = registerAccessContext!
+        registerAccessContext = nil
+        defer { registerAccessContext = context }
+        let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
+        let records = (0x0200_0000..<0x0230_0000).contains(device & 0x7FFF_FFFF)
+        do {
+            let value = try operation(&self)
+            if records {
+                registerAccessObserver?(RegisterAccess(address: address, instructionAddress: context.pc,
+                    instruction: context.instruction, byteCount: bytes, isWrite: write != nil,
+                    value: UInt32(truncatingIfNeeded: value), failed: false))
+            }
+            return value
+        } catch {
+            if records {
+                registerAccessObserver?(RegisterAccess(address: address, instructionAddress: context.pc,
+                    instruction: context.instruction, byteCount: bytes, isWrite: write != nil,
+                    value: write.map { UInt32(truncatingIfNeeded: $0) } ?? 0, failed: true))
+            }
+            throw error
+        }
+    }
     private var chip = InterfaceChip()
     private var timing: BusTiming
     /// A RESET instruction met while device time was behind: done at the next catch-up.
@@ -589,9 +621,39 @@ var verboseBoot: Bool {
         dimensionIdle = false
     }
 
+    mutating func readByte(at address: UInt32) throws -> UInt8 {
+        guard registerAccessContext != nil else { return try rawByte(at: address) }
+        return try tracedAccess(at: address, bytes: 1) { try $0.rawByte(at: address) }
+    }
+
+    mutating func readWord(at address: UInt32) throws -> UInt16 {
+        guard registerAccessContext != nil else { return try rawWord(at: address) }
+        return try tracedAccess(at: address, bytes: 2) { try $0.rawWord(at: address) }
+    }
+
+    mutating func longRead(at address: UInt32) throws -> UInt32 {
+        guard registerAccessContext != nil else { return try rawLong(at: address) }
+        return try tracedAccess(at: address, bytes: 4) { try $0.rawLong(at: address) }
+    }
+
+    mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
+        guard registerAccessContext != nil else { return try rawWriteByte(value, at: address) }
+        _ = try tracedAccess(at: address, bytes: 1, write: value) { try $0.rawWriteByte(value, at: address); return value }
+    }
+
+    mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+        guard registerAccessContext != nil else { return try rawWriteWord(value, at: address) }
+        _ = try tracedAccess(at: address, bytes: 2, write: value) { try $0.rawWriteWord(value, at: address); return value }
+    }
+
+    mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
+        guard registerAccessContext != nil else { return try rawWriteLong(value, at: address) }
+        _ = try tracedAccess(at: address, bytes: 4, write: value) { try $0.rawWriteLong(value, at: address); return value }
+    }
+
     // MARK: - Reads
 
-    mutating func readByte(at address: UInt32) throws -> UInt8 {
+    private mutating func rawByte(at address: UInt32) throws -> UInt8 {
         if let index = ramIndex(of: address, width: 1) { return ramBytes[index] }
         if mainMemory.holds(address) { return RAMBanks.emptyByte(at: address) }
         if let index = romIndex(address, width: 1) { return rom[index] }
@@ -630,7 +692,7 @@ var verboseBoot: Bool {
         throw MachineError.unmapped(address, write: false)
     }
 
-    mutating func readWord(at address: UInt32) throws -> UInt16 {
+    private mutating func rawWord(at address: UInt32) throws -> UInt16 {
         if let index = ramIndex(of: address, width: 2) { return Cells.word(in: ramBytes, at: index) }
         if let index = romIndex(address, width: 2) { return Cells.word(in: rom, at: index) }
         if let index = videoIndex(address, width: 2) { return Cells.word(in: video, at: index) }
@@ -642,7 +704,7 @@ var verboseBoot: Bool {
         return UInt16(high) << 8 | UInt16(try readByte(at: address &+ 1))
     }
 
-    mutating func longRead(at address: UInt32) throws -> UInt32 {
+    private mutating func rawLong(at address: UInt32) throws -> UInt32 {
         if let index = ramIndex(of: address, width: 4) { return Cells.long(in: ramBytes, at: index) }
         if let index = romIndex(address, width: 4) { return Cells.long(in: rom, at: index) }
         if let index = videoIndex(address, width: 4) { return Cells.long(in: video, at: index) }
@@ -697,7 +759,7 @@ var verboseBoot: Bool {
         return true
     }
 
-    mutating func writeByte(_ value: UInt8, at address: UInt32) throws {
+    private mutating func rawWriteByte(_ value: UInt8, at address: UInt32) throws {
         if let index = ramIndex(of: address, width: 1) {
             ramBytes[index] = value
             ramPages.wrote(index, width: 1)
@@ -750,7 +812,7 @@ var verboseBoot: Bool {
         throw MachineError.unmapped(address, write: true)
     }
 
-    mutating func writeWord(_ value: UInt16, at address: UInt32) throws {
+    private mutating func rawWriteWord(_ value: UInt16, at address: UInt32) throws {
         if let index = ramIndex(of: address, width: 2) {
             Cells.put(value, in: &ramBytes, at: index)
             ramPages.wrote(index, width: 2)
@@ -776,7 +838,7 @@ var verboseBoot: Bool {
         try writeByte(UInt8(truncatingIfNeeded: value), at: address &+ 1)
     }
 
-    mutating func writeLong(_ value: UInt32, at address: UInt32) throws {
+    private mutating func rawWriteLong(_ value: UInt32, at address: UInt32) throws {
         if let index = ramIndex(of: address, width: 4) {
             Cells.put(value, in: &ramBytes, at: index)
             ramPages.wrote(index, width: 4)
