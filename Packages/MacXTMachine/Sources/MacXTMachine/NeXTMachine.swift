@@ -193,13 +193,13 @@ public final class NeXTMachine {
 
     public init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, ramBankMegabytes: [Int]? = nil) throws {
         if !model.fits68040Board { throw MachineError.needs68040 }
         self.model = model
         cdROMID = scsiTargets.filter { $0.value.isRemovable }.keys.min()
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
-                          floppyDrive: floppyDrive)
+                          floppyDrive: floppyDrive, ramBankMegabytes: ramBankMegabytes)
         withBoard = bus.dimension != nil
         bus.useCPUClock(inROM: true)
         cpu = Processor(model)
