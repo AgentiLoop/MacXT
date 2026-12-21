@@ -94,22 +94,48 @@ public struct SSDKernelPatch {
         replacement = code
     }
 
+    init(ready: [Range<Int>], donor: Range<Int>, original: [UInt8], replacement: [UInt8],
+         strategySlot: Int, strategyAddress: Int, driverAddress: Int, ramBase: Int) {
+        self.ready = ready
+        self.donor = donor
+        self.original = original
+        self.replacement = replacement
+        self.strategySlot = strategySlot
+        self.strategyAddress = strategyAddress
+        self.driverAddress = driverAddress
+        self.ramBase = ramBase
+    }
+
     public mutating func reset() { installed = false }
 
     /// `hasPV`: a PV disk is attached, so the driver has a device to talk to.
-    public mutating func installIfReady(pc: UInt32, supervisor: Bool, ram: inout [UInt8], hasPV: Bool) throws {
+    /// `ramIndex`: maps a guest offset from `ramBase` to backing RAM, or nil for absent RAM.
+    public mutating func installIfReady(pc: UInt32, supervisor: Bool, ram: inout [UInt8], hasPV: Bool,
+                                       ramIndex: ((Int) -> Int?)? = nil) throws {
         let at = Int(pc) - ramBase
         guard !installed, supervisor, ready.contains(where: { $0.contains(at) }) else { return }
-        guard hasPV, donor.lowerBound >= 0, donor.upperBound <= ram.count,
-              strategySlot >= 0, strategySlot + 4 <= ram.count,
-              ram[donor].elementsEqual(original),
-              ram[strategySlot..<strategySlot + 4].reduce(0, { ($0 << 8) | Int($1) }) == strategyAddress else {
+        func indices(_ range: Range<Int>) throws -> [Int] {
+            try range.map { offset in
+                let index = ramIndex.map { $0(offset) } ?? Optional(offset)
+                guard let index, ram.indices.contains(index) else { throw Failure.loadedKernelMismatch }
+                return index
+            }
+        }
+        guard hasPV, donor.lowerBound >= 0, strategySlot >= 0 else { throw Failure.loadedKernelMismatch }
+        let donorIndices = try indices(donor)
+        let slotIndices = try indices(strategySlot..<strategySlot + 4)
+        guard donorIndices.map({ ram[$0] }) == original,
+              slotIndices.reduce(0, { ($0 << 8) | Int(ram[$1]) }) == strategyAddress else {
             throw Failure.loadedKernelMismatch
         }
-        ram.replaceSubrange(donor.lowerBound..<donor.lowerBound + replacement.count, with: replacement)
         let slot = UInt32(driverAddress)
-        ram.replaceSubrange(strategySlot..<strategySlot + 4,
-                                with: (0..<4).map { UInt8(truncatingIfNeeded: slot >> (24 - $0 * 8)) })
+        let slotBytes = (0..<4).map { UInt8(truncatingIfNeeded: slot >> (24 - $0 * 8)) }
+        var writes: [Int: UInt8] = [:]
+        for (index, byte) in Array(zip(donorIndices, replacement)) + Array(zip(slotIndices, slotBytes)) {
+            if let previous = writes[index], previous != byte { throw Failure.loadedKernelMismatch }
+            writes[index] = byte
+        }
+        for (index, byte) in writes { ram[index] = byte }
         installed = true
     }
 }
