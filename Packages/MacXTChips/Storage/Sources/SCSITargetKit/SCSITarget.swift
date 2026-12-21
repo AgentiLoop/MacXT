@@ -28,6 +28,7 @@ public struct SCSITarget {
     private var senseKey: UInt8 = 0
     private var senseCode: UInt8 = 0
     private var senseAddress: UInt32?
+    private var unitAttentionPending = false
     private var writePosition = 0
     private var searchedSuperblock = false
     private var superblock: Int?
@@ -72,7 +73,7 @@ public struct SCSITarget {
         guard media.byteCount >= blockSize, media.byteCount / blockSize <= Int(UInt32.max) else { throw ImageError.invalidSize }
         // A CD whose Apple partition map counts sectors, not blocks, is shown with a map in blocks (AppleCDLayout).
         self.media = medium == .cdROM ? media.blockAlignedAppleMap() ?? media : media
-        reset()
+        clearSense()
         searchedSuperblock = false
         superblock = nil
     }
@@ -82,7 +83,11 @@ public struct SCSITarget {
         searchedSuperblock = false
         superblock = nil
     }
-    public mutating func reset() { senseKey = 0; senseCode = 0; senseAddress = nil }
+    public mutating func reset() {
+        clearSense()
+        unitAttentionPending = true
+    }
+    private mutating func clearSense() { senseKey = 0; senseCode = 0; senseAddress = nil }
     private mutating func failure(_ code: UInt8, key: UInt8 = 5, address: Int? = nil) -> Reply {
         senseKey = key
         senseCode = code
@@ -214,6 +219,10 @@ public struct SCSITarget {
         guard cdb.count == length && cdb[length - 1] == 0 else { return failure(0x24) }
         let lun = cdb[1] >> 5
         guard lun == 0 || opcode == 3 || opcode == 0x12 else { return failure(0x25) }
+        if unitAttentionPending && opcode != 3 && opcode != 0x12 {
+            unitAttentionPending = false
+            return failure(0x29, key: 6)
+        }
         switch opcode {
         case 0:
             guard cdb[1...4].allSatisfy({ $0 == 0 }) else { return failure(0x24) }
@@ -224,13 +233,16 @@ public struct SCSITarget {
             var allocation = Int(cdb[4])
             if opcode == 3 {
                 answer = [UInt8](repeating: 0, count: 18)
-                answer[0] = senseAddress == nil ? 0x70 : 0xF0
-                answer[2] = senseKey
-                if let senseAddress { answer.replaceSubrange(3..<7, with: Self.bytes(Int(senseAddress), count: 4)) }
+                answer[0] = lun != 0 || senseAddress == nil ? 0x70 : 0xF0
+                answer[2] = lun != 0 ? 5 : senseKey
+                if lun == 0, let senseAddress { answer.replaceSubrange(3..<7, with: Self.bytes(Int(senseAddress), count: 4)) }
                 answer[7] = 10
-                answer[12] = senseCode
+                answer[12] = lun != 0 ? 0x25 : senseCode
                 if allocation == 0 { allocation = 4 }
-                reset()
+                if lun == 0 {
+                    clearSense()
+                    unitAttentionPending = false
+                }
             } else {
                 // ANSI version 2 and response data format 2: SCSI-2 (8.2.5), as the mode pages are.
                 answer = [lun != 0 ? 0x7F : (medium == .cdROM ? 5 : 0), medium == .cdROM ? 0x80 : 0, 2, 2, 31, 0, 0, 0]
