@@ -250,11 +250,43 @@ func checkDiskBoot(_ env: [String: String], ramBankMegabytes: [Int]? = nil, jit:
         print("BOOT TEXT " + text.joined(separator: " | "))
     }
     #expect(firstFileViewer != nil, "File Viewer did not appear within \(seconds) device seconds")
-    let ram = machine.bus.ram
-    for base in [0x1FF_E100, 0x3FF_E100, 0x7FF_E100] where base + 0x100C < ram.count
-        && ram[base..<base + 4].elementsEqual([0x00, 0x06, 0x30, 0x61]) {
-        print("BOOT KLOG " + String(decoding: ram[base + 12..<base + 0x100C].filter { $0 != 0 }, as: UTF8.self)
-            .replacingOccurrences(of: "\n", with: " ¶ "))
+    for log in bootKernelLogs(machine.bus) { print("BOOT KLOG " + log) }
+}
+
+func bootKernelLogs(_ bus: NeXTBus) -> [String] {
+    [0x1FF_E100, 0x3FF_E100, 0x7FF_E100].compactMap { base in
+        let indices = (base..<base + 0x100C).compactMap { bus.ramBanks.index(offset: $0) }
+        guard indices.count == 0x100C else { return nil }
+        let bytes = indices.map { bus.ramBytes[$0] }
+        guard bytes.prefix(4).elementsEqual([0x00, 0x06, 0x30, 0x61]) else { return nil }
+        return String(decoding: bytes.dropFirst(12).filter { $0 != 0 }, as: UTF8.self)
+            .replacingOccurrences(of: "\n", with: " ¶ ")
+    }
+}
+
+@Test(arguments: MachineType.allCases)
+func bootKernelLogsUseMappedRAM(board: MachineType) throws {
+    let small = board.isTurbo || board.isColor ? 2 : 1
+    for banks in [nil, [small, 0, small, small]] as [[Int]?] {
+        var bus = try NeXTBus(rom: Data(repeating: 0, count: 65536), machine: board, ramBankMegabytes: banks)
+        var expected: [String] = []
+        for base in [0x1FF_E100, 0x3FF_E100, 0x7FF_E100] where base + 0x100C <= bus.ramBytes.count {
+            let header: [UInt8] = [0x00, 0x06, 0x30, 0x61]
+            if bus.ramBanks.index(offset: base) == nil {
+                bus.ram.replaceSubrange(base..<base + 4, with: header)
+                bus.ram[base + 12] = UInt8(ascii: "X")
+                continue
+            }
+            for (offset, byte) in header.enumerated() {
+                try bus.writeByte(byte, at: NeXTBus.ramBase + UInt32(base + offset))
+            }
+            for (offset, byte) in "boot\nlog".utf8.enumerated() {
+                try bus.writeByte(byte, at: NeXTBus.ramBase + UInt32(base + 12 + offset))
+            }
+            expected.append("boot ¶ log")
+        }
+        #expect(!expected.isEmpty)
+        #expect(bootKernelLogs(bus) == expected)
     }
 }
 
