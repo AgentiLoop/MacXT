@@ -662,3 +662,74 @@ F4 acknowledgement behavior and F6 time constants remain explicitly unresolved
 hardware-evidence questions. Passing tests does not close them or establish
 independent historical origin. Attribution and historical qualifications remain
 intact. Repository-wide originality cannot be certified from this work.
+
+## Remaining-findings research: source qualification and F6 hardware boundary
+
+This follow-up addresses F2, F3, F4 and F6 rather than repeating playback tests.
+Acceptance requires independent evidence of the disputed parameters before any
+behavioral correction. No Previous source, comparison extracts or emulator
+implementation was opened. No source code, test expectations or dependency files
+were changed. The initial MacXT status was clean.
+
+### Retrieved evidence and rejected leads
+
+| Finding | Retrieved material | Result and limitation |
+|---|---|---|
+| F6 | NeXT document 1162.00, `ASIC-2.pdf`, sheet 13, section 5.0; PDF text and page image inspected. | The sound-output interface is explicitly compatible with Philips SAA7320. Interface compatibility alone does not identify the populated analog network or prove a filter transfer function. |
+| F6 | Philips SAA7320 development data, January 1988, PDF page 7 / printed page 763, “De-emphasis and low-pass filter”; PDF text and page image inspected. | DEC pin 34 switches an external capacitor network into both integrator feedback paths. This supplies a concrete hardware reason that identifying the DAC alone cannot establish NeXT's 50/15 microsecond constants. The next required evidence is the actual monitor network/component values or a measured response. |
+| F2 | `NeXT Magneto Optical Service Manual.pdf`, revision A2, November 2013, page 2. | The document explicitly identifies itself as community-generated and unaffiliated with NeXT/Apple. It was rejected as a manufacturer source; its repair diagrams were not used to derive the optical code or layout. |
+| F3/F4 | `Cube33-01.pdf` and the Turbo_cube directory: web-reader retrieval failed. | No schematic index, document number, date, sheet contents or register semantics were verified. The preceding draft's claim to have inspected this index was unsupported and is withdrawn. |
+
+Source URLs, recorded for reproducibility. The first three PDFs were retrieved;
+the fourth is an unsuccessful retrieval lead, not inspected evidence. Archive
+hosting alone does not establish manufacturer authorship.
+
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Monitor_ASIC/ASIC-2.pdf`
+
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Monitor_ASIC/SAA7320-Philips.pdf`
+
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/NeXT%20Magneto%20Optical%20Service%20Manual.pdf`
+
+`https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Schematics/Turbo_cube/Cube33-01.pdf`
+
+### Retrieval failures and search scope
+
+Shell retrieval of the N4000 A4 factory manual failed with HTTP 403 on both
+www and non-www nextcomputers.org hosts. The Turbo_cube README failed with HTTP
+403 through curl and the fetch tool. The www Bitsavers NeXT directory also
+returned HTTP 403 through curl. The web reader subsequently retrieved the ASIC,
+Philips DAC and community optical-service PDFs above. Screenshots of ASIC sheet
+13 and Philips PDF page 7 were inspected. Web retrieval of the N4000 A4 manual,
+Turbo_cube directory and Cube33-01 PDF failed. No directory-listing inspection,
+local PDF download or checksum is claimed. The preceding draft overstated the
+retrieved material; this replacement records only confirmed tool results.
+
+The verified search queries were:
+`NeXT optical disk OSP error correction format manufacturer -Previous -emulator -github`,
+`NeXT TMC register parity control specification -Previous -emulator -github`, and
+`NeXT N4000 monitor schematic deemphasis SAA7320`.
+Returned material did not establish the disputed format, register semantics or
+filter constants. Secondary articles, forum discussions and an optical-drive
+court-case result were not adopted as implementation specifications. The earlier
+draft's broader search account is withdrawn. These bounded searches do not prove
+that independent documentation is unavailable.
+
+Two file-listing attempts also failed (the recursive Markdown pattern returned
+no matches; a bare wildcard was rejected). Neither result was treated as proof
+that supporting specifications are absent.
+
+### Disposition and concrete closure requirements
+
+| Finding | Status after this pass | Evidence needed to close it |
+|---|---|---|
+| F2 | Optical field, roots, byte placement and processing order remain unverified. | An independently sourced OSP/drive-format specification or provenance-known raw media codewords sufficient to distinguish those choices. A round trip through MacXT is not independent evidence. |
+| F3 | Control-byte mask remains an assumption. | A TMC register definition or real-hardware readback observations for the disputed byte/bit, including reset and write conditions. |
+| F4 | Pending-readback versus asserted-IRQ behavior remains an assumption. | A TMC acknowledgement specification or hardware observations of both readback and IRQ after bit-0-clear and bit-0-set writes. |
+| F6 | DAC interface and external-network mechanism now have direct manufacturer support; numerical constants remain unverified. | A legible, provenance-qualified monitor audio schematic with component values and applicable board revision, or independent frequency-response measurements. |
+
+No evidence obtained in this pass justifies replacing the existing constants or
+state transitions. No implementation correction or new test execution is claimed.
+Earlier passing regression results remain historical results, not fresh runs.
+The remaining findings are still open; this section records a narrowed F6 evidence
+gap and rejects unsuitable source leads rather than declaring originality achieved.
+
