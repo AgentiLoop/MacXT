@@ -149,13 +149,13 @@ public final class NeXTMachine {
     public var runsHostRoutines = true
     /// Compiled 68040 blocks (M68K `MC68040BlockCache`), when the JIT is on; nil interprets
     /// everything. The result is the same either way. Compiled blocks go straight on into the
-    /// next compiled one (M68K `MC68040BlockCache.chaining`) and read and write main memory
-    /// themselves (`directMemoryAccess`): host shortcuts the guest cannot tell from their
-    /// absence, so they come with the JIT, whatever the efficiency mode.
+    /// next compiled one (M68K `MC68040BlockCache.chaining`). Full RAM layouts also read and
+    /// write main memory themselves (`directMemoryAccess`); banked layouts use the bus.
+    /// These shortcuts come with the JIT, whatever the efficiency mode.
     public var blocks: MC68040BlockCache? {
         didSet {
             blocks?.chaining = true
-            blocks?.directMemoryAccess = true
+            blocks?.directMemoryAccess = bus.ramBanks.isFull
         }
     }
     /// Efficiency mode: the guest's wait loops are passed over as device time where that leaves
