@@ -136,3 +136,69 @@ that guest-regression gap. Temporary logs are local execution records, not archi
 **Overall status:** F1 has a documented, tested replacement scheduling policy, pending guest
 regression validation. F2–F6 remain hardware-evidence gaps; F7's historical record is preserved.
 This bounded pass does not establish repository-wide originality.
+
+## F1 guest-boot regression — December 20, 2026, 20:59 EST
+
+Tested revision: `7c34091`, clean worktree before execution. This cycle changes no
+implementation or test expectations. It closes the previously unexecuted **Workspace
+boot matrix** portion of F1, not the ROM sound-test or playback-validation portions.
+Previous source and comparison harnesses were not opened or run.
+
+### Method and acceptance criteria
+
+Used the existing `boardBootMatrix` in `Tests/MacXTTests/ZZDiskBootTests.swift:32–54`:
+each board receives a separate temporary copy of the supplied installed disk, deleted
+after the case. The original disk is never passed to the writable boot target. The
+checker (`:77–198`) requires File Viewer to be recognized within the limit, records
+execution failures/stops, and checks clock-chip elapsed seconds against device time
+every 20 seconds. These are boot/clock checks, not assertions about audible output.
+
+Both commands ran at the repository root, with `swift test -c release --filter
+boardBootMatrix`, and the following environment (absolute paths were passed):
+
+| Variable | Value |
+|---|---|
+| `MACXT_BOOT_ROM` | `roms/68040/Rev_2.5_v66.BIN` |
+| `MACXT_BOOT_TURBO_ROM` | `roms/68040 (turbo)/Rev_3.3_v74.BIN` |
+| `MACXT_BOOT_SECONDS` | `240` |
+| `MACXT_BOOT_MATRIX_HD` | `boot/nextstep33-hd.img`, then `boot/openstep42-hd.img` |
+| `MACXT_BOOT_OUT` | `/tmp/macxt-provenance-f1-nextstep`, then `/tmp/macxt-provenance-f1-openstep` |
+
+### Observed results
+
+Both release builds and both test commands exited successfully. NeXTSTEP: one
+parameterized test with four cases passed in 43.677 host seconds. OPENSTEP: one
+parameterized test with four cases passed in 81.064 host seconds. All eight cases ran
+240 device seconds; no clock assertion failed. First File Viewer recognition:
+
+| Board | NeXTSTEP 3.3 device seconds | OPENSTEP 4.2 device seconds |
+|---|---:|---:|
+| NeXTcube | 60 | 140 |
+| NeXTstation Color | 80 | 160 |
+| NeXTcube Turbo | 60 | 120 |
+| NeXTstation Turbo Color | 80 | 140 |
+
+Local logs (not committed fixtures) and SHA-256:
+
+- `/tmp/macxt-provenance-f1-nextstep.log`: `b44604fb31ab05f7cab8fde3dd83159a705594af02b21a611f38dcbe782c5039`
+- `/tmp/macxt-provenance-f1-openstep.log`: `73b4f6a90e2f77c13ecc05eabbd5df7d481e19ea6e36c00027c8cdc5487e0def`
+
+Input SHA-256 values recorded after the runs:
+
+- v66 ROM: `1b753890b67095b73e104c939ddf62eca9e7d0aedde5108e3893b0ed9d8000a4`
+- v74 ROM: `d6d1bb6ec22eb7e8b5ce847012e46d026fea8088bade3a997f59076b86ae4ba2`
+- NeXTSTEP disk: `240b4160ad32df4e887f20ffa1135cedb60d8136be4cc28870e860749041dc5c`
+- OPENSTEP disk: `945491f88a8fadd726a3e0cb582a359e875ad80a6ba25b535aa1261d0018c5a8`
+
+### Remaining limits and next work
+
+F1 remains an explicit emulator policy: these runs establish Workspace boot regression
+coverage on four boards with these two images, not hardware underrun timing, acoustic
+fidelity, or exercised sound-IRQ recovery. ROM sound self-tests and dedicated guest
+playback checks remain pending. F2–F6 still need independent hardware/format evidence;
+F7's historical qualifications remain intact. No new manufacturer research was performed.
+The overall originality goal is **not** established.
+
+No parity destinations were supplied or found in the checked `.agent` JSON or this
+tab's progress file. Assumed none configured; unrelated worktrees were not modified.
+
