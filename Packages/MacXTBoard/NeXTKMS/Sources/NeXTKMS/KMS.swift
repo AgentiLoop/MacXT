@@ -105,8 +105,20 @@ public struct KMS {
     private var muted = false
     private var lowPass = false
     private var gains = [1.0, 1.0]
-    private var lastInputs = [0.0, 0.0]
-    private var lastOutputs = [0.0, 0.0]
+    private var filterState = [0.0, 0.0]
+
+    // F5 policy: evenly interpolate the documented -84...0 dB endpoints across
+    // API levels 1...43; level 0 and out-of-range raw counts are digitally silent.
+    // Neither the spacing nor the raw-count extension is a hardware measurement.
+    private static let volumeGains: [Double] = [0] + (1...43).map { level in
+        let decibels = -84.0 * Double(43 - level) / 42.0
+        return pow(10, decibels / 20.0)
+    }
+
+    // F6 retains the assumed 50/15 µs curve. H(s) = r + (1-r)/(1+s*tau),
+    // r = 15/50. A trapezoidal integrator needs one stored state per channel.
+    private static let filterPole = 2.0 * 44100.0 * 50e-6
+    private static let filterFeedthrough = 15.0 / 50.0
 
     public init() {}
     private var enabled: Bool { line & Line.enable != 0 }
@@ -198,8 +210,7 @@ public struct KMS {
             // for the second instead.
             if other & 0x08 != 0 {
                 if !soundOutActive {
-                    lastInputs = [0, 0]
-                    lastOutputs = [0, 0]
+                    filterState = [0, 0]
                 }
                 soundOutActive = true
                 doubled = other & 0x10 != 0
@@ -318,8 +329,8 @@ public struct KMS {
     /// the right channel, bit 6 the left, and the low six bits are 43 less the level, the
     /// levels being SNDSetVolume's 1 to 43 over NXSoundOut's range of 84 dB.
     private mutating func attenuate(_ byte: UInt8) {
-        let steps = Int(byte & 63)
-        let gain = steps >= 43 ? 0 : pow(10, -Double(steps) * 2 / 20)
+        let level = max(0, 43 - Int(byte & 63))
+        let gain = Self.volumeGains[level]
         if byte & 0x40 != 0 { gains[0] = gain }
         if byte & 0x80 != 0 { gains[1] = gain }
     }
@@ -330,11 +341,6 @@ public struct KMS {
         var samples: [Int16] = []
         let copies = doubled ? 2 : 1
         samples.reserveCapacity(bytes.count / 4 * copies * 2)
-        // The low-pass filter undoes the emphasis of sounds recorded with it: time constants
-        // of 50 and 15 microseconds, as one pole and one zero at 44.1 kHz.
-        let pole = 2.0 * 44100.0 * 50e-6
-        let zero = 2.0 * 44100.0 * 15e-6
-        let a = (1 + zero) / (1 + pole), b = (1 - zero) / (1 + pole), c = (pole - 1) / (1 + pole)
         for frame in 0..<(bytes.count / 4) {
             for copy in 0..<copies {
                 for channel in 0..<2 {
@@ -343,9 +349,9 @@ public struct KMS {
                     let input = copy == 1 && zeroFilled ? 0.0 : Double(raw)
                     var output = input
                     if lowPass {
-                        output = a * input + b * lastInputs[channel] + c * lastOutputs[channel]
-                        lastInputs[channel] = input
-                        lastOutputs[channel] = output
+                        let low = (input + filterState[channel]) / (1 + Self.filterPole)
+                        filterState[channel] = input + (Self.filterPole - 1) * low
+                        output = Self.filterFeedthrough * input + (1 - Self.filterFeedthrough) * low
                     }
                     samples.append(muted ? 0 : Int16(max(-32768, min(32767, (output * gains[channel]).rounded()))))
                 }
