@@ -107,11 +107,13 @@ public struct KMS {
     private var gains = [1.0, 1.0]
     private var filterState = [0.0, 0.0]
 
-    // F5 policy: evenly interpolate the documented -84...0 dB endpoints across
-    // API levels 1...43; level 0 and out-of-range raw counts are digitally silent.
-    // Neither the spacing nor the raw-count extension is a hardware measurement.
+    // NeXT Monitor ASIC 1162.00, sheet 11: fine steps of 2 dB, coarse steps
+    // of 8 dB; coarse code 10 is infinite attenuation (raw counts 40...43).
+    // Counts 44...63 are unspecified; extending silence to them is MacXT policy.
     private static let volumeGains: [Double] = [0] + (1...43).map { level in
-        let decibels = -84.0 * Double(43 - level) / 42.0
+        let count = 43 - level
+        guard count < 40 else { return 0 }
+        let decibels = -Double(8 * (count >> 2) + 2 * (count & 3))
         return pow(10, decibels / 20.0)
     }
 
