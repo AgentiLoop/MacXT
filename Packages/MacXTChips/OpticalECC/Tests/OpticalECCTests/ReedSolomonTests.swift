@@ -92,6 +92,50 @@ func romDamage(_ block: inout [UInt8]) {
     #expect(ReedSolomon.decode(&three, offset: 0, step: 1) == nil || three != sector)
 }
 
+@Test func reedSolomonStridedCodewordEquations() {
+    // Evaluate the documented roots using polynomial-basis arithmetic, not production tables.
+    func product(_ a: UInt8, _ b: UInt8) -> UInt8 {
+        var result: UInt16 = 0
+        for bit in 0..<8 where b & (1 << bit) != 0 { result ^= UInt16(a) << bit }
+        for bit in stride(from: 14, through: 8, by: -1) where result & (1 << bit) != 0 {
+            result ^= UInt16(0x11D) << (bit - 8)
+        }
+        return UInt8(result)
+    }
+    let offset = 7, step = 3
+    var bytes = [UInt8](repeating: 0xA7, count: 120)
+    for i in 0..<32 { bytes[offset + i * step] = UInt8(truncatingIfNeeded: i * 19 + 11) }
+    let before = bytes
+    ReedSolomon.encode(&bytes, offset: offset, step: step)
+    for i in bytes.indices {
+        if !(32..<36).contains((i - offset) / step) || (i - offset) % step != 0 {
+            #expect(bytes[i] == before[i])
+        }
+    }
+    for root: UInt8 in [1, 2, 4, 8] {
+        let remainder = (0..<36).reduce(UInt8(0)) { product($0, root) ^ bytes[offset + $1 * step] }
+        #expect(remainder == 0)
+    }
+    let encoded = bytes
+    for first in 0..<35 {
+        for second in (first + 1)..<36 {
+            var damaged = encoded
+            // Equal magnitudes exercise a zero first residual with two errors.
+            damaged[offset + first * step] ^= 0xD3
+            damaged[offset + second * step] ^= 0xD3
+            #expect(ReedSolomon.decode(&damaged, offset: offset, step: step) == 2)
+            #expect(damaged == encoded)
+        }
+    }
+    var rejected = encoded
+    rejected[offset] ^= 1
+    rejected[offset + step] ^= 2
+    rejected[offset + 2 * step] ^= 3
+    let damaged = rejected
+    #expect(ReedSolomon.decode(&rejected, offset: offset, step: step) == nil)
+    #expect(rejected == damaged)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_ECC_BENCHMARK"] == "1"))
 func reedSolomonBenchmark() {
     var plain = (0..<1024).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 3) }
