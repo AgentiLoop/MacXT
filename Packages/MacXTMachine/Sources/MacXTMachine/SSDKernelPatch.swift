@@ -10,6 +10,13 @@ extension SSDKernelPatch {
     init(kernel: Data) throws { try self.init(kernel: kernel, ramBase: Int(NeXTBus.ramBase)) }
 
     mutating func installIfReady(pc: UInt32, supervisor: Bool, bus: inout NeXTBus) throws {
-        try installIfReady(pc: pc, supervisor: supervisor, ram: &bus.ram, hasPV: bus.pvBlock != nil)
+        guard !installed else { return }
+        let banks = bus.ramBanks
+        let hasPV = bus.pvBlock != nil
+        let mapping: ((Int) -> Int?)? = banks.isFull ? nil : { banks.index(offset: $0) }
+        _ = try bus.patchRAM { ram in
+            try installIfReady(pc: pc, supervisor: supervisor, ram: &ram, hasPV: hasPV, ramIndex: mapping)
+            return installed
+        }
     }
 }
