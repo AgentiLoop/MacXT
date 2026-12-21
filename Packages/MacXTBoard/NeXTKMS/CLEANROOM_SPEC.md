@@ -217,9 +217,15 @@ its low six bits [kernel: `$C0` + count when both are equal, else `$80` + the ri
 the count: 2 dB a step — "The range is -84 decibels (inaudible) to 0 decibels (no
 attenuation)" [NeXT doc, the sound device's output attenuation in the Driver Kit reference],
 which the 42 steps from level 43 to level 1 cover — and nothing at count 43 or above (level 0)
-[the even division and the silence boundary **assumed**, F5]. The documented endpoints
-and level range do not establish the intermediate hardware transfer curve or the treatment
-of count 43 and larger. The tests check this model, not a measured attenuator.
+[the even division and exact digital silence boundary **assumed**, F5]. NeXT's
+*Sound, Music, and Signal Processing: Reference* (December 1990), printed p. 3-66
+(PDF page 413), documents `snddriver_set_volume` levels 0–43, with level 0 inaudible
+and 43 maximum. This independently supports an inaudible API endpoint at level 0;
+it does not specify exact-zero samples, the intermediate hardware transfer curve,
+or raw attenuator counts above 43. Count 43's mapping to level 0 still relies on the
+kernel observation above. The tests check this model, not a measured attenuator.
+The first-party scan is at `https://www.bitsavers.org/pdf/next/Release_1_Dec90/Sound_Music_and_Signal_Processing_Reference_Dec90.pdf`;
+source fingerprint and research limits are in the handoff's cycle-4 evidence record.
 
 The low-pass filter undoes the emphasis of sounds recorded with it ("automatically turned on
 while sounds whose format is `SND_FORMAT_EMPHASIZED` … are being played" [NeXT doc]): the
