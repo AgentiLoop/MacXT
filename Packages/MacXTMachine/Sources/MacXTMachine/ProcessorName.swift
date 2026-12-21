@@ -25,9 +25,31 @@ extension NeXTBus {
             if ranges.isEmpty { return }
         }
         let digits = ramBytes.withUnsafeBytes { all in
-            Set(ranges.flatMap { range in
-                ProcessorName.digits(in: UnsafeRawBufferPointer(rebasing: all[range])).map { $0 + range.lowerBound }
-            }).sorted()
+            var found = Set<Int>()
+            for bank in 0..<4 {
+                let start = bank * ramBanks.windowBytes
+                let end = start + (ramBanks.megabytes[bank] << 20)
+                for range in ranges {
+                    let lower = max(start, range.lowerBound), upper = min(end, range.upperBound)
+                    guard lower < upper else { continue }
+                    let bytes = UnsafeRawBufferPointer(rebasing: all[lower..<upper])
+                    found.formUnion(ProcessorName.digits(in: bytes).map { $0 + lower })
+                }
+                guard end > start else { continue }
+                // A table can cross an internal mirror or the boundary to the next bank.
+                // All internal mirrors have the same bytes, so inspect just the first.
+                var boundaries = [start + ramBanks.windowBytes]
+                if end < boundaries[0] { boundaries.append(end) }
+                for boundary in boundaries {
+                    let offsets = (boundary - 64..<boundary + 64).compactMap { ramBanks.index(offset: $0) }
+                    guard offsets.count == 128 else { continue }
+                    let bytes = offsets.map { all[$0] }
+                    bytes.withUnsafeBytes { view in
+                        found.formUnion(ProcessorName.digits(in: view).map { offsets[$0] })
+                    }
+                }
+            }
+            return found.sorted()
         }
         _ = patchRAM { ram in
             for offset in digits { ram[offset] = ProcessorName.replacement }
@@ -35,7 +57,17 @@ extension NeXTBus {
         }
         processorNameScanned = (ramEpoch, counts)
         let unchanged = processorNameDigits.filter { offset in
-            ramBytes.withUnsafeBytes { ProcessorName.stillChanged([offset], in: $0) } }
+            guard ramBytes[offset] == ProcessorName.replacement else { return false }
+            var following = [offset + 1]
+            let bank = offset / ramBanks.windowBytes
+            if offset + 1 == bank * ramBanks.windowBytes + (ramBanks.megabytes[bank] << 20) {
+                following.append((bank + 1) * ramBanks.windowBytes)
+            }
+            return following.contains { next in
+                guard let index = ramBanks.index(offset: next) else { return false }
+                return ramBytes[index] == UInt8(ascii: "0")
+            }
+        }
         processorNameDigits = Array(Set(unchanged + digits)).sorted()
     }
 }
