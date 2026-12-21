@@ -38,6 +38,7 @@ func guestKernelLog(_ machine: NeXTMachine) -> String {
 /// Runs a machine for the installer tests: advances it, watches the screen and types.
 private final class GuestDriver {
     let machine: NeXTMachine
+    private let consoleReader: ROMConsoleTextReader?
     private(set) var failure: String?
 
     /// Keep the destination at SCSI ID 0, as it will be when booted alone. The v66
@@ -46,6 +47,7 @@ private final class GuestDriver {
         let source = try SCSITarget(url: URL(fileURLWithPath: media).appendingPathComponent("user.iso"), medium: .disk)
         machine = try NeXTMachine(rom: Data(contentsOf: URL(fileURLWithPath: rom)), model: .m68040,
                                   scsiTargets: [0: SCSITarget(writableDisk: hardDisk), 1: source])
+        consoleReader = ROMConsoleTextReader(bootROMImage: machine.bus.rom)
     }
 
     // Counts are instruction budgets.
@@ -59,11 +61,15 @@ private final class GuestDriver {
     }
 
     /// Looks at the screen every 3.2 device seconds until `text` is on it.
-    func reaches(_ text: String, within limit: Int) throws -> Bool {
+    /// Monitor checks use exact ROM glyphs when available; other text keeps Vision.
+    func reaches(_ text: String, within limit: Int, monitor: Bool = false) throws -> Bool {
         let end = machine.instructions + limit
         while machine.instructions < end, failure == nil {
             advance(min(20_000_000, end - machine.instructions))
-            if try guestScreenText(machine).contains(where: { $0.contains(text) }) { return true }
+            let lines: [String]
+            if monitor, let consoleReader { lines = consoleReader.lines(in: machine) }
+            else { lines = try guestScreenText(machine) }
+            if lines.contains(where: { $0.contains(text) }) { return true }
         }
         return false
     }
@@ -81,7 +87,7 @@ private final class GuestDriver {
     /// Answers the installer's questions up to "Ready to install NEXTSTEP" on the hard
     /// disk at target 0. Key $4A is "1" and $4B is "2".
     func chooseHardDisk() throws {
-        try #require(try reaches("NeXT>", within: 400_000_000))
+        try #require(try reaches("NeXT>", within: 400_000_000, monitor: true))
         // bsd(1,0,0)sdmach rootdev=sd1: both loader and kernel use the installation disk.
         for (key, modifiers): (UInt8, UInt8) in [
             (0x35, 0), (0x3A, 0), (0x3B, 0), (0x1F, 0x02), (0x4A, 0),
