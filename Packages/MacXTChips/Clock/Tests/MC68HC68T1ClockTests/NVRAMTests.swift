@@ -72,6 +72,42 @@ private func sum(_ bytes: [UInt8]) -> Int {
     chip.bootCommand = ""
     #expect(chip.bootCommand.isEmpty && Array(chip.clockRAM[18..<30]) == [UInt8](repeating: 0, count: 12))
 }
+// Compare the MacXT2 per-word carry implementation with a wide sum folded at the end.
+// Updating an unchanged setting must preserve all 30 payload bytes and ignore old checksum bytes.
+@Test func donorChecksumPreservesPayloadAndEndAroundCarry() {
+    var chip = RTCSerial()
+    var random: UInt32 = 0x4E56_5241
+    for sample in 0..<4099 {
+        var bytes = [UInt8](repeating: sample == 1 ? 0xFF : 0, count: 32)
+        if sample == 2 {
+            bytes[1] = 1
+            bytes[2] = 0xFF
+            bytes[3] = 0xFF
+        } else if sample > 2 {
+            for index in bytes.indices {
+                random = random &* 1664525 &+ 1013904223
+                bytes[index] = UInt8(truncatingIfNeeded: random >> 24)
+            }
+        }
+        var total = stride(from: 0, to: 30, by: 2).reduce(0) {
+            $0 + (Int(bytes[$1]) << 8) + Int(bytes[$1 + 1])
+        }
+        while total > 0xFFFF { total = (total & 0xFFFF) + (total >> 16) }
+        let expected = UInt16(total) ^ 0xFFFF
+        chip.clockRAM = bytes
+        let verbose = chip.verboseBoot
+        chip.verboseBoot = verbose
+        let actual = chip.clockRAM
+        #expect(actual.prefix(30).elementsEqual(bytes.prefix(30)))
+        #expect(UInt16(actual[30]) << 8 | UInt16(actual[31]) == expected)
+        #expect(sum(actual) == 0xFFFF)
+        if sample == 0 { #expect(expected == 0xFFFF) }
+        if sample == 1 { #expect(expected == 0) }
+        if sample == 2 { #expect(expected == 0xFFFE) }
+    }
+}
+
+
 
 @Test func keptBytesAreTakenAsGiven() {
     var chip = RTCSerial(memoryCode: 0x0249)
