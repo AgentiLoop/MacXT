@@ -213,19 +213,26 @@ monitor's revision not 0 — has bit 7 for the right channel, bit 6 for the left
 its low six bits [kernel: `$C0` + count when both are equal, else `$80` + the right count and
 `$40` + the left; for the pins `$7C0`, `$780`, `$740` + count; ROM `$0100409A`: `$40` then
 `$80`]. The count is 43 less the level, and the levels are `SNDSetVolume()`'s "integer between
-1 and 43" [kernel `snd_device_set_volume`: 43 − level]. A channel selected takes the gain of
-the count: 2 dB a step — "The range is -84 decibels (inaudible) to 0 decibels (no
-attenuation)" [NeXT doc, the sound device's output attenuation in the Driver Kit reference],
-which the 42 steps from level 43 to level 1 cover — and nothing at count 43 or above (level 0)
-[the even division and exact digital silence boundary **assumed**, F5]. NeXT's
-*Sound, Music, and Signal Processing: Reference* (December 1990), printed p. 3-66
-(PDF page 413), documents `snddriver_set_volume` levels 0–43, with level 0 inaudible
-and 43 maximum. This independently supports an inaudible API endpoint at level 0;
-it does not specify exact-zero samples, the intermediate hardware transfer curve,
-or raw attenuator counts above 43. Count 43's mapping to level 0 still relies on the
-kernel observation above. The tests check this model, not a measured attenuator.
-The first-party scan is at `https://www.bitsavers.org/pdf/next/Release_1_Dec90/Sound_Music_and_Signal_Processing_Reference_Dec90.pdf`;
-source fingerprint and research limits are in the handoff's cycle-4 evidence record.
+1 and 43" [kernel `snd_device_set_volume`: 43 − level].
+
+F5 manufacturer follow-up: NeXT *Spec,Asic,Monitor*, document 1162.00,
+sheet 11, defines bits 1:0 as 0/2/4/6 dB and bits 5:2 as 8 dB increments
+through coarse code 9; coarse code 10 specifies infinite attenuation. Thus raw
+counts 0...39 have 2 dB spacing, and 40...43 are muted. Bits 6/7 select left/right.
+Sheet 14, section 6.0, connects the software-driven serial pins and the newer
+volume-byte command to the attenuator. Both page images were directly inspected.
+Source: `https://www.nextcomputers.org/NeXTfiles/Docs/Hardware/Monitor_ASIC/ASIC-2.pdf`.
+MacXT represents infinite attenuation by zero samples and extends silence to
+unspecified counts 44...63 as policy, not a hardware claim. Commit `c1328ba`
+changes counts 40...42 from finite gain to silence; `b6e07da` updates regressions.
+This supersedes the former endpoint interpolation, not the historical audit.
+
+NeXT's *Sound, Music, and Signal Processing: Reference* (December 1990),
+printed p. 3-66 (PDF page 413), separately documents API levels 0...43.
+The API endpoint alone did not establish the hardware transfer curve.
+Source: `https://www.bitsavers.org/pdf/next/Release_1_Dec90/Sound_Music_and_Signal_Processing_Reference_Dec90.pdf`;
+its fingerprint and research limits remain in the handoff's cycle-4 record.
+These are specification/model checks, not physical attenuator measurements.
 
 The low-pass filter undoes the emphasis of sounds recorded with it ("automatically turned on
 while sounds whose format is `SND_FORMAT_EMPHASIZED` … are being played" [NeXT doc]): the
