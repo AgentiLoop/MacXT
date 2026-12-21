@@ -586,3 +586,79 @@ constants remain unresolved. This lookup supports part of F5 only. Attribution
 and historical qualifications are preserved; repository-wide originality is
 not established.
 
+## Final post-correction validation — December 20, 2026 (local EST)
+
+This section supersedes the test-blocked status at lines 567–587. The updated
+KMS suite and both guest playback matrices now pass after the F5 correction.
+No implementation or test expectations were changed in this validation cycle.
+Previous source, comparison extracts and comparison harnesses were not consulted.
+
+### Revision and dependency record
+
+MacXT HEAD at playback execution: `1a9d0b0f8facbfe82250f97966aaa1c1e1bb9f16`.
+The initial MacXT worktree was clean. DSP HEAD observed before the checks was
+`5ec82317b41f15bc637431caa701ba07dcb45427`; its status showed only an untracked
+`Documentation/PROVENANCE_AUDIT_HANDOFF.md`. Dependency HEADs observed after the
+checks were I860 `cd23300503a7a7dde6c258cde042f7a01048632d` and M68K
+`e7c806b4934341cd1ba2317aff0fbc73f08ea131`. The I860/M68K status output contained
+untracked handoff/test files; no dependency files were edited by this cycle.
+These observations are not a claim that concurrent dependency activity was locked.
+The earlier DSP compiler and unsigned-bundle failures did not recur; their cause
+was not diagnosed or repaired by this task.
+
+### Executed checks
+
+The focused command was `swift test --package-path Packages/MacXTBoard --filter
+NeXTKMSTests`. Each playback command was `swift test -c release --filter
+guestAlertPlayback`, with `MACXT_SOUND_ROM` and `MACXT_SOUND_TURBO_ROM` set to
+the absolute ROM paths recorded at lines 525–526, and `MACXT_PLAYBACK_HD` set to
+the absolute path of the respective disk under `boot/`. Neither used `--skip-build`.
+
+| Check | Observed result | Local log |
+|---|---|---|
+| Updated KMS suite | Runner reports 22 tests passed in 0.033 s, including serial attenuation, all-count/channel attenuation, and filter recurrence checks. | `/tmp/macxt-final-kms.log` |
+| NeXTSTEP 3.3 playback | Four board cases passed in 40.343 s; release build 65.97 s. | `/tmp/macxt-final-nextstep.log` |
+| OPENSTEP 4.2 playback | Four board cases passed; overall test run 75.288 s; release build 0.72 s. | `/tmp/macxt-final-openstep.log` |
+
+Both guests passed on NeXTcube, NeXTstation Color, NeXTcube Turbo and NeXTstation
+Turbo Color. All idle controls and post-alert quiet intervals contained zero
+samples. All sixteen alerts produced nonzero samples: each NeXTSTEP alert had
+6,784 channel samples / 6,768 nonzero; each OPENSTEP alert had 23,296 / 23,140.
+These are regression observations, not hardware waveform measurements.
+
+| Log | SHA-256 |
+|---|---|
+| `macxt-final-kms.log` | `cfda183167e1b87fd07cfeb7589b55e6cb9d6c929ea604cdd3a01e5b8d2f51b1` |
+| `macxt-final-nextstep.log` | `91cf56f0708dd3bcc61b5ab411807b52bb9bd789f41bd6c9a9d41091c3b597c4` |
+| `macxt-final-openstep.log` | `3aa7f8d3af4d238c0f45229bac611f1a81a9d2e830585a9cbb07975573ef2199` |
+
+Logs remain temporary local execution records, not committed fixtures.
+
+### Direct manufacturer check and research limit
+
+In this cycle the web PDF reader successfully retrieved the NeXT monitor ASIC
+manual at the URL recorded at line 551; page images for sheet 11 (PDF index 10)
+and sheet 14 (index 13) were inspected directly. Sheet 11 gives 2 dB fine steps,
+8 dB coarse steps through code 9, and infinite attenuation at coarse code 10.
+Sheet 14 section 6.0 describes the serial attenuator controls and volume-byte
+path. This is fresh support for F5's correction, not retrospective proof of the
+previous cycle's claimed retrieval. Counts 44–63 remain an unspecified-range
+silence policy. No local PDF download or checksum is claimed in this cycle.
+
+The bounded web search used these three queries:
+`site.bitsavers.org next turbo memory controller hardware manual`,
+`site.nextcomputers.org NeXT optical drive error correction format manual`, and
+`site.bitsavers.org NeXT monitor deemphasis filter`. Returned search material did
+not establish the disputed optical field/layout, TMC mask/acknowledgement behavior
+or filter constants. No other emulator implementation was opened or used. This
+limited search does not establish that independent documentation is unavailable.
+No unsupported parameter substitutions were made. The direct PDF/page inspection
+above is supported by this cycle's retrieval; the earlier retrieval claim at
+lines 552–554 is retained as historical text, not independently verified history.
+
+**Disposition:** implementation replacements and the previously blocked final
+regression checks are complete. F2 optical format, F3 control-mask semantics,
+F4 acknowledgement behavior and F6 time constants remain explicitly unresolved
+hardware-evidence questions. Passing tests does not close them or establish
+independent historical origin. Attribution and historical qualifications remain
+intact. Repository-wide originality cannot be certified from this work.
