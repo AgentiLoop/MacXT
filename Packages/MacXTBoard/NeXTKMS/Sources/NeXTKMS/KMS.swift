@@ -59,6 +59,9 @@ public struct KMS {
     public var revision: UInt8 = 0
     public private(set) var soundOutActive = false
     public var sink: SoundBuffer?
+    /// Diagnostic word counts, retained across device resets; adapted from MacXT2.
+    public private(set) var keyboardWordsReadByGuest = 0
+    public private(set) var mouseWordsReadByGuest = 0
 
     /// Byte 0: the sound side.
     private enum Sound {
@@ -159,6 +162,10 @@ public struct KMS {
         case 8...11:
             // Taking the word lets the next one come: NeXT's interrupt routine does nothing
             // else to acknowledge it.
+            if recordPending {
+                if received & 0x4F00_0000 == Word.mouse { mouseWordsReadByGuest &+= 1 }
+                else if received & 0x5F00_8000 == Word.keyboard | Word.validKey { keyboardWordsReadByGuest &+= 1 }
+            }
             input &= ~(Input.interrupt | Input.data)
             interrupts &= ~Self.keyMouseIRQ
             return UInt8(truncatingIfNeeded: received >> ((11 - lane) * 8))
