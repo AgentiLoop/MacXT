@@ -320,12 +320,49 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         signal(channel, &interrupts)
     }
 
-    /// The offset in main memory of `count` bytes at a channel address, nil if they are not
-    /// all there.
+    /// Nil keeps flat RAM. A configured board supplies its full bank-window backing array.
+    public var ramBanks: RAMBanks?
+
+    /// The offset of a complete transfer within the decoded address window.
     private func memory(_ address: UInt32, _ count: Int, in ram: Int) -> Int? {
         guard address >= Self.ramBase else { return nil }
         let start = Int(address - Self.ramBase)
-        return start <= ram && count <= ram - start ? start : nil
+        let capacity = min(ram, ramBanks?.addressBytes ?? ram)
+        return start <= capacity && count <= capacity - start ? start : nil
+    }
+
+    private func readMemory(_ offset: Int, ram: [UInt8]) -> UInt8 {
+        guard let banks = ramBanks else { return ram[offset] }
+        guard let index = banks.index(offset: offset) else {
+            return RAMBanks.emptyByte(at: Self.ramBase + UInt32(offset))
+        }
+        return ram[index]
+    }
+
+    private mutating func writeMemory(_ value: UInt8, offset: Int, ram: inout [UInt8]) {
+        let index: Int
+        if let banks = ramBanks {
+            guard let mapped = banks.index(offset: offset) else { return }
+            index = mapped
+        } else { index = offset }
+        ram[index] = value
+        stored(at: index, count: 1)
+    }
+
+    private func readMemory(_ range: Range<Int>, ram: [UInt8]) -> [UInt8] {
+        if ramBanks?.isFull != false { return Array(ram[range]) }
+        return range.map { readMemory($0, ram: ram) }
+    }
+
+    private mutating func storeMemory(_ bytes: ArraySlice<UInt8>, offset: Int, ram: inout [UInt8]) {
+        if ramBanks?.isFull != false {
+            ram.replaceSubrange(offset..<(offset + bytes.count), with: bytes)
+            stored(at: offset, count: bytes.count)
+        } else {
+            for (index, byte) in bytes.enumerated() {
+                writeMemory(byte, offset: offset + index, ram: &ram)
+            }
+        }
     }
 
     private mutating func stored(at offset: Int, count: Int) {
@@ -361,8 +398,15 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             busException(.scsi, &interrupts)
             return false
         }
-        line.take(count, into: &ram, at: offset)
-        stored(at: offset, count: count)
+        if ramBanks?.isFull != false {
+            line.take(count, into: &ram, at: offset)
+            stored(at: offset, count: count)
+        } else {
+            for index in 0..<count {
+                writeMemory(line.first!, offset: offset + index, ram: &ram)
+                line.dropFirst()
+            }
+        }
         self[.scsi].next += UInt32(count)
         return true
     }
@@ -375,7 +419,11 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             busException(.scsi, &interrupts)
             return false
         }
-        line.fill(from: ram[offset..<(offset + count)])
+        if ramBanks?.isFull != false {
+            line.fill(from: ram[offset..<(offset + count)])
+        } else {
+            line.fill(from: readMemory(offset..<(offset + count), ram: ram)[...])
+        }
         self[.scsi].next += UInt32(count)
         return true
     }
@@ -478,7 +526,11 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             busException(.ethernetTransmit, &interrupts)
             return false
         }
-        buffer.append(contentsOf: ram[offset..<(offset + Int(end - registers.next))])
+        if ramBanks?.isFull != false {
+            buffer.append(contentsOf: ram[offset..<(offset + Int(end - registers.next))])
+        } else {
+            buffer.append(contentsOf: readMemory(offset..<(offset + Int(end - registers.next)), ram: ram))
+        }
         self[.ethernetTransmit].next = end
         bufferDone(.ethernetTransmit, &interrupts)
         return registers.limit & Self.endOfPacket != 0
@@ -496,8 +548,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
             busException(.ethernetReceive, &interrupts)
             return
         }
-        ram.replaceSubrange(offset..<(offset + count), with: packet[position..<(position + count)])
-        stored(at: offset, count: count)
+        storeMemory(packet[position..<(position + count)], offset: offset, ram: &ram)
         position += count
         let end = registers.next + UInt32(count)
         if position == packet.count { self[.ethernetReceive][saved: .limit] = end }
@@ -529,6 +580,11 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     }
     private var soundOutGiven = false
 
+    /// Resolve the address-window offsets returned by soundOut through the fitted banks.
+    public func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8] {
+        readMemory(range, ram: ram)
+    }
+
     public var dspReady: Bool { mutating get { self[.dsp].enabled && self[.dsp].next < self[.dsp].limit } }
 
     /// One byte between the DSP and memory. Answers the byte read (0 going to memory) and
@@ -541,10 +597,9 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         }
         var answer: UInt8 = 0
         if toMemory {
-            ram[offset] = byte
-            stored(at: offset, count: 1)
+            writeMemory(byte, offset: offset, ram: &ram)
         } else {
-            answer = ram[offset]
+            answer = readMemory(offset, ram: ram)
         }
         self[.dsp].next += 1
         let last = self[.dsp].next == self[.dsp].limit
@@ -566,7 +621,7 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
         }
         self[.scc].next += 1
         reachedLimit(.scc, &interrupts)
-        return ram[offset]
+        return readMemory(offset, ram: ram)
     }
 
     /// A vertical retrace: once the guest has given the video channel a limit, it completes and
@@ -582,14 +637,13 @@ public struct DMAController: EthernetDMA, SoundOutputDMA, FloppyDMA, OpticalDMA 
     /// "Evidence".
     public mutating func opticalBytes(_ count: Int, ram: [UInt8], interrupts: inout UInt32) -> [UInt8] {
         guard let span = opticalSpan(count, capacity: ram.count, interrupts: &interrupts) else { return [] }
-        return Array(ram[span])
+        return readMemory(span, ram: ram)
     }
 
     /// The optical channel takes bytes of the storage processor's into main memory.
     public mutating func opticalStore(_ bytes: ArraySlice<UInt8>, ram: inout [UInt8], interrupts: inout UInt32) -> Int {
         guard let span = opticalSpan(bytes.count, capacity: ram.count, interrupts: &interrupts) else { return 0 }
-        ram.replaceSubrange(span, with: bytes.prefix(span.count))
-        stored(at: span.lowerBound, count: span.count)
+        storeMemory(bytes.prefix(span.count), offset: span.lowerBound, ram: &ram)
         return span.count
     }
 
