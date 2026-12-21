@@ -82,7 +82,11 @@ private func accepted(_ frame: [UInt8], node: [UInt8], mode: UInt8) -> Bool {
                     #expect(delay == 12)
                     #expect(network.remaining == 0)
                     if wanted {
-                        #expect(dma.last == frame + [UInt8](repeating: 0, count: max(4, 64 - frame.count)))
+                        // Exact CRC vectors are checked in EthernetTests; retain the filter's
+                        // payload, padding and total-length checks without assuming a zero CRC.
+                        let padded = frame + [UInt8](repeating: 0, count: max(0, 60 - frame.count))
+                        #expect(dma.last.count == padded.count + 4)
+                        #expect(dma.last.dropLast(4).elementsEqual(padded))
                     }
                 }
             }
@@ -108,7 +112,7 @@ func receiveFilterBenchmark() throws {
                 samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
                 #expect(dma.frames == (mode == 0 ? 0 : 100_000))
                 #expect(dma.bytes == (mode == 0 ? 0 : 6_400_000))
-                #expect(dma.last == (mode == 0 ? [] : frame + [0, 0, 0, 0]))
+                #expect(dma.last == (mode == 0 ? [] : frame + [0xC0, 0x6C, 0x55, 0xEA])) // Python zlib.crc32 fixture
             }
             print("ETH FILTER turbo \(turbo) mode \(mode) samples_ms \(samples) median_ms \(samples.sorted()[3])")
         }
