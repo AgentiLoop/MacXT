@@ -28,7 +28,7 @@ let package = Package(
     dependencies: [
         .package(path: "../MacXTChips"),
         .package(path: "../MacXTHost"),
-        .package(name: "DSP", path: "../../../DSP")
+        .package(name: "DSP", path: "../../../DSP56003")
     ],
     targets: [
         .target(name: "NeXTOpticalController", dependencies: [.product(name: "OpticalECC", package: "MacXTChips")], path: "NeXTOpticalController/Sources/NeXTOpticalController"),
