@@ -47,3 +47,33 @@ private func long(_ tmc: TMC, _ offset: UInt32) -> UInt32 {
     #expect(tmc.readByte(128) == 2)
     #expect(tmc.readByte(200) == 0)
 }
+
+// F3/F4: regression oracles for the retained compatibility contract, not hardware evidence.
+@Test func tmcControlLanesAndVideoAcknowledgement() {
+    var tmc = TMC(station: false, color: false)
+    var interrupts: UInt32 = 0x4000_0008
+    for lane: UInt32 in 16...19 {
+        for value in UInt16(0)...255 {
+            tmc.writeByte(UInt8(value), offset: lane, interrupts: &interrupts)
+            let expected = lane == 18 ? UInt8(value) & 0xFB : UInt8(value)
+            #expect(tmc.readByte(lane) == expected)
+            #expect(interrupts == 0x4000_0008)
+        }
+    }
+    #expect(long(tmc, 16) == 0xFFFF_FBFF)
+    for value in UInt16(0)...255 {
+        tmc.writeByte(2, offset: 128, interrupts: &interrupts)
+        tmc.videoRetrace(interrupts: &interrupts)
+        #expect(tmc.readByte(128) == 3)
+        tmc.writeByte(UInt8(value), offset: 128, interrupts: &interrupts)
+        #expect(tmc.readByte(128) == UInt8(value) & 0xFE)
+        #expect(interrupts == (0x4000_0008 | (value & 1 == 0 ? TMC.videoIRQ : 0)))
+        tmc.videoRetrace(interrupts: &interrupts)
+        #expect(tmc.readByte(128) == (UInt8(value) & 0xFE | (value & 2 == 0 ? 0 : 1)))
+        let beforeReset = interrupts
+        tmc.reset()
+        #expect(tmc.readByte(128) == 0 && long(tmc, 16) == 0)
+        #expect(interrupts == beforeReset)
+        interrupts = 0x4000_0008
+    }
+}
