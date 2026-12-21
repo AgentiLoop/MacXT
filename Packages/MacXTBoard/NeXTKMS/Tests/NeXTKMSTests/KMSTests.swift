@@ -371,3 +371,55 @@ private func levels(_ rig: inout Rig) throws -> [Double?] {
     for _ in 0..<200 { _ = try play(-16384); last = try play(16384) }
     #expect(abs(Int(last) - 16384 * 15 / 50) <= 1)
 }
+
+// These are policy/model checks, not measurements of a physical sound box.
+@Test func attenuationCoversEveryCountAndChannelSelection() throws {
+    for select: UInt32 in [0, 0x40, 0x80, 0xC0] {
+        var rig = try Rig(revision: 1)
+        try rig.send(0x0F, 0)
+        for count: UInt32 in 0..<64 {
+            try rig.send(0xC2, (select | count) << 24)
+            let gain = count < 43 ? pow(10.0, -Double(count) / 10.0) : 0.0
+            let expected = [Int16(30000), -30000].enumerated().map { channel, input in
+                let selected = select & (channel == 0 ? 0x40 : 0x80) != 0
+                return Int16((Double(input) * (selected ? gain : 1)).rounded())
+            }
+            #expect(try rig.frame(30000, -30000) == expected)
+        }
+    }
+}
+
+@Test func deemphasisStateMatchesDocumentedRecurrence() throws {
+    var rig = try Rig()
+    try rig.send(0x0F, 0)
+    let p = 2.0 * 44100 * 50e-6, z = 2.0 * 44100 * 15e-6
+    let a = (1 + z) / (1 + p), b = (1 - z) / (1 + p), c = (p - 1) / (p + 1)
+    var previousInput = [0.0, 0.0], previousOutput = [0.0, 0.0]
+    var random: UInt32 = 17
+    for frame in 0..<2048 {
+        let filtering = frame % 97 < 80, muted = frame % 71 < 9
+        try rig.send(0xC4, (filtering ? 0x0800_0000 : 0) | (muted ? 0x1000_0000 : 0))
+        if frame == 1024 {
+            try rig.send(0x07, 0)
+            try rig.send(0x0F, 0)
+            previousInput = [0, 0]
+            previousOutput = [0, 0]
+        }
+        let inputs: [Int16] = (0..<2).map { _ in
+            random = random &* 1664525 &+ 1013904223
+            return Int16(bitPattern: UInt16(truncatingIfNeeded: random >> 16))
+        }
+        let actual = try rig.frame(inputs[0], inputs[1])
+        for channel in 0..<2 {
+            let input = Double(inputs[channel])
+            var output = input
+            if filtering {
+                output = a * input + b * previousInput[channel] + c * previousOutput[channel]
+                previousInput[channel] = input
+                previousOutput[channel] = output
+            }
+            let expected = muted ? 0 : Int(max(-32768, min(32767, output.rounded())))
+            #expect(abs(Int(actual[channel]) - expected) <= 1)
+        }
+    }
+}
