@@ -380,8 +380,9 @@ SHA-256: `b11ccc089a7d5d6e4748b3711ae19ea1e5d43f73f97e2d6856b2b1fcb95253e5`.
 
 The file-search tool returned no matches despite populated extracted text;
 Python searches of the extracted pages located the passages below. No negative
-conclusion rests on that failed search. The web PDF reader returned an access
-error; successful curl downloads and local text extraction supplied the evidence.
+conclusion rests on that failed search. Successful curl downloads and local text
+extraction supplied the evidence. The earlier assertion of a web PDF reader access
+error lacked supporting execution evidence and has been removed.
 Vendor PDFs remain local research files, not committed copies. An initial handoff
 edit was rejected by the tool's diff-format detector; this replacement uses prose
 rather than hyphen-prefixed lists. The rejected edit changed no file.
@@ -422,4 +423,87 @@ TMC semantics also remain open. No blocker to further documentation research is
 known. Repository-wide originality remains unestablished. No parity destinations
 were supplied; assumed none per this tab's existing record.
 
+## F2–F6 implementation replacements — December 20, 2026, 21:38 EST
 
+Starting revision: `4d5ca91`; implementation and test commits end at `ff2bb89`.
+This pass implements the user's explicit request to rewrite all five flagged areas;
+it is not another documentation-only pass. Previous source, comparison extracts
+and legacy comparison harnesses were not opened, fetched, searched or executed.
+Inputs were this handoff, the existing OpticalECC/TMC/KMS Markdown specifications,
+and MacXT's own implementation and tests. No new manufacturer research, physical
+measurement, guest disassembly or drive-media capture was performed in this pass.
+The vendor-manual evidence above is retained, not represented as new research.
+
+### Implementation record
+
+Paths below are relative to the repository root; line references are at `ff2bb89`.
+The existing specifications remain the behavioral contract, with their limitations.
+This section records the new implementations separately from that contract.
+
+| ID | Implementation and commit | Preserved behavior and unresolved basis |
+|---|---|---|
+| F2 | `f605c28`, `Packages/MacXTChips/OpticalECC/Sources/OpticalECC/ReedSolomon.swift:9–99`: polynomial-basis byte-pair products and reciprocals, generator expanded from four roots, polynomial-division encoding, and correction by checking one- and two-position error supports against four equations before mutation. | The 65,536-byte product table replaces log-table arithmetic. Polynomial `0x11D`, roots `[1,2,4,8]`, 32×32/36×36 layout and column/row processing order remain compatibility assumptions (`:17,37,101–120`), not independently verified real-drive parameters. Public divide-by-zero behavior is retained (`:23–34`). |
+| F3 | `ecceaed`, `Packages/MacXTBoard/NeXTTurboMemoryController/Sources/NeXTTurboMemoryController/TMC.swift:9–11,33,49–51`: four control-byte lanes with explicit writable masks instead of a packed control word. | Byte 18 still clears bit 2. The mask `[FF,FF,FB,FF]` is explicitly compatibility readback, not a verified parity-field definition. |
+| F4 | Same commit and file, `:13–14,35,55–60,67–79`: separate configuration and retrace-pending state, composed on reads; retrace, acknowledgement and reset update those states explicitly. | A video write clears pending readback; only bit-0-set writes release the board IRQ. The zero-ACK split remains an unverified hardware assumption. |
+| F5 | `020d3b8`, `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift:110–116,328–335`: precomputed API-level gain table interpolating -84…0 dB over levels 1…43, indexed by the decoded raw count. | This preserves the 2 dB spacing and digital silence for counts 43…63. Vendor level-zero inaudibility does not establish exact-zero samples, uniform spacing or the out-of-range extension. |
+| F6 | Same commit and file, `:108,118–121,211–214,349–356`: one-state trapezoidal low-pass plus direct feedthrough in place of the two-history recurrence. | For `r=15/50`, the model is `H(s)=r+(1-r)/(1+s*50µs)`. The 50/15 µs constants remain assumptions. State resets on playback restart, freezes during bypass and advances while muted. Equivalent model realization is not new hardware evidence. |
+
+No constants were changed merely to make output different. These are implementation
+replacements that preserve the documented compatibility model; they do not remove
+the behavioral resemblance identified by the historical audit. In particular, using
+an existing specification that describes prior code is not independent derivation.
+No attribution or F7 historical qualification was removed. No repository-wide
+originality, clean-room certification or absence-of-resemblance claim is made.
+
+### Added regression coverage
+
+| Commit | Test location | Checks |
+|---|---|---|
+| `a2c1cdc` | `Packages/MacXTChips/OpticalECC/Tests/OpticalECCTests/ReedSolomonTests.swift:95–138` | Strided codeword equations using separate arithmetic, all 630 equal-magnitude error pairs, and unchanged input for the selected rejected three-error case. This is not a guarantee that every larger error pattern is detected. |
+| `9f7d1a6` | `Packages/MacXTBoard/NeXTTurboMemoryController/Tests/NeXTTurboMemoryControllerTests/TMCTests.swift:51–79` | All 256 byte values in each control lane; all video writes, retrace/reset transitions and unrelated interrupt preservation. |
+| `ff2bb89` | `Packages/MacXTBoard/NeXTKMS/Tests/NeXTKMSTests/KMSTests.swift:375–425` | Every raw count and channel selection; 2,048 deterministic random stereo frames against the documented recurrence, including bypass, mute and restart, within one sample unit. Existing sound checksum vector remained unchanged. |
+
+### Executed verification and blocker
+
+Focused test commands use `swift test --package-path` with the relevant package and
+`--filter OpticalECCTests`, `NeXTTurboMemoryControllerTests` or `NeXTKMSTests`.
+Runner totals below include its reported skipped opt-in benchmark cases; no benchmark
+was run. These tests verify the model, not physical hardware or historical origin.
+
+| Check | Observed result | Local log |
+|---|---|---|
+| OpticalECC focused suite | Reported 7 tests passed in 0.257 s; benchmark skipped | `/tmp/macxt-rewrite-f2-expanded.log` |
+| TMC focused suite | Reported 7 tests passed in 0.382 s; benchmark skipped | `/tmp/macxt-rewrite-f34-expanded.log` |
+| KMS focused suite | Reported 22 tests passed in 0.032 s; opt-in benchmarks skipped | `/tmp/macxt-rewrite-f56-expanded.log` |
+| `swift test --package-path .` | Reported 388 tests passed in 61.328 s; opt-in cases not enabled | `/tmp/macxt-rewrite-root.log` |
+| Release `romSoundDiagnostics` with both ROM environment variables as above | Four cases/eight ROM boots passed in 45.578 s. Every control produced zero samples; enabled non-turbo runs produced 23,168 samples/6,768 nonzero, turbo runs 8,192/4,084. Cube diagnostic text included ECC and `test passed`. | `/tmp/macxt-rewrite-rom.log` |
+| Release `guestAlertPlayback`, NeXTSTEP disk and both ROM variables as above | Exit 1 during build: `/Users/toddbruss/Documents/GitHub/I860/Sources/FloatingPoint.swift:58–59` references missing `MultiplierUnit`. No playback case ran. | `/tmp/macxt-rewrite-playback-nextstep.log` |
+
+The final guest command could not rebuild the current dependency tree despite the
+earlier passing root/ROM runs. The I860 source was not modified by this task. The
+OPENSTEP playback command was not attempted against the same broken build; neither
+guest playback matrix is claimed to pass after these replacements. Earlier F1
+playback results above predate these implementation changes and do not close this gap.
+No stale executable was substituted for a successful current-source build.
+
+SHA-256 of the local logs in table order (not committed fixtures):
+
+| Log suffix after `/tmp/macxt-rewrite-` | SHA-256 |
+|---|---|
+| `f2-expanded.log` | `6a36462bd96f6fa81b3eca7fed3fe7fd3785d26fe5a6a32d1defb9d23278ad76` |
+| `f34-expanded.log` | `9496dbaff9cfa49248003858c5974f30df03c88889d6699ea12de9827cd53b08` |
+| `f56-expanded.log` | `e60077caca068f044844bbfd074bfd465df9620a2a1c45dd7ff3001478f7ecdd` |
+| `root.log` | `74f35a468362ad79ccb7bd85f9576823d5bfb6dfafeab8da5407b9b04707fc53` |
+| `rom.log` | `0cb0f38035e34ddedd456c59b412c799e9a33ec515b2c551832be35239440ed4` |
+| `playback-nextstep.log` | `327067f93ac0a90096156c079ec4f2ee402d0ec814b9bd9a2f8caaf112621f94` |
+
+The ECC replacement uses a larger product table and an exhaustive pair search;
+no production throughput or performance-equivalence claim is made. Dedicated
+benchmarks, real-media compatibility and physical audio fidelity were not verified.
+
+**Disposition:** F2–F6 implementation rewrites and focused regression coverage are
+committed. Independent hardware/format support remains unresolved; guest playback
+revalidation is blocked by the dependency build failure. The overall originality
+goal is not established. No further speculative behavioral changes are justified
+by this record. The unsupported web-reader-failure statement in the earlier manual
+section and project memory was corrected without changing the manual evidence.
