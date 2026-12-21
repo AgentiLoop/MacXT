@@ -81,12 +81,14 @@ public final class PVBlockDevice {
         }
     }
 
-    public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32) {
+    /// `ramIndex` maps each guest physical byte to backing RAM; nil keeps the flat map.
+    public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32,
+                              ramIndex: ((UInt32) -> Int?)? = nil) {
         switch offset {
         case 24: lba = value
         case 28: address = value
         case 32: length = value
-        case 36: execute(value, ram: &ram, ramBase: ramBase)
+        case 36: execute(value, ram: &ram, ramBase: ramBase, ramIndex: ramIndex)
         default: break
         }
     }
@@ -99,7 +101,8 @@ public final class PVBlockDevice {
         completed = 0
     }
 
-    private func execute(_ command: UInt32, ram: inout [UInt8], ramBase: UInt32) {
+    private func execute(_ command: UInt32, ram: inout [UInt8], ramBase: UInt32,
+                         ramIndex: ((UInt32) -> Int?)?) {
         status = .ok
         completed = 0
         if command == 3 {
@@ -113,34 +116,48 @@ public final class PVBlockDevice {
         guard command != 2 || writable else { status = .readOnly; return }
         guard length > 0, length <= Self.maximumTransfer, length % 512 == 0,
               lba < sectors, length / 512 <= sectors - lba,
-              address >= ramBase else { status = .invalidRange; return }
+              address >= ramBase, length - 1 <= UInt32.max - address else { status = .invalidRange; return }
         let index = Int(address - ramBase), count = Int(length)
-        guard index <= ram.count, count <= ram.count - index else { status = .invalidRange; return }
+        // Validate every mapped byte before touching the disk or RAM. A transfer may cross
+        // populated banks or wrap a mirror, but must never reach an empty bank.
+        var indices: [Int] = []
+        if let ramIndex {
+            indices.reserveCapacity(count)
+            for offset in 0..<count {
+                guard let mapped = ramIndex(address + UInt32(offset)), ram.indices.contains(mapped) else {
+                    status = .invalidRange
+                    return
+                }
+                indices.append(mapped)
+            }
+        } else {
+            guard index <= ram.count, count <= ram.count - index else { status = .invalidRange; return }
+        }
         let diskOffset = off_t(lba) * 512
-        func transfer(_ operation: (Int) -> Int) {
+        func transfer(_ memory: UnsafeMutableRawBufferPointer) {
             var done = 0
             while done < count {
-                let moved = operation(done)
+                let moved = command == 1
+                    ? pread(fd, memory.baseAddress!.advanced(by: done), count - done, diskOffset + off_t(done))
+                    : pwrite(fd, memory.baseAddress!.advanced(by: done), count - done, diskOffset + off_t(done))
                 if moved < 0 && errno == EINTR { continue }
                 guard moved > 0 else { status = .ioError; break }
                 done += moved
             }
             completed = UInt32(done)
+            if command == 1, done > 0, let transformRead {
+                transformRead(UnsafeMutableRawBufferPointer(rebasing: memory[..<done]))
+            }
         }
-        if command == 1 {
-            ram.withUnsafeMutableBytes { memory in
-                transfer { done in
-                    pread(fd, memory.baseAddress!.advanced(by: index + done), count - done, diskOffset + off_t(done))
-                }
-                if completed > 0, let transformRead {
-                    transformRead(UnsafeMutableRawBufferPointer(rebasing: memory[index..<index + Int(completed)]))
-                }
+        if ramIndex != nil {
+            var bytes = command == 1 ? [UInt8](repeating: 0, count: count) : indices.map { ram[$0] }
+            bytes.withUnsafeMutableBytes { transfer($0) }
+            if command == 1 {
+                for offset in 0..<Int(completed) { ram[indices[offset]] = bytes[offset] }
             }
         } else {
-            ram.withUnsafeBytes { memory in
-                transfer { done in
-                    pwrite(fd, memory.baseAddress!.advanced(by: index + done), count - done, diskOffset + off_t(done))
-                }
+            ram.withUnsafeMutableBytes { memory in
+                transfer(UnsafeMutableRawBufferPointer(rebasing: memory[index..<index + count]))
             }
         }
         if command == 1 { readBytes += UInt64(completed) }
