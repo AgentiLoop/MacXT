@@ -344,7 +344,7 @@ struct MachineList: View {
     @Environment(\.dismiss) private var dismiss
 
     private func boardLabel(_ setup: MachineSetup) -> String {
-        setup.machine.rawValue + (setup.dimension != nil ? " Dimension" + (setup.n11 == true ? " (i860 XP)" : "") : "")
+        setup.machine.rawValue + (setup.dimension != nil ? " Dimension (i860 XP)" : "")
     }
 
     var body: some View {
