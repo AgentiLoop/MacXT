@@ -11,7 +11,6 @@ import MacXTMachine
 import MB8795Ethernet
 import LANBridge
 import MetalKit
-import N11Clock
 import StartupDisk
 import NeXTdimension
 import SCSITargetKit
@@ -238,11 +237,7 @@ struct MenuCommands: Commands {
         CommandMenu("Machine") {
             if let session { MachineItems(session: session) }
             Divider()
-            Menu("i860") {
-                Text(Self.nextStart)
-                Text(N11Clock.name(megahertz: session?.i860Megahertz ?? 25))
-            }
-            .disabled(session == nil)
+
             Menu("Screen Size") {
                 ForEach(ScreenSize.all, id: \.self) { size in
                     Toggle(size.name, isOn: Binding(get: { session?.screenSizeAtStart == size },
