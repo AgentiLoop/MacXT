@@ -215,6 +215,7 @@ struct NeXTBus: M68KBus {
             do {
                 dimension = try NeXTdimension.Dimension.fitted(rom: dimensionROM, screen: dimensionScreen,
                                                                hasSlots: facts.hasNextBusSlots)
+                dimension?.instructionsPerMicrosecond = Self.cpuFrequencyMHz(turbo: turbo, model: model)
             } catch is DimensionUnfit {
                 throw MachineError.needsCube
             }
