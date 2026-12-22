@@ -331,11 +331,8 @@ struct MachineItems: View {
                 ForEach(MachineType.allCases) { Text($0.rawValue).tag($0) }
             }
             check("NeXTdimension Board", on: { session.dimensionURL != nil }, act: session.setBoard)
-            Picker("i860", selection: $session.i860Model) {
-                Text(N10Clock.name(.n10)).tag(I860Model.n10)
-                Text(N10Clock.name(.n11)).tag(I860Model.n11)
-            }
-            .disabled(session.dimensionURL == nil)
+            Text(N10Clock.name(megahertz: session.i860Megahertz))
+                .disabled(session.dimensionURL == nil)
         }
     }
 }
