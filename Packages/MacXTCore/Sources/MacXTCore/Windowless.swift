@@ -68,6 +68,9 @@ struct Windowless {
             return URL(fileURLWithPath: path)
         }
         let has = { (flag: String) in arguments.contains(flag) }
+        if has("--i860"), value("--i860")?.lowercased() != "xp" {
+            throw Refusal(words: "--i860 supports only xp. The clock follows the CPU setting.")
+        }
         diagnostics = try WindowlessDiagnostics(arguments: arguments)
 
         guard let rom = try file("--rom") else { throw Refusal(words: "--windowless requires --rom PATH") }
