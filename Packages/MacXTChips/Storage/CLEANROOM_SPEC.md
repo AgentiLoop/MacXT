@@ -29,7 +29,11 @@ Notation: multi-byte fields are big-endian. "fail(K, C)" = CHECK CONDITION (3.3)
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `SCSITargetKit` and test target `SCSITargetKitTests` of `Packages/MacXTChips/Package.swift` (tools 6.0, macOS 14+). Depends on `EmulatorMedia` (package `MacXTHost`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; where the source comes from (not clean-room); hashes. |
-| `Sources/SCSITargetKit/SCSITarget.swift` | 279 | The `SCSITarget` value type: construction/validation, insert/eject, sense state, CDB execution, mode pages, block writes, NeXT disk-label/superblock clock adjustment, optional read transform. Imports EmulatorMedia and Foundation. |
+| `Sources/SCSITargetKit/SCSITarget.swift` | 230 | The `SCSITarget` value type: the medium, the commands, what is kept between them. |
+| `Sources/SCSITargetKit/CommandBlock.swift` | 60 | `CommandBlock`: a command's operation, unit, reserved bits and extent. |
+| `Sources/SCSITargetKit/Sense.swift` | 40 | `Sense`: why a command failed, thrown where it is found, and REQUEST SENSE's answer. |
+| `Sources/SCSITargetKit/ModeParameters.swift` | 70 | `ModeParameters`: MODE SENSE's answer. |
+| `Sources/SCSITargetKit/RootClock.swift` | 60 | `RootClock`: the root superblock and its time. |
 | `Tests/SCSITargetKitTests/SCSITargetTests.swift` | 149 | Swift Testing; see Part 4. |
 | `Tests/SCSITargetKitTests/ModeSenseTests.swift` | 119 | Swift Testing; MODE SENSE; see Part 4. |
 
@@ -191,15 +195,14 @@ whether the pages are asked or not **[measured 6.4]**.
 ### 3.6 write(block) — one block of a WRITE in progress
 
 If not writable, or no media, or media.write(block at writeLBA × blockSize) fails: sense
-key 3, code $03, LBA = writeLBA; return false. Otherwise: if writeLBA was 0, forget the
-superblock cache (a new label); writeLBA += 1; return true.
+key 3, code $03, LBA = writeLBA; return false. Otherwise: if the write began in the first 1024 bytes, forget the superblock cache (a new label); writeLBA += 1; return true.
 
 ### 3.7 Read path, read transform and clock adjustment **[compat]**
 
 1. data := media.read(range) (nil → failure, 3.5 step 7).
 2. If `transformRead` is set, apply it to data.
 3. If `clockTime` is nil, return data.
-4. Locate the root superblock once (cached until insert/eject/write of block 0), from the
+4. Locate the root superblock once (cached until insert/eject/a write in the label, 3.6), from the
    untransformed block 0 (NeXT disk label):
    - bytes 0–3 must be "NeXT", "dlV2" or "dlV3"; image ≥ 512 bytes;
    - sector size = signed 32-bit at 92, must be 512, 1024, 2048 or 4096;

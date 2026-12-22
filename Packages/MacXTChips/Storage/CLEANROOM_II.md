@@ -227,7 +227,7 @@ reads that contain the root superblock see a recent time in it. The medium itsel
 changed; every qualifying read is adjusted again.
 
 Finding the superblock (done once and remembered; forgotten on `insert`, `eject`, and a
-successful `write` of block 0):
+successful `write` that begins in the medium's first 1024 bytes, where the label is):
 - the medium must be at least 512 bytes; look at its first 1024 bytes (or fewer if smaller);
 - bytes 0–3 must be ASCII `NeXT`, `dlV2` or `dlV3` (a NeXT disk label);
 - the signed 32-bit big-endian value at 92 (sector size) must be 512, 1024, 2048 or 4096;

@@ -2,9 +2,24 @@
   "Sources/SCSITargetKit/SCSITarget.swift": {
     "source": "Sources/MacXT/SCSITarget.swift",
     "sha256": "d87c5cf5cea5011ed046e369bc2ffef7fe8c867b8e418d91dd9be9d654672c7b",
-    "kind": "adapted legacy source; MODE SENSE, its mode pages and INQUIRY's version bytes re-derived December 2026 from SCSI-2 (8.2.5, 8.2.10, 8.3.3, 9.3.3, 14.3.3), NeXT's scsimodes(8), disk(8), disktab, scsi_commands.h and disk_label.h, and guest traffic (CLEANROOM_SPEC.md, Part 6)"
+    "kind": "adapted legacy source; MODE SENSE, its mode pages and INQUIRY's version bytes re-derived December 2026 from SCSI-2 (8.2.5, 8.2.10, 8.3.3, 9.3.3, 14.3.3), NeXT's scsimodes(8), disk(8), disktab, scsi_commands.h and disk_label.h, and guest traffic (CLEANROOM_SPEC.md, Part 6); internals written again December 2026 from CLEANROOM_II.md and CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/SCSITargetKit/CommandBlock.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_II.md and CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/SCSITargetKit/Sense.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_II.md and CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/SCSITargetKit/ModeParameters.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_II.md and CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/SCSITargetKit/RootClock.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_II.md and CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/SCSITargetKitTests/ModeSenseTests.swift": {
     "kind": "new tests: the guests' three MODE SENSE requests, the geometry, page control and refusals"
+  },
+  "Tests/SCSITargetKitTests/TargetPartsTests.swift": {
+    "kind": "new"
   }
 }
