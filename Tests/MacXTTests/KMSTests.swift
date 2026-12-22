@@ -192,8 +192,8 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     // Movement is reported negated in seven bits; a set button bit means "up".
     #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0000 | 2 << 9 | 0x100 | 0x7D << 1 | 1)
     #expect(!bus.kmsRecordPending)
-    bus.mouse(dx: -100, dy: 100, left: true, right: false) // limited to 63 a word
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0000 | 0x41 << 9 | 0x100 | 63 << 1)
+    bus.mouse(dx: -100, dy: 100, left: true, right: false) // clamped to -63...64 before negation
+    #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0000 | 0x40 << 9 | 0x100 | 63 << 1)
     bus.mouse(dx: 0, dy: 0, left: false, right: true)
     #expect(try bus.longRead(at: 0x0200_E008) == 0x0100_0001)
     try bus.key(0x4A, down: true) // the keyboard still answers at address 0
