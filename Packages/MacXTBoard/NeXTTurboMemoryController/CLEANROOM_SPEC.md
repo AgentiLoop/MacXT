@@ -132,21 +132,41 @@ screen size from these display counts.
 
 ### 3.6 writeByte(value, offset, interrupts)
 
-F3/F4 provenance follow-up: these rows describe the retained MacXT model, not independently
-verified TMC hardware. No new manufacturer evidence was examined in this follow-up. In
-particular, the name "no parity memory" does not establish the meaning or write semantics of
-control byte 18 bit 2. The measurements in 3.2 do not settle that mask or video acknowledgement
-with bit 0 clear. Both remain unresolved; changing them solely for dissimilarity would be guessing.
-
 | Offset | Effect |
 |---|---|
-| 18 | control byte at offset 18 := value AND NOT $04. **[unresolved assumption, F3]** Previously described as "no parity memory" without an independent field definition. |
-| 16, 17, 19 | control byte at that offset := value. |
+| 16–19 | control byte at that offset := value; then bit 10 of the register (byte 18, $04) is cleared: the parity check bit is not held (evidence below). |
 | 35 | NMI := value AND 1; if NMI = 1 set `nmiInterrupt`, else clear it. |
-| 128 | video control := value AND NOT 1 (the pending bit is always cleared). If value bit 0 is set, clear `videoInterrupt`. Bit 1 enables the retrace interrupt, bit 2 the display (stored only). **[compat; unresolved hardware semantics, F4]** Writing with bit 0 clear clears the stored pending bit but leaves the interrupt line as it was. A model test would not independently validate this split state. |
+| 128 | video control := value AND NOT 1. Bit 1 enables the retrace interrupt, bit 2 the display (stored only). If value bit 0 is set, a standing retrace interrupt is taken back: bit 0 reads 0 and `videoInterrupt` is cleared. If it is clear, a standing interrupt stays: bit 0 reads 1 and the line is left set **[assumed; evidence below]**. |
 | 136–139 | horizontal timing byte := value. |
 | 140–143 | vertical timing byte := value. |
 | others (including 0–3) | ignored. |
+
+#### Evidence
+
+The Rev 3.3 v74 ROM, disassembled, and starts of NeXTSTEP 3.3 and OPENSTEP 4.2 on the
+NeXTcube Turbo and the NeXTstation Turbo Color (December 22, 2026; 600 million instructions
+each, every access to these registers traced, the registers and the picture compared at the
+end):
+
+- **Bit 10 of the control register.** The ROM's memory sizing calls $01003EE8 for a bank
+  ($01003806). The routine sets bit 10 (`oril #$400,$02200010`), writes and reads patterns
+  in the bank, and returns the register AND $400, clearing the bit. A bank for which the bit
+  was still set gets $08 in its descriptor byte; when some banks have it and others do not,
+  the ROM can print ($01003848) "All of the SIMMs must be parity SIMMs if you want parity
+  to work." For the call the ROM installs a vector table ($01003FF2) whose vector 31
+  (level 7) is $01003FA2: that routine writes 0 to $02200004, clears bit 10 and returns.
+  So the bit is clear after the call when the level 7 interrupt came during it and set
+  when it did not. With the bit held as written, all four runs end with other registers, and
+  the NeXTstation Turbo Color's ROM puts lines on the screen that read "…of page mode SIMMs
+  but have … of parity page mode…": it takes the banks for parity SIMMs, against its
+  configuration memory. MacXT's boards have no parity SIMMs and do not model the level 7
+  interrupt of a parity error, so the bit is not held: what the ROM reads after its own
+  routine has run.
+- **The video register.** In the four runs nothing reads $02200080. It is written with 4
+  and with 6 only while no interrupt stands, and with 5 while one stands (then 6). A write
+  with bit 0 clear while an interrupt stands was not seen, so what it does to the hardware
+  is not known. Bit 0 and the interrupt line are one state here; an earlier model cleared
+  the bit and left the line on such a write, and the four runs end the same with either.
 
 ### 3.7 videoRetrace(interrupts)
 

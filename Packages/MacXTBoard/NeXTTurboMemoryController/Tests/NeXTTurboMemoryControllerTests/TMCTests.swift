@@ -48,7 +48,8 @@ private func long(_ tmc: TMC, _ offset: UInt32) -> UInt32 {
     #expect(tmc.readByte(200) == 0)
 }
 
-// F3/F4: regression oracles for the retained compatibility contract, not hardware evidence.
+// The parity bit never holds (the ROM's sizing finds no parity SIMMs); only a 1 in bit 0 of
+// the video register takes a standing retrace interrupt back (CLEANROOM_SPEC.md 3.6).
 @Test func tmcControlLanesAndVideoAcknowledgement() {
     var tmc = TMC(station: false, color: false)
     var interrupts: UInt32 = 0x4000_0008
@@ -66,10 +67,11 @@ private func long(_ tmc: TMC, _ offset: UInt32) -> UInt32 {
         tmc.videoRetrace(interrupts: &interrupts)
         #expect(tmc.readByte(128) == 3)
         tmc.writeByte(UInt8(value), offset: 128, interrupts: &interrupts)
-        #expect(tmc.readByte(128) == UInt8(value) & 0xFE)
+        let standing: UInt8 = value & 1 == 0 ? 1 : 0
+        #expect(tmc.readByte(128) == UInt8(value) & 0xFE | standing)
         #expect(interrupts == (0x4000_0008 | (value & 1 == 0 ? TMC.videoIRQ : 0)))
         tmc.videoRetrace(interrupts: &interrupts)
-        #expect(tmc.readByte(128) == (UInt8(value) & 0xFE | (value & 2 == 0 ? 0 : 1)))
+        #expect(tmc.readByte(128) == (UInt8(value) & 0xFE | (value & 2 == 0 ? standing : 1)))
         let beforeReset = interrupts
         tmc.reset()
         #expect(tmc.readByte(128) == 0 && long(tmc, 16) == 0)
