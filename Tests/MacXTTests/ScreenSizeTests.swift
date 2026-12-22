@@ -125,7 +125,16 @@ private let earlyGlobals25: [(offset: Int, bytes: [UInt8], at: Int, moved: UInt3
 // compares for the kind of board, $040C4358.
 private let greyRecord: [UInt8] = [0x26, 0x3C, 0x00, 0x00, 0x04, 0x60, 0x24, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x28, 0x3C, 0x00, 0x00, 0x03, 0x40]
 private let greyRows: [UInt8] = [0x0C, 0x79, 0x01, 0x39, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x03, 0x8E, 0x90, 0x84]
-private let greyPointer: [UInt8] = [0xBC, 0x79, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8]
+// The two functions that draw the pointer on a monochrome board: 70 longs in a row on a turbo
+// board, 72 on the others. The choice becomes MOVE.L #120,D5 (1920 pixels at two bits each), the
+// store and NOPs: a MOVEQ could not hold the 128 longs of a 2048-pixel screen.
+private let greyPointer: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
+    (0x978AA, [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0xBC, 0x79, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8],
+     [0x2A, 0x3C, 0x00, 0x00, 0x00, 0x78, 0x2D, 0x45, 0xFF, 0xF8] + nops(5)),
+    (0x97A44, [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xFC, 0x3A, 0x09, 0xBA, 0x79, 0x04, 0x0C, 0x43, 0x58, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xFC],
+     [0x2A, 0x3C, 0x00, 0x00, 0x00, 0x78, 0x2D, 0x45, 0xFF, 0xFC] + nops(6)),
+]
+private func nops(_ count: Int) -> [UInt8] { (0..<count).flatMap { _ in [0x4E, 0x71] as [UInt8] } }
 private let colorRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
     (0x97DC0, [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x09, 0x00, 0x21, 0x40, 0x00, 0x04],
      [0x66, 0x06, 0x20, 0x3C, 0x00, 0x00, 0x0F, 0x00, 0x21, 0x40, 0x00, 0x04]),               // 3840 bytes in a row
@@ -147,8 +156,7 @@ private let colorRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
         var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
         bus.ram.replaceSubrange(0x9762E..<0x9762E + greyRecord.count, with: greyRecord)
         bus.ram.replaceSubrange(0x97702..<0x97702 + greyRows.count, with: greyRows)
-        bus.ram.replaceSubrange(0x978B0..<0x978B0 + greyPointer.count, with: greyPointer)
-        bus.ram.replaceSubrange(0x97A4C..<0x97A4C + greyPointer.count, with: greyPointer)
+        for entry in greyPointer { bus.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
         for entry in colorRecord { bus.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
         // A turbo board's own instructions are not this machine's to change, nor is anything past the kernel.
         let turbo: [UInt8] = [0x2A, 0x3C, 0x00, 0x20, 0x00, 0x00, 0x9A, 0xA9, 0x00, 0x48]
@@ -159,9 +167,7 @@ private let colorRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
                 == [0x26, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x24, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x28, 0x3C, 0x00, 0x00, 0x04, 0x38])
         // 1080 rows and 78 after them; 120 longs in a row.
         #expect(Array(bus.ram[0x97702..<0x97702 + greyRows.count]) == Array(greyRows[..<12]) + [0x00, 0x00, 0x04, 0x86, 0x90, 0x84])
-        for offset in [0x978B0, 0x97A4C] {
-            #expect(Array(bus.ram[offset..<offset + greyPointer.count]) == Array(greyPointer[..<9]) + [120] + Array(greyPointer[10...]))
-        }
+        for entry in greyPointer { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
         for entry in colorRecord { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
         #expect(Array(bus.ram[0x97FC6..<0x97FC6 + turbo.count]) == turbo)
         #expect(Array(bus.ram[0x30_0000..<0x30_0000 + greyRecord.count]) == greyRecord)
@@ -177,8 +183,8 @@ private let colorRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
 
 // OPENSTEP 4.2's kernel, where it is in memory: the description of a non-turbo board's
 // screen (monochrome at $04089D9E, color from $0408A516), and the two functions that
-// draw the pointer on a monochrome board ($0408A014, $0408A1AA) with the longs in a row
-// of a turbo board first and of the others after.
+// draw the pointer on a monochrome board ($0408A014, $0408A1AA), the longs in a row of a
+// turbo board first and of the others after, which become one MOVE.L #120.
 private let openStepRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
     (0x89D9E, [0x24, 0x3C, 0x00, 0x00, 0x04, 0x60, 0x22, 0x3C, 0x00, 0x00, 0x04, 0x80, 0x26, 0x3C, 0x00, 0x00, 0x03, 0x40],
      [0x24, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x22, 0x3C, 0x00, 0x00, 0x07, 0x80, 0x26, 0x3C, 0x00, 0x00, 0x04, 0x38]),
@@ -199,9 +205,11 @@ private let openStepRecord: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = 
     (0x8A616, [0x30, 0x7C, 0x00, 0x4E, 0x66, 0x0A, 0x41, 0xF0, 0x8E, 0x00, 0x20, 0x08, 0xE1, 0x80, 0x60, 0x0C],
      [0x20, 0x3C, 0x00, 0x04, 0x92, 0x00, 0x60, 0x14, 0x8E, 0x00, 0x20, 0x08, 0xE1, 0x80, 0x60, 0x0C]),
 ]
-private let openStepPointer: [(offset: Int, bytes: [UInt8], turbo: Int, other: Int)] = [
-    (0x8A014, [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0x0C, 0x46, 0x01, 0x39, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8], 1, 13),
-    (0x8A1AA, [0x7E, 0x46, 0x3A, 0x3C, 0x01, 0x39, 0xBA, 0x4A, 0x66, 0x02, 0x7E, 0x48], 1, 11),
+private let openStepPointer: [(offset: Int, bytes: [UInt8], changed: [UInt8])] = [
+    (0x8A014, [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0x0C, 0x46, 0x01, 0x39, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8],
+     [0x2A, 0x3C, 0x00, 0x00, 0x00, 0x78, 0x2D, 0x45, 0xFF, 0xF8] + nops(4)),
+    (0x8A1AA, [0x7E, 0x46, 0x3A, 0x3C, 0x01, 0x39, 0xBA, 0x4A, 0x66, 0x02, 0x7E, 0x48],
+     [0x2E, 0x3C, 0x00, 0x00, 0x00, 0x78, 0x3A, 0x3C, 0x01, 0x39] + nops(1)),
 ]
 // A turbo color board's 2 MiB of video memory less the picture: MOVEQ #32,D5; SWAP D5;
 // SUB.L 72(A2),D5; MOVE.L D5,84(A2) at $0408A712.
@@ -214,22 +222,17 @@ private let openStepTurboRest: [UInt8] = [0x7A, 0x20, 0x48, 0x45, 0x9A, 0xAA, 0x
         bus.ram.replaceSubrange(0x8A712..<0x8A712 + openStepTurboRest.count, with: openStepTurboRest)
         bus.ram.replaceSubrange(0x30_0000..<0x30_0000 + openStepTurboRest.count, with: openStepTurboRest) // not where a kernel is
     }
-    func pointer(_ bus: NeXTBus, _ entry: (offset: Int, bytes: [UInt8], turbo: Int, other: Int), changedAt: Int) -> Bool {
-        var expected = entry.bytes
-        expected[changedAt] = 120 // 1920 pixels at two bits each are 120 longs
-        return Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == expected
-    }
-    // The non-turbo boards: the whole description, and the second count of the pointer's rows.
+    // The non-turbo boards: the whole description, and the pointer's rows.
     for machine in [MachineType.cube, .colorStation] {
         var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
         load(&bus)
         bus.extendKernelVideoMemory()
         for entry in openStepRecord { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
-        for entry in openStepPointer { #expect(pointer(bus, entry, changedAt: entry.other)) }
+        for entry in openStepPointer { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
         #expect(Array(bus.ram[0x8A712..<0x8A712 + openStepTurboRest.count]) == openStepTurboRest)
     }
     // The turbo boards read the size from registers: the rows after the picture and the
-    // first count of the pointer's rows are all there is to change.
+    // pointer's rows are all there is to change.
     for machine in [MachineType.cubeTurbo, .colorStationTurbo] {
         var bus = try NeXTBus(rom: Data(screenROM(pixelsPerWord: machine.isColor ? 2 : 16)), machine: machine, screen: .hd)
         load(&bus)
@@ -239,7 +242,7 @@ private let openStepTurboRest: [UInt8] = [0x7A, 0x20, 0x48, 0x45, 0x9A, 0xAA, 0x
         }
         // 1080 rows and 104 after them on a monochrome board.
         #expect(long(bus.ram, 0x89E6E) == 1080 + 104 && long(bus.ram, 0x89E7E) == 910)
-        for entry in openStepPointer { #expect(pointer(bus, entry, changedAt: entry.turbo)) }
+        for entry in openStepPointer { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
         if machine.isColor {
             // MOVE.L #8 MiB - 3840 * 1080,84(A2); NOP; NOP
             #expect(Array(bus.ram[0x8A712..<0x8A712 + openStepTurboRest.count])
@@ -345,18 +348,10 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
     bus.ram.replaceSubrange(0x97FC6..<0x97FC6 + color.count, with: color)
     bus.ram.replaceSubrange(0x976FC..<0x976FC + grey.count, with: grey)
     bus.ram.replaceSubrange(0x30_0000..<0x30_0000 + color.count, with: color) // not where a kernel is
-    // The two functions that draw the pointer on a monochrome board: 70 longs in a row
-    // on a turbo board, 72 on the others.
-    let show: [UInt8] = [0x3C, 0x3C, 0x01, 0x39, 0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0xBC, 0x79, 0x04, 0x0C, 0x43, 0x58,
-                         0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8]
-    let hide: [UInt8] = [0x32, 0x7C, 0x01, 0x39, 0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xFC]
-    bus.ram.replaceSubrange(0x978A6..<0x978A6 + show.count, with: show)
-    bus.ram.replaceSubrange(0x97A40..<0x97A40 + hide.count, with: hide)
-    bus.ram.replaceSubrange(0x1000..<0x1004, with: [0x7A, 0x46, 0x2D, 0x45]) // without the #313 before it
+    for entry in greyPointer { bus.ram.replaceSubrange(entry.offset..<entry.offset + entry.bytes.count, with: entry.bytes) }
+    bus.ram.replaceSubrange(0x1000..<0x1004, with: [0x7A, 0x46, 0x2D, 0x45]) // without the rest
     bus.extendKernelVideoMemory()
-    // 1920 pixels at two bits each are 120 longs.
-    #expect(Array(bus.ram[0x978A6..<0x978A6 + show.count]) == Array(show[..<5]) + [120] + Array(show[6...]))
-    #expect(Array(bus.ram[0x97A40..<0x97A40 + hide.count]) == Array(hide[..<5]) + [120] + Array(hide[6...]))
+    for entry in greyPointer { #expect(Array(bus.ram[entry.offset..<entry.offset + entry.bytes.count]) == entry.changed) }
     #expect(Array(bus.ram[0x1000..<0x1004]) == [0x7A, 0x46, 0x2D, 0x45])
     #expect(long(bus.ram, 0x97FC8) == 8 << 20 && Array(bus.ram[0x97FCC..<0x97FD4]) == Array(color[6...]))
     #expect(long(bus.ram, 0x976FE) == 1080 + 104 && Array(bus.ram[0x97702..<0x9770A]) == Array(grey[6...]))
@@ -495,31 +490,32 @@ private let earlyGlobals: [(offset: Int, bytes: [UInt8], moved: UInt32)] = [
 struct BankedScreenPatchTests {
     private let pointer: [UInt8] = [0x7A, 0x46, 0x2D, 0x45, 0xFF, 0xF8, 0x0C, 0x46, 0x01, 0x39, 0x66, 0x06, 0x7A, 0x48, 0x2D, 0x45, 0xFF, 0xF8]
 
+    private let patched: [UInt8] = [0x2A, 0x3C, 0x00, 0x00, 0x00, 0x78, 0x2D, 0x45, 0xFF, 0xF8] + nops(4)
+
     private func load(_ bus: inout NeXTBus, at offset: Int) throws {
         for (index, byte) in pointer.enumerated() {
             try bus.writeByte(byte, at: NeXTBus.ramBase + UInt32(offset + index))
         }
     }
 
-    private func check(_ bus: inout NeXTBus, at offset: Int, turbo: Bool) throws {
-        let changed = turbo ? 1 : 13
-        let address = NeXTBus.ramBase + UInt32(offset + changed)
+    private func check(_ bus: inout NeXTBus, at offset: Int) throws {
+        let address = NeXTBus.ramBase + UInt32(offset)
         let version = bus.codeVersion(at: address)
-        let patched = bus.extendKernelVideoMemory()
-        #expect(patched)
-        var expected = pointer
-        expected[changed] = 120
-        let actual = try pointer.indices.map { try bus.readByte(at: NeXTBus.ramBase + UInt32(offset + $0)) }
-        #expect(actual == expected)
+        func inMemory() throws -> [UInt8] { try pointer.indices.map { try bus.readByte(at: address + UInt32($0)) } }
+        let changed = bus.extendKernelVideoMemory()
+        #expect(changed)
+        let actual = try inMemory()
+        #expect(actual == patched)
         #expect(bus.codeVersion(at: address) != version)
         let epoch = bus.ramEpoch
         let repeated = bus.extendKernelVideoMemory()
         #expect(!repeated)
         #expect(bus.ramEpoch == epoch)
-        try bus.writeByte(pointer[changed], at: address)
+        try load(&bus, at: offset)
         let reapplied = bus.extendKernelVideoMemory()
         #expect(reapplied)
-        #expect(try bus.readByte(at: address) == 120)
+        let again = try inMemory()
+        #expect(again == patched)
     }
 
     @Test func mirrorsAndCrossings() throws {
@@ -529,7 +525,7 @@ struct BankedScreenPatchTests {
             let initial = bus.extendKernelVideoMemory()
             #expect(!initial)
             try load(&bus, at: offset)
-            try check(&bus, at: offset, turbo: false)
+            try check(&bus, at: offset)
             #expect(bus.ram[0x10_0000..<0x20_0000].allSatisfy { $0 == 0 })
         }
     }
@@ -557,10 +553,9 @@ struct BankedScreenPatchTests {
             #expect(!initial)
             try load(&bus, at: 4090)
             if banks == nil { try load(&bus, at: 0x20_0000 + 100) }
-            try check(&bus, at: 4090, turbo: board.isTurbo)
+            try check(&bus, at: 4090)
             if banks == nil {
-                #expect(try bus.readByte(at: NeXTBus.ramBase + 0x20_0000 + 100 + UInt32(board.isTurbo ? 1 : 13))
-                        == pointer[board.isTurbo ? 1 : 13])
+                #expect(Array(bus.ram[0x20_0000 + 100..<0x20_0000 + 100 + pointer.count]) == pointer)
             }
         }
     }

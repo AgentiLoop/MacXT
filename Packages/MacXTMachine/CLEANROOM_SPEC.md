@@ -831,8 +831,8 @@ Every occurrence of each pattern within the first 2 MiB of RAM gets `value` writ
 offset `at`; searching continues after the pattern. rowLongs = width / 16.
 - Turbo: 2A 3C 00 20 00 00 9A A9 00 48 (at 2) → video size; 20 3C 00 00 03 A8 0C 79 01 39
   (2) → height + 104. Colour also: 7A 20 48 45 9A AA 00 48 25 45 00 54 (at 0) → 25 7C, long
-  (video size − row bytes × height), 00 54, 4E 71, 4E 71. If rowLongs ≤ 127: 01 39 7A 46 2D
-  45 FF (3) → rowLongs; plus the OPENSTEP pointer patterns with the turbo offset.
+  (video size − row bytes × height), 00 54, 4E 71, 4E 71. Plus the pointer
+  patterns below.
 - Non-turbo (row = width × 2, shown = row × height, all values as longs): 26 3C 00 00 04 60
   24 3C 00 00 04 80 28 3C 00 00 03 40 (0) → 26 3C w 24 3C w 28 3C h; 66 06 20 3C 00 00 03 8E
   90 84 (4) → h + 78; 66 06 20 3C 00 00 09 00 21 40 00 04 (4) → row; 21 7C 00 00 04 60 00 08
@@ -844,10 +844,13 @@ offset `at`; searching continues after the pattern. rowLongs = width / 16.
   row; 23 7C 00 00 04 60 00 08 (2) → w; 66 06 20 3C 00 00 04 80 23 40 00 0C (4) → w; 23 7C 00
   00 03 40 00 10 (2) → h; 66 06 20 3C 00 1D 40 00 23 40 00 48 (4) → shown; 66 08 06 80 00 1D
   40 00 60 06 (4) → shown; 30 7C 00 4E 66 0A 41 F0 8E 00 20 08 E1 80 60 0C (0) → 20 3C (row ×
-  78) 60 14. If rowLongs ≤ 127: 66 06 7A 48 2D 45 FF (3) → rowLongs, plus the OPENSTEP
-  pointer patterns with the non-turbo offset.
-- OPENSTEP pointer patterns (one byte, rowLongs): 7A 46 2D 45 FF F8 0C 46 01 39 66 06 7A 48
-  2D 45 FF F8 (at 1 turbo / 13 non-turbo); 7E 46 3A 3C 01 39 BA 4A 66 02 7E 48 (1 / 11).
+  78) 60 14. Plus the pointer patterns below.
+- Pointer patterns, the same on every board (at 0; n = rowLongs as a long, which a MOVEQ
+  could not hold at 128, a 2048-pixel row; NOPs, 4E 71, fill the rest of each pattern).
+  NeXTSTEP: 7A 46 2D 45 FF F8 BC 79 04 0C 43 58 66 06 7A 48 2D 45 FF F8 → 2A 3C n 2D 45 FF F8
+  and five NOPs; 7A 46 2D 45 FF FC 3A 09 BA 79 04 0C 43 58 66 06 7A 48 2D 45 FF FC → 2A 3C n
+  2D 45 FF FC and six. OPENSTEP: 7A 46 2D 45 FF F8 0C 46 01 39 66 06 7A 48 2D 45 FF F8 → 2A 3C
+  n 2D 45 FF F8 and four; 7E 46 3A 3C 01 39 BA 4A 66 02 7E 48 → 2E 3C n 3A 3C 01 39 and one.
 
 ### 3.11 Main memory's change counters (`RAMPages`, `NeXTBus.codeVersion`)
 
