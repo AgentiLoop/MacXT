@@ -111,7 +111,36 @@ private struct Rig {
     }
     // More than seven bits hold is cut off.
     rig.chip.mouse(dx: 500, dy: -500, left: false, right: false, interrupts: &rig.interrupts)
-    #expect(decoded(rig.word()) == (63, -63, false, false))
+    #expect(decoded(rig.word()) == (64, -63, false, false))
+}
+
+// Boundary cases adapted from MacXT2's HostInputInterruptTests. The guest subtracts
+// the signed seven-bit field, so host deltas span -63...64 before negation.
+@Test(arguments: [
+    (Int.min, UInt32(63)), (-65, 63), (-64, 63), (-63, 63),
+    (-1, 1), (0, 0), (1, 127), (63, 65), (64, 64), (65, 64), (Int.max, 64)
+] as [(Int, UInt32)], [UInt32(0x0101), 0x0100, 0x0001, 0x0000])
+func mouseDeltaBoundariesPreserveButtons(delta: (Int, UInt32), releasedButtons: UInt32) throws {
+    var rig = try Rig()
+    try rig.send(0xC6, 0x01FF_FFF1)
+    let left = releasedButtons & 1 == 0
+    let right = releasedButtons & 0x100 == 0
+
+    rig.chip.mouse(dx: delta.0, dy: 0, left: left, right: right, interrupts: &rig.interrupts)
+    #expect(rig.chip.recordPending)
+    #expect(rig.interrupts == KMS.keyMouseIRQ)
+    #expect(rig.word() == 0x0100_0000 | releasedButtons | delta.1 << 1)
+    #expect(!rig.chip.recordPending)
+    #expect(rig.interrupts == 0)
+
+    rig.chip.mouse(dx: 0, dy: delta.0, left: left, right: right, interrupts: &rig.interrupts)
+    #expect(rig.chip.recordPending)
+    #expect(rig.interrupts == KMS.keyMouseIRQ)
+    #expect(rig.word() == 0x0100_0000 | releasedButtons | delta.1 << 9)
+    #expect(!rig.chip.recordPending)
+    #expect(rig.interrupts == 0)
+    #expect(rig.chip.mouseWordsReadByGuest == 2)
+    #expect(rig.chip.keyboardWordsReadByGuest == 0)
 }
 
 // The ROM writes its list before every look ($01FFFFF6) and clears an overrun with a 1 in
