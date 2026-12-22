@@ -143,11 +143,19 @@ private struct SpareROM {
 // MARK: - Kernel patch tables
 
 private enum KernelPatches {
-    /// OPENSTEP 4.2 pointer routines, with turbo and classic row lengths side by side.
-    static func pointerRows(_ longs: Int, turbo: Bool) -> [Patch] {
-        [
-            Patch("7A46 2D45 FFF8 0C46 0139 6606 7A48 2D45 FFF8", turbo ? 1 : 13, [UInt8(longs)]),
-            Patch("7E46 3A3C 0139 BA4A 6602 7E48", turbo ? 1 : 11, [UInt8(longs)]),
+    /// Both board paths use the custom row length. Full-width loads also hold 128
+    /// longs (2048 pixels), which a signed MOVEQ immediate cannot represent.
+    static func pointerRows(_ longs: Int) -> [Patch] {
+        let load = hex("2A3C") + be32(longs)
+        return [
+            Patch("7A46 2D45 FFF8 BC79 040C 4358 6606 7A48 2D45 FFF8", 0,
+                  load + hex("2D45 FFF8 4E71 4E71 4E71 4E71 4E71")),
+            Patch("7A46 2D45 FFFC 3A09 BA79 040C 4358 6606 7A48 2D45 FFFC", 0,
+                  load + hex("2D45 FFFC 4E71 4E71 4E71 4E71 4E71 4E71")),
+            Patch("7A46 2D45 FFF8 0C46 0139 6606 7A48 2D45 FFF8", 0,
+                  load + hex("2D45 FFF8 4E71 4E71 4E71 4E71")),
+            Patch("7E46 3A3C 0139 BA4A 6602 7E48", 0,
+                  hex("2E3C") + be32(longs) + hex("3A3C 0139 4E71")),
         ]
     }
 
@@ -160,10 +168,7 @@ private enum KernelPatches {
             let leftover = videoBytes - layout.lineBytes(color: true) * layout.screen.height
             list.append(Patch("7A20 4845 9AAA 0048 2545 0054", 0, hex("257C") + be32(leftover) + hex("0054 4E71 4E71")))
         }
-        if layout.cursorLongs <= 127 {
-            list.append(Patch("0139 7A46 2D45 FF", 3, [UInt8(layout.cursorLongs)]))
-            list += pointerRows(layout.cursorLongs, turbo: true)
-        }
+        list += pointerRows(layout.cursorLongs)
         return list
     }
 
@@ -192,10 +197,7 @@ private enum KernelPatches {
         ]
         var list = twins.map { Patch($0.nextstep, $0.skip, $0.value) }
             + twins.map { Patch($0.openstep, $0.skip, $0.openstepValue ?? $0.value) }
-        if layout.cursorLongs <= 127 {
-            list.append(Patch("6606 7A48 2D45 FF", 3, [UInt8(layout.cursorLongs)]))
-            list += pointerRows(layout.cursorLongs, turbo: false)
-        }
+        list += pointerRows(layout.cursorLongs)
         return list
     }
 }
