@@ -147,8 +147,7 @@ struct Windowless {
                 machine.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }
             if let board = machine.dimension {
-                let chosen = value("--i860")?.lowercased()
-                N10Clock.fit(board, model: chosen == nil ? (has("--turbo") ? .n11 : .n10) : chosen == "xp" ? .n11 : .n10)
+                N10Clock.fit(board, model: .n11)
             }
             if let floppy = try file("--floppy") {
                 try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)
