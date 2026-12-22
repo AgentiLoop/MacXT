@@ -88,4 +88,33 @@ struct BankedProcessorNameTests {
         try check(&bus, at: 4090)
         #expect(try bus.readByte(at: NeXTBus.ramBase + 8017) == UInt8(ascii: "6"))
     }
+
+    /// After the first search only pages stored to are searched again: names stored at any
+    /// address the guest can use, in any order of passes, are all changed by the next one.
+    @Test(arguments: MachineType.allCases)
+    func everyNameStoredBetweenTwoSearchesIsChanged(board: MachineType) throws {
+        let small = board.isTurbo || board.isColor ? 2 : 1
+        var state: UInt64 = 0x4E65_5854
+        func random(_ limit: Int) -> Int {
+            state ^= state >> 12; state ^= state << 25; state ^= state >> 27
+            return Int((state &* 0x2545_F491_4F6C_DD1D) >> 33) % limit
+        }
+        for layout in [[small, small, small, small], [small, 0, small, 0]] {
+            var bus = try NeXTBus(rom: Data(repeating: 0, count: 0x10000), model: .m68060,
+                                  machine: board, ramBankMegabytes: layout)
+            let populated = layout.indices.filter { layout[$0] > 0 }
+            for _ in 0..<12 {
+                // One name to a slot of 100 bytes of a bank, so that none overwrites another.
+                let slots = Set((0..<random(8)).map { _ in [populated[random(populated.count)], random((small << 20) / 100 - 1)] })
+                let offsets = slots.map { $0[0] * bus.ramBanks.windowBytes + $0[1] * 100 + random(70) }
+                for offset in offsets { try load(&bus, at: offset) }
+                bus.reportMC68060Name()
+                for offset in offsets {
+                    let name = try (0..<table.count).map { try bus.readByte(at: NeXTBus.ramBase + UInt32(offset + $0)) }
+                    #expect(String(decoding: name, as: UTF8.self) == "Motorola 68060\u{0}\u{0}Motorola 68030")
+                    #expect(bus.processorNameDigits.contains(offset + 12))
+                }
+            }
+        }
+    }
 }

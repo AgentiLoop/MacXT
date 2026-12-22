@@ -71,5 +71,8 @@
   "Tests/MacXTMachineTests": {
     "source": "Packages/MacXTCore/Tests/MacXTCoreTests (MacXT d81a4fd): ColorConversionTests, CoreHotPathTests, DisplayConversionTests, EventCounterTests, InputQueueTests, InterruptPriorityTests, ROMChecksumTests, SchedulingTests; only the import changed",
     "kind": "moved source"
+  },
+  "Sources/MacXTMachine/RAMSnapshot.swift": {
+    "kind": "written December 2026 for MacXT; its own"
   }
 }

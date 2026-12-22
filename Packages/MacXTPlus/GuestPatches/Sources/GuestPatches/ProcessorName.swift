@@ -18,33 +18,17 @@ public enum ProcessorName {
         (Array("Motorola 68040\u{0}\u{0}Motorola 68030".utf8), 12),
     ]
 
-    /// Offsets in `ram` of the '4' of every 68040 name still to change to '6'. One pass over
-    /// RAM for the bytes the two tables share, "68040\0", each hit checked against the table
-    /// around it. Reads only.
-    public static func digits(in ram: UnsafeRawBufferPointer) -> [Int] {
-        guard let origin = ram.baseAddress else { return [] }
-        let shared = Array("68040\u{0}".utf8)
-        func holds(_ bytes: [UInt8], at offset: Int) -> Bool {
-            offset >= 0 && offset + bytes.count <= ram.count && bytes.indices.allSatisfy { ram[offset + $0] == bytes[$0] }
-        }
-        var found: [Int] = []
-        var start = 0
-        while start + shared.count <= ram.count,
-              let hit = memmem(origin + start, ram.count - start, shared, shared.count) {
-            let offset = origin.distance(to: UnsafeRawPointer(hit))
-            for table in tables {
-                let tableStart = offset - (table.digit - 3)
-                if holds(table.needle, at: tableStart) { found.append(offset + 3) }
-            }
-            start = offset + shared.count
-        }
-        return found
-    }
+    private static let sieve = PatternSieve(tables.map(\.needle))
 
-    /// Whether the names already changed at `digits` are all still there (a '6' with the
-    /// table's '0' after it): a cheap check that spares the search of all of RAM. Reads only.
-    public static func stillChanged(_ digits: [Int], in ram: UnsafeRawBufferPointer) -> Bool {
-        !digits.isEmpty && digits.allSatisfy { $0 + 1 < ram.count && ram[$0] == replacement && ram[$0 + 1] == UInt8(ascii: "0") }
+    /// Offsets in `ram` of the '4' of every 68040 name still to change to '6', in order.
+    /// Reads only.
+    public static func digits(in ram: UnsafeRawBufferPointer) -> [Int] {
+        var found: [Int] = []
+        sieve.search(ram) { table, offset in
+            found.append(offset + tables[table].digit)
+            return true
+        }
+        return found.sorted()
     }
 
     /// What a changed digit becomes.

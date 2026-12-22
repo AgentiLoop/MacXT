@@ -23,19 +23,17 @@ public enum StringTableFix {
         0x2D, 0x40, 0xFF, 0xF8, 0x58, 0x4F,
     ]
     private static let skip = 2
+    /// The sequence cannot overlap itself: its first byte occurs in it only once.
+    private static let sieve = PatternSieve([original])
 
     /// Fixes every copy of the faulty sequence in `bytes`; answers how many were fixed.
     @discardableResult
     public static func apply(to bytes: UnsafeMutableRawBufferPointer) -> Int {
-        guard let base = bytes.baseAddress, bytes.count >= original.count else { return 0 }
         var fixed = 0
-        var cursor = 0
-        while cursor + original.count <= bytes.count,
-              let hit = memmem(base + cursor, bytes.count - cursor, original, original.count) {
-            let at = base.distance(to: UnsafeMutableRawPointer(hit))
-            replacement.withUnsafeBytes { (base + at + skip).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        sieve.search(UnsafeRawBufferPointer(bytes)) { _, offset in
+            bytes[(offset + skip)...].copyBytes(from: replacement)
             fixed += 1
-            cursor = at + original.count
+            return true
         }
         return fixed
     }

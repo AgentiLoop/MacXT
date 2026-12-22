@@ -98,20 +98,20 @@ struct NeXTBus: M68KBus {
     /// Advances whenever RAM may have changed other than by a CPU store.
     private(set) var ramEpoch: UInt32 = 0
     let ramPages: RAMPages
-    /// The RAM epoch and the page counters of the kernel's low 2 MiB when the screen patches
-    /// last searched it: only pages stored to since need searching again.
-    var kernelScanned: (epoch: UInt32, counts: [UInt32])?
+    /// The kernel's low 2 MiB when the screen patches last searched it: only pages stored to
+    /// since need searching again.
+    var kernelScanned: RAMSnapshot?
     /// The same for the board-speed search (BoardClock.swift): the last one that found no kernel.
-    var clockScanned: (epoch: UInt32, counts: [UInt32])?
+    var clockScanned: RAMSnapshot?
     /// `DMAController.memoryStores` when last looked at.
     private var dmaStoresSeen = 0
     /// Offset in RAM of `machine_slot[0]`, once its clock has been rewritten.
     var boardClock: Int?
     /// Offsets in RAM of the 68060 names changed so far (ProcessorName.swift).
     var processorNameDigits: [Int] = []
-    /// The RAM epoch and page counters when the 68060 name search last ran: only pages stored
-    /// to since are searched again.
-    var processorNameScanned: (epoch: UInt32, counts: [UInt32])?
+    /// Main memory when the 68060 name search last ran: only pages stored to since are
+    /// searched again.
+    var processorNameScanned: RAMSnapshot?
     /// The PV disk, if the machine has one. Its reads pass through the same guest patches as
     /// SCSI reads do.
     var pvBlock: PVBlockDevice? {

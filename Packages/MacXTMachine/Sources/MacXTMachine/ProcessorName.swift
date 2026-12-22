@@ -11,63 +11,52 @@ extension NeXTBus {
     /// than once (another copy found later, a page dropped and read back, a reboot), and
     /// every copy has to be changed, not just the first one found.
     mutating func reportMC68060Name() {
-        let pages = ramBytes.count >> RAMPages.shift
-        let counts = (0..<pages).map { ramPages[$0] }
-        var ranges = [0..<ramBytes.count]
-        if let seen = processorNameScanned, seen.epoch == ramEpoch {
-            ranges = []
-            for page in 0..<pages where seen.counts[page] != counts[page] {
-                // Widened by a table's length on each side: a name can straddle pages.
-                let span = max(0, page << RAMPages.shift - 64)..<min(ramBytes.count, (page + 1) << RAMPages.shift + 64)
-                if let last = ranges.last, last.upperBound >= span.lowerBound { ranges[ranges.count - 1] = last.lowerBound..<span.upperBound }
-                else { ranges.append(span) }
-            }
-            if ranges.isEmpty { return }
-        }
-        let digits = ramBytes.withUnsafeBytes { all in
-            var found = Set<Int>()
-            for bank in 0..<4 {
-                let start = bank * ramBanks.windowBytes
-                let end = start + (ramBanks.megabytes[bank] << 20)
-                for range in ranges {
-                    let lower = max(start, range.lowerBound), upper = min(end, range.upperBound)
-                    guard lower < upper else { continue }
-                    let bytes = UnsafeRawBufferPointer(rebasing: all[lower..<upper])
-                    found.formUnion(ProcessorName.digits(in: bytes).map { $0 + lower })
-                }
-                guard end > start else { continue }
-                // A table can cross an internal mirror or the boundary to the next bank.
-                // All internal mirrors have the same bytes, so inspect just the first.
-                var boundaries = [start + ramBanks.windowBytes]
-                if end < boundaries[0] { boundaries.append(end) }
-                for boundary in boundaries {
-                    let offsets = (boundary - 64..<boundary + 64).compactMap { ramBanks.index(offset: $0) }
-                    guard offsets.count == 128 else { continue }
-                    let bytes = offsets.map { all[$0] }
-                    bytes.withUnsafeBytes { view in
-                        found.formUnion(ProcessorName.digits(in: view).map { offsets[$0] })
-                    }
-                }
-            }
-            return found.sorted()
-        }
+        let changed = ramChanged(since: processorNameScanned, bytes: ramBytes.count)
+        if changed.isEmpty { return }
+        let digits = processorNamesToChange(in: changed)
         _ = patchRAM { ram in
             for offset in digits { ram[offset] = ProcessorName.replacement }
             return !digits.isEmpty
         }
-        processorNameScanned = (ramEpoch, counts)
-        let unchanged = processorNameDigits.filter { offset in
-            guard ramBytes[offset] == ProcessorName.replacement else { return false }
-            var following = [offset + 1]
-            let bank = offset / ramBanks.windowBytes
-            if offset + 1 == bank * ramBanks.windowBytes + (ramBanks.megabytes[bank] << 20) {
-                following.append((bank + 1) * ramBanks.windowBytes)
-            }
-            return following.contains { next in
-                guard let index = ramBanks.index(offset: next) else { return false }
-                return ramBytes[index] == UInt8(ascii: "0")
+        processorNameScanned = ramSnapshot(bytes: ramBytes.count)
+        processorNameDigits = Set(processorNameDigits.filter(holdsChangedName)).union(digits).sorted()
+    }
+
+    /// More than a table's length: a name can lie across the edge of what is searched.
+    private static let nameReach = 64
+
+    /// Offsets of the digits to change in the populated parts of `ranges`, and across the seams
+    /// where a bank's memory meets its own mirror or the next bank: there the guest sees a name
+    /// whole whose halves lie apart in `ramBytes`. (A bank's mirrors all meet alike, so the
+    /// first is enough.)
+    private func processorNamesToChange(in ranges: [Range<Int>]) -> Set<Int> {
+        let reach = Self.nameReach
+        var found = Set<Int>()
+        ramBytes.withUnsafeBytes { all in
+            for (bank, megabytes) in ramBanks.megabytes.enumerated() where megabytes > 0 {
+                let window = bank * ramBanks.windowBytes..<(bank + 1) * ramBanks.windowBytes
+                let populated = window.lowerBound..<window.lowerBound + (megabytes << 20)
+                for range in ranges {
+                    let part = (range.lowerBound - reach..<range.upperBound + reach).clamped(to: populated)
+                    found.formUnion(ProcessorName.digits(in: UnsafeRawBufferPointer(rebasing: all[part])).map { $0 + part.lowerBound })
+                }
+                for seam in Set([populated.upperBound, window.upperBound]) {
+                    let offsets = (seam - reach..<seam + reach).compactMap { ramBanks.index(offset: $0) }
+                    guard offsets.count == 2 * reach else { continue }
+                    offsets.map { all[$0] }.withUnsafeBytes { found.formUnion(ProcessorName.digits(in: $0).map { offsets[$0] }) }
+                }
             }
         }
-        processorNameDigits = Array(Set(unchanged + digits)).sorted()
+        return found
+    }
+
+    /// Whether the name changed at `offset` is still there: a '6' and, where the guest sees the
+    /// next byte (which at a bank's end may be in its mirror or in the next bank), the '0'.
+    private func holdsChangedName(at offset: Int) -> Bool {
+        guard ramBytes[offset] == ProcessorName.replacement else { return false }
+        let bank = offset / ramBanks.windowBytes
+        let populatedEnd = bank * ramBanks.windowBytes + (ramBanks.megabytes[bank] << 20)
+        let following = offset + 1 == populatedEnd ? [offset + 1, (bank + 1) * ramBanks.windowBytes] : [offset + 1]
+        return following.contains { ramBanks.index(offset: $0).map { ramBytes[$0] } == UInt8(ascii: "0") }
     }
 }

@@ -25,5 +25,8 @@
     "source": "Packages/MacXTCore/Sources/MacXTCore/SSDKernelPatch.swift (the commit before MacXT 36b31f6)",
     "sha256": "1a7711573ed0c1f41403a28d6aed7d8fe826be0e5783b382a259e039254ea43a",
     "kind": "moved source, made a function over main memory"
+  },
+  "Sources/GuestPatches/PatternSieve.swift": {
+    "kind": "written December 2026 for MacXT; its own"
   }
 }

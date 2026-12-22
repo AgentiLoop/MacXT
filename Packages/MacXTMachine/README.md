@@ -34,7 +34,8 @@ NeXTdimension, the guest patches, the PV disk).
 | `BoardRegisters.swift`, `BoardRegisterIO.swift` | The board's devices and glue state; byte decode of the register space |
 | `Processor.swift`, `MachineTypes.swift` | `CPUModel`, the 68040 wrapper; `MachineType`, the two error types |
 | `RAMPages.swift`, `HostRoutines.swift` | Page write counters for compiled code; guest loops run as host code |
-| `LargerScreen.swift`, `BoardClock.swift`, `SSDKernelPatch.swift` | The bus's entry points into GuestPatches (MacXTPlus) |
+| `LargerScreen.swift`, `BoardClock.swift`, `ProcessorName.swift`, `SSDKernelPatch.swift` | The bus's entry points into GuestPatches (MacXTPlus) |
+| `RAMSnapshot.swift` | Which pages those need to search again |
 
 ## The four boards
 

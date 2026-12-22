@@ -31,18 +31,8 @@ extension NeXTBus {
         guard ramBanks.megabytes[0] != 0 else { return false }
         let window = min(ramBytes.count, 0x20_0000)
         let populated = min(window, ramBanks.megabytes[0] << 20)
-        let pages = populated >> RAMPages.shift
-        let counts = (0..<pages).map { ramPages[$0] }
-        var ranges = [0..<populated]
-        if let seen = kernelScanned, seen.epoch == ramEpoch {
-            ranges = []
-            for page in 0..<pages where seen.counts[page] != counts[page] {
-                let span = page << RAMPages.shift..<(page + 1) << RAMPages.shift
-                if let last = ranges.last, last.upperBound == span.lowerBound { ranges[ranges.count - 1] = last.lowerBound..<span.upperBound }
-                else { ranges.append(span) }
-            }
-            if ranges.isEmpty { return false }
-        }
+        var ranges = ramChanged(since: kernelScanned, bytes: populated)
+        if ranges.isEmpty { return false }
         let (width, height, color, turbo, videoBytes) = (screen.width, screen.height, color, turbo, video.count)
         let changed: Bool
         if populated == window {
@@ -67,7 +57,7 @@ extension NeXTBus {
                 return true
             }
         }
-        kernelScanned = (ramEpoch, counts)
+        kernelScanned = ramSnapshot(bytes: populated)
         return changed
     }
 }

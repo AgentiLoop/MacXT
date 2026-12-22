@@ -109,6 +109,8 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/NeXTMachine.swift` | 493 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
 | `Sources/MacXTMachine/LargerScreen.swift` | 32 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9, 3.13 |
+| `Sources/MacXTMachine/ProcessorName.swift` | 62 | `NeXTBus`'s entry point into GuestPatches' `ProcessorName`. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 10 |
+| `Sources/MacXTMachine/RAMSnapshot.swift` | 31 | Which pages have changed since a guest patch last searched them. | 3.11, 3.13 |
 | `Sources/MacXTMachine/BoardClock.swift` | 21 | `NeXTBus`'s entry point into GuestPatches' `BoardClock`. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 3 |
 | `Sources/MacXTMachine/SSDKernelPatch.swift` | 15 | The machine's side of GuestPatches' `SSDKernelPatch`: main memory and whether a PV disk is attached. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 8 |
 | `Sources/MacXTMachine/RAMPages.swift` | 30 | Write counters for main memory, one per 4 KB page, for code compiled from it. | 3.11 |
@@ -1002,6 +1004,18 @@ software in memory, never to a disk.
    memory and whether a PV disk is attached; an error from it halts the machine. Machine
    reset calls its `reset()`. `init(kernel:)` here supplies the RAM base, $04000000. The
    patch itself is `GuestPatches`' (its `CLEANROOM_SPEC.md`, Part 8).
+
+5. **The MC68060's name** (`ProcessorName.swift`), on that core only: every 100 million
+   instructions until a name has been changed, then every 20 million, `reportMC68060Name`
+   changes every digit `ProcessorName.digits` finds in the populated part of each bank, and
+   across the seams where a bank's memory meets its own mirror or the next bank.
+
+**What is searched again** (`RAMSnapshot.swift`; items 2, 3 and 5). After a search the bus keeps
+a snapshot: the RAM epoch and the store counters (3.11) of the pages searched. The next search
+is made only if one of them has moved. The board's speed is then looked for in the whole window;
+the kernel patches and the name search cover only the pages whose counter has moved, neighbours
+as one stretch, widened so that a pattern across the edge is found, or everything if the epoch
+has moved.
 
 ---
 

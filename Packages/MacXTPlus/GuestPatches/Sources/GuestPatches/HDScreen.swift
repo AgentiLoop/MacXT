@@ -143,6 +143,11 @@ private struct SpareROM {
 // MARK: - Kernel patch tables
 
 private enum KernelPatches {
+    /// What the edits below look for, which does not depend on the screen's size.
+    static let turboSieve = PatternSieve(turbo(anyLayout, color: true, videoBytes: 0).map(\.pattern))
+    static let classicSieve = PatternSieve(classic(anyLayout).map(\.pattern))
+    private static let anyLayout = Layout(screen: Area(width: 1920, height: 1080), turbo: false)
+
     /// Both board paths use the custom row length. Full-width loads also hold 128
     /// longs (2048 pixels), which a signed MOVEQ immediate cannot represent.
     static func pointerRows(_ longs: Int) -> [Patch] {
@@ -261,6 +266,18 @@ public enum HDScreen {
     @discardableResult
     public static func extendKernel(ram: inout [UInt8], width: Int, height: Int, color: Bool, turbo: Bool, videoBytes: Int,
                                     ranges: [Range<Int>] = [0..<0x20_0000]) -> Bool {
+        // Mostly there is nothing to change, and one pass for all the patterns says so. Only
+        // after a hit does each edit go over memory in its turn, as one may bear on the next.
+        let sieve = turbo ? KernelPatches.turboSieve : KernelPatches.classicSieve
+        let reach = sieve.patterns.map(\.count).max()! - 1
+        let window = min(ram.count, 0x20_0000)
+        let any = ram.withUnsafeBytes { all in
+            ranges.contains { range in
+                let from = max(0, range.lowerBound - reach), to = min(window, range.upperBound + reach)
+                return from < to && sieve.finds(in: UnsafeRawBufferPointer(rebasing: all[from..<to]))
+            }
+        }
+        guard any else { return false }
         let layout = Layout(screen: Area(width: width, height: height), turbo: turbo)
         let edits = turbo
             ? KernelPatches.turbo(layout, color: color, videoBytes: videoBytes)

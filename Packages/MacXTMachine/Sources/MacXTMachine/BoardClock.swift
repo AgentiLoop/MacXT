@@ -16,9 +16,8 @@ extension NeXTBus {
         let window = min(ramBytes.count, 0x20_0000)
         let populated = min(window, ramBanks.megabytes[0] << 20)
         // A search that found nothing finds nothing again until its canonical pages change.
-        let pages = populated >> RAMPages.shift
-        let counts = (0..<pages).map { ramPages[$0] }
-        if let seen = clockScanned, seen.epoch == ramEpoch, seen.counts == counts { return }
+        let now = ramSnapshot(bytes: populated)
+        if clockScanned == now { return }
         let change: BoardClock.Change?
         if populated == window {
             change = ramBytes.withUnsafeBytes {
@@ -34,7 +33,7 @@ extension NeXTBus {
                 BoardClock.change(in: $0, ramBase: Self.ramBase, board: facts.boardMHz, running: running, reported: boardClock)
             }
         }
-        guard let change else { clockScanned = (ramEpoch, counts); return }
+        guard let change else { clockScanned = now; return }
         clockScanned = nil
         for offset in change.bytes {
             if let index = ramBanks.index(offset: offset) { ram[index] = change.megahertz }

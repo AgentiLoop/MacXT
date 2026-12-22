@@ -10,7 +10,8 @@ describes observable behaviour, state and interfaces only. It contains no source
 Status: every file is specified. Parts 2–5 are `BoardClock`, which joined the module with this
 document; Part 6 is `StringTableFix`, Part 7 `PVKernel` and Part 8 `SSDKernelPatch`, written
 later from the code as it stood at MacXT e66237c. `HDScreen` is specified with the machine it
-changes (MacXTMachine `CLEANROOM_SPEC.md` 3.9). Part 1 says which part governs which file.
+changes (MacXTMachine `CLEANROOM_SPEC.md` 3.9). Part 9 is `PatternSieve`, the search the others
+share, and Part 10 `ProcessorName`. Part 1 says which part governs which file.
 
 Scope of evidence for `BoardClock`: `BoardClock.swift` as it stood in MacXTCore (MacXT HEAD
 3f04bd6) and its caller in `NeXTMachine.swift` (same commit). For Parts 6–8: the three source
@@ -40,10 +41,14 @@ the machine's main memory, whose first byte is at guest physical address `ramBas
 | `NOTICE.md` | 3 | Where the code came from. | — |
 | `PROVENANCE.json` | 29 | Each source file's origin and SHA-256. | — |
 | `Sources/GuestPatches/BoardClock.swift` | 59 | `BoardClock`: the board speed a running kernel reports. | Part 3 of this document. |
-| `Sources/GuestPatches/HDScreen.swift` | 282 | `HDScreen`: 1920 × 1080 on the CPU boards (video memory size, ROM display description, early globals, kernel patches). | MacXTMachine `CLEANROOM_SPEC.md` 3.9 (`Packages/MacXTMachine`). |
-| `Sources/GuestPatches/StringTableFix.swift` | 46 | `StringTableFix`: OPENSTEP 4.2's graphical boot panel. | Part 6. |
+| `Sources/GuestPatches/HDScreen.swift` | 314 | `HDScreen`: 1920 × 1080 on the CPU boards (video memory size, ROM display description, early globals, kernel patches). | MacXTMachine `CLEANROOM_SPEC.md` 3.9 (`Packages/MacXTMachine`). |
+| `Sources/GuestPatches/StringTableFix.swift` | 44 | `StringTableFix`: OPENSTEP 4.2's graphical boot panel. | Part 6. |
 | `Sources/GuestPatches/PVKernel.swift` | 95 | `PVKernel`: a kernel file whose SCSI disk block strategy goes to the PV disk. | Part 7. The device it drives is specified in `../PVBlock/CLEANROOM_SPEC.md`. |
 | `Sources/GuestPatches/SSDKernelPatch.swift` | 115 | `SSDKernelPatch`: the same change made to a loaded kernel in RAM. | Part 8. |
+| `Sources/GuestPatches/PatternSieve.swift` | 76 | `PatternSieve` (internal): any of several byte patterns in one pass. | Part 9. |
+| `Sources/GuestPatches/ProcessorName.swift` | 36 | `ProcessorName`: the 68040 names of the shared library, 68060 on that core. | Part 10. |
+| `Tests/GuestPatchesTests/PatternSieveTests.swift` | 48 | Swift Testing; see 9.3. | — |
+| `Tests/GuestPatchesTests/ProcessorNameTests.swift` | 17 | Swift Testing; see 10.3. | — |
 | `Tests/GuestPatchesTests/BoardClockTests.swift` | 72 | Swift Testing; see Part 4. | — |
 | `Tests/GuestPatchesTests/GuestPatchesTests.swift` | 28 | Swift Testing: one or two checks each of `HDScreen`, `PVKernel`, `SSDKernelPatch`, `StringTableFix`; see 6.4, 7.6, 8.5. | — |
 | `Tests/GuestPatchesTests/KernelFileTests.swift` | 52 | Swift Testing: what Parts 7 and 8 refuse; see 7.6, 8.5. | — |
@@ -391,3 +396,54 @@ the disk to be unchanged.
 ### 8.6 Not modelled
 As Part 7; and a kernel that has changed the donor or the slot before a ready routine runs
 is refused, not adapted to.
+
+---
+
+## Part 9 — `PatternSieve` (internal)
+
+### 9.1 Why it finds everything
+A pattern of n bytes, wherever it lies, covers a whole 4-byte word on every grid with a step of
+at most n − 3 bytes. With `step` the largest power of two that is at most n − 3 for the shortest
+pattern, exactly one word of the grid begins in the first `step` bytes of each occurrence. So one
+word in every `step` bytes of memory is looked at (16 for the names and the string table's
+twenty bytes, 4 for the kernel patterns, the shortest of which has eight), for all patterns at
+once, and each occurrence is met exactly once.
+
+### 9.2 Behaviour
+- `init(patterns)`: at least one, each of four bytes or more. For each pattern its first `step`
+  words go into a table of 4,096 slots chosen by a multiplicative hash; words that share a slot
+  are chained.
+- `search(memory, found)`: for each grid word whose slot is not empty, each chained word equal
+  to it gives a pattern and a start; if the whole pattern lies inside `memory` and matches there,
+  `found(pattern, offset)` is called. False ends the search. Occurrences may overlap and come in
+  no promised order; a caller that needs one sorts. `found` may change memory at that place only.
+- `finds(in:)`: whether there is any.
+
+`StringTableFix` relies on its pattern not being able to overlap itself (its first byte, $60,
+occurs in it once). `HDScreen.extendKernel` asks one sieve for all its patterns (one for the
+turbo boards, one for the others; they do not depend on the screen's size) over each range
+widened by the longest pattern; only if any is there does each edit go over memory in its turn,
+since what one edit writes the next may look at.
+
+### 9.3 Tests
+`sieveFindsEveryPlaceExactlyOnce`: against a comparison at every byte, for five sets of patterns
+(among them one that overlaps itself and three that share words), each at every alignment, cut by
+either end, and with one byte wrong; memories shorter than a word.
+
+---
+
+## Part 10 — `ProcessorName` **[compat]**
+
+### 10.1 Why
+The kernel records only `cpu_subtype` 2 (MC68040); the name programs show comes from two tables
+in the text of `/usr/shlib/libsys_s.B.shlib`, whose pages every process shares. On the MC68060
+core their digit is changed in RAM. The subtype and the "m68040" architecture names stay.
+
+### 10.2 Behaviour
+`digits(in ram)`: in ascending order, the offset of the '4' of "68040" in every occurrence of
+`MC680x0␀68030␀68040␀VAX` (byte 17) and `Motorola 68040␀␀Motorola 68030` (byte 12). Reads only.
+`replacement` is '6'. A changed table no longer matches. When the machine asks: MacXTMachine
+`CLEANROOM_SPEC.md` 3.13, item 5.
+
+### 10.3 Tests
+`processorNameFindsBothTablesAnywhereInRAM`; the application's `BankedProcessorNameTests.swift`.
