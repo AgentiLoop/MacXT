@@ -1,5 +1,17 @@
 {
   "Sources/OpticalECC/ReedSolomon.swift": {
-    "kind": "one codeword's arithmetic as extracted from Sources/MacXT/Optical.swift; the block layer (checked, plain(fromChecked:)) re-derived December 2026 from the NeXTcube ROM's block test (CLEANROOM_SPEC.md, Part 4)"
+    "kind": "one codeword's arithmetic as extracted from Sources/MacXT/Optical.swift; the block layer (checked, plain(fromChecked:)) re-derived December 2026 from the NeXTcube ROM's block test (CLEANROOM_SPEC.md, Part 4); internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it codeword by codeword"
+  },
+  "Sources/OpticalECC/Field.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it codeword by codeword"
+  },
+  "Sources/OpticalECC/Residues.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it codeword by codeword"
+  },
+  "Sources/OpticalECC/Grid.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it codeword by codeword"
+  },
+  "Tests/OpticalECCTests/FaultTests.swift": {
+    "kind": "new"
   }
 }

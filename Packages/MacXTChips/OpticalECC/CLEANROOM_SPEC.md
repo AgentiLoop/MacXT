@@ -13,8 +13,11 @@ the NeXTcube's ROM, settles, and what is **[assumed]**.
 
 | File | Responsibility |
 |---|---|
-| `Sources/OpticalECC/ReedSolomon.swift` | The enum `ReedSolomon`: arithmetic in GF(2^8), a codeword of 36 bytes, a block of 36 x 36. |
-| `Tests/OpticalECCTests/ReedSolomonTests.swift` | Part 5. |
+| `Sources/OpticalECC/ReedSolomon.swift` | The enum `ReedSolomon`: what the storage processor uses. |
+| `Sources/OpticalECC/Field.swift` | `Field`: arithmetic in GF(2^8) (3.1). |
+| `Sources/OpticalECC/Residues.swift` | `Residues`, what eight codewords are at the four roots, `Codeword` and `Fault`: the check bytes, and what is to be changed (3.2). |
+| `Sources/OpticalECC/Grid.swift` | `Grid`: a block of 36 x 36 (3.3). |
+| `Tests/OpticalECCTests` | Part 5. |
 
 It depends on nothing.
 
@@ -55,6 +58,12 @@ and α^3.
   the four roots already hold, 1 or 2 when changing that many bytes makes them hold, and nil,
   with the bytes untouched, when no such change exists. (With more than two bytes wrong it
   answers nil or, rarely, a wrong 1 or 2.)
+
+How it is worked out: with s0 … s3 the values at α^0 … α^3, an error e in byte i adds e·X^k to
+sk, where X = α^(35 − i). One error: s1/s0 = s2/s1 = s3/s2 = X and e = s0. Two: their X are the
+roots of X^2 + σ·X + π with σ = (s0·s3 + s1·s2)/d, π = (s1·s3 + s2^2)/d, d = s0·s2 + s1^2. An X
+that belongs to none of the 36 bytes, or d = 0, is past mending. The check bytes are the four
+that bring s0 … s3 to 0.
 
 ### 3.3 A block
 
@@ -118,6 +127,11 @@ beyond the ROM's test.
 | `reedSolomonLeavesWhatItCannotMend` | Rows and columns past mending are left; the rest is mended. |
 | `reedSolomonFieldMatchesSchoolbookArithmetic` | `multiply` and `divide` against a carry-less multiply reduced by $11D. |
 | `reedSolomonCorrectsEveryPairInARow` | Every one and two bytes of a row. |
+| `reedSolomonStridedCodewordEquations` | The four roots of an encoded codeword, checked with other arithmetic; every pair of equal errors; three refused. |
+| `everyErrorOfOneByteIsFound` | All 36 x 255 of them, from the four values alone. |
+| `errorsBeforeTheCodewordAreNotMended` | An X that belongs to no byte, alone and in a pair. |
+| `eightCodewordsAreEachTheirOwn` | The four values of eight different codewords at once. |
+| `aRowPastMendingIsMendedByItsColumns` | Three bytes in one row: the rows leave them, the columns count three. |
 | `reedSolomonBenchmark` | Opt-in (`MACXT_ECC_BENCHMARK=1`). |
 
 ## Part 6 — Not modelled
