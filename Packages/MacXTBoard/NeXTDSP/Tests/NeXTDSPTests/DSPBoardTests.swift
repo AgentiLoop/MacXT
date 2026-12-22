@@ -356,6 +356,28 @@ func dmaFromTheDSPInTheChipsThreeModes(icr: UInt8, turbo: Bool) throws {
     #expect(Array(rig.ram[0x100..<0x102]) == [0x10, 0x21])
 }
 
+/// Motorola: a change of HM1 and HM0 by itself leaves the port's DMA address counter where the
+/// last element put it, so the next element still passes through the old mode's registers;
+/// TREQ and RREQ together are undefined in a DMA mode, and refused.
+@Test func theAddressCounterIsTheChipsAndBothDirectionsAreRefused() throws {
+    var rig = Rig()
+    rig.load(sender)
+    try rig.armDMA(bytes: 3)
+    rig.board.writeHostPort(0x21, register: 0)
+    try rig.run(microseconds: 100)
+    #expect(Array(rig.ram[0x100..<0x103]) == [0x12, 0x34, 0x56])
+    try rig.armDMA(bytes: 3)
+    rig.board.writeHostPort(0x41, register: 0)   // the 16-bit mode, without INIT
+    try rig.run(microseconds: 100)
+    #expect(Array(rig.ram[0x100..<0x103]) == [0xAB, 0xCD, 0xEF])
+
+    var both = Rig()
+    both.load(sender)
+    try both.armDMA(bytes: 2)
+    both.board.writeHostPort(0x43, register: 0)
+    #expect(throws: DSPBoard.Unsupported.self) { try both.run(microseconds: 100) }
+}
+
 /// The machine lets a DSP with no DMA armed fall behind and catch up later (BoardRegisters,
 /// "an adaptive horizon"). That is only sound if a catch-up of n microseconds leaves the DSP
 /// exactly where n single microseconds do, at every point: mid-computation, parked, woken.

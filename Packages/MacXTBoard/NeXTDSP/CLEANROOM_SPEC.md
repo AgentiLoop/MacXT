@@ -47,7 +47,7 @@ It depends on `DSP` (the processor, an external package with its own specificati
 
 ```
 public struct DSPBoard {
-    public enum Unsupported: Error, CustomStringConvertible { case unpackedDMA }
+    public enum Unsupported: Error, CustomStringConvertible { case unpackedDMA, bothDirections }
     public private(set) var dsp: DSP56K
     public var atcFrameCounts: ATCFrameCounts
     public init(turbo: Bool, clockMHz: Int)
@@ -155,26 +155,54 @@ leaves the DSP where as many calls of `microsecond` would.
 
 ### 3.6 DMA
 
-A transfer is to the DSP when the port's request enables are TREQ alone, else from it
-[Motorola; kernel `$040908BC`: RREQ or TREQ by the direction]. An element takes
+A transfer is to the DSP when the port's request enables are TREQ alone and from it when they
+are RREQ alone [Motorola, table 10-2; kernel `$040908BC`: 1 or 2 by the direction, with the
+ICR's bits `$18` kept, and never both]. TREQ and RREQ together in a DMA mode are refused with
+`Unsupported.bothDirections` [Motorola: "Undefined (Illegal)"; no guest was seen to write it].
+
+Which register a byte passes through is the port's DMA address counter [Motorola, 10.2.3.2.6
+and 10.2.3.2.7]: two bits that stand for the port's HA1 and HA0 while the DMA channel strobes
+it, with HA2 forced to 1, so the register is 4 + the counter. The counter is loaded with HM1
+and HM0, counts up after each byte, and at the low data register (7) is loaded again instead.
+So an element takes
 
 - three, two or one bytes of main memory in the port's 24-bit, 16-bit and 8-bit DMA modes
-  (host mode 1, 2, 3) [Motorola], which the kernel selects for its element sizes 3, 2 and 1
-  [kernel: `$20`, `$40`, `$60` in the ICR];
+  (HM 1, 2, 3: registers 5 6 7, 6 7, 7) [Motorola], which the kernel selects for its element
+  sizes 3, 2 and 1 [kernel: `$20`, `$40`, `$60` in the ICR];
 - four bytes for a 24-bit element with DSPunpk set, on a turbo board: NeXT's `DSP_MODE32`,
   "3 bytes per element, right-justified in 4" [NeXT doc; kernel: for that mode alone it sets
-  DSPunpk, with the 24-bit mode]. On a board that is not turbo the transfer is refused with
-  `Unsupported.unpackedDMA`: there the kernel prints "Attempt to use broken 32-bit unpacked
-  DSP DMA", and how it is broken is not known.
+  DSPunpk, with the 24-bit mode]. The first of the four is not the port's and does not move
+  the counter: 0 on the way from the DSP, dropped on the way to it. On a board that is not
+  turbo the transfer is refused with `Unsupported.unpackedDMA`: there the kernel prints
+  "Attempt to use broken 32-bit unpacked DSP DMA", and how it is broken is not known.
 
 DSPunpk with the 16-bit or 8-bit mode changes nothing [assumed: the kernel sets the bit with
 the 24-bit mode only and leaves it standing through a later 16-bit or 8-bit transfer].
 
-The bytes of an element pass through the port's data registers high byte first and end at the
-low one (register 7), so a 16-bit element uses registers 6 and 7 and an 8-bit one register 7
-[Motorola: the DMA modes]. The first of an unpacked element's four bytes is not the port's: 0
-on the way from the DSP, dropped on the way to it. The count of bytes left in an element is
-the processor's (`dmaBytesLeft`), which a write of the port's mode starts afresh.
+When the counter is loaded, beside the end of each element:
+
+- by INIT (bit 7 of a write of the ICR), once the element under way has ended [Motorola];
+- not by a change of HM1 and HM0 from one DMA mode to another: the next element still passes
+  through the registers of the mode before [Motorola: "the DMA counter will point to the
+  wrong data register immediately after HM1 and HM0 are changed"];
+- by the write that takes the port out of interrupt mode into a DMA mode, and by any write in
+  interrupt mode [assumed: out of a DMA mode the counter follows HM1 and HM0]. Motorola's text
+  has INIT alone load it. NeXT's kernel starts a transfer of any element size (`$040908BC`,
+  the writes at `$04090A1E`–`$04090ABC`) with a write of the mode and the direction without
+  INIT, after writes in interrupt mode, and before a transfer to the DSP of 16-bit or 8-bit
+  elements it clears by hand the transmit bytes those modes do not write
+  (`$040909A4`–`$040909D2`): it takes the first element to pass through the mode's
+  registers alone. Measured (December 22, 2026; the `sndplay` start of Part 4, NeXTSTEP 3.3,
+  NeXTcube and NeXTstation Turbo Color): with INIT alone loading the counter, each of the 14
+  transfers from the DSP began with a byte at register 4 and one at register 5 before its
+  16-bit elements, and other bytes were played (85,870 bytes that are not 0 of 137,984,
+  against 85,886); the registers and the picture at the end were the same. With the rule
+  kept here the bytes played are those of the earlier model, which counted an element's
+  bytes down, on both boards. In these two starts the guest asked for no transfer to the DSP
+  (`$42` was not written to the ICR), so that direction rests on the module's tests.
+- by a reset of the chip or of the machine.
+
+The counter is the chip's; the board keeps it because its DMA channel is what strobes it.
 
 A byte to the DSP passes MacXT's sound filter first (`ATCFrameCounts.pass`, told whether the
 port is in its 16-bit mode). Each byte is one `DMAController.dspByte`, which moves the
@@ -292,4 +320,5 @@ Machine-level tests through the bus are in the root `Tests/MacXTTests` (`DSPBoar
   not turbo; NeXT's `intr.h` calls it spare and nothing was seen to use it.
 - DSPblock (4.4); DSPb and DSPa as interrupt lines of a running DSP.
 - Unpacked DMA on a board that is not turbo (refused).
+- DMA with TREQ and RREQ both set (refused).
 - The DSP's serial ports and the D-15 connector behind them.

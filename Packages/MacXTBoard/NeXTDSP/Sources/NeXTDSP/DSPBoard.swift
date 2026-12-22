@@ -27,8 +27,14 @@ import NeXTDMA
 public struct DSPBoard {
     public enum Unsupported: Error, CustomStringConvertible {
         case unpackedDMA
+        case bothDirections
         public var description: String {
-            "Unimplemented unpacked (32-bit) DSP DMA on a board that is not turbo: NeXT's kernel calls it broken there"
+            switch self {
+            case .unpackedDMA:
+                "Unimplemented unpacked (32-bit) DSP DMA on a board that is not turbo: NeXT's kernel calls it broken there"
+            case .bothDirections:
+                "Unimplemented DSP DMA with TREQ and RREQ both set: Motorola leaves it undefined"
+            }
         }
     }
 
@@ -52,6 +58,13 @@ public struct DSPBoard {
         static let modeA: UInt8 = 0x08
     }
     private var control: UInt8 = 0
+
+    /// The host port's DMA address counter (Motorola: two bits, in place of HA1 and HA0).
+    private var addressCounter = 0
+    /// A byte of the element has moved and its low byte has not.
+    private var elementUnderWay = false
+    /// The byte before an unpacked word's three has moved.
+    private var leadingByteMoved = false
 
     /// The private memory's words while the switch has it off.
     private var keptMemory: [UInt32]?
@@ -87,8 +100,16 @@ public struct DSPBoard {
         dsp.readHI(register)
     }
 
+    /// A write of the ICR (register 0) can load the DMA address counter. Motorola: INIT
+    /// loads it with HM1 and HM0, after the element under way if there is one, and a change
+    /// of HM1 and HM0 by itself does not. Taken beyond that: out of a DMA mode the counter
+    /// follows the two bits, so the write that selects a DMA mode loads it (NeXT's kernel
+    /// starts its transfers so, without INIT; CLEANROOM_SPEC.md 3.6).
     public mutating func writeHostPort(_ value: UInt8, register: Int) {
+        let wasDMA = dsp.hostMode != 0
         dsp.writeHI(value, register: register)
+        guard register == 0 else { return }
+        if dsp.hostMode == 0 || !wasDMA || (value & 0x80 != 0 && !elementUnderWay) { rewindAddressCounter() }
     }
 
     // MARK: System control register 2
@@ -102,6 +123,7 @@ public struct DSPBoard {
         atcFrameCounts.restart()
         guard runs else {
             dsp.powerOnReset()
+            rewindAddressCounter()
             return
         }
         let pinA: UInt32 = value & Control.modeA == 0 ? 1 : 0
@@ -132,6 +154,7 @@ public struct DSPBoard {
     public mutating func reset(scr2Byte3: UInt8) {
         control = 0
         dsp.powerOnReset()
+        rewindAddressCounter()
         atcFrameCounts.restart()
         memoryEnable(scr2Byte3: scr2Byte3)
     }
@@ -173,7 +196,7 @@ public struct DSPBoard {
         dsp.tick(clocks: clocksPerMicrosecond)
         for _ in 0..<8 {
             guard dsp.dmaPending, dma.dspReady else { break }
-            try moveByte(dma: &dma, ram: &ram, interrupts: &interrupts)
+            try strobe(dma: &dma, ram: &ram, interrupts: &interrupts)
         }
     }
 
@@ -188,31 +211,55 @@ public struct DSPBoard {
 
     // MARK: DMA
 
-    /// The bytes of main memory one element takes: three, two or one in the host port's
-    /// 24-bit, 16-bit and 8-bit DMA modes (host mode 1, 2, 3), and four for a 24-bit word
-    /// with "DSPunpk" set, which the kernel sets for its 32-bit mode and with no other.
-    private func elementBytes() throws -> Int {
-        let packed = 4 - dsp.hostMode
-        guard control & Control.unpacked != 0, dsp.hostMode == 1 else { return packed }
-        guard turbo else { throw Unsupported.unpackedDMA }
-        return 4
+    /// The host port's DMA address counter stands at an element's first register and no
+    /// unpacked word is under way. The counter is the chip's; it is kept here because the
+    /// board's DMA channel is what strobes it.
+    private mutating func rewindAddressCounter() {
+        addressCounter = dsp.hostMode
+        elementUnderWay = false
+        leadingByteMoved = false
     }
 
-    /// One byte between main memory and the host port. The bytes of an element go through
-    /// the data registers high byte first, ending at the low one (register 7), as the chip's
-    /// DMA modes count them; an unpacked word has a byte before its three that is not the
-    /// port's: 0 from the DSP, dropped on the way to it ("right-justified in 4").
-    private mutating func moveByte(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
-        if dsp.dmaBytesLeft == 0 { dsp.dmaBytesLeft = try elementBytes() }
-        dsp.dmaBytesLeft -= 1
-        let register = 7 - dsp.dmaBytesLeft
-        let isData = register >= 5
-        // TREQ alone: the transfer is to the DSP; RREQ: from it.
-        if dsp.requestEnables == 2 {
+    /// A 24-bit element with "DSPunpk" set takes a fourth byte of main memory, which the
+    /// kernel asks for in its 32-bit mode and in no other.
+    private func elementIsUnpacked() throws -> Bool {
+        guard control & Control.unpacked != 0, dsp.hostMode == 1 else { return false }
+        guard turbo else { throw Unsupported.unpackedDMA }
+        return true
+    }
+
+    /// One strobe of the DMA channel: a byte between main memory and the host port.
+    /// Motorola: the register is 4 + the address counter (HA2 forced to 1, the counter for
+    /// HA1 and HA0); the counter is loaded with HM1 and HM0, counts up after each byte and,
+    /// at the low data register (7), is loaded again. So a 24-bit element passes through
+    /// registers 5, 6, 7, a 16-bit one through 6, 7 and an 8-bit one through 7. TREQ alone
+    /// is host to DSP, RREQ alone DSP to host; both together Motorola leaves undefined.
+    /// NeXT's unpacked word has a byte before its three that is not the port's: 0 from the
+    /// DSP, dropped on the way to it ("right-justified in 4").
+    private mutating func strobe(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        let toDSP: Bool
+        switch dsp.requestEnables {
+        case 1: toDSP = false
+        case 2: toDSP = true
+        default: throw Unsupported.bothDirections
+        }
+        if !elementUnderWay, !leadingByteMoved, try elementIsUnpacked() {
+            leadingByteMoved = true
+            _ = dma.dspByte(0, toMemory: !toDSP, ram: &ram, interrupts: &interrupts)
+            return
+        }
+        let register = 4 + addressCounter
+        if toDSP {
             let byte = dma.dspByte(0, toMemory: false, ram: &ram, interrupts: &interrupts).byte
-            if isData { dsp.writeHI(atcFrameCounts.pass(byte, sixteenBitWords: dsp.hostMode == 2), register: register) }
+            dsp.writeHI(atcFrameCounts.pass(byte, sixteenBitWords: dsp.hostMode == 2), register: register)
         } else {
-            _ = dma.dspByte(isData ? dsp.readHI(register) : 0, toMemory: true, ram: &ram, interrupts: &interrupts)
+            _ = dma.dspByte(dsp.readHI(register), toMemory: true, ram: &ram, interrupts: &interrupts)
+        }
+        if addressCounter == 3 {
+            rewindAddressCounter()
+        } else {
+            addressCounter += 1
+            elementUnderWay = true
         }
     }
 }
