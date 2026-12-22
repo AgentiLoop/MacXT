@@ -104,11 +104,25 @@ extension DMAController: FloppyDMA {
     /// The floppy controller's bytes into memory through the SCSI channel: whole lines while
     /// there are bytes and room; a line not yet full waits for more.
     public mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
+        try floppyIn(ram: &ram, interrupts: &interrupts) { line, room in
+            while line.count < room, let byte = nextByte() { line.append(byte) }
+        }
+    }
+
+    public mutating func floppyToMemory(nextBytes: (Int) -> (bytes: SIMD16<UInt8>, count: Int), ram: inout [UInt8],
+                                        interrupts: inout UInt32) throws {
+        try floppyIn(ram: &ram, interrupts: &interrupts) { line, room in
+            guard line.count < room else { return }
+            let next = nextBytes(room - line.count)
+            line.append(next.bytes, count: next.count)
+        }
+    }
+
+    @inline(__always) private mutating func floppyIn(ram: inout [UInt8], interrupts: inout UInt32,
+                                                     _ fill: (inout Quadword, Int) -> Void) throws {
         guard self[.scsi].isEnabled else { return }
         try requireSCSIAlignment()
-        while gatherLine(&ram, &interrupts, { line, room in
-            while line.count < room, let byte = nextByte() { line.append(byte) }
-        }) {}
+        while gatherLine(&ram, &interrupts, fill) {}
         finishAtLimit(.scsi, &interrupts)
     }
 
@@ -116,13 +130,21 @@ extension DMAController: FloppyDMA {
     /// controller takes the bytes. A line already read is given out even after the channel
     /// stopped.
     public mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws {
+        try floppyOut(ram: ram, interrupts: &interrupts) { $0.giveOut(accept) }
+    }
+
+    public mutating func floppyFromMemory(acceptBytes: (SIMD16<UInt8>, Int) -> Int, ram: [UInt8], interrupts: inout UInt32) throws {
+        try floppyOut(ram: ram, interrupts: &interrupts) { $0.giveOut(acceptBytes) }
+    }
+
+    @inline(__always) private mutating func floppyOut(ram: [UInt8], interrupts: inout UInt32, _ giveOut: (inout Quadword) -> Void) throws {
         guard self[.scsi].isEnabled || !line.isEmpty else { return }
         try requireSCSIAlignment()
         repeat {
             if line.isEmpty {
                 guard self[.scsi].isEnabled, !self[.scsi].leg.isFinished, fetchLine(ram, &interrupts) else { break }
             }
-            line.giveOut(accept)
+            giveOut(&line)
         } while line.isEmpty
         finishAtLimit(.scsi, &interrupts)
     }

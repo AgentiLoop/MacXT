@@ -99,3 +99,42 @@ import Testing
     }
     #expect(sent == Array(1...60) && dma.longRead(channel: .scsi, register: .csr) == 0x0800_0000)
 }
+
+/// The floppy's two calls for sixteen bytes at once: a buffer off a line, bytes that come in two
+/// parts, and a line left over that is given out next time.
+@Test func theFloppyMovesLinesAsItMovesBytes() throws {
+    var dma = DMAController(), interrupts: UInt32 = 0, ram = [UInt8](repeating: 0, count: 64)
+    func start(toMemory: Bool) throws {
+        try dma.writeLong(0x0010_0000, channel: .scsi, register: .csr, interrupts: &interrupts)
+        try dma.writeLong(DMAController.ramBase + 4, channel: .scsi, register: .nextInitbuf, interrupts: &interrupts)
+        try dma.writeLong(DMAController.ramBase + 48, channel: .scsi, register: .current(.limit), interrupts: &interrupts)
+        try dma.writeLong(toMemory ? 0x0005_0000 : 0x0001_0000, channel: .scsi, register: .csr, interrupts: &interrupts)
+    }
+    try start(toMemory: true)
+    var device = Array(UInt8(1)...50)[...]
+    for part in [20, 30] {
+        var left = part
+        try dma.floppyToMemory(nextBytes: { room in
+            var bytes = SIMD16<UInt8>.zero
+            let count = min(room, left)
+            for index in 0..<count { bytes[index] = device.removeFirst() }
+            left -= count
+            return (bytes, count)
+        }, ram: &ram, interrupts: &interrupts)
+    }
+    #expect(Array(ram[4..<48]) == Array(1...44) && ram[48] == 0 && device.count == 6)
+    #expect(interrupts == DMAController.Channel.scsi.interrupt)
+
+    try start(toMemory: false)
+    var sent: [UInt8] = []
+    for part in [4, 21, 19] {
+        var left = part
+        try dma.floppyFromMemory(acceptBytes: { bytes, count in
+            let taken = min(count, left)
+            for index in 0..<taken { sent.append(bytes[index]) }
+            left -= taken
+            return taken
+        }, ram: ram, interrupts: &interrupts)
+    }
+    #expect(sent == Array(1...44) && dma.longRead(channel: .scsi, register: .csr) == 0x0800_0000)
+}

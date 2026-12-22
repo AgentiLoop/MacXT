@@ -153,6 +153,8 @@ line is the bytes from next to the next 16-byte boundary (or to the limit, if ne
   not yet full waits for more. Then 3.3.
 - `floppyFromMemory`: line after line while the controller takes the bytes; a line read is
   given out even after the channel stopped. Then 3.3.
+- `floppyToMemory(nextBytes:)` and `floppyFromMemory(acceptBytes:)` are the same for up to sixteen
+  bytes in one call [MacXT's own].
 
 ### 3.6 Ethernet
 

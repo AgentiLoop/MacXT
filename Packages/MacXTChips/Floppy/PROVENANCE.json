@@ -1,8 +1,23 @@
 {
   "Sources/Intel82077/Floppy.swift": {
-    "kind": "re-derived December 2026 from Intel's 82077SL data sheet (290410-001), NeXT's bsd/dev/fd_extern.h and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/Floppy.swift and DrivelessFloppy.swift"
+    "kind": "re-derived December 2026 from Intel's 82077SL data sheet (290410-001), NeXT's bsd/dev/fd_extern.h and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/Floppy.swift and DrivelessFloppy.swift; internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/Intel82077/FloppyCommand.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/Intel82077/Diskette.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/Intel82077/Results.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/Intel82077/FloppyDMA.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/Intel82077Tests/FloppyTests.swift": {
     "kind": "new tests: the kernel's probe, mount, reads, writes and fdform's format replayed"
+  },
+  "Tests/Intel82077Tests/FloppyPartsTests.swift": {
+    "kind": "new"
   }
 }

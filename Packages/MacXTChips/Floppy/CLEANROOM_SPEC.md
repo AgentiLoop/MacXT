@@ -24,8 +24,12 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal; times are micro
 
 | File | Responsibility |
 |---|---|
-| `Sources/Intel82077/Floppy.swift` | The protocol `FloppyDMA` and the value type `Floppy`. |
-| `Tests/Intel82077Tests/FloppyTests.swift` | Part 5. |
+| `Sources/Intel82077/Floppy.swift` | The value type `Floppy`: registers, resets, what a command sets going and what happens when it is due. |
+| `Sources/Intel82077/FloppyCommand.swift` | `FloppyCommand`: the ten commands of 3.5 out of their bytes. |
+| `Sources/Intel82077/Diskette.swift` | `Density`, `DataRate`, `Diskette` and `Drive`: 3.1. |
+| `Sources/Intel82077/Results.swift` | `Outcome`, how a transfer ends, and `ResultBytes` (3.7). |
+| `Sources/Intel82077/FloppyDMA.swift` | The protocol `FloppyDMA`. |
+| `Tests/Intel82077Tests` | Part 5. |
 
 It depends on `EmulatorMedia` for the disk image. A board with no floppy drive has the same
 type, made with `drive: false`; the separate type `DrivelessFloppy` is gone.
@@ -36,6 +40,9 @@ type, made with `drive: false`; the separate type `DrivelessFloppy` is gone.
 public protocol FloppyDMA {
     mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func floppyFromMemory(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws
+    // Up to sixteen bytes at a time; by default through the two above.
+    mutating func floppyToMemory(nextBytes: (Int) -> (bytes: SIMD16<UInt8>, count: Int), ram: inout [UInt8], interrupts: inout UInt32) throws
+    mutating func floppyFromMemory(acceptBytes: (SIMD16<UInt8>, Int) -> Int, ram: [UInt8], interrupts: inout UInt32) throws
 }
 
 public struct Floppy {
@@ -44,7 +51,7 @@ public struct Floppy {
     public static let interrupt: UInt32       // $80, the board's interrupt bit for the controller
     public static let sizes: [Int]            // 737,280, 1,474,560 and 2,949,120 bytes
     public static let pollDelay: UInt64       // 10,000
-    public let hasDrive: Bool
+    public var hasDrive: Bool { get }
     public var hasMedia: Bool { get }
     public private(set) var deadline: UInt64?
     public init(drive: Bool = true)
@@ -65,7 +72,9 @@ device time has reached `deadline`.
 
 `floppyToMemory` takes bytes from `nextByte` into main memory while the board's DMA channel
 has room; `floppyFromMemory` offers bytes of main memory to `accept` while the channel has
-them and `accept` answers true.
+them and `accept` answers true. The two calls for sixteen bytes at once move the same bytes: `nextBytes`
+is asked for at most so many and answers with those it has and their count, `acceptBytes` is
+offered bytes and their count and answers how many it took [MacXT].
 
 ## Part 3 — Behaviour
 
@@ -340,6 +349,9 @@ with the same registers and picture as before.
 | `floppyWritesSectors` | WRITE DATA; overrun; not writable. |
 | `floppyFormatsATrack` | `fdform`'s format with interleaved addresses; addresses and rates that leave nothing; overrun. |
 | `floppyStopsAtWhatNoGuestGives` | The 246 other command bytes, drives, non-DMA, busy; DOR's reset. |
+
+`FloppyPartsTests.swift`: the place of every sector on the three disks; the result bytes; sectors
+through a channel that moves lines, off its lines; a file too short, a data error.
 
 On the board, with the DMA controller: `Tests/MacXTTests/FloppyTests.swift`.
 
