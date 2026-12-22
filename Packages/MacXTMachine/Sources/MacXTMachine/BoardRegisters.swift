@@ -230,7 +230,8 @@ extension BoardRegisters {
         printer.writeData(value)
     }
 
-    func readDMALong(at address: UInt32) -> UInt32? {
+    /// Changes nothing; `mutating` so that the board is not copied to ask it.
+    mutating func readDMALong(at address: UInt32) -> UInt32? {
         // The turbo kernels read the Ethernet receive channel's saved limit here.
         if turbo, address == 0x0200_4050 { return dma.rxLimit }
         guard let slot = DMAController.register(at: address) else { return nil }
@@ -404,6 +405,13 @@ extension BoardRegisters {
 // MARK: - Device time
 
 extension BoardRegisters {
+    /// The event counter. Reading its first byte latches the count; the three after it are
+    /// its 20 bits.
+    @inline(__always) mutating func eventCounterByte(_ lane: Int) -> UInt8 {
+        if lane == 0 { eventLatch = UInt32(truncatingIfNeeded: microseconds) & 0xF_FFFF }
+        return UInt8(truncatingIfNeeded: eventLatch >> UInt32(24 - 8 * lane))
+    }
+
     /// No array: this runs before every quiet stretch, and allocating here cost the
     /// emulation loop measurably.
     ///

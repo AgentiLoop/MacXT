@@ -17,7 +17,7 @@
   "Sources/MacXTMachine/BusTiming.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/BusTiming.swift (MacXT d81a4fd)",
     "sha256": "04c02a0da7cf7a1cf3e8f229a2938e84666f1342edde14ed804ebdc94af6c99a",
-    "kind": "moved source"
+    "kind": "moved source; written again December 2026 around a remembered calm (CLEANROOM_SPEC.md 3.3)"
   },
   "Sources/MacXTMachine/BusMemory.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/BusMemory.swift (MacXT d81a4fd)",

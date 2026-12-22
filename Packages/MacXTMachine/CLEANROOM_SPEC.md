@@ -103,7 +103,7 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/MachineTypes.swift` | 97 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
 | `Sources/MacXTMachine/NeXTBus.swift` | 679 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
 | `Sources/MacXTMachine/BusMemory.swift` | 109 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
-| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, quiet-time fast-forward. | 3.3 |
+| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, the calm between them. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 491 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 297 | Byte read and write decode of the board register space. | 3.5 |
 | `Sources/MacXTMachine/NeXTMachine.swift` | 493 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
@@ -388,7 +388,9 @@ keeps what a device sees the same as if every instruction were followed by its o
   exactly as above but leaves device time marked not exact and does not set needsAttention:
   the batch runs on, and a later device access in the same batch catches up from the
   instruction of this read. The batch was planned short of every device deadline (3.3), so
-  nothing a later instruction of it sees has changed. Every such read adds 1 to
+  nothing a later instruction of it sees has changed. A word or a long whose
+  first and last byte are both such registers brings device time forward once and then reads
+  its bytes in order. Every byte so read adds 1 to
   `sideEffectFreeDeviceReads`; the run loop (3.8.4 steps 5–7) counts a turn or a probe in
   which it changed as one that made a device access, so a loop that polls one of these
   registers is never taken for an idle loop. Measured (NeXTSTEP 3.3, 600 million
@@ -429,13 +431,13 @@ monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byt
   255 − level × 85 (0 = white).
 
 ### 3.3 BusTiming (one `tick` per instruction)
-State: clocks now, SCSI credit, and when each duty is next owed — microsecond, Ethernet
-(both 0); `baseCPUFrequencyMHz` (3.1), which may be changed while it runs.
+State: clocks now, when the next microsecond and the next Ethernet pass are owed (both 0), and
+the *calm*: instructions known to need nothing but the clock, 0 when that is not known;
+`baseCPUFrequencyMHz` (3.1), which may be changed while it runs.
 Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
-1. SCSI: if the SCSI path is busy (not `scsiQuiet`): credit += k; when credit ≥ k, credit −= k
-   and one SCSI DMA burst (3.4.7); if SCSI went quiet, credit := 0. So a busy SCSI path has
-   one burst an instruction, never two. **[compat]** (two bursts without a guest instruction
-   between them stall NeXTSTEP 3.3's SCSI driver).
+1. calm := 0. SCSI: if the SCSI path is busy (not `scsiQuiet`): one SCSI DMA burst (3.4.7). So
+   a busy SCSI path has one burst an instruction, never two. **[compat]** (two bursts without a
+   guest instruction between them stall NeXTSTEP 3.3's SCSI driver).
 2. now += k. While now ≥ microsecond due: due += base; board microsecond (3.4.8); then, if
    active: sound output microsecond, DSP microsecond, SCC DMA microsecond; if the floppy
    controller's event is due, the floppy event.
@@ -448,19 +450,30 @@ Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
    base). If now ≥ Ethernet due: run an Ethernet pass; due := now + (returned µs, or 500 if
    nil) × base.
 
-`quietInstructions(outlook)`: how many instructions may pass with nothing owed but whole
-microseconds. until := min(Ethernet due, microsecond due + (outlook.quietMicroseconds − 1) ×
-base); with the optical controller wanting service, until := now. ticks := ⌈(until − now) / k⌉; with
-SCSI busy also ≤ ⌈(k − credit) / k⌉. Result = max(1, ticks) − 1. It is given the board's
-`outlook` (quietMicroseconds, SCSI quiet, optical controller wanting service; quietMicroseconds is 1 while
-SCSI is busy), never the board: a board passed by value, or asked through a non-mutating
-member from inside the bus, is copied whole (1.4 KB), and this runs before every batch.
-`outlook` is `mutating` for that reason only; it changes nothing.
+`instructionsUntilNextDeviceDeadline(outlook)`: how many instructions may pass with nothing
+owed but whole microseconds. 0 with SCSI busy or the optical controller wanting service. Else
+until := min(Ethernet due, microsecond due + (outlook.quietMicroseconds − 1) × base), ticks :=
+⌈(until − now) / k⌉, result = max(1, ticks) − 1. It is given the board's `outlook`
+(quietMicroseconds, SCSI quiet, optical controller wanting service; quietMicroseconds is 1
+while SCSI is busy), never the board: a board passed by value, or asked through a non-mutating
+member from inside the bus, is copied whole (1.4 KB). `outlook` is `mutating` for that reason
+only; it changes nothing.
 
-`advance(n)`: loop while left > 0: q := min(left, quiet instructions); if q > 0: now += q·k;
-with SCSI busy, credit += q·k; if now ≥ microsecond due: crossed := (now − due) / base + 1,
-due += crossed × base, `board.pass(quietMicroseconds: crossed)`; left −= q. Then if left > 0,
-one full tick. The result must equal n single ticks.
+`calmInstructions(board)`: the calm, asked of the devices as above only if it is 0.
+**Why it may be remembered:** every deadline is a point in time, so after q calm
+instructions the devices would answer the calm less q. That holds until a tick, or until
+something else changes the board; whoever does that calls `disturb()` (calm := 0). In
+`NeXTBus` those are: a device access that is not one of the reads without side effects
+(3.2.5; after device time was brought forward, before the access), the devices' reset, a
+change of clock, and the host's accessors that change a device with a deadline or its input
+(key, mouse, SCSI target, network and its speed, floppy, interrupt status, DSP fast paths).
+The slot's interrupt line, the clock chip's seconds and RAM and the sound sink move no deadline.
+
+`advance(n)`: loop while left > 0: q := min(left, calm); if q > 0: calm −= q; now += q·k; if
+now ≥ microsecond due: crossed := (now − due) / base + 1, due += crossed × base,
+`board.pass(quietMicroseconds: crossed)`; left −= q. Then if left > 0, one full tick. The
+result must equal n single ticks. `passCalmly(n)` is its first turn alone, for n ≤ calm: the
+usual case of a guest polling the microsecond clock inside a batch.
 
 ### 3.4 BoardRegisters
 
@@ -1019,7 +1032,7 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 | `ROMChecksumTests.swift` | `screenROMChecksumMatchesIndependentCRC`; opt-in benchmark | The ROM checksum after the screen patch (3.9.2) against zlib's CRC-32. |
 | `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the interrupt mask reading back, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
 | `ClockAndBatchTests.swift` | `boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn`, `deviceTimeFollowsTheClockInUse`, `machineLeavesTheROMsClockOnlyWhenTheProcessorLeavesTheROM`, `deviceAccessInsideABatchSeesTheTimeOfItsInstruction`, `resetInsideABatchIsDoneBeforeItsInstructionsOwnTime`, `onlyThe68040IsAModel` | The clocks of 3.1 on the four boards, a machine's ROM clock at start, after reset and while the processor stays in the ROM; a device access inside a batch reads what it reads one instruction at a time and its time is not passed twice, a memory access moves no device time (3.2.5); a reset inside a batch is done at catch-up; `CPUModel` (2.1). |
-| `SchedulingTests.swift` | `scheduledSCSIAdvanceMatchesIndividualTicks`; opt-in benchmark | `BusTiming.advance` equals the same number of single ticks, with and without a SCSI transfer, on both kinds of board (3.3). |
+| `SchedulingTests.swift` | `scheduledSCSIAdvanceMatchesIndividualTicks`, `aRememberedCalmIsWhatTheDevicesWouldAnswer`, `wideReadsOfQuietRegistersAreTheirBytes`; opt-in benchmark | `BusTiming.advance` equals the same number of single ticks, with and without a SCSI transfer, on both kinds of board; 4,000 random device writes, reads, host inputs and changes of clock on each of the four boards, the calm left after each being what the devices answer when asked again (3.3); a word or a long of registers read without side effects is its bytes and leaves the batch running (3.2.5). |
 
 ### 5.2 The application's tests
 Most of the machine's behaviour is pinned through `NeXTBus` and `NeXTMachine` by the

@@ -1,70 +1,108 @@
 // Per-instruction device timing: SCSI bursts, microsecond ticks, the optical block store,
-// Ethernet passes and quiet-time fast-forward, written from CLEANROOM_SPEC.md (3.3) only.
+// Ethernet passes and the calm between them, written from CLEANROOM_SPEC.md (3.3) only.
 // Manual: none. A fixed number of clocks for every instruction and the order in which the
 //   devices are brought up to date are MacXT's own policy; each device's own timing is in its
 //   module's manual or specification (MacXTChips, MacXTBoard).
 
 /// Device time, counted in board clocks (25 or 50 per microsecond). The CPU core is untimed:
-/// every instruction is worth `NeXTBus.clocksPerInstruction` clocks, and the devices are
-/// brought up to date one instruction (`advanceDevicesByOneInstruction`) or one quiet stretch
-/// (`advance`) at a time.
+/// every instruction is worth `clocksPerInstruction` clocks.
+///
+/// Most instructions need nothing of any device: only the clock moves. How many such
+/// instructions lie ahead, the *calm*, is worked out once by asking every device for its
+/// deadline, and then used up. All deadlines are points in time, so what is left of a calm is
+/// exactly what asking again would give, until a device is touched or has its turn. A guest
+/// that polls the microsecond clock moves device time a few instructions at each poll: that
+/// is now one subtraction, where it was a question to every device.
 struct BusTiming {
-    var baseCPUFrequencyMHz: Int
-    /// Board clocks one instruction is worth: 4 for the 68040 and for any processor in the
-    /// boot ROM, 2 for the 68060 after it (`NeXTBus.clocksPerInstruction(model:)`).
-    var clocksPerInstruction: Int
+    var baseCPUFrequencyMHz: Int { didSet { disturb() } }
+    /// Board clocks one instruction is worth (`NeXTBus.clocksPerInstruction(model:)`).
+    var clocksPerInstruction: Int { didSet { disturb() } }
 
-    /// Clocks since the machine was built.
-    private var boardClocksElapsed = 0
-    /// Clocks gathered toward the next SCSI DMA burst.
-    private var scsiBurstCreditClocks = 0
-    /// When each periodic duty is next owed, in board clocks.
-    private var nextDeadlines = PeriodicDeviceDeadlines()
+    /// Clocks since the machine was built, and the clocks at which the next microsecond and
+    /// the next Ethernet pass are owed.
+    private var now = 0
+    private var nextMicrosecond = 0
+    private var nextEthernetPass = 0
+    /// Instructions known to need nothing but the clock; 0 when that is not known.
+    private var calm = 0
 
-    private struct PeriodicDeviceDeadlines {
-        var nextMicrosecondClock = 0
-        var nextEthernetPassClock = 0
-    }
-
-    /// A SCSI burst costs one instruction's worth of device clocks, so SCSI bursts every
-    /// instruction.
-    private var clocksPerSCSIBurst: Int { clocksPerInstruction }
     /// Ethernet's pace when the chip names none, in microseconds.
-    private static let ethernetIdlePaceMicroseconds = 500
+    private static let ethernetIdlePace = 500
 
     init(baseCPUFrequencyMHz: Int, clocksPerInstruction: Int = NeXTBus.clocksPerInstruction) {
         self.baseCPUFrequencyMHz = baseCPUFrequencyMHz
         self.clocksPerInstruction = clocksPerInstruction
     }
 
-    private func boardClocks(forMicroseconds microseconds: Int) -> Int { microseconds * baseCPUFrequencyMHz }
+    // MARK: The calm
 
-    // MARK: One instruction
+    /// A device was touched, so its deadline may have moved. Whoever changes the board other
+    /// than through this type says so here.
+    @inline(__always) mutating func disturb() { calm = 0 }
 
-    mutating func advanceDevicesByOneInstruction(board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        try serveSCSIBurstIfEarned(board: &board, ram: &ram)
-        boardClocksElapsed += clocksPerInstruction
-        while boardClocksElapsed >= nextDeadlines.nextMicrosecondClock {
-            nextDeadlines.nextMicrosecondClock += baseCPUFrequencyMHz
-            try runMicrosecondDuties(board: &board, ram: &ram)
-        }
-        if board.opticalWaiting { board.opticalService(ram: &ram) }
-        try serveEthernetIfDue(board: &board, ram: &ram)
+    /// Instructions that can pass before any device needs more than its clock moved on.
+    @inline(__always) mutating func calmInstructions(board: inout BoardRegisters) -> Int {
+        if calm == 0 { calm = instructionsUntilNextDeviceDeadline(board.outlook) }
+        return calm
     }
 
-    /// At most one burst a tick: a second burst with no guest instruction between them
-    /// stalls NeXTSTEP 3.3's SCSI driver.
-    private mutating func serveSCSIBurstIfEarned(board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        guard !board.scsiQuiet else { return }
-        scsiBurstCreditClocks += clocksPerInstruction
-        guard scsiBurstCreditClocks >= clocksPerSCSIBurst else { return }
-        scsiBurstCreditClocks -= clocksPerSCSIBurst
-        try board.scsiIO(ram: &ram)
-        if board.scsiQuiet { scsiBurstCreditClocks = 0 }
+    /// The same, asked of the devices. A busy SCSI path and a waiting optical block allow none:
+    /// they have a turn at every instruction. It is told the three things of the board it goes
+    /// by, not handed the board: a board passed by value is copied whole.
+    func instructionsUntilNextDeviceDeadline(_ outlook: BoardRegisters.Outlook) -> Int {
+        guard outlook.scsiQuiet, !outlook.opticalWaiting else { return 0 }
+        let deadline = min(nextEthernetPass, nextMicrosecond + (outlook.quietMicroseconds - 1) * baseCPUFrequencyMHz)
+        return max(1, (deadline - now + clocksPerInstruction - 1) / clocksPerInstruction) - 1
+    }
+
+    /// Moves device time on by `count` instructions if they are known to be calm.
+    @inline(__always) mutating func passCalmly(_ count: Int, board: inout BoardRegisters) -> Bool {
+        guard count <= calm else { return false }
+        if count > 0 { useCalm(count, board: &board) }
+        return true
+    }
+
+    @inline(__always) private mutating func useCalm(_ count: Int, board: inout BoardRegisters) {
+        calm -= count
+        now += count * clocksPerInstruction
+        guard now >= nextMicrosecond else { return }
+        let crossed = (now - nextMicrosecond) / baseCPUFrequencyMHz + 1
+        nextMicrosecond += crossed * baseCPUFrequencyMHz
+        board.pass(quietMicroseconds: crossed)
+    }
+
+    // MARK: Moving time
+
+    /// Moves device time on by `count` instructions with the same outcome as `count` ticks.
+    mutating func advance(instructions count: Int, board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        var left = count
+        while left > 0 {
+            let passed = min(left, calmInstructions(board: &board))
+            if passed > 0 { useCalm(passed, board: &board) }
+            left -= passed
+            guard left > 0 else { return }
+            try advanceDevicesByOneInstruction(board: &board, ram: &ram)
+            left -= 1
+        }
+    }
+
+    /// One tick: an instruction in which every device that is due has its turn.
+    mutating func advanceDevicesByOneInstruction(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        disturb()
+        // At most one burst a tick: a second burst with no guest instruction between them
+        // stalls NeXTSTEP 3.3's SCSI driver.
+        if !board.scsiQuiet { try board.scsiIO(ram: &ram) }
+        now += clocksPerInstruction
+        while now >= nextMicrosecond {
+            nextMicrosecond += baseCPUFrequencyMHz
+            try microsecond(board: &board, ram: &ram)
+        }
+        if board.opticalWaiting { board.opticalService(ram: &ram) }
+        try passEthernetIfDue(board: &board, ram: &ram)
     }
 
     /// Everything that happens once a microsecond.
-    private func runMicrosecondDuties(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+    private func microsecond(board: inout BoardRegisters, ram: inout [UInt8]) throws {
         board.advanceMicrosecond()
         if board.soundOutputRunning { board.soundMicrosecond(ram: ram) }
         if board.dspActive { try board.dspMicrosecond(ram: &ram) } else if board.dspDue { board.syncDSP() }
@@ -72,61 +110,12 @@ struct BusTiming {
         if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
     }
 
-    private mutating func serveEthernetIfDue(board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        if let requestedDelayMicroseconds = board.ethernetPassWanted() {
-            nextDeadlines.nextEthernetPassClock = min(nextDeadlines.nextEthernetPassClock,
-                                                      boardClocksElapsed + boardClocks(forMicroseconds: requestedDelayMicroseconds))
+    private mutating func passEthernetIfDue(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        if let soon = board.ethernetPassWanted() {
+            nextEthernetPass = min(nextEthernetPass, now + soon * baseCPUFrequencyMHz)
         }
-        guard boardClocksElapsed >= nextDeadlines.nextEthernetPassClock else { return }
-        let paceMicroseconds = try board.ethernetIO(ram: &ram) ?? Self.ethernetIdlePaceMicroseconds
-        nextDeadlines.nextEthernetPassClock = boardClocksElapsed + boardClocks(forMicroseconds: paceMicroseconds)
-    }
-
-    // MARK: Quiet stretches
-
-    /// Instructions that can pass before any device needs more than its microsecond count
-    /// moved on. A busy SCSI path allows none: it bursts every instruction.
-    /// It is told the three things of the board it goes by, not handed the board: a board
-    /// passed by value is copied whole, and this is asked before every batch.
-    func instructionsUntilNextDeviceDeadline(_ outlook: BoardRegisters.Outlook) -> Int {
-        var earliestDeadlineClock = min(nextDeadlines.nextEthernetPassClock,
-                                        nextDeadlines.nextMicrosecondClock
-                                            + boardClocks(forMicroseconds: outlook.quietMicroseconds - 1))
-        if outlook.opticalWaiting { earliestDeadlineClock = boardClocksElapsed }
-        var instructionsUntilDeadline = (earliestDeadlineClock - boardClocksElapsed + clocksPerInstruction - 1)
-            / clocksPerInstruction
-        if !outlook.scsiQuiet {
-            let instructionsUntilSCSIBurst = (clocksPerSCSIBurst - scsiBurstCreditClocks + clocksPerInstruction - 1)
-                / clocksPerInstruction
-            instructionsUntilDeadline = min(instructionsUntilDeadline, instructionsUntilSCSIBurst)
-        }
-        return max(1, instructionsUntilDeadline) - 1
-    }
-
-    /// Moves device time on by `count` instructions with the same outcome as `count` ticks.
-    mutating func advance(instructions count: Int, board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        var instructionsRemaining = count
-        while instructionsRemaining > 0 {
-            let quietInstructionCount = min(instructionsRemaining, instructionsUntilNextDeviceDeadline(board.outlook))
-            if quietInstructionCount > 0 {
-                skipQuietInstructions(quietInstructionCount, board: &board)
-                instructionsRemaining -= quietInstructionCount
-            }
-            if instructionsRemaining > 0 {
-                try advanceDevicesByOneInstruction(board: &board, ram: &ram)
-                instructionsRemaining -= 1
-            }
-        }
-    }
-
-    /// Jumps over instructions in which only whole microseconds go by, and SCSI credit
-    /// short of a burst builds up.
-    private mutating func skipQuietInstructions(_ instructionCount: Int, board: inout BoardRegisters) {
-        boardClocksElapsed += instructionCount * clocksPerInstruction
-        if !board.scsiQuiet { scsiBurstCreditClocks += instructionCount * clocksPerInstruction }
-        guard boardClocksElapsed >= nextDeadlines.nextMicrosecondClock else { return }
-        let microsecondsCrossed = (boardClocksElapsed - nextDeadlines.nextMicrosecondClock) / baseCPUFrequencyMHz + 1
-        nextDeadlines.nextMicrosecondClock += microsecondsCrossed * baseCPUFrequencyMHz
-        board.pass(quietMicroseconds: microsecondsCrossed)
+        guard now >= nextEthernetPass else { return }
+        let pace = try board.ethernetIO(ram: &ram) ?? Self.ethernetIdlePace
+        nextEthernetPass = now + pace * baseCPUFrequencyMHz
     }
 }

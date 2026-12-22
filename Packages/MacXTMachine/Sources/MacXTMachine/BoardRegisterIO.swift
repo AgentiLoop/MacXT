@@ -191,9 +191,7 @@ private extension DeviceRegisterSelection {
             guard let byte = board.ethernet.readByte(at: address) else { throw NeXTBusError(address: address, write: false) }
             return byte
         case .eventCounter(let byteLane):
-            // Reading the first byte latches the count; the three after it are its 20 bits.
-            if byteLane == 0 { board.eventLatch = UInt32(truncatingIfNeeded: board.microseconds) & 0xF_FFFF }
-            return byteLane == 0 ? 0 : UInt8(truncatingIfNeeded: board.eventLatch >> UInt32(24 - 8 * byteLane))
+            return board.eventCounterByte(byteLane)
         case .hardclockTimer(let registerIndex):
             return board.hardclock.readByte(registerIndex, now: board.microseconds, interrupts: &board.pendingInterruptBits)
         case .opticalController(let registerIndex):

@@ -352,9 +352,11 @@ var verboseBoot: Bool {
     }
 
     /// Instructions that may pass before a device needs more than its clock moved on.
-    mutating func quietInstructionCount() -> Int { timing.instructionsUntilNextDeviceDeadline(board.outlook) }
+    mutating func quietInstructionCount() -> Int { timing.calmInstructions(board: &board) }
 
     mutating func advance(instructions count: Int) throws {
+        // In a calm no device has a turn, so none has stored anything either.
+        if timing.passCalmly(count, board: &board) { return }
         try timing.advance(instructions: count, board: &board, ram: &ramBytes)
         noteDMAStores()
     }
@@ -379,6 +381,7 @@ var verboseBoot: Bool {
             needsAttention = true
             return
         }
+        timing.disturb()
         board.reset()
         pvBlock?.reset()
         chip = InterfaceChip()
@@ -415,6 +418,7 @@ var verboseBoot: Bool {
     /// is then the batch's last: the access sees exactly what it would one step at a time.
     @inline(__always) private mutating func enterDeviceSpace() throws {
         if !deviceTimeExact { try bringDeviceTimeForward() }
+        timing.disturb()
         needsAttention = true
     }
 
@@ -452,7 +456,7 @@ var verboseBoot: Bool {
     /// the BMAP chip (stored bytes; byte $34 also reflects whether a network is attached,
     /// which changes only between batches). Measured as the most read device registers of a
     /// NeXTSTEP 3.3 boot: the ROM and kernel poll each in a loop.
-    @inline(__always) private func readsWithoutSideEffects(_ device: UInt32) -> Bool {
+    @inline(__always) private mutating func readsWithoutSideEffects(_ device: UInt32) -> Bool {
         device &- Self.eventCounterBase < 4
             || device &- Self.interruptStatusBase < 4
             || device &- Self.interruptMaskBase < 4
@@ -463,21 +467,40 @@ var verboseBoot: Bool {
             || (!turbo && (device & 0x7FFF_FFFF) &- Self.bmapChipBase < 0x40)
     }
 
-    /// A byte of such a register, read without ending the CPU's batch. What it answers is a
+    /// `width` bytes of such registers, read without ending the CPU's batch. What they answer is a
     /// function of the devices' state, and the devices change only with device time or with a
     /// device access that does change something (which still ends the batch). So once device
     /// time is brought up to the reading instruction the answer is the one a step-by-step run
     /// gives, and nothing a later instruction of the batch sees has changed: the batch was
     /// planned short of every device deadline. Device time stays marked behind, so a later
     /// device access in the batch catches up from here.
-    @inline(never) private mutating func readSideEffectFreeDeviceByte(at device: UInt32) throws -> UInt8 {
+    @inline(never) private mutating func readSideEffectFreeDevice(at device: UInt32, width: UInt32) throws -> UInt32 {
         if !deviceTimeExact {
             try advance(instructions: batchDone - batchCaughtUp)
             batchCaughtUp = batchDone
         }
-        sideEffectFreeDeviceReads &+= 1
-        return try board.readByteIfMapped(at: device) ?? 0
+        sideEffectFreeDeviceReads &+= Int(width)
+        var value: UInt32 = 0
+        for address in device..<device + width {
+            let lane = address &- Self.eventCounterBase
+            let byte = lane < 4 ? board.eventCounterByte(Int(lane)) : try board.readByteIfMapped(at: address) ?? 0
+            value = value << 8 | UInt32(byte)
+        }
+        return value
     }
+
+    /// Two or four such registers under one access: device time is brought up once, not for
+    /// every byte. Nil when any of them is another kind of register. (No two groups of them
+    /// touch, so the first and the last byte speak for those between.)
+    @inline(__always) private mutating func sideEffectFreeDevice(at address: UInt32, width: UInt32) throws -> UInt32? {
+        guard Self.isDeviceSpace(address) else { return nil }
+        let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
+        guard readsWithoutSideEffects(device), readsWithoutSideEffects(device &+ (width - 1)) else { return nil }
+        return try readSideEffectFreeDevice(at: device, width: width)
+    }
+
+    /// The 16 MiB the board's devices lie in; no memory of any kind does.
+    @inline(__always) private static func isDeviceSpace(_ address: UInt32) -> Bool { address >> 24 == 0x02 }
 
     /// The board's facts, as read when it was made.
     var facts: BoardFacts { board.facts }
@@ -490,7 +513,10 @@ var verboseBoot: Bool {
     /// it; the tests put requests here that no device of theirs would raise.
     var pendingInterruptBits: UInt32 {
         get { board.pendingInterruptBits }
-        set { board.pendingInterruptBits = newValue }
+        set {
+            timing.disturb()
+            board.pendingInterruptBits = newValue
+        }
     }
     var scsiServices: Int { board.scsiServices }
     mutating func pendingInterruptLevel() -> Int { board.interruptLevel }
@@ -501,10 +527,12 @@ var verboseBoot: Bool {
     /// How many microseconds the DSP may now fall behind the board clock.
     var dspHorizon: Int { board.dspHorizon }
     mutating func setDSPFastPaths(score: Bool, phraseCompiler: Bool) {
+        timing.disturb()
         board.dspBoard.setFastPaths(score: score, phraseCompiler: phraseCompiler)
     }
 
-    /// The slot's interrupt line follows the NeXTdimension board's request.
+    /// The slot's interrupt line follows the NeXTdimension board's request. No deadline depends
+    /// on it, so a calm goes on (this is asked after every one of the board's turns).
     mutating func syncSlotInterrupt() {
         guard let request = dimension?.board.ndIRQ else { return }
         board.remoteInterrupt = request
@@ -513,10 +541,12 @@ var verboseBoot: Bool {
     // MARK: - The host's side of the devices
 
     mutating func key(_ keycode: UInt8, modifiers: UInt8 = 0, down: Bool) throws {
+        timing.disturb()
         try board.key(keycode, modifiers: modifiers, down: down)
     }
 
     mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
+        timing.disturb()
         board.mouse(dx: dx, dy: dy, left: left, right: right)
     }
 
@@ -527,24 +557,34 @@ var verboseBoot: Bool {
         set {
             var unit = newValue
             unit?.transformRead = readTransform
+            timing.disturb()
             board[scsiTarget: id] = unit
         }
     }
 
     var network: (any NetworkAttachment)? {
         get { board.network }
-        set { board.network = newValue }
+        set {
+            timing.disturb()
+            board.network = newValue
+        }
     }
 
     /// Megabits a second.
     var networkSpeed: Int {
         get { board.networkSpeed }
-        set { board.networkSpeed = newValue }
+        set {
+            timing.disturb()
+            board.networkSpeed = newValue
+        }
     }
 
     var floppyHasMedia: Bool? { board.floppyHasMedia }
 
-    mutating func insertFloppy(_ media: Media?) throws { try board.insertFloppy(media) }
+    mutating func insertFloppy(_ media: Media?) throws {
+        timing.disturb()
+        try board.insertFloppy(media)
+    }
 
     /// The real-time clock, in seconds since 1970.
     var clockSeconds: Int {
@@ -660,6 +700,7 @@ var verboseBoot: Bool {
 
     private mutating func rawByte(at address: UInt32) throws -> UInt8 {
         if let index = ramIndex(of: address, width: 1) { return ramBytes[index] }
+        if Self.isDeviceSpace(address) { return try deviceByte(at: address) }
         if mainMemory.holds(address) { return RAMBanks.emptyByte(at: address) }
         if let index = romIndex(address, width: 1) { return rom[index] }
         if videoWindow.holds(address) { return video[Int(address & videoMask)] }
@@ -679,7 +720,7 @@ var verboseBoot: Bool {
 
     private mutating func deviceByte(at address: UInt32) throws -> UInt8 {
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
-        if readsWithoutSideEffects(device) { return try readSideEffectFreeDeviceByte(at: device) }
+        if readsWithoutSideEffects(device) { return UInt8(truncatingIfNeeded: try readSideEffectFreeDevice(at: device, width: 1)) }
         try enterDeviceSpace()
         if let byte = try board.readByteIfMapped(at: device) { return byte }
 
@@ -705,6 +746,7 @@ var verboseBoot: Bool {
             guard let answer = dimension?.board.readWord(at: slot) else { throw NeXTBusError(address: address, write: false) }
             return answer
         }
+        if let answer = try sideEffectFreeDevice(at: address, width: 2) { return UInt16(truncatingIfNeeded: answer) }
         let high = try readByte(at: address)
         return UInt16(high) << 8 | UInt16(try readByte(at: address &+ 1))
     }
@@ -717,6 +759,7 @@ var verboseBoot: Bool {
             guard let answer = dimension?.board.longRead(at: slot) else { throw NeXTBusError(address: address, write: false) }
             return answer
         }
+        if let answer = try sideEffectFreeDevice(at: address, width: 4) { return answer }
         let device = BusMemory.deviceAddress(address, mirrorsDeviceSpace: foldsMirror)
         if board.readDMALong(at: device) != nil {
             try enterDeviceSpace()
