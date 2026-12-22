@@ -325,8 +325,7 @@ final class EmulatorSession: ObservableObject {
         networkOn = !options.has("--no-network")
         if let speed = options.number("--network-speed"), Ethernet.speeds.contains(speed) { networkSpeed = speed }
         switch options.value("--i860")?.lowercased() {
-        case "xp": i860Choice = .n11
-        case "xr": i860Choice = .n10
+        case "xp", "xr": i860Choice = .n11
         default: break
         }
         if let board = options.file("--dimension") { dimensionURL = board }
@@ -386,7 +385,7 @@ final class EmulatorSession: ObservableObject {
             nvramURL = file(newValue.nvram)
             bridgeInterface = newValue.bridge
             bootCommand = newValue.bootCommand.flatMap { BootCommand.problem($0) == nil ? $0 : nil } ?? ""
-            i860Choice = newValue.n11.map { $0 ? .n11 : .n10 }
+            i860Choice = newValue.n11.map { _ in .n11 }
             compiledCode = newValue.jit == true
             efficiency = newValue.efficiency.flatMap(EfficiencyMode.init(rawValue:)) ?? .mc68060
             restoring = false
