@@ -82,10 +82,10 @@ static double hostTime(void)
 static void diskBenchmark(const char *home, const char *label, char *diskRead, char *diskWrite)
 {
     unsigned char buffer[65536];
-    char path[1024], snapshot[CAPACITY], *setting;
+    char path[1024];
     struct stat target, device;
     double start, end, written, readTime;
-    int fd = -1, block, i, n, done, speed = 0;
+    int fd = -1, block, i, n, done;
     sprintf(diskRead, "%s read: unavailable (directory missing).", label);
     sprintf(diskWrite, "%s write: unavailable (directory missing).", label);
     if (!strcmp(label, "SSD (/pvdata)")) {
@@ -106,9 +106,7 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
     }
     sprintf(diskRead, "%s read: measurement failed (I/O, timer or verification).", label);
     sprintf(diskWrite, "%s write: measurement failed (I/O, timer or verification).", label);
-    if (request(3334, 0, snapshot, sizeof snapshot) &&
-        (setting = strstr(snapshot, "Super Charger: ")) != 0)
-        sscanf(setting + 15, "%dx", &speed);
+
     sprintf(path, "%s/.MacXT-disk-bench-XXXXXX", home);
     fd = mkstemp(path);
     if (fd < 0) return;
@@ -155,8 +153,8 @@ static void diskBenchmark(const char *home, const char *label, char *diskRead, c
             if (buffer[i] != (unsigned char)(i * 13 + 5)) goto failed;
     }
     close(fd);
-    sprintf(diskRead, "%s read: %.2f MiB/s (%dx, cached + verified, host time)", label, DISK_MIB / readTime, speed);
-    sprintf(diskWrite, "%s write: %.2f MiB/s (%dx, fsync, host time)", label, DISK_MIB / written, speed);
+    sprintf(diskRead, "%s read: %.2f MiB/s (cached + verified, host time)", label, DISK_MIB / readTime);
+    sprintf(diskWrite, "%s write: %.2f MiB/s (fsync, host time)", label, DISK_MIB / written);
     return;
 failed:
     close(fd);
@@ -183,55 +181,12 @@ static double median(double *values)
     if (b > c) { double t = b; b = c; c = t; }
     return a > b ? a : b;
 }
-static int matchesSpeed(double baseline, double measured, int speed)
-{
-    double ratio;
-    if (baseline <= 0 || measured <= 0 || (speed != 2 && speed != 4)) return 0;
-    ratio = baseline / measured;
-    return ratio >= speed * 0.85 && ratio <= speed * 1.15;
-}
 static void cpuBenchmark(char *result)
 {
-    char snapshot[CAPACITY], path[1024], *home, *line, *end;
-    unsigned long key = 2166136261UL, storedKey, check;
-    double elapsed[3], hosts[3], start, finish, hs, he, seconds, baseline = 0, oldHost = 0;
+    unsigned long check;
+    double elapsed[3], hosts[3], start, finish, hs, he, seconds;
     double minimum, maximum;
-    int speed = 0, i, fields = 0, version, hostOK = 1;
-    FILE *file;
-    if (!request(3334, 0, snapshot, sizeof snapshot) ||
-        strncmp(snapshot, "MacXT System Info\n", strlen("MacXT System Info\n"))) {
-        strcpy(result, "CPU setting unavailable: enable Network and Refresh."); return;
-    }
-    /* Keep compatibility with the original configuration-specific baseline. */
-    for (line = snapshot; *line; line = end + 1) {
-        end = strchr(line, '\n'); if (!end) break;
-        if (!strncmp(line, "Super Charger: ", 15)) sscanf(line + 15, "%dx", &speed);
-        if (!strncmp(line, "CPU:", 4) || !strncmp(line, "Board:", 6) || !strncmp(line, "RAM:", 4) ||
-            !strncmp(line, "Screen (CPU board):", 19) || !strncmp(line, "NeXTdimension screen:", 21)) {
-            char *p;
-            fields++;
-            for (p = line; p < end; p++) key = (key ^ (unsigned char)*p) * 16777619UL;
-        }
-    }
-    if (speed != 1 && speed != 2 && speed != 4) {
-        strcpy(result, "CPU setting unavailable: unsupported running-machine report."); return;
-    }
-    sprintf(result, "Running CPU: %dx%s\n", speed, speed == 1 ? " (Super Charger Off)" : " Super Charger");
-    result += strlen(result);
-    home = getenv("HOME");
-    if (fields < 4 || !home || strlen(home) > 900) {
-        strcpy(result, "CPU measurement unavailable: unsupported report or missing home directory."); return;
-    }
-    sprintf(path, "%s/.MacXT-CPU-Benchmark-v1-%08lx", home, key);
-    if (speed != 1) {
-        file = fopen(path, "r");
-        if (file) {
-            if (fscanf(file, "%d %lu %lf %lf", &version, &storedKey, &baseline, &oldHost) != 4 ||
-                version != 1 || storedKey != key) baseline = 0;
-            fclose(file);
-        }
-        if (!(baseline >= 0.1 && baseline < 300)) baseline = 0;
-    }
+    int i, hostOK = 1;
     check = cpuWork();
     if (check != 1783293664UL) { strcpy(result, "CPU measurement failed: workload checksum."); return; }
     for (i = 0; i < 3; i++) {
@@ -248,28 +203,11 @@ static void cpuBenchmark(char *result)
     minimum = maximum = elapsed[0];
     for (i = 1; i < 3; i++) { if (elapsed[i] < minimum) minimum = elapsed[i]; if (elapsed[i] > maximum) maximum = elapsed[i]; }
     if (maximum - minimum > seconds * 0.10) {
-        strcpy(result, "CPU samples varied by more than 10%; retry with other guest apps closed.\nBaseline unchanged."); return;
+        strcpy(result, "CPU samples varied by more than 10%; retry with other guest apps closed."); return;
     }
-    if (speed == 1) {
-        file = fopen(path, "w");
-        if (!file) { strcpy(result, "Cannot save the 1x baseline."); return; }
-        i = fprintf(file, "1 %lu %.9f %.9f\n", key, seconds, hostOK ? median(hosts) : 0);
-        if (fclose(file) != 0 || i < 0) { strcpy(result, "1x baseline write failed."); return; }
-        strcpy(result, "1x baseline saved. Run at 2x or 4x to compare.");
-    } else if (baseline > 0) {
-        sprintf(result, "Measured CPU: %.2fx versus 1x; expected %dx.\n%s (tolerance +/-15%%).",
-            baseline / seconds, speed,
-            matchesSpeed(baseline, seconds, speed) ? "Matches the running setting" : "Does not match the running setting");
-    } else {
-        strcpy(result, "Measured CPU ratio: unavailable (no matching 1x baseline).\nRun once with Super Charger Off, then rerun at this setting.");
-    }
-    sprintf(result + strlen(result), "\nIn-guest workload: %.3f guest seconds (median of 3).", seconds);
-    if (hostOK) {
+    sprintf(result, "In-guest workload: %.3f guest seconds (median of 3).", seconds);
+    if (hostOK)
         sprintf(result + strlen(result), "\nHost elapsed: %.3f seconds (includes timing requests).", median(hosts));
-        if (speed != 1 && baseline > 0 && oldHost > 0)
-            sprintf(result + strlen(result), " Host ratio: %.2fx.", oldHost / median(hosts));
-    }
-    strcat(result, "\nCPU ratio uses guest time, not host acceleration.");
 }
 static void benchmark(char *result)
 {
