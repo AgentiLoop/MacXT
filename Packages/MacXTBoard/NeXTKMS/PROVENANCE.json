@@ -1,8 +1,23 @@
 {
   "Sources/NeXTKMS/KMS.swift": {
-    "kind": "re-derived December 2026 from NeXT's kernel and sound driver (NeXTSTEP 3.3), the ROMs' keyboard routines and sound out test, NeXT's documentation, NetBSD's nextkbd.c and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/KMS.swift"
+    "kind": "re-derived December 2026 from NeXT's kernel and sound driver (NeXTSTEP 3.3), the ROMs' keyboard routines and sound out test, NeXT's documentation, NetBSD's nextkbd.c and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/KMS.swift; internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NeXTKMS/MonitorCommand.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NeXTKMS/MonitorWord.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NeXTKMS/Converter.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NeXTKMS/SoundBox.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/NeXTKMSTests/KMSTests.swift": {
     "kind": "new tests: the interface driven as NeXT's kernel, sound driver and ROM drive it"
+  },
+  "Tests/NeXTKMSTests/KMSPartsTests.swift": {
+    "kind": "new"
   }
 }

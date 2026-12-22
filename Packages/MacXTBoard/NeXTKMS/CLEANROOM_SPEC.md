@@ -36,8 +36,13 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal; times are micro
 
 | File | Responsibility |
 |---|---|
-| `Sources/NeXTKMS/KMS.swift` | The protocol `SoundOutputDMA` and the value type `KMS`. |
+| `Sources/NeXTKMS/KMS.swift` | The value type `KMS`: the registers, the interrupts, what each command does. |
+| `Sources/NeXTKMS/MonitorCommand.swift` | `MonitorCommand`: the commands of 3.2, and the refusal of any other. |
+| `Sources/NeXTKMS/MonitorWord.swift` | `MonitorWord`: the words of 3.3 and 3.4 and the two key combinations; `PollList`. |
+| `Sources/NeXTKMS/Converter.swift` | The protocol `SoundOutputDMA`; `Converter`: the time and the frames of 3.5. |
+| `Sources/NeXTKMS/SoundBox.swift` | `SoundBox`: the pins, the attenuator and the filter of 3.6. |
 | `Tests/NeXTKMSTests/KMSTests.swift` | Part 5. |
+| `Tests/NeXTKMSTests/KMSPartsTests.swift` | The parts by themselves: Part 5. |
 | `Tests/NeXTKMSTests/KMSMutedTests.swift`, `KMSSoundBenchmarkTests.swift` | What reaches the host for every setting of the switches; an opt-in benchmark. |
 
 It depends on `EmulatorAudio` for the buffer the host plays from.
@@ -47,6 +52,7 @@ It depends on `EmulatorAudio` for the buffer the host plays from.
 ```
 public protocol SoundOutputDMA {
     mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
+    func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8]   // by default, that range of ram
 }
 public struct KMS {
     public enum Unsupported: Error, CustomStringConvertible { case command(UInt8, UInt32), dataByte(UInt32), keyboardInitiatedCPUReset }
@@ -55,10 +61,12 @@ public struct KMS {
     public static let nmiIRQ: UInt32 = 0x8000_0000
     public static func register(_ address: UInt32) -> UInt32?
     public var revision: UInt8
-    public private(set) var soundOutActive: Bool
+    public var soundOutActive: Bool { get }
     public var sink: SoundBuffer?
     public init()
     public var recordPending: Bool { get }
+    public private(set) var keyboardWordsReadByGuest: Int
+    public private(set) var mouseWordsReadByGuest: Int
     public var soundOutQuietMicroseconds: Int { get }
     public mutating func reset()
     public mutating func readByte(at offset: UInt32, interrupts: inout UInt32) -> UInt8
@@ -132,7 +140,8 @@ The keyboard answers at address 0 and the mouse at address 1 [kernel `evinit`: t
 ROM `$0100A374`: address 1 is passed over]. The list of command `$C6` holds an address in each
 of its upper seven nibbles, `$F` for none; the last nibble is not an address [measured: the ROM
 sends `$01FFFFF6`, the kernel `$01FFFFF1`]. A device's words arrive only while the line is on
-and its address is in the list.
+and its address is in the list. The list a reset leaves is a word of zeros, which asks for the
+keyboard and not the mouse.
 
 - A key: `$10000000` (the keyboard's words [NetBSD: `mon_data >> 28` is 1]) + `$8000` (valid) +
   the modifier keys held in bits 14–8 + `$80` if the key went up + the key's code in bits 6–0
@@ -140,7 +149,7 @@ and its address is in the list.
   (`$58`) sends no word: it has a line of its own.
 - The mouse: `$01000000` + in the low byte the left button in bit 0, set while it is up, and
   seven bits of movement above it; in the next byte the same for the right button and the
-  other axis. The movement is the negative of `dx` and of `dy`, each held to ±63 [kernel
+  other axis. The movement is the negative of `dx` and of `dy`, each held to −63…64 [kernel
   `process_mouse_event`: buttons at bit 0 of each byte, the seven bits sign-extended and
   subtracted from `mouseDelX` and `mouseDelY`].
 
@@ -240,6 +249,8 @@ while sounds whose format is `SND_FORMAT_EMPHASIZED` … are being played" [NeXT
 zero: y = a·x + b·x′ + c·y′ with p = 2·44100·50 µs, z = 2·44100·15 µs, a = (1 + z)/(1 + p),
 b = (1 − z)/(1 + p), c = (p − 1)/(1 + p); x′ and y′ are the channel's last input and output,
 cleared when sound out starts from rest [the time constants **assumed** to be the standard's].
+Every term of its response to an impulse is positive and they add up to 1, so its output never
+leaves the range of its input. It runs with the speaker off, and stands still while switched out.
 
 What goes to `sink`, for each sample: filtered if the filter is in, times the channel's gain,
 rounded and held to 16 bits; zero while the speaker is off.
@@ -355,6 +366,10 @@ ROM clears it; the ~ and * combinations; `km_reset`'s loopback; the revision; wh
 sends; sound out started, run dry and stopped as the driver does it; the time between
 requests; the attenuator set as the kernel sets it through the pins and by `$C2`, measured in
 decibels at the host; the speaker's switch; the filter's step and high-frequency response.
+
+`KMSPartsTests.swift`: the filter at full scale against the recurrence of 3.6; sound left alone
+at full volume; the frames of the three modes; no drift over a second of buffers; the poll list;
+which of the 256 command bytes are taken.
 
 Machine-level tests of the registers on the bus, the interrupts and the DMA channel are in the
 root `Tests/MacXTTests/KMSTests.swift` and `TurboBoardTests.swift`.
