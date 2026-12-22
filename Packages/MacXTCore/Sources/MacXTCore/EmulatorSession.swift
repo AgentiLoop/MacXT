@@ -132,14 +132,15 @@ final class EmulatorSession: ObservableObject {
     @Published var bridgeInterface: String? { didSet { remember() } }
     /// The boot command, kernel arguments included (BootCommand); empty: the Startup menu decides.
     @Published var bootCommand = "" { didSet { remember() } }
-    /// The processor the user chose for the next machine's NeXTdimension board; nil leaves it to the machine.
+    /// Legacy saved model choice; every value now selects XP.
     @Published var i860Choice: I860Model? { didSet { remember() } }
-    /// The processor of the next machine's NeXTdimension board: the choice, else the XP on a
-    /// turbo machine and the XR on the others.
+    /// XP is the sole NeXTdimension processor.
     var i860Model: I860Model {
-        get { i860Choice ?? (machine.isTurbo ? .n11 : .n10) }
+        get { .n11 }
         set { i860Choice = newValue }
     }
+
+    var i860Megahertz: Int { model == .m68060 ? (machine.isTurbo ? 66 : 50) : (machine.isTurbo ? 33 : 25) }
 
     @Published var soundOn = true {
         didSet {
