@@ -324,10 +324,10 @@ final class EmulatorSession: ObservableObject {
         if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
         networkOn = !options.has("--no-network")
         if let speed = options.number("--network-speed"), Ethernet.speeds.contains(speed) { networkSpeed = speed }
-        switch options.value("--i860")?.lowercased() {
-        case "xp", "xr": i860Choice = .n11
-        default: break
+        if options.has("--i860"), options.value("--i860")?.lowercased() != "xp" {
+            return say("--i860 supports only xp. The clock follows the CPU setting.")
         }
+        if options.has("--i860") { i860Choice = .n11 }
         if let board = options.file("--dimension") { dimensionURL = board }
         if let file = options.value("--nvram"), !file.hasPrefix("--") { nvramURL = URL(fileURLWithPath: file) }
         if let interface = options.value("--bridge"), !interface.hasPrefix("--") { bridgeInterface = interface }
