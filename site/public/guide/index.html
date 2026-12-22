@@ -278,7 +278,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--boot-command TEXT</code></td><td><strong>Boot &gt; Boot Command…</strong>: the ROM's boot command with kernel arguments (<code>sd -s</code>), at most 11 characters.</td></tr>
 <tr><td><code>--nvram PATH</code></td><td><strong>Machine &gt; NVRAM File</strong>: keep the NVRAM in this file between runs.</td></tr>
 <tr><td><code>--bridge IF</code></td><td><strong>Machine &gt; Network Connection</strong>: bridge the Ethernet onto a Mac interface such as <code>en0</code>. Needs access to <code>/dev/bpf*</code>; the gateway services (WebBrowser, System Info, printing) are not there while bridged.</td></tr>
-<tr><td><code>--i860 xr</code> or <code>xp</code></td><td>The NeXTdimension board's processor: the XR at 33 MHz or the XP at 50 MHz (without the option, the XP on a turbo machine and the XR on the others).</td></tr>
+<tr><td><code>--i860 xp</code></td><td>Optional: XP (N11) is always used, matching the configured CPU at 25/33 MHz for 68040 or 50/66 MHz for 68060 (standard/Turbo).</td></tr>
 <tr><td><code>--color</code></td><td>NeXTstation Color instead of the NeXTcube.</td></tr>
 <tr><td><code>--turbo</code></td><td>NeXTcube Turbo; with <code>--color</code>, NeXTstation Turbo Color. Needs a turbo ROM.</td></tr>
 <tr><td><code>--dimension PATH</code></td><td>NeXTdimension board (24-bit RGB color in a 32-bit framebuffer) with this 128 KiB EEPROM image. NeXTcube or NeXTcube Turbo only, with either the 68040 or 68060 CPU.</td></tr>

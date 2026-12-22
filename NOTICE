@@ -7,7 +7,7 @@ MacXT is proprietary software distributed under the MacXT Software License Agree
 MacXT's processors are separate Swift packages, each under the MIT License:
 
   - M68K       (https://github.com/AgentiLoop/M68K),      the Motorola 68000 family
-  - I860       (https://github.com/AgentiLoop/I860),      the Intel i860 XR of the
+  - I860       (https://github.com/AgentiLoop/I860),      the Intel i860 XP for the
                                                           NeXTdimension board
   - DSP         (https://github.com/AgentiLoop/DSP),  the Motorola DSP56001
                                                           sound processor

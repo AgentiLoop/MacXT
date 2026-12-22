@@ -395,7 +395,8 @@ number is added to its rest time, and then it notes `board.idle` for the bus; it
 batch with `batchCap`; it calls `passedOver` for idle-loop instructions it skips; it makes a
 new `DimensionPace` and calls `reset()` at machine reset. `Emulator` and the headless runner
 read `vramWrites`, `displayEnabled`, `withVideoMemory`, `rowPixels`, `screen` and `rgba` to
-show the card's picture; `N10Clock` (MacXTPlus) sets `instructionsPerMicrosecond`.
+show the card's picture; `NeXTBus` (MacXTMachine) sets `instructionsPerMicrosecond` from the CPU clock;
+`N11Clock` (MacXTPlus) selects XP without replacing that rate.
 
 ### 5.3 Unfit
 

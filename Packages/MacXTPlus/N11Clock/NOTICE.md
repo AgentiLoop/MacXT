@@ -1,3 +1,3 @@
 # Written for MacXTPlus
 
-`N10Clock.swift` was written for this module (MacXT 7d06fb4); it has no earlier file. The two speeds are MacXT's own and in no manual; the one hardware fact it rests on is Intel's (see CLEANROOM_SPEC.md). MIT copyright in LICENSE.
+`N11Clock.swift` originated in this module (MacXT 7d06fb4) and was renamed and adapted to XP-only setup. The CPU-matched scheduler budgets are MacXT's own policy, not a hardware timing claim. See CLEANROOM_SPEC.md. MIT copyright in LICENSE.

@@ -6,7 +6,7 @@ module; each module has its own folder with `Sources/`, `Tests/`, a `CLEANROOM_S
 `NOTICE.md`, `LICENSE` and `PROVENANCE.json`. Almost nothing here comes from a
 manufacturer's manual, so each module's specification is its documentation: it says what
 the module does, names the few outside documents it rests on (Intel's i860 manual for
-`N10Clock`, Apple's `bpf(4)` for `LANBridge`, the clock chip and NeXT's file formats where
+`N11Clock`, Apple's `bpf(4)` for `LANBridge`, the clock chip and NeXT's file formats where
 they are used) and marks MacXT's own choices `[compat]`. Every source file's first lines
 name its specification section.
 
@@ -17,7 +17,7 @@ name its specification section.
 | `SystemInfoHost` | System Info's gateway services: the report on port 3334, COPY/TIME on 3335. They send text; MacXTCore's `SystemInfoReport` builds it from the machine | `EmulatorSession.build` |
 | `GuestPatches` | Patches to what the guest loads: `HDScreen` (1920 × 1080: ROM display description with CRC fix, early-globals move, kernel video-memory patches), `StringTableFix` (OPENSTEP 4.2's graphical boot panel), `PVKernel` and `SSDKernelPatch` (the PV SSD's disk strategy in the bootstrap's kernel, or in a loaded kernel), `BoardClock` (the 50 or 66 MHz MacXT runs, reported by the kernel in place of the real board's 25 or 33) | `NeXTBus` (LargerScreen.swift, BoardClock.swift, disk reads), `SSDConverter`, `SSDKernelPatch.swift` |
 | `PVBlock` | `PVBlockDevice`: the PV disk, a disk image the guest reads and writes through registers at $40000000 with no SCSI in between (MacXT PV block ABI 1, defined in its `CLEANROOM_SPEC.md`; guest drivers in `Guest/PVBlock`). `transformRead` lets the machine apply its guest patches to what is read | `NeXTBus`, `EmulatorSession.build` (`--pv-disk`, SSD startup), `Windowless` |
-| `N10Clock` | The NeXTdimension's i860 clock: XR (N10) 50 MHz, XP (N11) 66 MHz, the board's instructions a microsecond | `EmulatorSession.build`, `Windowless`, the i860 menus |
+| `N11Clock` | The NeXTdimension's XP (N11) setup and labels; CPU-matched 25/33/50/66 MHz scheduler budgets | `EmulatorSession.build`, `Windowless`, the i860 menus |
 | `StartupDisk` | The startup disk: HD, SSD (PV root via its patched bootstrap), CD-ROM image or floppy. Sets the ROM's boot drive in NVRAM (`sd`/`fd`) and the SCSI IDs; `BootCommand` checks a whole boot command with kernel arguments (`sd -s`, at most 11 characters: NVRAM bytes 18-29); `SSDPair` checks an SSD and its bootstrap | `EmulatorSession`, `Windowless`, the Startup menu |
 
 | `NVStore` | The clock chip's 32 NVRAM bytes kept in a file between runs (boot command, verbose switch, everything the ROM's `p` command sets) | `EmulatorSession` (Machine > NVRAM File, `--nvram`), `Windowless` |
@@ -67,7 +67,7 @@ Verbose or graphical boot stays where it is stored, in the NVRAM of the clock ch
 (`RTCSerial.verboseBoot`, MacXTChips); `RTCSerial.bootDrive` sits next to it.
 
 Package dependencies: `MacXTServices` (UserModeNetwork), `MacXTChips` (MB8795Ethernet, for
-LANBridge), `MacXTDimension` (NeXTdimension, for N10Clock) and `../../../I860` (N10Clock).
+LANBridge), `MacXTDimension` (NeXTdimension, for N11Clock) and `../../../I860` (N11Clock).
 Used by MacXTMachine (GuestPatches, PVBlock) and by MacXTCore (every module); the app's
 tests reach the modules through those two.
 

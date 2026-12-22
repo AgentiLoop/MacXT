@@ -253,7 +253,7 @@ Two of WebBrowser's menus set how the page looks:
 **SystemInfo.app** is on the MacXT Tools disk too. It shows what the machine that is
 running has: the processor and the board, the memory, the
 FPU, the video memory, each screen's size and colors, the network link's speed, and the
-NeXTdimension board if there is one, with its i860 model (XR or XP). The network must be on.
+NeXTdimension board if there is one, with its i860 XP processor. The network must be on.
 
 - **Refresh** (Command-R) reads it again. It is of the machine that runs, not of what
   you have chosen for the next Start.
@@ -343,7 +343,7 @@ once:
 | `--color`, `--turbo` | A NeXTstation Color; a NeXTcube Turbo; with both, a NeXTstation Turbo Color. |
 | `--dimension PATH` | A NeXTdimension board with this EEPROM image, in a NeXTcube. |
 | `--screen 1920x1080`, `1920x1088`, `1680x1280` or `2048x1280` | A larger screen than 1120 by 832. |
-| `--i860 xr` or `xp` | **Machine > i860** (also the toolbar's machine menu > Custom > i860): the XR at 33 MHz (the real board's speed) or the XP at 50 MHz. With no choice, a turbo machine gets the XP and the others the XR. |
+| `--i860 xp` | Optional: XP (N11) is always used. Machine > i860 displays the CPU-matched rate: 25/33 MHz for 68040, 50/66 MHz for 68060 (standard/Turbo). No model selector. |
 | `--startup hd`, `ssd`, `cd` (or `iso`), `floppy` | The toolbar's **Startup** menu. |
 | `--boot-command TEXT` | **Boot > Boot Command…**: what the ROM boots, with kernel arguments (`sd -s` for single-user), at most 11 characters. |
 | `--nvram PATH` | **Machine > NVRAM File**: keep the NVRAM in this file between runs. |

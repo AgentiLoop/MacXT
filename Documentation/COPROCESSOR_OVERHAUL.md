@@ -123,7 +123,7 @@ a compiler, because the contents of each stage are known when the code is transl
   (DSP): 352 million clocks a second, against the 50 or 66 MHz MacXT runs the DSP at
   (DSPBoard.swift:35-45), so about 5 to 7 times real time. `I860_BENCH=1 swift test -c
   release --filter benchmark` (I860): 192.9 million instructions a second, against the
-  board's 33 MHz XR, about 6 times real time.
+  board's then-configured 33 MHz, about 6 times real time.
 * **NeXTSTEP 3.3 boot with the NeXTdimension.** `MacXT --windowless --rom
   roms/68040/Rev_2.5_v66.BIN --hd <copy of boot/nextstep33-hd.img> --no-cd-drive --clock
   1800000000 --dimension roms/NeXTDimension/dimension_eeprom.bin --instructions 600000000`:

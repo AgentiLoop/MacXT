@@ -70,7 +70,7 @@ whichever screen was drawn on last: the boot console on the MegaPixel Display fi
 the board's. Machine > Show Display pins it to one of them.
 
 Getting there took two pieces. The processor is a Swift package of its own,
-[I860](https://github.com/AgentiLoop/I860), an Intel i860 XR. Around it MacXT models the
+[I860](https://github.com/AgentiLoop/I860), an Intel i860 XP. Around it MacXT models the
 board (`Sources/MacXT/Dimension.swift`): 32 MiB of main memory in two of its four banks,
 4 MiB of video memory at 32 bits a pixel, the EEPROM with its flash commands, the memory
 controller with its interrupts and retrace flags, the data path registers, the Bt463
@@ -616,7 +616,7 @@ file. The machine then has two screens. The window follows the one that was draw
 last, which is the boot console on the MegaPixel Display and then the board's screen;
 **Machine > Show Display** fixes it to one of them.
 
-- **The i860** is a separate Swift package, [I860](https://github.com/AgentiLoop/I860) (`I860XR`),
+- **The i860** is a separate Swift package, [I860](https://github.com/AgentiLoop/I860) (XP/N11),
   under the MIT License. Every file of it is written from Intel's i860 Microprocessor
   Programmer's Reference Manual; its `Documentation/` records which rule came from
   which page.

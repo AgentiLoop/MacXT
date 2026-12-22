@@ -192,7 +192,7 @@ private let noOptions = ["MacXT"]
             }
         }
         session.machine = .cubeTurbo
-        session.i860Model = .n10
+        session.i860Model = .n11
         #expect(session.i860Model == .n11 && session.setup.n11 == true)
         session.machine = .cube
         session.i860Model = .n11
@@ -231,7 +231,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         session.atcSoundFix = enabled
         session.compiledCode = enabled
         session.networkSpeed = 2500
-        session.i860Model = enabled ? .n11 : .n10
+        session.i860Model = .n11
         session.screen = .dimension
         let expected = MachineSetup(model: .m68040, machine: .cubeTurbo, rom: rom.path,
                                     dimension: board.path, screen: .hd, hardDisk: disk.path,

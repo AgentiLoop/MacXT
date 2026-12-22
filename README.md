@@ -121,7 +121,7 @@ guest before quitting or switching disks. SSD startup remains experimental.
   of the Mac's smoothing of text is kept.
 - **System Info for NeXTSTEP** (`Guest/SystemInfo`), on the MacXT Tools disk too. It
   shows the running machine's processor, board, memory, FPU,
-  video memory, screens with their colors (and the NeXTdimension's i860 XR or XP) and network link speed, and its Copy command
+  video memory, screens with their colors (and the NeXTdimension's i860 XP) and network link speed, and its Copy command
   puts the report on the NeXT pasteboard and on the Mac's clipboard.
 - **Verbose or graphical boot.** The Boot menu shows the system's startup as text
   (Verbose, the default) or as NeXT's startup panel (Graphical), on NeXTSTEP 3.3 and
@@ -142,8 +142,8 @@ guest before quitting or switching disks. SSD startup remains experimental.
   image (the drive moves to SCSI ID 0) or the floppy disk (the ROM's boot command becomes
   `fd`); `--startup hd|ssd|cd|iso|floppy` on the command line. See
   [the user guide](Documentation/USERGUIDE.md#startup-disk).
-- **i860 clock.** The NeXTdimension's i860 XR runs at 33 MHz, as the real board's did, and the XP at
-  50 MHz. A turbo machine gets the XP and the others the XR unless Machine > i860 says otherwise.
+- **i860 clock.** The NeXTdimension uses XP (N11) only, matching the configured CPU: 25/33 MHz
+  for the 68040 or 50/66 MHz for the 68060 (standard/Turbo). Machine > i860 shows the rate.
 - **MacXTPlus.** MacXT's own additions (guest printing, the web browser's Mac side, System Info, the guest patches, the startup disk and more) live in their own package,
   [`Packages/MacXTPlus`](Packages/MacXTPlus/README.md).
 - **Boot command.** Boot > Boot Command… (`--boot-command`) sets what the ROM boots, kernel

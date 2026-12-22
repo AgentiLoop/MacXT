@@ -16,7 +16,7 @@ the same as when each was a package of its own.
 Package dependencies: `I860`, `MacXTChips`, `MacXTHost`.
 
 Used by other packages: `MacXTMachine` (the machine the board is a part of), `MacXTPlus`
-(`N10Clock`) and the app (`MacXTCore`).
+(`N11Clock`) and the app (`MacXTCore`).
 
 ## Tests
 
