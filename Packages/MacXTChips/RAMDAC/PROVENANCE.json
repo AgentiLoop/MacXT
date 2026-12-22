@@ -1,6 +1,6 @@
 {
   "Sources/Bt463RAMDAC/Bt463.swift": {
-    "kind": "re-derived December 2026 from NetBSD's bt463reg.h and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source adapted from Sources/MacXT/Bt463.swift"
+    "kind": "re-derived December 2026 from NetBSD's bt463reg.h and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source adapted from Sources/MacXT/Bt463.swift; internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/Bt463RAMDACTests/Bt463Tests.swift": {
     "kind": "new tests: the ports, the cycles of each register, the read-only registers"

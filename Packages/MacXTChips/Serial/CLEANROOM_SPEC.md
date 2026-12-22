@@ -24,7 +24,8 @@ significant.
 | `LICENSE` | 21 | MIT licence. |
 | `NOTICE.md` | 3 | Legacy extraction; board address decoding, clock-select storage and interrupt routing remain in MacXT. |
 | `EXTRACTION.json`, `PROVENANCE.json` | 6 each | Source/extracted SHA-256 hashes. |
-| `Sources/Z8530/SCC.swift` | 145 | The `SCC` value type: register files, reset images, pointer state machine, loopback transmit/receive, interrupt pending bits and vector, DMA transmit request. |
+| `Sources/Z8530/SCC.swift` | 125 | The `SCC` value type: the register pointer, the registers behind it, the vector, the DMA request. |
+| `Sources/Z8530/Channel.swift` | 65 | `Channel`: one channel, its loop, what it asks for, and its resets. Only what a guest can see again is kept (CLEANROOM_II.md, 4.2). |
 | `Tests/Z8530Tests/SCCTests.swift` | 31 | Swift Testing; see Part 4. |
 
 ---

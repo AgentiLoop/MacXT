@@ -103,6 +103,12 @@ channel's three pending bits are cleared from RR3. The received byte is never cl
 - **Hardware reset** (`init`, `reset()`, WR9 command): the hardware image for both channels;
   WR9 keeps bits 1–0 and gets $C0; the register pointer becomes 0.
 
+**What can be seen of this.** A guest reads back WR12, WR13 and WR15, and only WR1, WR2, WR9 and
+bit 4 of WR14 change what the chip does. RR0 is $44 with bit 0, RR1 always $06 and RR10 always 0.
+An implementation need keep nothing else: writes to the other registers are taken and forgotten,
+and a reset clears WR1, the loopback bit, the pending bits and RR0 bit 0, sets WR15 to $F8 and
+leaves WR2, WR12, WR13 and the received byte.
+
 Starting from all zeros, `init()` therefore leaves: RR0 $44, RR1 $06 on both channels; WR4
 $04, WR11 $08, WR14 $20, WR15 $F8 on both; WR9 $C0; everything else 0.
 

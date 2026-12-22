@@ -2,12 +2,24 @@
   "Sources/MC68HC68T1Clock/RTCSerial.swift": {
     "source": "Sources/MacXT/RTCSerial.swift",
     "sha256": "bab6c37073625183c7b8769f9ae3384988888b85d6be6f7376c3ed021dca66fb",
-    "kind": "adapted legacy source; the NVRAM image and the boot settings moved out to NVRAM.swift, December 2026"
+    "kind": "adapted legacy source; the NVRAM image and the boot settings moved out to NVRAM.swift, December 2026; internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MC68HC68T1Clock/SerialTransfer.swift": {
+    "kind": "internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MC68HC68T1Clock/ClockFace.swift": {
+    "kind": "internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MC68HC68T1Clock/TimeSource.swift": {
+    "kind": "internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Sources/MC68HC68T1Clock/NVRAM.swift": {
-    "kind": "re-derived December 2026 from NeXT's struct nvram_info (debugging symbols on the NeXTSTEP 3.3 disk), the ROM's p command and what the ROMs write to a blank chip (CLEANROOM_SPEC.md, Part 5); replaces the cold-start image of RTCSerial.swift"
+    "kind": "re-derived December 2026 from NeXT's struct nvram_info (debugging symbols on the NeXTSTEP 3.3 disk), the ROM's p command and what the ROMs write to a blank chip (CLEANROOM_SPEC.md, Part 5); replaces the cold-start image of RTCSerial.swift; internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/MC68HC68T1ClockTests/NVRAMTests.swift": {
     "kind": "new tests: the start image against the bytes the ROMs were measured to write"
+  },
+  "Tests/MC68HC68T1ClockTests/ClockFaceTests.swift": {
+    "kind": "new"
   }
 }

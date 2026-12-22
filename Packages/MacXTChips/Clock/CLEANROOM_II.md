@@ -174,7 +174,9 @@ division (so −1 is the last second of 1969-12-31) and the second within the da
 | year | y = calendar year − 1900; high nibble = (y ÷ 10) & $F, low nibble = y mod 10 |
 
 The year form lets the tens digit run past 9: 2000 is $A0, 2026 is $C6, 3000 is $E0.
-**[compat]** Years before 1900 are outside the domain.
+**[compat]** A guest can make a year before 1900 (month 0 of the year 0 is December 1899): the
+division by 10 then rounds down, so that 1899 is $F9. **[assumed]** What matters is that the
+machine goes on; the earlier code stopped the whole program there.
 
 Latching twice for the same s gives the same registers; a latch always overwrites values
 the guest wrote while the clock was stopped.

@@ -1,3 +1,8 @@
+// The Zilog Z8530 serial controller of a NeXT board, with nothing on its two lines.
+//
+// This file is the chip as the board reaches it: the register pointer, the registers behind it and
+// the interrupt vector. Channel.swift is one of its two channels.
+//
 // Manual: Zilog Z8530 SCC Serial Communications Controller Technical Manual: read registers RR0,
 //   RR1, RR2, RR3, RR8, RR10, RR12, RR13 and RR15; write registers WR0-WR15 with the WR9 channel
 //   and hardware resets.
@@ -9,112 +14,112 @@ public struct SCC {
         case dmaRequest
         public var description: String { "Unimplemented SCC DMA request mode (WR1 bit 7)" }
     }
-    private struct Port {
-        var written = [UInt8](repeating: 0, count: 16)
-        var status: UInt8 = 0
-        var errors: UInt8 = 0
-        var synchronous: UInt8 = 0
-        var received: UInt8 = 0
-    }
-    private var ports = [Port(), Port()]
-    private var selected = 0
-    private var master: UInt8 = 0
-    private var pending: UInt8 = 0
 
-    public init() { reset() }
-
-    private mutating func clear(_ port: Int, hardware: Bool) {
-        let masks: [(Int, UInt8, UInt8)] = [
-            (0, 0, 0), (1, 0x24, 0), (3, 0xFE, 0), (4, 0xFB, 4), (5, 0x61, 0),
-            (10, hardware ? 0 : 0x60, 0), (11, hardware ? 0 : 0xFF, hardware ? 8 : 0),
-            (14, hardware ? 0xC0 : 0xC3, 0x20), (15, 0, 0xF8)
-        ]
-        for (register, keep, set) in masks {
-            ports[port].written[register] = (ports[port].written[register] & keep) | set
-        }
-        ports[port].status = (ports[port].status & 0xB8) | 0x44
-        ports[port].errors = (ports[port].errors & 1) | 6
-        ports[port].synchronous &= 0x40
-        pending &= ~(port == 0 ? 0x38 : 7)
+    /// WR9, which the two channels share.
+    private struct Master: OptionSet {
+        let rawValue: UInt8
+        static let interruptsEnabled = Master(rawValue: 0x08)
+        static let statusHigh = Master(rawValue: 0x10)
+        static let resetA = Master(rawValue: 0x80), resetB = Master(rawValue: 0x40)
     }
 
+    private var a = Channel(), b = Channel()
+    /// The register the next access of a control port is for.
+    private var pointer = 0
+    private var master: Master = []
+    private var vector: UInt8 = 0
+
+    public init() {}
+
+    /// The hardware reset. The vector is kept.
     public mutating func reset() {
-        clear(0, hardware: true)
-        clear(1, hardware: true)
-        master = (master & 3) | 0xC0
-        selected = 0
+        a.reset()
+        b.reset()
+        master = []
+        pointer = 0
     }
 
-    public var interruptRequest: Bool { pending & 0x3F != 0 && master & 8 != 0 }
-    public var transmitRequest: Bool { ports[0].written[1] & 0xE0 == 0xC0 }
-    public mutating func transmitRequested(_ value: UInt8) { send(0, value) }
+    /// Channel 0 is A, any other B.
+    private subscript(channel: Int) -> Channel {
+        get { channel == 0 ? a : b }
+        _modify { if channel == 0 { yield &a } else { yield &b } }
+    }
 
-    public mutating func send(_ channel: Int, _ value: UInt8) {
-        let port = channel == 0 ? 0 : 1
-        if ports[port].written[14] & 0x10 != 0 {
-            ports[port].received = value
-            ports[port].status |= 1
-            if ports[port].written[1] & 0x18 != 0 { pending |= port == 0 ? 0x20 : 4 }
+    // MARK: Interrupts and DMA
+
+    public var interruptRequest: Bool {
+        master.contains(.interruptsEnabled) && !a.pending.union(b.pending).isEmpty
+    }
+
+    /// The highest source that asks, as the three bits the vector has for it; 3 for none.
+    private var highestSource: UInt8 {
+        for (sources, first) in [(a.pending, UInt8(4)), (b.pending, 0)] {
+            if sources.contains(.receive) { return first + 2 }
+            if sources.contains(.transmit) { return first }
+            if sources.contains(.external) { return first + 1 }
         }
-        if ports[port].written[1] & 2 != 0 { pending |= port == 0 ? 0x10 : 2 }
+        return 3
     }
 
-    public mutating func dataRead(_ channel: Int) -> UInt8 {
-        let port = channel == 0 ? 0 : 1
-        ports[port].status &= ~1
-        pending &= ~(port == 0 ? 0x20 : 4)
-        return ports[port].received
+    /// RR2 of channel B. The three bits stand in bits 3 to 1, or, with status high, in bits 4 to 6
+    /// the other way round.
+    private var modifiedVector: UInt8 {
+        let source = highestSource
+        guard master.contains(.statusHigh) else { return vector | source << 1 }
+        return vector | (source & 4) << 2 | (source & 2) << 4 | (source & 1) << 6
     }
+
+    public var transmitRequest: Bool { a.requests.isTransmitDMA }
+    public mutating func transmitRequested(_ value: UInt8) { a.send(value) }
+
+    // MARK: The data ports
+
+    public mutating func send(_ channel: Int, _ value: UInt8) { self[channel].send(value) }
+    public mutating func dataRead(_ channel: Int) -> UInt8 { self[channel].takeCharacter() }
+
+    // MARK: The control ports
 
     public mutating func controlRead(_ channel: Int) -> UInt8 {
-        let port = channel == 0 ? 0 : 1
-        let register = selected
-        selected = 0
-        switch register {
-        case 0: return ports[port].status
-        case 1: return ports[port].errors
-        case 2:
-            let base = ports[0].written[2]
-            guard port != 0 else { return base }
-            let priorities: [(UInt8, UInt8, UInt8)] = [
-                (0x20, 0x30, 0x0C), (0x10, 0x10, 8), (8, 0x50, 0x0A),
-                (4, 0x20, 4), (2, 0, 0), (1, 0x40, 2)
-            ]
-            for (bit, high, low) in priorities where pending & bit != 0 {
-                return base | (master & 0x10 != 0 ? high : low)
-            }
-            return base | (master & 0x10 != 0 ? 0x60 : 6)
-        case 3: return port == 0 ? pending : 0
-        case 8: return dataRead(port)
-        case 10: return ports[port].synchronous
-        case 12, 13, 15: return ports[port].written[register]
+        defer { pointer = 0 }
+        switch pointer {
+        case 0: return self[channel].status
+        case 1: return 0x06                                 // no errors, and the residue code of eight bits
+        case 2: return channel == 0 ? vector : modifiedVector
+        case 3: return channel == 0 ? a.pending.rawValue << 3 | b.pending.rawValue : 0
+        case 8: return dataRead(channel)
+        case 12: return self[channel].timeConstantLow
+        case 13: return self[channel].timeConstantHigh
+        case 15: return self[channel].externalEnables
         default: return 0
         }
     }
 
     public mutating func controlWrite(_ channel: Int, _ value: UInt8) throws {
-        let port = channel == 0 ? 0 : 1
-        let register = selected
-        selected = 0
-        if register == 0 {
-            selected = Int(value & 7) + (value & 0x38 == 8 ? 8 : 0)
-            if value & 0x38 == 0x28 { pending &= ~(port == 0 ? 0x10 : 2) }
-            return
-        }
-        if register == 1 {
-            if value & 0x80 != 0 && !(port == 0 && value & 0xE0 == 0xC0) { throw Unsupported.dmaRequest }
-        }
-        if register == 9 {
-            master = value
-            switch value & 0xC0 {
-            case 0x80: clear(0, hardware: false); master &= ~0x20
-            case 0x40: clear(1, hardware: false); master &= ~0x20
-            case 0xC0: reset(); master = value & ~0x20
-            default: break
-            }
-        } else {
-            ports[port].written[register] = value
-            if register == 8 { send(port, value) }
+        let register = pointer
+        pointer = 0
+        switch register {
+        case 0:
+            // Bits 2 to 0 name a register, and bits 5 to 3 are a command.
+            let command = value & 0x38
+            pointer = Int(value & 7) + (command == 0x08 ? 8 : 0)
+            if command == 0x28 { self[channel].pending.remove(.transmit) }
+        case 1:
+            let requests = Channel.Requests(rawValue: value)
+            if requests.contains(.dma), channel != 0 || !requests.isTransmitDMA { throw Unsupported.dmaRequest }
+            self[channel].requests = requests
+        case 2: if channel == 0 { vector = value }
+        case 8: send(channel, value)
+        case 9:
+            // Both resets together are the hardware's.
+            let written = Master(rawValue: value)
+            if written.contains(.resetA) { a.reset() }
+            if written.contains(.resetB) { b.reset() }
+            master = written
+        case 12: self[channel].timeConstantLow = value
+        case 13: self[channel].timeConstantHigh = value
+        case 14: self[channel].isLoopedBack = value & 0x10 != 0
+        case 15: self[channel].externalEnables = value
+        default: break
         }
     }
 }

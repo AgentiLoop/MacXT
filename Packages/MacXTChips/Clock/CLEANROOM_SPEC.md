@@ -27,8 +27,11 @@ Notation: bit 0 is least significant. BCD(n) = ((n / 10) mod 10) << 4 | (n mod 1
 | `LICENSE` | 21 | MIT licence. |
 | `NOTICE.md` | 5 | Where the two source files come from (neither is clean-room). |
 | `EXTRACTION.json`, `PROVENANCE.json` | — | Source/extracted hashes. |
-| `Sources/MC68HC68T1Clock/RTCSerial.swift` | 189 | The `RTCSerial` value type: the chip. Serial shift state machine, register/RAM map, host-time clock with guest offset, BCD/12-hour encoding, calendar conversion. Imports Foundation (for the host clock only). |
-| `Sources/MC68HC68T1Clock/NVRAM.swift` | 74 | An extension of `RTCSerial`: what NeXT's ROM keeps in the RAM, the bytes a machine starts with, the boot settings and the checksum (3.2). |
+| `Sources/MC68HC68T1Clock/RTCSerial.swift` | 159 | The `RTCSerial` value type: the chip's registers and the transfers that reach them. |
+| `Sources/MC68HC68T1Clock/SerialTransfer.swift` | 29 | `IncomingByte`, `OutgoingByte`: the bits of a byte on the line. |
+| `Sources/MC68HC68T1Clock/ClockFace.swift` | 112 | `ClockFace`, the seven time registers and the instant they show; `CalendarDay`. |
+| `Sources/MC68HC68T1Clock/TimeSource.swift` | 45 | `TimeSource`: the Mac's clock, or a time that was set. Imports Foundation. |
+| `Sources/MC68HC68T1Clock/NVRAM.swift` | 122 | `ParameterRAM`, what NeXT's ROM keeps in the RAM, its checksum and the bytes a machine starts with (3.2); `RTCSerial`'s boot settings. |
 | `Tests/MC68HC68T1ClockTests/RTCSerialTests.swift`, `LatchTests.swift` | 240, 109 | Swift Testing; see Part 4. |
 | `Tests/MC68HC68T1ClockTests/NVRAMTests.swift` | 88 | Swift Testing; see Part 4. |
 

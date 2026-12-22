@@ -70,3 +70,38 @@ private func select(_ chip: inout Bt463, _ address: Int) {
     select(&chip, 0x100)
     #expect((0..<3).map { _ in chip.readByte(2) } == [7, 8, 9])
 }
+
+/// Every register keeps its own bytes: none lies on another's, or on the palette's.
+@Test func bt463KeepsEveryRegisterApart() {
+    let banks: [(first: Int, count: Int, cycles: Int)] = [(0x100, 2, 3), (0x201, 3, 1), (0x205, 9, 1), (0x20E, 2, 3), (0x300, 16, 3)]
+    var chip = Bt463(), next: UInt8 = 0
+    func byte() -> UInt8 { next = next &* 5 &+ 1; return next }
+    select(&chip, 0)
+    for _ in 0..<(528 * 3) { chip.writeByte(byte(), register: 3) }
+    for bank in banks {
+        select(&chip, bank.first)
+        for _ in 0..<(bank.count * bank.cycles) { chip.writeByte(byte(), register: 2) }
+    }
+    next = 0
+    select(&chip, 0)
+    for _ in 0..<(528 * 3) { #expect(chip.readByte(3) == byte()) }
+    for bank in banks {
+        select(&chip, bank.first)
+        for _ in 0..<(bank.count * bank.cycles) { #expect(chip.readByte(2) == byte()) }
+    }
+}
+
+/// A register of one byte reached in the middle of a colour takes one byte like any other time, and
+/// the next register follows: the place in the colour does not carry on past it.
+@Test func bt463OneByteRegistersEndAColourLeftUnfinished() {
+    for left in 1...2 {
+        var chip = Bt463()
+        select(&chip, 0x201)
+        for _ in 0..<left { chip.writeByte(9, register: 3) }
+        for value: UInt8 in [0x11, 0x22, 0x33] { chip.writeByte(value, register: 2) }
+        #expect(chip.readByte(0) == 0x04)
+        for _ in 0..<3000 { chip.writeByte(0x55, register: 2) }     // no register at $204: it stays
+        select(&chip, 0x201)
+        #expect((0..<3).map { _ in chip.readByte(2) } == [0x11, 0x22, 0x33])
+    }
+}

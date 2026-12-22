@@ -22,8 +22,8 @@ $0201C000–$0201C003 (turbo); the NeXTdimension at $FF200000, one port every fo
 
 ## Part 2 — Behaviour
 
-State: a 12-bit address, the cycle position (0–2), 0x310 registers of three bytes, 528 palette
-entries of three bytes.
+State: a 12-bit address, the cycle position (0–2), the registers below that keep something, 528
+palette entries of three bytes.
 
 - **Port 0** (address low) and **port 1** (address high, its low four bits): write the byte of
   the address and restart the cycle position. Reads give the address bytes and change nothing.
@@ -36,6 +36,10 @@ entries of three bytes.
   and the read-only $200 (ID) and $220 (revision), which read 0 and keep nothing. Every other
   address has no register: reads give 0, writes are lost, the address stays. After the last
   cycle of a register the address moves on by one.
+- The two ports share the cycle position. A register of one cycle reached with the position at 1 or 2,
+  a colour having been left unfinished, takes its one byte and the address moves on, with the
+  position back at 0 [assumed; no guest does it. The earlier code let the position run on, into
+  the registers after and then out of its storage, which stopped the program].
 - A window type table entry is stored byte by byte as the bytes arrive.
 
 ## Part 3 — Not modelled
