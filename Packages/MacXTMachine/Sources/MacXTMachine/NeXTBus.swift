@@ -581,30 +581,34 @@ var verboseBoot: Bool {
 
     // MARK: - Address decode
 
-    @inline(__always) private func ramIndex(of address: UInt32, width: UInt32) -> Int? {
+    // These change nothing. They are `mutating` so that they are reached in place: asked of the bus by
+    // value, the compiler copied all 2 KB of it first, at every access to memory, and the whole
+    // machine ran at half its speed.
+
+    @inline(__always) private mutating func ramIndex(of address: UInt32, width: UInt32) -> Int? {
         guard let offset = mainMemory.index(of: address, width: width) else { return nil }
         return ramBanks.isFull ? offset : ramBanks.index(offset: offset, count: Int(width))
     }
 
-    @inline(__always) private func romIndex(_ address: UInt32, width: UInt32) -> Int? {
+    @inline(__always) private mutating func romIndex(_ address: UInt32, width: UInt32) -> Int? {
         lowROM.index(of: address, width: width) ?? highROM.index(of: address, width: width)
     }
 
     /// An access `width` bytes wide that lies wholly inside video memory.
-    @inline(__always) private func videoIndex(_ address: UInt32, width: Int) -> Int? {
+    @inline(__always) private mutating func videoIndex(_ address: UInt32, width: Int) -> Int? {
         guard videoWindow.holds(address) else { return nil }
         let index = Int(address & videoMask)
         return index + width <= video.count ? index : nil
     }
 
-    @inline(__always) private func blend(at address: UInt32) -> (target: UInt32, function: UInt32)? {
+    @inline(__always) private mutating func blend(at address: UInt32) -> (target: UInt32, function: UInt32)? {
         guard blendsWrites else { return nil }
         return BusMemory.writeFunction(at: address, videoCount: video.count, videoMask: videoMask)
     }
 
     /// The NeXTdimension board's own address for a host address in its board or slot space
     /// (the board's module says which those are), if the machine has the board.
-    @inline(__always) private func slotAddress(_ address: UInt32) -> UInt32? {
+    @inline(__always) private mutating func slotAddress(_ address: UInt32) -> UInt32? {
         dimension == nil ? nil : DimensionBoard.address(forHost: address)
     }
 
