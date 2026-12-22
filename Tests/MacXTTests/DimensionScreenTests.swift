@@ -223,19 +223,20 @@ private let leaveCS8: UInt32 = 0x0E << 26 | 2 << 21
     }
 }
 
-// Machine > i860: Start makes the board's processor the model chosen (as
-// `EmulatorSession.start` does), and it stays that model through every reset.
-@Test func boardsProcessorIsTheI860ModelChosenAtStart() throws {
-    for (model, type) in [(I860Model.n10, UInt32(1)), (.n11, 2)] {
+// Legacy model choices both select XP, including after host and machine resets.
+@Test func boardsProcessorIsXPForEveryLegacyModelChoice() throws {
+    for model in [I860Model.n10, .n11] {
         let machine = try NeXTMachine(rom: hostROM(), model: .m68040, dimensionROM: boardROM([leaveCS8]))
         machine.bus.dimension?.cpu.reset(model: model)
         try machine.run(instructions: 2000)
         var board = try #require(machine.bus.dimension)
-        #expect(board.cpu.model == model && board.cpu[.epsr] & 0xFF == type)
+        #expect(board.cpu.model == .n11 && board.cpu[.epsr] & 0xFF == 2)
+        #expect(board.instructionsPerMicrosecond == 25)
         try machine.bus.writeLong(0x1001, at: 0x2F80_0000)   // the host resets the board
         try machine.run(instructions: 2000)
         try machine.reset()                                   // the Reset button
         board = try #require(machine.bus.dimension)
-        #expect(board.cpu.model == model && board.cpu[.epsr] & 0xFF == type)
+        #expect(board.cpu.model == .n11 && board.cpu[.epsr] & 0xFF == 2)
+        #expect(board.instructionsPerMicrosecond == 25)
     }
 }
