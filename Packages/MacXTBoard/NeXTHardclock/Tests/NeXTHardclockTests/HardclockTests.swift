@@ -175,6 +175,32 @@ func batchedAdvanceMatchesMicrosecondSteps(reload: UInt16, elapsed: Int) {
     #expect(rig.pending)
 }
 
+// Adapted from MacXT2's SystemTimerTests: a stopped counter does not catch up over one large
+// advance, and a reset takes back a running counter's deadline.
+@Test func aStoppedCounterDoesNotCatchUpAndResetCancelsTheDeadline() {
+    var rig = Rig()
+    rig.write(1, 10)
+    rig.write(4, 0xC0)
+    rig.now += 3
+    rig.timer.advance(now: rig.now, interrupts: &rig.interrupts)
+    rig.write(4, 0x00)
+    #expect(rig.timer.deadline == nil)
+    rig.now += 1_000_000
+    rig.timer.advance(now: rig.now, interrupts: &rig.interrupts)
+    #expect(!rig.pending && rig.count == 7)
+    rig.write(4, 0x80)
+    #expect(rig.timer.deadline == rig.now + 7)
+    rig.now += 7
+    rig.timer.advance(now: rig.now, interrupts: &rig.interrupts)
+    #expect(rig.pending)
+    _ = rig.read(4)
+    rig.timer.reset()
+    #expect(rig.timer.deadline == nil)
+    rig.now += 1_000_000
+    rig.timer.advance(now: rig.now, interrupts: &rig.interrupts)
+    #expect(!rig.pending && rig.count == 0)
+}
+
 // A counter at 0 has nothing to count: enabled so, it raises nothing.
 @Test func aCountOfZeroRaisesNothing() {
     var rig = Rig()
