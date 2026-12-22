@@ -34,7 +34,7 @@ struct SystemInfoReport: Sendable {
         sheet.add("Device timing", "1 microsecond ticks")
         if let dimension = machine.dimension {
             let board = dimension.board
-            sheet.add("NeXTdimension", dimension.cpu.model == .n11 ? "Intel i860 XP" : "Intel i860 XR")
+            sheet.add("NeXTdimension", "Intel i860 XP")
             sheet.add("NeXTdimension clock", "\(dimension.instructionsPerMicrosecond) MHz equivalent")
             sheet.add("NeXTdimension video RAM", "\(board.vramBytes >> 10) KiB")
             sheet.add("NeXTdimension screen", Self.size(board.screen))
