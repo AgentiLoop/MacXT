@@ -158,3 +158,15 @@ func deviceAccessInsideABatchSeesTheTimeOfItsInstruction(type: MachineType) thro
     #expect(throws: DecodingError.self) { _ = try JSONDecoder().decode([CPUModel].self, from: Data(#"["68030"]"#.utf8)) }
     #expect("\(MachineError.needs68040)" == "MacXT supports only 68040 machines.")
 }
+
+@Test(arguments: CPUModel.allCases, [false, true])
+func xpClockMatchesHostCPUAndSurvivesReset(model: CPUModel, turbo: Bool) throws {
+    let expected = model == .m68060 ? (turbo ? 66 : 50) : (turbo ? 33 : 25)
+    let machine = try NeXTMachine(rom: idleROM(), model: model, machine: turbo ? .cubeTurbo : .cube,
+                                  dimensionROM: Data(repeating: 0, count: 128 * 1024))
+    let dimension = try #require(machine.dimension)
+    #expect(dimension.cpu.model == .n11)
+    #expect(dimension.instructionsPerMicrosecond == expected)
+    try machine.reset()
+    #expect(dimension.instructionsPerMicrosecond == expected && dimension.cpu.model == .n11)
+}
