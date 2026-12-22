@@ -263,8 +263,8 @@ public struct KMS {
     /// while it is up, and above it seven bits of movement, which the kernel subtracts.
     public mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool, interrupts: inout UInt32) {
         guard enabled, polled(1) else { return }
-        let x = UInt32((-max(-63, min(63, dx))) & 0x7F)
-        let y = UInt32((-max(-63, min(63, dy))) & 0x7F)
+        let x = UInt32((-max(-63, min(64, dx))) & 0x7F)
+        let y = UInt32((-max(-63, min(64, dy))) & 0x7F)
         latch(Word.mouse | y << 9 | (right ? 0 : 0x100) | x << 1 | (left ? 0 : 1), interrupts: &interrupts)
     }
 
