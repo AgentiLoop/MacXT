@@ -1,8 +1,23 @@
 {
   "Sources/MB8795Ethernet/Ethernet.swift": {
-    "kind": "re-derived December 2026 from Fujitsu's MB8795B data sheet, NetBSD's next68k Ethernet driver, the network start code of NeXT's ROMs and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/Ethernet.swift"
+    "kind": "re-derived December 2026 from Fujitsu's MB8795B data sheet, NetBSD's next68k Ethernet driver, the network start code of NeXT's ROMs and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/Ethernet.swift; internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MB8795Ethernet/StatusPin.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MB8795Ethernet/AddressMatch.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MB8795Ethernet/FrameCheck.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/MB8795Ethernet/Pacing.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/MB8795EthernetTests/EthernetTests.swift": {
     "kind": "new tests: the data sheet's registers, the ROMs' loopback frames replayed, the turbo boards' probe of the receive status, time between passes"
+  },
+  "Tests/MB8795EthernetTests/EthernetPartsTests.swift": {
+    "kind": "new"
   }
 }

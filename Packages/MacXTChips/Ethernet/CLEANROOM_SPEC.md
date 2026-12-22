@@ -27,8 +27,12 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal; times are micro
 
 | File | Responsibility |
 |---|---|
-| `Sources/MB8795Ethernet/Ethernet.swift` | The protocols `EthernetDMA` and `NetworkAttachment` and the value type `Ethernet`. |
-| `Tests/MB8795EthernetTests/EthernetTests.swift`, `ReceiveFilterTests.swift` | Part 5. |
+| `Sources/MB8795Ethernet/Ethernet.swift` | The protocols `EthernetDMA` and `NetworkAttachment` and the value type `Ethernet`: registers, link, one pass. |
+| `Sources/MB8795Ethernet/StatusPin.swift` | `StatusPin`: a status register, its mask and its interrupt (3.1, 3.3). |
+| `Sources/MB8795Ethernet/AddressMatch.swift` | `AddressMatch`: the receive mode, the node address and 3.5. |
+| `Sources/MB8795Ethernet/FrameCheck.swift` | `FrameCheck`: padding and the CRC (3.6). |
+| `Sources/MB8795Ethernet/Pacing.swift` | `Pacing`: the time between passes (3.8). |
+| `Tests/MB8795EthernetTests` | Part 5. |
 
 It depends on nothing. The machine gives it the DMA channels, the host's network, the board's
 kind and the speed of the link.
@@ -39,6 +43,7 @@ kind and the speed of the link.
 public protocol EthernetDMA {
     var rxArmed: Bool { get }
     var txFault: Bool { get }
+    var rxFault: Bool { get }                      // false by default
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
 }
@@ -53,7 +58,7 @@ public struct Ethernet {
     public static let txIRQ: UInt32 = 0x0000_0400
     public var network: (any NetworkAttachment)?
     public var turbo = false
-    public var megabitsPerSecond = 10
+    public var megabitsPerSecond: Int             // 10
     public var modeWritten = false
     public init()
     public static func register(_ address: UInt32) -> UInt32?
@@ -68,7 +73,7 @@ public struct Ethernet {
 ```
 
 - `EthernetDMA`: `rxArmed` — the receive channel has a buffer ready and one after it;
-  `txFault` — the transmit channel stopped on a bus error. `ethernetReceive` stores what it has
+  `txFault`, `rxFault` — the transmit or the receive channel stopped on a bus error. `ethernetReceive` stores what it has
   room for of `bytes` from `position` on and moves `position` by that much. `ethernetTransmit`
   appends the bytes of the channel's current buffer: nil if the channel is not enabled, true
   if the buffer was flagged as the end of a packet, false otherwise.
@@ -164,9 +169,10 @@ A frame the transmitter sends in loopback passes the same match.
 
 One frame at a time is at the receiver. A frame that arrives while another is there, or that
 the match refuses, is dropped. A frame taken is extended with zero bytes to 60 if it is
-shorter, and four more zero bytes follow it in the place of the CRC, which the boards hand to
-the host with the frame [NetBSD `mb8795.c`: "CRC is included with the packet; trim it";
-measured 4.4]. The four bytes are not computed: no guest was seen to look at them [measured].
+shorter, and the four bytes of its CRC follow it, which the boards hand to the host with the
+frame [NetBSD `mb8795.c`: "CRC is included with the packet; trim it"; measured 4.4]. The CRC is
+IEEE 802.3's (3.2.8) over the padded frame, least significant byte first. No guest was seen to
+look at it [measured].
 
 On each pass the frame is offered to `ethernetReceive` from where the last pass left off.
 
@@ -206,7 +212,7 @@ frames arrive than a wire of the chosen speed could carry.
   frame and the twelve byte times of silence after it. `pace` = wire(1518): 1230, 123, 12, 4
   for 10, 100, 1000 and 2500.
 - A pass, when the chip is not held: (1) if the receiver is free and the link is
-  `.twistedPair`, frames are taken from the network until one passes the match, at most 256;
+  `.twistedPair` and `rxFault` is false, frames are taken from the network until one passes the match, at most 256;
   (2) receive, 3.6; (3) transmit, 3.7; (4) interrupts, 3.3.
 - Above 10 Mb, while `rxArmed` is false, step 1 is left out until 500 have passed since the
   first pass that found it so: a fast link is not emptied into a channel with no buffer.
@@ -334,6 +340,9 @@ at the four speeds; a fast link waiting for receive buffers.
 `ReceiveFilterTests.swift`: every receive mode byte against sixteen destination addresses and
 two node addresses, on both kinds of board, checked against 3.5 written out a second time.
 
+`EthernetPartsTests.swift`: the CRC by its definition against the tables at every length from 0
+to 140 and the longest; the node address and the two address sizes; the wait for buffers.
+
 Machine-level tests of the registers on the bus, of loopback through the real DMA channels and
 of frames to and from a network are in the root `Tests/MacXTTests` (`EthernetTests.swift`,
 `TurboBoardTests.swift`, `NetworkTests.swift`).
@@ -343,8 +352,8 @@ of frames to and from a network are in the root `Tests/MacXTTests` (`EthernetTes
 - The time a frame takes on the wire: ready is not cleared while the MB8795B sends, and the
   count of transmitted bits reads 0.
 - Collisions other than the sixteen of a connector with nothing on it; shorted; parity.
-- The CRC: not computed for frames handed to the host, not checked; no short packet, alignment
-  or CRC error; the receive mode's test, short packet and reset packet bits do nothing.
+- The CRC is not checked: frames from the host's network come without one; no short packet,
+  alignment or CRC error; the receive mode's test, short packet and reset packet bits do nothing.
 - The other connector (thin wire) with a network on it.
 - The byte the turbo ROM allows for ahead of a received frame (it looks for the address at the
   buffer's second byte and moves the frame down, `$010091D2`–`$0100921C`).
