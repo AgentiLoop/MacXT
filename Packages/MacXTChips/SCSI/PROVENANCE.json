@@ -1,8 +1,20 @@
 {
   "Sources/NCR53C90SCSI/ESP.swift": {
-    "kind": "re-derived December 2026 from the NCR 53C90A/53C90B data manual, NetBSD's register headers and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/ESP.swift"
+    "kind": "re-derived December 2026 from the NCR 53C90A/53C90B data manual, NetBSD's register headers and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source copied from Sources/MacXT/ESP.swift; internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NCR53C90SCSI/ChipCommand.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NCR53C90SCSI/ByteQueue.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
+  },
+  "Sources/NCR53C90SCSI/Nexus.swift": {
+    "kind": "internals written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version they replace; checked against it operation by operation"
   },
   "Tests/NCR53C90SCSITests/ESPTests.swift": {
     "kind": "new tests: the ROM's chip test and the kernels' SCSI command replayed"
+  },
+  "Tests/NCR53C90SCSITests/ESPPartsTests.swift": {
+    "kind": "new"
   }
 }

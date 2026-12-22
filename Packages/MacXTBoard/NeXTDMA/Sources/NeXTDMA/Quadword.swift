@@ -21,6 +21,15 @@ struct Quadword {
         count += 1
     }
 
+    /// The first `added` of sixteen bytes a device gave at once.
+    mutating func append(_ bytes: SIMD16<UInt8>, count added: Int) {
+        if isEmpty {
+            (ring, head, count) = (bytes, 0, added)
+        } else {
+            for index in 0..<added { append(bytes[index]) }
+        }
+    }
+
     mutating func dropFirst(_ dropped: Int) {
         precondition(dropped <= count)
         count -= dropped
@@ -33,6 +42,17 @@ struct Quadword {
         var taken = 0
         while taken < held, accept(bytes[(start + taken) & 15]) { taken += 1 }
         dropFirst(taken)
+    }
+
+    /// Hands over all that is held at once, and drops what was taken.
+    mutating func giveOut(_ accept: (SIMD16<UInt8>, Int) -> Int) {
+        guard count > 0 else { return }
+        if head != 0 {
+            let old = ring
+            for step in 0..<count { ring[step] = old[(head + step) & 15] }
+            head = 0
+        }
+        dropFirst(accept(ring, count))
     }
 
     /// Zeros after the bytes held, up to `length`.

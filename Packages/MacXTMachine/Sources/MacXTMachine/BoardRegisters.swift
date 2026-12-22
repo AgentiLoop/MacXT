@@ -346,9 +346,9 @@ extension BoardRegisters {
         scsiServices &+= 1
         if esp.takeFlushRequest() { try dma.scsiFlush(ram: &ram, interrupts: &pendingInterruptBits) }
         if esp.dmaSending {
-            if esp.dmaEnabled { _ = try dma.scsiSend(accept: { esp.dmaOut($0) }, ram: ram, interrupts: &pendingInterruptBits) }
+            if esp.dmaEnabled { _ = try dma.scsiSend(acceptBytes: { esp.dmaOut($0, count: $1) }, ram: ram, interrupts: &pendingInterruptBits) }
         } else {
-            _ = try dma.scsiReceive(nextByte: { esp.dmaIn() }, ram: &ram, interrupts: &pendingInterruptBits)
+            _ = try dma.scsiReceive(nextBytes: { esp.dmaIn(atMost: $0) }, ram: &ram, interrupts: &pendingInterruptBits)
         }
         esp.dmaPassed(interrupts: &pendingInterruptBits)
     }

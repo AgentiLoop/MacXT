@@ -23,8 +23,11 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal.
 
 | File | Responsibility |
 |---|---|
-| `Sources/NCR53C90SCSI/ESP.swift` | The value type `ESP`. |
-| `Tests/NCR53C90SCSITests/ESPTests.swift` | Part 5. |
+| `Sources/NCR53C90SCSI/ESP.swift` | The value type `ESP`: the registers, interrupts, commands and the transfer in progress. |
+| `Sources/NCR53C90SCSI/ChipCommand.swift` | `ChipCommand`: the command codes of 3.5 and when each is legal. |
+| `Sources/NCR53C90SCSI/ByteQueue.swift` | `ByteQueue`: the FIFO of 3.3. |
+| `Sources/NCR53C90SCSI/Nexus.swift` | `Nexus`: the target on the bus, its phase and its data (3.4). |
+| `Tests/NCR53C90SCSITests` | Part 5. |
 
 It depends on `SCSITargetKit` for the targets.
 
@@ -47,8 +50,10 @@ public struct ESP {
     public mutating func takeFlushRequest() -> Bool
     public mutating func dmaIn() -> UInt8?
     public mutating func dmaOut(_ byte: UInt8) -> Bool
+    public mutating func dmaIn(atMost limit: Int) -> (bytes: SIMD16<UInt8>, count: Int)
+    public mutating func dmaOut(_ bytes: SIMD16<UInt8>, count: Int) -> Int
     public mutating func dmaPassed(interrupts: inout UInt32)
-    public private(set) var selectionRemaining: Int
+    public var selectionRemaining: Int { get }
     public mutating func advanceMicrosecond(interrupts: inout UInt32)
     public mutating func pass(quietMicroseconds count: Int)
 }
@@ -111,6 +116,8 @@ read here, 4.3].
 Data bytes a target wants are gathered into blocks of its `blockSize` and given to it whole
 (`SCSITarget.write`). If it refuses a block, or is no longer there, it wants no more data and
 its status byte becomes 2, CHECK CONDITION [assumed: MacXT's contract with `SCSITarget`].
+Whole blocks are held back until the target has all it wants or 65,536 bytes are held, and then
+go in one write; those held when the target leaves the bus are written too [MacXT].
 
 ### 3.5 Commands [manual, "Command Register", "Command Set", Table 19]
 
@@ -223,6 +230,8 @@ While a DMA transfer executes, the board's SCSI DMA channel moves the bytes:
 - `dmaOut(byte)` — for a transfer in data out, while the counter is not 0 and the target wants
   data: the byte goes to the target, the counter counts down, true. Otherwise false. (The
   board calls it only while `dmaEnabled`.)
+- `dmaIn(atMost:)` and `dmaOut(_:count:)` — the same, up to sixteen bytes in one call: as many
+  as calls for single bytes would have moved, and how many that was [MacXT].
 - `dmaPassed` — called after the channel's turn: a transfer whose counter is 0, or whose
   target is no longer in the transfer's phase, is over: "end of a transfer", 3.5.
 - `dmaSending` — a transfer in data out is executing. `dmaEnabled` — bit 4 of the board's
@@ -340,6 +349,9 @@ Each was run on all eight starts; "same" means the same registers and the same p
 | `espIdentifyNamesTheUnit` | 3.7; $41. |
 | `espBoardRegistersGateResetAndFlush` | 3.10; the board's reset. |
 | `espFIFOBenchmark` | Opt-in (`MACXT_ESP_FIFO_BENCHMARK=1`). |
+
+`ESPPartsTests.swift`: the FIFO's order round its end, the legality of all 128 codes, data in
+lines against single bytes, a write refused in the middle of a line.
 
 The module on the bus, with the DMA controller: `Tests/MacXTTests/ESPTests.swift`,
 `ESPTargetTests.swift`, `ESPSelectionTimingTests.swift`, `SCSIDMATests.swift`,

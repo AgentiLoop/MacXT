@@ -33,9 +33,27 @@ extension DMAController: FloppyDMA {
     /// One service of the channel going to memory: it takes the device's bytes until its
     /// line is full and then writes the line. True if a line was written.
     public mutating func scsiReceive(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws -> Bool {
+        try receive(ram: &ram, interrupts: &interrupts) { line, room in
+            while line.count < room, let byte = nextByte() { line.append(byte) }
+        }
+    }
+
+    /// The same from a device that gives up to sixteen bytes at once: it is asked for as many as
+    /// the line has room for, and answers with those and their count.
+    public mutating func scsiReceive(nextBytes: (Int) -> (bytes: SIMD16<UInt8>, count: Int), ram: inout [UInt8],
+                                     interrupts: inout UInt32) throws -> Bool {
+        try receive(ram: &ram, interrupts: &interrupts) { line, room in
+            guard line.count < room else { return }
+            let next = nextBytes(room - line.count)
+            line.append(next.bytes, count: next.count)
+        }
+    }
+
+    @inline(__always) private mutating func receive(ram: inout [UInt8], interrupts: inout UInt32,
+                                                    _ fill: (inout Quadword, Int) -> Void) throws -> Bool {
         guard self[.scsi].status.isSuperset(of: [.enabled, .toMemory]) else { return false }
         try requireSCSIAlignment()
-        let stored = gatherLine(nextByte, &ram, &interrupts)
+        let stored = gatherLine(&ram, &interrupts, fill)
         finishAtLimit(.scsi, &interrupts)
         return stored
     }
@@ -44,11 +62,21 @@ extension DMAController: FloppyDMA {
     /// one, and hands the device bytes for as long as the device takes them. True if a line was
     /// read.
     public mutating func scsiSend(accept: (UInt8) -> Bool, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
+        try send(ram: ram, interrupts: &interrupts) { $0.giveOut(accept) }
+    }
+
+    /// The same to a device that takes up to sixteen bytes at once: it is given those and their
+    /// count, and answers how many it took.
+    public mutating func scsiSend(acceptBytes: (SIMD16<UInt8>, Int) -> Int, ram: [UInt8], interrupts: inout UInt32) throws -> Bool {
+        try send(ram: ram, interrupts: &interrupts) { $0.giveOut(acceptBytes) }
+    }
+
+    @inline(__always) private mutating func send(ram: [UInt8], interrupts: inout UInt32, _ giveOut: (inout Quadword) -> Void) throws -> Bool {
         guard self[.scsi].isEnabled else { return false }
         try requireSCSIAlignment()
         let fetches = line.isEmpty && !self[.scsi].leg.isFinished
         if fetches, !fetchLine(ram, &interrupts) { return false }
-        line.giveOut(accept)
+        giveOut(&line)
         finishAtLimit(.scsi, &interrupts)
         return fetches
     }
@@ -78,7 +106,9 @@ extension DMAController: FloppyDMA {
     public mutating func floppyToMemory(nextByte: () -> UInt8?, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard self[.scsi].isEnabled else { return }
         try requireSCSIAlignment()
-        while gatherLine(nextByte, &ram, &interrupts) {}
+        while gatherLine(&ram, &interrupts, { line, room in
+            while line.count < room, let byte = nextByte() { line.append(byte) }
+        }) {}
         finishAtLimit(.scsi, &interrupts)
     }
 
@@ -102,10 +132,11 @@ extension DMAController: FloppyDMA {
     }
 
     /// Fills the line from the device and, once it is full, writes it. True if it was written.
-    private mutating func gatherLine(_ nextByte: () -> UInt8?, _ ram: inout [UInt8], _ interrupts: inout UInt32) -> Bool {
+    @inline(__always) private mutating func gatherLine(_ ram: inout [UInt8], _ interrupts: inout UInt32,
+                                                       _ fill: (inout Quadword, Int) -> Void) -> Bool {
         let room = self[.scsi].leg.lineLength
         guard room > 0 else { return false }
-        while line.count < room, let byte = nextByte() { line.append(byte) }
+        fill(&line, room)
         return line.count == room && storeLine(room, &ram, &interrupts)
     }
 

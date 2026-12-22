@@ -66,3 +66,36 @@ import Testing
     port.append((banks.windowBytes - 4)..<(banks.windowBytes + 4), of: ram, to: &back)
     #expect(back == Array(ram[(size - 4)..<size]) + [5, 0, 0, 0])
 }
+
+/// A device that moves sixteen bytes at once moves the same bytes as one that moves them singly,
+/// from a buffer off a line and with bytes left over.
+@Test func sixteenAtOnceIsTheSameAsOneByOne() throws {
+    func start(_ dma: inout DMAController, _ interrupts: inout UInt32, toMemory: Bool) throws {
+        try dma.writeLong(0x0010_0000, channel: .scsi, register: .csr, interrupts: &interrupts)
+        try dma.writeLong(DMAController.ramBase + 4, channel: .scsi, register: .nextInitbuf, interrupts: &interrupts)
+        try dma.writeLong(DMAController.ramBase + 64, channel: .scsi, register: .current(.limit), interrupts: &interrupts)
+        try dma.writeLong(toMemory ? 0x0005_0000 : 0x0001_0000, channel: .scsi, register: .csr, interrupts: &interrupts)
+    }
+    var dma = DMAController(), interrupts: UInt32 = 0, ram = [UInt8](repeating: 0, count: 64)
+    try start(&dma, &interrupts, toMemory: true)
+    var device = Array(UInt8(1)...60)[...]
+    for limit in [5, 16, 3, 16, 16, 16, 16] {
+        _ = try dma.scsiReceive(nextBytes: { room in
+            var bytes = SIMD16<UInt8>.zero
+            let count = min(room, limit, device.count)
+            for index in 0..<count { bytes[index] = device.removeFirst() }
+            return (bytes, count)
+        }, ram: &ram, interrupts: &interrupts)
+    }
+    #expect(Array(ram[4...]) == Array(1...60) && interrupts == DMAController.Channel.scsi.interrupt)
+
+    try start(&dma, &interrupts, toMemory: false)
+    var sent: [UInt8] = []
+    for limit in [5, 0, 9, 16, 1, 16, 16, 16] {
+        _ = try dma.scsiSend(acceptBytes: { bytes, count in
+            for index in 0..<min(count, limit) { sent.append(bytes[index]) }
+            return min(count, limit)
+        }, ram: ram, interrupts: &interrupts)
+    }
+    #expect(sent == Array(1...60) && dma.longRead(channel: .scsi, register: .csr) == 0x0800_0000)
+}

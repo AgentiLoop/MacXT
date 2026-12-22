@@ -139,6 +139,8 @@ line is the bytes from next to the next 16-byte boundary (or to the limit, if ne
 - `scsiSend` (one service, ENABLE set): with the bytes held all given out and next short of
   limit, reads the next line from memory and moves next on; gives the chip bytes for as long
   as it takes them; then 3.3.
+- `scsiReceive(nextBytes:)` and `scsiSend(acceptBytes:)` are the same services for a device that
+  moves up to sixteen bytes in one call [MacXT's own].
 - `scsiFlush` (the chip's flush bit, going to memory): on the older chip writes one long of
   the line at next, zeros where it holds no bytes; on the turbo boards writes the rest of the
   line, zeros after the bytes held; then 3.3. A flush with the channel stopped or going from

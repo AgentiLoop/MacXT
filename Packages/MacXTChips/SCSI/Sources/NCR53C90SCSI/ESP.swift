@@ -1,3 +1,9 @@
+// The NCR 53C90A SCSI controller of NeXT's boards, and NeXT's two registers beside it.
+//
+// This file is the chip as the guest and the DMA channel see it: its registers, what a command
+// sets going, and the transfer in progress. ChipCommand.swift is the command set, ByteQueue.swift
+// the FIFO, and Nexus.swift the target on the bus.
+//
 // Manual: NCR 53C90A, 53C90B Advanced SCSI Controller data manual (NCR, 1989/1991): the register
 //   set (transfer count 0-1, FIFO 2, command 3, status and destination ID 4, interrupt and
 //   time-out 5, sequence step 6, FIFO flags 7, configuration 1 at 8, clock conversion 9,
@@ -26,10 +32,11 @@ public struct ESP {
         /// A first byte for a selected target that is not an IDENTIFY message.
         case message(UInt8)
         public var description: String {
+            func hex(_ value: UInt8) -> String { "$" + String(value, radix: 16, uppercase: true) }
             switch self {
-            case let .command(value): return "Unimplemented ESP command $" + String(value, radix: 16, uppercase: true)
-            case let .overlap(value): return "Unimplemented ESP command $" + String(value, radix: 16, uppercase: true) + " behind one still executing"
-            case let .message(value): return "Unimplemented ESP message $" + String(value, radix: 16, uppercase: true)
+            case let .command(value): return "Unimplemented ESP command " + hex(value)
+            case let .overlap(value): return "Unimplemented ESP command " + hex(value) + " behind one still executing"
+            case let .message(value): return "Unimplemented ESP message " + hex(value)
             }
         }
     }
@@ -41,74 +48,80 @@ public struct ESP {
         return offset < 16 || offset == 0x20 || offset == 0x21 ? offset : nil
     }
 
-    // Interrupt register bits (manual, "Interrupt Register").
-    private static let busResetSeen: UInt8 = 0x80, illegalCommand: UInt8 = 0x40, disconnect: UInt8 = 0x20
-    private static let busService: UInt8 = 0x10, functionComplete: UInt8 = 0x08
-    // The board's control register (NetBSD espreg.h, ESP_DCTL).
-    private static let lineEnable: UInt8 = 0x20, dmaMode: UInt8 = 0x10, flushChannel: UInt8 = 0x04, chipReset: UInt8 = 0x02
+    /// The interrupt register (manual, "Interrupt Register").
+    private struct Causes: OptionSet {
+        let rawValue: UInt8
+        static let busReset = Causes(rawValue: 0x80), illegalCommand = Causes(rawValue: 0x40)
+        static let disconnect = Causes(rawValue: 0x20), busService = Causes(rawValue: 0x10)
+        static let functionComplete = Causes(rawValue: 0x08)
+    }
 
-    /// The information phases a target here goes through, as the status register's low bits.
-    private enum Phase: UInt8 { case dataOut = 0, dataIn = 1, status = 3, messageIn = 7 }
-    private enum Work { case none, selecting, receiving, sending }
+    /// The status register's bits above the phase (manual, "Status Register").
+    private struct Status: OptionSet {
+        let rawValue: UInt8
+        static let interrupt = Status(rawValue: 0x80), grossError = Status(rawValue: 0x40)
+        static let terminalCount = Status(rawValue: 0x10)
+    }
 
-    private var devices: [Int: SCSITarget]
+    /// The board's control register (NetBSD espreg.h, ESP_DCTL).
+    private struct Control: OptionSet {
+        let rawValue: UInt8
+        static let passInterrupt = Control(rawValue: 0x20), dma = Control(rawValue: 0x10)
+        static let flushChannel = Control(rawValue: 0x04), resetChip = Control(rawValue: 0x02)
+    }
 
-    // The chip's registers.
-    private var count: UInt16 = 0
+    /// A command that takes time.
+    private enum Activity: Equatable {
+        case none
+        /// Nobody has answered; the microseconds left before the chip gives up.
+        case selecting(Int)
+        case receiving, sending
+    }
+
+    /// What a chip reset clears. The transfer count, the counter, the destination and the
+    /// time-out live through it.
+    private struct Volatile {
+        var fifo = ByteQueue()
+        var command: UInt8 = 0
+        var status: Status = []
+        var causes: Causes = []
+        var step: UInt8 = 0
+        var configuration1: UInt8 = 0
+        var configuration2: UInt8 = 0
+    }
+
+    private var chip = Volatile()
+    private var transferCount: UInt16 = 0
     private var counter = 0
-    private var fifo: [UInt8] = []
-    private var command: UInt8 = 0
     private var destination: UInt8 = 0
     private var timeout: UInt8 = 0
-    private var causes: UInt8 = 0
-    private var asserted = false
-    private var grossError = false
-    private var terminalCount = false
-    private var step: UInt8 = 0
-    private var config1: UInt8 = 0
-    private var config2: UInt8 = 0
-    private var work = Work.none
+    private var activity = Activity.none { didSet { noteChannelWork() } }
 
-    // The board's registers.
-    private var control: UInt8 = 0
+    private var control: Control = []
     private var state: UInt8 = 0
-    private var flushRequested = false
+    private var flushIsAsked = false { didSet { noteChannelWork() } }
 
-    // The target that answered the last selection, and where its command stands.
-    private var answering: Int?
-    private var inbound: [UInt8] = []
-    private var taken = 0
-    private var owed = 0
-    private var gathered: [UInt8] = []
-    private var blockBytes = 0
-    private var ending: UInt8 = 0
-    private var acknowledgeHeld = false
-
-    /// Microseconds left of a selection nobody has answered.
-    public private(set) var selectionRemaining = 0
+    /// The devices with IDs 0 to 6, and the one that answered the last selection.
+    private var targets = [SCSITarget?](repeating: nil, count: 7)
+    private var nexus: Nexus?
 
     public init(targets: [Int: SCSITarget] = [:]) {
-        devices = targets.filter { (0...6).contains($0.key) }
+        for (id, target) in targets { self[target: id] = target }
     }
+
     public subscript(target id: Int) -> SCSITarget? {
-        get { (0...6).contains(id) ? devices[id] : nil }
-        set { if (0...6).contains(id) { devices[id] = newValue } }
+        get { targets.indices.contains(id) ? targets[id] : nil }
+        set { if targets.indices.contains(id) { targets[id] = newValue } }
     }
 
     /// The board's reset: the chip and the board's two registers as at power-on, the targets reset.
     public mutating func reset(interrupts: inout UInt32) {
-        writeGatheredBlocks()
-        var fresh = ESP(targets: devices)
-        for id in fresh.devices.keys { fresh.devices[id]?.reset() }
+        leaveBus()
+        var fresh = ESP()
+        fresh.targets = targets
+        fresh.resetTargets()
         self = fresh
         interrupts &= ~Self.interrupt
-    }
-
-    private var phase: Phase? {
-        guard answering != nil else { return nil }
-        if owed > 0 { return .dataOut }
-        if taken < inbound.count { return .dataIn }
-        return acknowledgeHeld ? .messageIn : .status
     }
 
     // MARK: Registers
@@ -118,27 +131,15 @@ public struct ESP {
         switch register {
         case 0: return UInt8(truncatingIfNeeded: counter)
         case 1: return UInt8(truncatingIfNeeded: counter >> 8)
-        case 2: return fifo.isEmpty ? 0 : fifo.removeFirst()
-        case 3: return command
-        case 4:
-            return (asserted ? 0x80 : 0) | (grossError ? 0x40 : 0) | (terminalCount ? 0x10 : 0) | (phase?.rawValue ?? 0)
-        case 5:
-            // Reading with the interrupt asserted releases it and clears the causes, gross error
-            // and the sequence step.
-            let value = causes
-            if asserted {
-                asserted = false
-                causes = 0
-                grossError = false
-                step = 0
-                interrupts &= ~Self.interrupt
-            }
-            return value
-        case 6: return step
-        case 7: return step << 5 | UInt8(fifo.count)
-        case 8: return config1
-        case 11: return config2
-        case 0x20: return control
+        case 2: return chip.fifo.pop() ?? 0
+        case 3: return chip.command
+        case 4: return chip.status.rawValue | (nexus?.phase.rawValue ?? 0)
+        case 5: return takeCauses(&interrupts)
+        case 6: return chip.step
+        case 7: return chip.step << 5 | UInt8(chip.fifo.count)
+        case 8: return chip.configuration1
+        case 11: return chip.configuration2
+        case 0x20: return control.rawValue
         case 0x21: return state
         default: return 0
         }
@@ -147,286 +148,273 @@ public struct ESP {
     public mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32) throws {
         guard let register = Self.register(address) else { throw BusError(address: address, write: true) }
         switch register {
-        case 0: count = count & 0xFF00 | UInt16(value)
-        case 1: count = count & 0x00FF | UInt16(value) << 8
+        case 0: transferCount = transferCount & 0xFF00 | UInt16(value)
+        case 1: transferCount = transferCount & 0x00FF | UInt16(value) << 8
         case 2: load(value)
         case 3: try execute(value, &interrupts)
         case 4: destination = value
         case 5: timeout = value
-        case 8: config1 = value
-        case 11: config2 = value
+        case 8: chip.configuration1 = value
+        case 11: chip.configuration2 = value
         case 0x20:
-            control = value
-            if value & Self.flushChannel != 0 { flushRequested = true }
-            if value & Self.chipReset != 0 { resetChip(&interrupts) }
-            if asserted && value & Self.lineEnable != 0 { interrupts |= Self.interrupt } else { interrupts &= ~Self.interrupt }
+            control = Control(rawValue: value)
+            if control.contains(.flushChannel) { flushIsAsked = true }
+            if control.contains(.resetChip) { resetChip() }
+            showInterrupt(&interrupts)
         case 0x21: state = value
         default: break
         }
     }
 
-    /// A byte into the FIFO. A seventeenth byte replaces the sixteenth: gross error.
+    /// A byte into the FIFO. A seventeenth replaces the sixteenth: gross error.
     private mutating func load(_ byte: UInt8) {
-        if fifo.count < 16 { fifo.append(byte) } else {
-            fifo[15] = byte
-            grossError = true
-        }
+        if !chip.fifo.push(byte) { chip.status.insert(.grossError) }
     }
 
-    private mutating func signal(_ bits: UInt8, _ interrupts: inout UInt32) {
-        causes |= bits
-        asserted = true
-        if control & Self.lineEnable != 0 { interrupts |= Self.interrupt }
+    // MARK: Interrupts
+
+    private mutating func signal(_ causes: Causes, _ interrupts: inout UInt32) {
+        chip.causes.formUnion(causes)
+        chip.status.insert(.interrupt)
+        showInterrupt(&interrupts)
+    }
+
+    /// Reading the interrupt register with the interrupt asserted releases it, and clears the
+    /// causes, gross error and the sequence step.
+    private mutating func takeCauses(_ interrupts: inout UInt32) -> UInt8 {
+        let causes = chip.causes
+        if chip.status.contains(.interrupt) {
+            chip.status.subtract([.interrupt, .grossError])
+            chip.causes = []
+            chip.step = 0
+            showInterrupt(&interrupts)
+        }
+        return causes.rawValue
+    }
+
+    /// The board's interrupt is the chip's, for as long as the board passes it on.
+    private func showInterrupt(_ interrupts: inout UInt32) {
+        if chip.status.contains(.interrupt) && control.contains(.passInterrupt) {
+            interrupts |= Self.interrupt
+        } else {
+            interrupts &= ~Self.interrupt
+        }
     }
 
     // MARK: Commands
 
     private mutating func execute(_ value: UInt8, _ interrupts: inout UInt32) throws {
-        let code = value & 0x7F, dma = value & 0x80 != 0
+        let command = ChipCommand(code: value & 0x7F), dma = value & 0x80 != 0
         // The two resets act at once, whatever else is going on.
-        if code == 0x02 { return resetChip(&interrupts) }
-        if code == 0x03 { return resetBus(&interrupts) }
-        guard work == .none else { throw Unsupported.overlap(value) }
-        command = value
+        switch command {
+        case .resetChip:
+            resetChip()
+            return showInterrupt(&interrupts)
+        case .resetBus: return resetBus(&interrupts)
+        default: break
+        }
+        guard activity == .none else { throw Unsupported.overlap(value) }
+        chip.command = value
         if dma {
-            counter = count == 0 ? 65536 : Int(count)
-            terminalCount = false
+            counter = transferCount == 0 ? 65_536 : Int(transferCount)
+            chip.status.remove(.terminalCount)
         }
-        switch code {
-        case 0x00, 0x07: break
-        case 0x01: fifo.removeAll(keepingCapacity: true)
-        case 0x40...0x46:
-            // The disconnected state's commands.
-            guard answering == nil else { return refuse(&interrupts) }
-            switch code {
-            case 0x44: break            // enable selection: no other initiator is on this bus
-            case 0x41 where !dma, 0x42 where !dma: try select(identified: code == 0x42, &interrupts)
-            default: throw Unsupported.command(value)
-            }
-        case 0x10, 0x11, 0x12, 0x18, 0x1A, 0x1B:
-            // The initiator's commands.
-            guard let before = phase else { return refuse(&interrupts) }
-            switch (code, before, dma) {
-            case (0x10, .dataIn, true): work = .receiving
-            case (0x10, .dataOut, true): work = .sending
-            case (0x10, .dataIn, false):
-                // Without DMA a byte goes to the FIFO, and every byte is an interrupt.
-                load(inbound[taken])
-                taken += 1
-                settle(from: before, &interrupts)
-            case (0x18, .dataIn, true):
-                // Pad: bytes are taken from the target and dropped.
-                let dropped = min(counter, inbound.count - taken)
-                taken += dropped
-                spend(dropped)
-                settle(from: before, &interrupts)
-            case (0x18, .dataOut, true):
-                // Pad: null bytes go to the target.
-                while counter > 0 && owed > 0 {
-                    spend(1)
-                    deliver(0)
-                }
-                settle(from: before, &interrupts)
-            case (0x11, .status, false):
-                // Command complete: the status byte, then the message byte (COMMAND COMPLETE),
-                // and the acknowledge of the message is held.
-                load(ending)
-                load(0)
-                acknowledgeHeld = true
-                command = 0
-                signal(Self.functionComplete, &interrupts)
-            case (0x12, .messageIn, false):
-                // Message accepted: the acknowledge is let go and the target leaves the bus.
-                disconnectBus()
-                command = 0
-                signal(Self.disconnect, &interrupts)
-            default: throw Unsupported.command(value)
-            }
-        case 0x04: throw Unsupported.command(value)
-        default:
-            // Not a command, or one of the target state's: the chip here is never a target.
-            refuse(&interrupts)
+        guard command.isLegal(withTargetOnBus: nexus != nil) else { return finish(.illegalCommand, &interrupts) }
+
+        switch (command, nexus?.phase, dma) {
+        case (.nothing, _, _), (.enableSelection, _, _): break   // no other initiator is on this bus
+        case (.flushFIFO, _, _): chip.fifo.empty()
+        case let (.select(withAttention), _, false): try select(withAttention: withAttention, &interrupts)
+        case (.transfer, .dataIn, true): activity = .receiving
+        case (.transfer, .dataOut, true): activity = .sending
+        case (.transfer, .dataIn, false):
+            // Without DMA a byte goes to the FIFO, and every byte is an interrupt.
+            if let byte = nexus?.nextByte() { load(byte) }
+            endTransfer(in: .dataIn, &interrupts)
+        case (.pad, .dataIn, true):
+            // Bytes are taken from the target and dropped.
+            spend(nexus?.skip(atMost: counter) ?? 0)
+            endTransfer(in: .dataIn, &interrupts)
+        case (.pad, .dataOut, true):
+            // Null bytes go to the target.
+            while counter > 0, send(.zero, count: 16) > 0 {}
+            endTransfer(in: .dataOut, &interrupts)
+        case (.complete, .status, false):
+            // The status byte, then the message byte (COMMAND COMPLETE); the acknowledge of the
+            // message is held.
+            load(nexus?.status ?? 0)
+            load(0)
+            nexus?.isAcknowledgeHeld = true
+            finish(.functionComplete, &interrupts)
+        case (.acceptMessage, .messageIn, false):
+            // The acknowledge is let go and the target leaves the bus.
+            leaveBus()
+            finish(.disconnect, &interrupts)
+        default: throw Unsupported.command(value)
         }
     }
 
-    private mutating func refuse(_ interrupts: inout UInt32) {
-        command = 0
-        signal(Self.illegalCommand, &interrupts)
+    /// The command is over: its register is cleared, and the chip says why.
+    private mutating func finish(_ causes: Causes, _ interrupts: inout UInt32) {
+        chip.command = 0
+        signal(causes, &interrupts)
     }
 
-    /// The end of a transfer: the target is asking for the next thing. A changed phase clears
-    /// the command register.
-    private mutating func settle(from before: Phase, _ interrupts: inout UInt32) {
-        if phase != before { command = 0 }
-        signal(Self.busService, &interrupts)
-    }
-
-    private mutating func spend(_ bytes: Int) {
-        counter -= bytes
-        if counter == 0 { terminalCount = true }
-    }
-
-    private mutating func select(identified: Bool, _ interrupts: inout UInt32) throws {
+    private mutating func select(withAttention: Bool, _ interrupts: inout UInt32) throws {
         let id = Int(destination & 7)
-        step = 0
-        guard id != Int(config1 & 7), var target = devices[id] else {
-            // Nobody answers: time-out = register value x 8192 x conversion factor clocks, and
-            // the clock is the factor's own (5 MHz a unit), so the factor falls out.
-            work = .selecting
-            selectionRemaining = Int(timeout) * 8192 / 5
-            if selectionRemaining == 0 { unanswered(&interrupts) }
+        chip.step = 0
+        guard id != Int(chip.configuration1 & 7), self[target: id] != nil else {
+            // Time-out = register value x 8192 x conversion factor clocks, and the clock is the
+            // factor's own (5 MHz a unit), so the factor falls out.
+            let microseconds = Int(timeout) * 8192 / 5
+            if microseconds > 0 { activity = .selecting(microseconds) } else { finish(.disconnect, &interrupts) }
             return
         }
-        var bytes = fifo
-        fifo.removeAll(keepingCapacity: true)
-        if identified {
+        var bytes = chip.fifo.popAll()
+        if withAttention {
             guard let message = bytes.first, message & 0x80 != 0 else { throw Unsupported.message(bytes.first ?? 0) }
             bytes.removeFirst()
             // The message names the logical unit; the target here reads it in the command.
             if bytes.count > 1 { bytes[1] = bytes[1] & 0x1F | (message & 7) << 5 }
         }
-        let reply = target.execute(bytes)
-        devices[id] = target
-        answering = id
-        blockBytes = target.blockSize
-        inbound = [UInt8](reply.data)
-        taken = 0
-        owed = reply.dataOut
-        gathered.removeAll(keepingCapacity: true)
-        ending = reply.status
-        acknowledgeHeld = false
-        step = 4
-        command = 0
-        signal(Self.functionComplete | Self.busService, &interrupts)
+        if let reply = targets[id]?.execute(bytes), let target = targets[id] {
+            nexus = Nexus(id: id, target: target, reply: reply)
+        }
+        chip.step = 4
+        finish([.functionComplete, .busService], &interrupts)
     }
 
-    private mutating func unanswered(_ interrupts: inout UInt32) {
-        work = .none
-        selectionRemaining = 0
-        command = 0
-        signal(Self.disconnect, &interrupts)
+    /// The target leaves the bus, and whatever was going on ends. Whole blocks a transfer cut
+    /// short had already sent are kept.
+    private mutating func leaveBus() {
+        if let id = nexus?.id { nexus?.passOn(to: &targets[id]) }
+        nexus = nil
+        activity = .none
     }
 
-    /// Data-out bytes gathered before they go to the target in one host write: one write per
-    /// transfer (the counter holds at most 64 KiB) instead of one per 512-byte block.
-    private static let hostWriteBatchBytes = 65_536
-
-    /// A data-out byte for the target, which takes whole blocks.
-    private mutating func deliver(_ byte: UInt8) {
-        gathered.append(byte)
-        owed -= 1
-        if owed == 0 || gathered.count >= Self.hostWriteBatchBytes { writeGatheredBlocks() }
-    }
-
-    /// Every whole block gathered so far, to the target in one write; a part block stays.
-    /// A host write that fails ends the data with CHECK CONDITION, as one failed block did.
-    private mutating func writeGatheredBlocks() {
-        let wholeBlockBytes = blockBytes > 0 ? gathered.count - gathered.count % blockBytes : 0
-        guard wholeBlockBytes > 0 else { return }
-        if let id = answering, var target = devices[id] {
-            let blocks = wholeBlockBytes == gathered.count ? gathered : Array(gathered[..<wholeBlockBytes])
-            if !target.write(blocks) { refuseData() }
-            devices[id] = target
-        } else { refuseData() }
-        if wholeBlockBytes == gathered.count { gathered.removeAll(keepingCapacity: true) } else { gathered.removeFirst(wholeBlockBytes) }
-    }
-    /// The target wants no more data and ends with CHECK CONDITION.
-    private mutating func refuseData() {
-        ending = 2
-        owed = 0
-    }
-
-    private mutating func disconnectBus() {
-        // Blocks a transfer cut short had already passed to the target are kept, as before
-        // they were gathered into one write.
-        writeGatheredBlocks()
-        answering = nil
-        inbound.removeAll(keepingCapacity: true)
-        taken = 0
-        owed = 0
-        gathered.removeAll(keepingCapacity: true)
-        acknowledgeHeld = false
-        work = .none
-        selectionRemaining = 0
-    }
-
-    /// Reset chip, and the board's reset bit: the chip as at power-on, off the bus. The transfer
-    /// count, the counter, the destination and the time-out are not changed by a reset.
-    private mutating func resetChip(_ interrupts: inout UInt32) {
-        disconnectBus()
-        fifo.removeAll(keepingCapacity: true)
-        command = 0
-        causes = 0
-        asserted = false
-        grossError = false
-        terminalCount = false
-        step = 0
-        config1 = 0
-        config2 = 0
-        interrupts &= ~Self.interrupt
+    /// Reset chip, and the board's reset bit: the chip as at power-on, off the bus.
+    private mutating func resetChip() {
+        leaveBus()
+        chip = Volatile()
     }
 
     /// Reset SCSI bus: every target is reset and the chip is off the bus. The chip sees its own
     /// reset and interrupts for it, unless configuration 1 says not to report resets: then the
     /// interrupt register keeps no trace of it (CLEANROOM_SPEC.md, 4.3).
     private mutating func resetBus(_ interrupts: inout UInt32) {
-        writeGatheredBlocks()
-        for id in devices.keys { devices[id]?.reset() }
-        disconnectBus()
-        command = 0
-        if config1 & 0x40 == 0 { signal(Self.busResetSeen, &interrupts) }
+        leaveBus()
+        resetTargets()
+        chip.command = 0
+        if chip.configuration1 & 0x40 == 0 { signal(.busReset, &interrupts) }
+    }
+
+    private mutating func resetTargets() {
+        for id in targets.indices { targets[id]?.reset() }
+    }
+
+    // MARK: Transfers
+
+    private mutating func spend(_ bytes: Int) {
+        counter -= bytes
+        if counter == 0 { chip.status.insert(.terminalCount) }
+    }
+
+    /// Bytes to the target, no more than the count allows; answers how many went.
+    private mutating func send(_ bytes: SIMD16<UInt8>, count: Int) -> Int {
+        guard let id = nexus?.id else { return 0 }
+        let sent = nexus?.take(bytes, count: min(count, counter), for: &targets[id]) ?? 0
+        if sent > 0 { spend(sent) }
+        return sent
+    }
+
+    /// The target is asking for the next thing. If that is another phase, the command register
+    /// is cleared.
+    private mutating func endTransfer(in phase: Nexus.Phase, _ interrupts: inout UInt32) {
+        if nexus?.phase != phase { chip.command = 0 }
+        signal(.busService, &interrupts)
     }
 
     // MARK: The DMA channel's side
 
+    /// Kept beside what it is made from: the machine asks before every stretch of instructions.
+    @usableFromInline private(set) var hasChannelWork = false
+    private mutating func noteChannelWork() {
+        hasChannelWork = flushIsAsked || activity == .receiving || activity == .sending
+    }
+
     /// Nothing for the SCSI DMA channel to do on the chip's account.
-    public var dmaIdle: Bool { work != .receiving && work != .sending && !flushRequested }
+    @inlinable public var dmaIdle: Bool { !hasChannelWork }
     /// A transfer to the target is executing.
-    public var dmaSending: Bool { work == .sending }
+    public var dmaSending: Bool { activity == .sending }
     /// The board lets the chip's DMA requests through.
-    public var dmaEnabled: Bool { control & Self.dmaMode != 0 }
+    public var dmaEnabled: Bool { control.contains(.dma) }
     /// Whether the board was asked, since last asked here, to flush the channel to memory.
     public mutating func takeFlushRequest() -> Bool {
-        defer { flushRequested = false }
-        return flushRequested
-    }
-    /// The next byte of a transfer from the target, for memory.
-    public mutating func dmaIn() -> UInt8? {
-        guard work == .receiving, control & Self.dmaMode != 0, counter > 0, taken < inbound.count else { return nil }
-        let byte = inbound[taken]
-        taken += 1
-        spend(1)
-        return byte
-    }
-    /// A byte of memory for a transfer to the target; false when the chip takes no more.
-    public mutating func dmaOut(_ byte: UInt8) -> Bool {
-        guard work == .sending, counter > 0, owed > 0 else { return false }
-        spend(1)
-        deliver(byte)
+        guard flushIsAsked else { return false }
+        flushIsAsked = false
         return true
     }
+
+    /// The next bytes of a transfer from the target, for memory: sixteen at most, and those past
+    /// `count` mean nothing.
+    public mutating func dmaIn(atMost limit: Int) -> (bytes: SIMD16<UInt8>, count: Int) {
+        guard activity == .receiving, dmaEnabled, counter > 0,
+              let next = nexus?.nextBytes(atMost: min(limit, counter)), next.count > 0 else { return (.zero, 0) }
+        spend(next.count)
+        return next
+    }
+
+    /// The next byte of a transfer from the target, for memory.
+    public mutating func dmaIn() -> UInt8? {
+        let next = dmaIn(atMost: 1)
+        return next.count == 0 ? nil : next.bytes[0]
+    }
+
+    /// The first `count` bytes of memory for a transfer to the target; answers how many the chip
+    /// took.
+    public mutating func dmaOut(_ bytes: SIMD16<UInt8>, count: Int) -> Int {
+        activity == .sending ? send(bytes, count: count) : 0
+    }
+
+    /// A byte of memory for a transfer to the target; false when the chip takes no more.
+    public mutating func dmaOut(_ byte: UInt8) -> Bool {
+        dmaOut(SIMD16(repeating: byte), count: 1) == 1
+    }
+
     /// After the channel has had its turn: a transfer whose count has run out, or whose target
     /// has gone on to another phase, is over.
     public mutating func dmaPassed(interrupts: inout UInt32) {
-        let moving: Phase
-        switch work {
-        case .receiving: moving = .dataIn
-        case .sending: moving = .dataOut
+        let phase: Nexus.Phase
+        switch activity {
+        case .receiving: phase = .dataIn
+        case .sending: phase = .dataOut
         default: return
         }
-        guard counter == 0 || phase != moving else { return }
-        work = .none
-        settle(from: moving, &interrupts)
+        guard counter == 0 || nexus?.phase != phase else { return }
+        activity = .none
+        endTransfer(in: phase, &interrupts)
     }
 
     // MARK: Time
 
-    public mutating func advanceMicrosecond(interrupts: inout UInt32) {
-        guard selectionRemaining > 0 else { return }
-        selectionRemaining -= 1
-        if selectionRemaining == 0 { unanswered(&interrupts) }
+    /// Microseconds left of a selection nobody has answered.
+    public var selectionRemaining: Int {
+        if case let .selecting(microseconds) = activity { return microseconds }
+        return 0
     }
+
+    public mutating func advanceMicrosecond(interrupts: inout UInt32) {
+        guard case let .selecting(microseconds) = activity else { return }
+        if microseconds > 1 {
+            activity = .selecting(microseconds - 1)
+        } else {
+            activity = .none
+            finish(.disconnect, &interrupts)
+        }
+    }
+
+    /// Several microseconds, fewer than what remains of a selection.
     public mutating func pass(quietMicroseconds count: Int) {
-        if selectionRemaining > 0 { selectionRemaining -= count }
+        if case let .selecting(microseconds) = activity { activity = .selecting(microseconds - count) }
     }
 }
