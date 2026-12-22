@@ -575,14 +575,20 @@ final class EmulatorSession: ObservableObject {
         if let gone = needed.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
             return say("Could not start: \(gone.path) is missing")
         }
-        guard let hardDiskURL = startupDiskURL else { return finishStart(rom: romURL) }
+        let disks = [startupDiskURL, ssdReadOnly ? nil : ssdURL].compactMap { $0 }
+        guard !disks.isEmpty else { return finishStart(rom: romURL) }
         let requestedSetup = setup
         checkingDisk = true
         say(Self.firstAidNotice)
         Task { [weak self] in
             do {
-                let backup = try await Task.detached(priority: .userInitiated) {
-                    try DiskFirstAid.prepare(hardDiskURL)
+                let backups = try await Task.detached(priority: .userInitiated) {
+                    var backups: [URL] = []
+                    var checked = Set<URL>()
+                    for disk in disks where checked.insert(disk.resolvingSymlinksInPath()).inserted {
+                        if let backup = try DiskFirstAid.prepare(disk) { backups.append(backup) }
+                    }
+                    return backups
                 }.value
                 guard let self else { return }
                 self.checkingDisk = false
@@ -590,7 +596,7 @@ final class EmulatorSession: ObservableObject {
                     return self.say("First aid finished, but the machine setup changed. Press Start again.")
                 }
                 self.say(nil)
-                if let backup { DiagnosticLog.shared.write("Disk first aid backup: \(backup.path)") }
+                for backup in backups { DiagnosticLog.shared.write("Disk first aid backup: \(backup.path)") }
                 self.finishStart(rom: romURL)
             } catch {
                 guard let self else { return }
