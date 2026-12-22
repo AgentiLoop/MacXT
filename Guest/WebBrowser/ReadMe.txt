@@ -6,12 +6,12 @@ Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 on 68k,
 and designed to work with the MacXT emulator only. WebBrowser and
 SystemInfo talk to services that MacXT provides on its private network.
 
-SystemInfo.app by Todd Bruss shows the running CPU, Super Charger timing,
-RAM, FPU, video RAM capacity/speed, network link speed, screens and their
-colors. Enable Machine > Network in the updated MacXT; Refresh reads the
-running configuration and Copy puts the report on both the NeXTSTEP and
-Mac clipboards. RAM, video RAM and bus speeds are Super Charger transfer
-budgets, and CPU MHz is an emulated timing equivalent, not measured clocks.
+SystemInfo.app by Todd Bruss shows the running CPU, RAM, FPU, video RAM,
+network link speed, screens and their colors. Enable Machine > Network
+in the updated MacXT; Refresh reads the running configuration and Copy
+puts the report on both the NeXTSTEP and Mac clipboards. Run Benchmark
+measures CPU elapsed time and boot-disk and mounted SSD file I/O, without
+saved baseline comparisons or acceleration multipliers.
 See Source/SystemInfo/ReadMe.txt for details and build instructions.
 
 WindowShade.app rolls windows up: while it runs, double-click the title
