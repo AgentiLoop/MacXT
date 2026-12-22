@@ -179,22 +179,31 @@ private let noOptions = ["MacXT"]
         #expect(store.machines == next.machines && store.last?.name == "")
     }
 }
-@MainActor @Test func theI860FollowsTheMachineUntilOneIsChosen() throws {
+@MainActor @Test func theXPClockFollowsTheHostAndLegacyChoicesNormalize() throws {
     try withStore { store, _ in
         let session = EmulatorSession(store: store, arguments: noOptions)
-        for (machine, expected) in [(MachineType.cube, I860Model.n10), (.colorStation, .n10),
-                                    (.cubeTurbo, .n11), (.colorStationTurbo, .n11)] {
-            session.machine = machine
-            #expect(session.i860Model == expected && session.setup.n11 == nil)
+        for (model, normal, turbo) in [(CPUModel.m68040, 25, 33), (.m68060, 50, 66)] {
+            session.model = model
+            for (machine, expected) in [(MachineType.cube, normal), (.colorStation, normal),
+                                        (.cubeTurbo, turbo), (.colorStationTurbo, turbo)] {
+                session.machine = machine
+                #expect(session.i860Model == .n11 && session.setup.n11 == nil)
+                #expect(session.i860Megahertz == expected)
+            }
         }
         session.machine = .cubeTurbo
         session.i860Model = .n10
-        #expect(session.i860Model == .n10 && session.setup.n11 == false)
+        #expect(session.i860Model == .n11 && session.setup.n11 == true)
         session.machine = .cube
         session.i860Model = .n11
         #expect(session.i860Model == .n11 && session.setup.n11 == true)
         session.setup = MachineSetup(machine: .cubeTurbo)
         #expect(session.i860Model == .n11 && session.i860Choice == nil)
+        for legacy in [false, true] {
+            session.setup = MachineSetup(machine: .cube, n11: legacy)
+            #expect(session.i860Model == .n11 && session.setup.n11 == true)
+            #expect(session.i860Megahertz == 25)
+        }
     }
 }
 
@@ -230,7 +239,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
                                     cdDrive: enabled, network: enabled,
                                     sound: enabled, display: .dimension,
                                     atcSoundFix: enabled ? nil : false, networkSpeed: 2500,
-                                    n11: enabled, jit: enabled ? true : nil)
+                                    n11: true, jit: enabled ? true : nil)
         session.save(named: "All settings")
         #expect(store.machines == [SavedMachine(name: "All settings", setup: expected)])
         // Leave a different configuration selected, with all drives empty.
@@ -248,7 +257,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         #expect(reopened.networkOn == enabled)
         #expect(reopened.soundOn == enabled && reopened.atcSoundFix == enabled && reopened.compiledCode == enabled)
         #expect(reopened.networkSpeed == 2500)
-        #expect(reopened.i860Model == (enabled ? .n11 : .n10))
+        #expect(reopened.i860Model == .n11 && reopened.i860Megahertz == 33)
         #expect(reopened.setup == expected && store.last == saved)
         #expect(!reopened.hasMachine && !reopened.running)
         let nextLaunch = EmulatorSession(store: store, arguments: noOptions)
@@ -257,7 +266,7 @@ func namedMachinesRestoreEveryDriveAndMachineSetting(enabled: Bool) throws {
         reopened.select(try #require(reopened.machines.first { $0.name == "Empty" }))
         #expect(reopened.hardDiskURL == nil && reopened.cdURL == nil && reopened.floppyURL == nil)
         #expect(!reopened.floppyLocked && reopened.dimensionURL == nil && reopened.romURL == nil)
-        #expect(reopened.i860Model == .n10 && reopened.setup == MachineSetup())
+        #expect(reopened.i860Model == .n11 && reopened.setup == MachineSetup())
         // Saving under the same name replaces the entire snapshot, including empty drives.
         reopened.save(named: saved.name)
         #expect(store.machines.count == 2)
