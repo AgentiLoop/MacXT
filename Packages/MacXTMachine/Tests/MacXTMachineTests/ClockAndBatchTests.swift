@@ -167,6 +167,17 @@ func xpClockMatchesHostCPUAndSurvivesReset(model: CPUModel, turbo: Bool) throws 
     let dimension = try #require(machine.dimension)
     #expect(dimension.cpu.model == .n11)
     #expect(dimension.instructionsPerMicrosecond == expected)
-    try machine.reset()
-    #expect(dimension.instructionsPerMicrosecond == expected && dimension.cpu.model == .n11)
+    for afterReset in [false, true] {
+        if afterReset { try machine.reset() }
+        #expect(dimension.instructionsPerMicrosecond == expected && dimension.cpu.model == .n11)
+        dimension.cpu[.dirbase] = 0
+        dimension.cpu.pc = 0xF800_1000
+        for index in 0..<(expected * 2) {
+            dimension.board.writeLong(0xB000_0000, at: (0xF800_1000 + UInt32(index * 4)) ^ 4)
+        }
+        let started = dimension.cpu.executed
+        #expect(dimension.advance(nanoseconds: 2000) == expected * 2)
+        #expect(dimension.cpu.executed - started == UInt64(expected * 2))
+        #expect(dimension.cpu.pc == 0xF800_1000 + UInt32(expected * 8))
+    }
 }
