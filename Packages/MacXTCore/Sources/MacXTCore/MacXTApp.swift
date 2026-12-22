@@ -11,7 +11,7 @@ import MacXTMachine
 import MB8795Ethernet
 import LANBridge
 import MetalKit
-import N10Clock
+import N11Clock
 import StartupDisk
 import NeXTdimension
 import SCSITargetKit
@@ -240,7 +240,7 @@ struct MenuCommands: Commands {
             Divider()
             Menu("i860") {
                 Text(Self.nextStart)
-                Text(N10Clock.name(megahertz: session?.i860Megahertz ?? 25))
+                Text(N11Clock.name(megahertz: session?.i860Megahertz ?? 25))
             }
             .disabled(session == nil)
             Menu("Screen Size") {

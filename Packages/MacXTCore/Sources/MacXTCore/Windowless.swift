@@ -11,7 +11,7 @@ import LANBridge
 import M68K
 import MacXTMachine
 import MC68HC68T1Clock
-import N10Clock
+import N11Clock
 import NVStore
 import NeXTdimension
 import PVBlock
@@ -147,7 +147,7 @@ struct Windowless {
                 machine.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }
             if let board = machine.dimension {
-                N10Clock.fit(board, model: .n11)
+                N11Clock.fit(board)
             }
             if let floppy = try file("--floppy") {
                 try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)

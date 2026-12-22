@@ -2,7 +2,7 @@
 // MacXTPlus: MacXT's own additions — guest PostScript printing, the guest
 // WebBrowser's Mac side, System Info, the guest patches (1920 x 1080 ROM and kernel, the
 // graphical-boot string table fix, the PV SSD kernel, the board speed the kernel reports), the
-// PV disk itself (PVBlock), the i860 XR/XP clock (N10Clock) and
+// PV disk itself (PVBlock), the i860 XP clock (N11Clock) and
 // the startup disk choice: HD, SSD via its bootstrap, CD-ROM image or floppy (StartupDisk),
 // NVRAM kept in a file (NVStore) and Ethernet bridged onto a Mac interface (LANBridge).
 // Each module keeps its own folder and stays a separate target and library product, so it
@@ -17,7 +17,7 @@ let package = Package(
         .library(name: "PostScriptPrinting", targets: ["PostScriptPrinting"]),
         .library(name: "SystemInfoHost", targets: ["SystemInfoHost"]),
         .library(name: "GuestPatches", targets: ["GuestPatches"]),
-        .library(name: "N10Clock", targets: ["N10Clock"]),
+        .library(name: "N11Clock", targets: ["N11Clock"]),
         .library(name: "StartupDisk", targets: ["StartupDisk"]),
         .library(name: "NVStore", targets: ["NVStore"]),
         .library(name: "LANBridge", targets: ["LANBridge"]),
@@ -38,8 +38,8 @@ let package = Package(
         .testTarget(name: "SystemInfoHostTests", dependencies: ["SystemInfoHost"], path: "SystemInfoHost/Tests/SystemInfoHostTests"),
         .target(name: "GuestPatches", path: "GuestPatches/Sources/GuestPatches"),
         .testTarget(name: "GuestPatchesTests", dependencies: ["GuestPatches"], path: "GuestPatches/Tests/GuestPatchesTests"),
-        .target(name: "N10Clock", dependencies: [.product(name: "I860", package: "I860"), .product(name: "NeXTdimension", package: "MacXTDimension")], path: "N10Clock/Sources/N10Clock"),
-        .testTarget(name: "N10ClockTests", dependencies: ["N10Clock"], path: "N10Clock/Tests/N10ClockTests"),
+        .target(name: "N11Clock", dependencies: [.product(name: "I860", package: "I860"), .product(name: "NeXTdimension", package: "MacXTDimension")], path: "N11Clock/Sources/N11Clock"),
+        .testTarget(name: "N11ClockTests", dependencies: ["N11Clock"], path: "N11Clock/Tests/N11ClockTests"),
         .target(name: "StartupDisk", path: "StartupDisk/Sources/StartupDisk"),
         .testTarget(name: "StartupDiskTests", dependencies: ["StartupDisk"], path: "StartupDisk/Tests/StartupDiskTests"),
         .target(name: "NVStore", path: "NVStore/Sources/NVStore"),

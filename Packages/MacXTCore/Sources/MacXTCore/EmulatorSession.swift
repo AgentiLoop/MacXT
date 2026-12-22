@@ -17,7 +17,7 @@ import MacXTMachine
 import MB8795Ethernet
 import MC68HC68T1Clock
 import MetalKit
-import N10Clock
+import N11Clock
 import NVStore
 import NeXTdimension
 import PostScriptPrinting
@@ -673,7 +673,7 @@ final class EmulatorSession: ObservableObject {
         }
         nvramTarget = nvramURL
         savedNVRAM = kept ?? []
-        if let board = machine.dimension { N10Clock.fit(board, model: i860Model) }
+        if let board = machine.dimension { N11Clock.fit(board) }
         if let floppyURL {
             let disk = try SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked)
             try machine.insert(disk, in: .floppy)

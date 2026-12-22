@@ -5,7 +5,7 @@ import AppKit
 import GuestScreen
 import I860
 import MacXTMachine
-import N10Clock
+import N11Clock
 import StartupDisk
 import NeXTdimension
 import SwiftUI
@@ -331,7 +331,7 @@ struct MachineItems: View {
                 ForEach(MachineType.allCases) { Text($0.rawValue).tag($0) }
             }
             check("NeXTdimension Board", on: { session.dimensionURL != nil }, act: session.setBoard)
-            Text(N10Clock.name(megahertz: session.i860Megahertz))
+            Text(N11Clock.name(megahertz: session.i860Megahertz))
                 .disabled(session.dimensionURL == nil)
         }
     }

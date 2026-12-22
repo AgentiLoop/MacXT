@@ -37,7 +37,7 @@ let package = Package(
             .product(name: "GuestBrowserHost", package: "MacXTPlus"),
             .product(name: "GuestPatches", package: "MacXTPlus"),
             .product(name: "LANBridge", package: "MacXTPlus"),
-            .product(name: "N10Clock", package: "MacXTPlus"),
+            .product(name: "N11Clock", package: "MacXTPlus"),
             .product(name: "NVStore", package: "MacXTPlus"),
             .product(name: "PVBlock", package: "MacXTPlus"),
             .product(name: "PostScriptPrinting", package: "MacXTPlus"),
