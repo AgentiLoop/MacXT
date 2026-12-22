@@ -39,9 +39,14 @@ A rule none of them settles is **[assumed]** and says what was assumed.
 
 | File | Responsibility |
 |---|---|
-| `Sources/NeXTDMA/DMA.swift` | The value type `DMAController`: the channels' registers and the data paths. |
-| `Sources/NeXTDMA/Line.swift` | `Line`: the quad longword the SCSI channel holds between the device and memory. |
-| `Tests/NeXTDMATests/DMATests.swift` | Part 5. |
+| `Sources/NeXTDMA/DMA.swift` | The value type `DMAController`: the channels, where their registers lie, reading and writing them. |
+| `Sources/NeXTDMA/Transfers.swift` | The data paths, one extension for each device. |
+| `Sources/NeXTDMA/ControlStatus.swift` | `ControlStatus`, the CSR as read, and `Orders`, the CSR as written. |
+| `Sources/NeXTDMA/ChannelState.swift` | `ChannelState`: a channel's CSR and its address registers as pairs, `Leg`; the end of a buffer. |
+| `Sources/NeXTDMA/Quadword.swift` | `Quadword`: the quad longword the SCSI channel holds between the device and memory. |
+| `Sources/NeXTDMA/MemoryPort.swift` | `MemoryPort`: the way into main memory, through the banks, and what was written (3.8). |
+| `Sources/NeXTDMA/RAMBanks.swift` | `RAMBanks`: the banks fitted in the four windows of main memory. |
+| `Tests/NeXTDMATests` | Part 5. |
 
 The module depends on `Intel82077`, `MB8795Ethernet` (MacXTChips), `NeXTKMS` and
 `NeXTOpticalController` for the protocols it serves: `FloppyDMA`, `EthernetDMA`,
@@ -64,6 +69,7 @@ The module depends on `Intel82077`, `MB8795Ethernet` (MacXTChips), `NeXTKMS` and
 | `scsiReceive`, `scsiSend`, `scsiFlush`, `scsiIdle`, `floppyToMemory`, `floppyFromMemory` | 3.5. |
 | `ethernetTransmit`, `ethernetReceive`, `txFault`, `rxArmed`, `rxLimit` | 3.6. |
 | `soundOut`, `dspReady`, `dspByte`, `sccTransmitReady`, `sccTransmitByte`, `videoRetrace`, `opticalBytes`, `opticalStore` | 3.7. |
+| `ramBanks`, `soundBytes(in:ram:)` | MacXT's own: the banks fitted, nil for flat memory; the bytes of a range `soundOut` gave (3.8). |
 | `memoryStores`, `takeStoredSpan()` | MacXT's own: how often and where the channels wrote main memory, for the CPU's caches of it. |
 
 `interrupts` is the board's interrupt status word.
@@ -93,8 +99,8 @@ and on the SCSI channel empties its line (3.5).
 Read: ENABLE $01000000, SUPDATE $02000000 (single update: start and stop are to follow),
 READ $04000000 (the channel goes to memory), COMPLETE $08000000, BUSEXC $10000000 **[dma.h]**.
 
-A write does, in this order **[dma.h]**: RESET ($00100000) clears COMPLETE, SUPDATE and
-ENABLE; SETSUPDATE ($00020000) sets SUPDATE; SETENABLE ($00010000) sets ENABLE; CLRCOMPLETE
+A write does, in this order **[dma.h]**: RESET ($00100000) clears COMPLETE, SUPDATE,
+ENABLE and BUSEXC; SETSUPDATE ($00020000) sets SUPDATE; SETENABLE ($00010000) sets ENABLE; CLRCOMPLETE
 ($00080000) clears COMPLETE if the channel is now enabled ("clear complete conditional": on
 a stopped channel it stays, which is the state NeXT's `dma_intr` looks for **[kernel]**; that
 this holds on the older chip is measured, Part 4); READ := SETREAD ($00040000), on every write
@@ -177,6 +183,17 @@ there). The evidence for this channel is in the earlier measurement kept below
 - `opticalBytes` / `opticalStore`: up to the bytes asked for, from next to limit, out of or
   into main memory; next moves on; 3.3. The direction bit is not looked at **[assumed]**
   (NeXTOpticalController's CLEANROOM_SPEC.md, Part 4, is the evidence for this channel).
+
+### 3.8 Main memory and its banks
+
+Main memory is $04000000 up, as far as the array given reaches and no further than the four
+windows of `ramBanks`. A run of addresses is copied in stretches: up to the end of the bank
+fitted, where its mirror begins, and up to the end of the window. An empty bank drops what is
+written and reads as `RAMBanks.emptyByte`. A line of the SCSI channel never crosses a mirror or
+a window, which begin on megabytes.
+
+`memoryStores` changes with every stretch written, and `takeStoredSpan` is the least span of
+the array that holds them all; a transfer of no bytes is no store [MacXT's own].
 
 #### Ethernet receive: evidence
 
@@ -268,6 +285,12 @@ bytes read by then).
 | `dmaSoundOutGivesTheBufferAndCompletesItLater` | The whole buffer, completed at the next request, and the chain. |
 | `dmaMemoryToMemoryOnTheOlderChipHalts` | Both memory channels on the older chip. |
 | `dmaOpticalChannelMovesBytesWhileEnabled` | The optical channel. |
+
+`Tests/NeXTDMATests/QuadwordTests.swift`: the line's order across the end of its ring, what is
+given out and what is kept, zeros in a padded line; a transfer of no bytes is no store; a run
+across a mirror, a window's end and an empty bank. `BankedDMATests.swift` and
+`RAMBanksTests.swift`: every channel through small and empty banks.
+`SCSIFaultRecoveryTests.swift`: a bus exception, RESET and a new transfer.
 
 ---
 
