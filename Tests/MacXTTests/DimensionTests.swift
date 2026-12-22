@@ -3,7 +3,7 @@ import NeXTdimension
 import SCSITargetKit
 import CoreGraphics
 import Foundation
-import I860
+import i860Xp
 import Testing
 import Vision
 @testable import MacXTCore

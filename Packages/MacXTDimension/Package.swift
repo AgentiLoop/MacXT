@@ -12,12 +12,12 @@ let package = Package(
         .library(name: "NeXTdimension", targets: ["NeXTdimension"])
     ],
     dependencies: [
-        .package(path: "../../../I860"),
+        .package(path: "../../../i860Xp"),
         .package(path: "../MacXTChips"),
         .package(path: "../MacXTHost")
     ],
     targets: [
-        .target(name: "NeXTdimension", dependencies: [.product(name: "I860", package: "I860"), .product(name: "Bt463RAMDAC", package: "MacXTChips"), .product(name: "GuestScreen", package: "MacXTHost")], path: "NeXTdimension/Sources/NeXTdimension"),
+        .target(name: "NeXTdimension", dependencies: [.product(name: "i860Xp", package: "i860Xp"), .product(name: "Bt463RAMDAC", package: "MacXTChips"), .product(name: "GuestScreen", package: "MacXTHost")], path: "NeXTdimension/Sources/NeXTdimension"),
         .testTarget(name: "NeXTdimensionTests", dependencies: ["NeXTdimension", .product(name: "GuestScreen", package: "MacXTHost")], path: "NeXTdimension/Tests/NeXTdimensionTests")
     ]
 )

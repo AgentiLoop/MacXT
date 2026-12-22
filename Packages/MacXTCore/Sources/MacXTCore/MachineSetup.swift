@@ -3,7 +3,7 @@
 
 import AppKit
 import GuestScreen
-import I860
+import i860Xp
 import MacXTMachine
 import N11Clock
 import StartupDisk
@@ -76,7 +76,7 @@ struct MachineSetup: Codable, Equatable {
         case rom, dimension, hardDisk, cd, floppy
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
-        case n11 = "i860XP"
+        case n11 = "i860Xp"
         case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency
     }
 }

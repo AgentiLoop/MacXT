@@ -1,5 +1,5 @@
 import GuestScreen
-import I860
+import i860Xp
 import NeXTdimension
 import PVBlock
 import SCSITargetKit

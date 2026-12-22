@@ -1,5 +1,5 @@
 import Foundation
-import I860
+import i860Xp
 import NeXTdimension
 import Testing
 @testable import N11Clock

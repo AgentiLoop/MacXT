@@ -10,7 +10,7 @@ import EmulatorMedia
 import EmulatorMediaHost
 import GuestBrowserHost
 import GuestScreen
-import I860
+import i860Xp
 import LANBridge
 import M68K
 import MacXTMachine
@@ -133,9 +133,9 @@ final class EmulatorSession: ObservableObject {
     /// The boot command, kernel arguments included (BootCommand); empty: the Startup menu decides.
     @Published var bootCommand = "" { didSet { remember() } }
     /// Legacy saved model choice; every value now selects XP.
-    @Published var i860Choice: I860Model? { didSet { remember() } }
+    @Published var i860Choice: i860XpModel? { didSet { remember() } }
     /// XP is the sole NeXTdimension processor.
-    var i860Model: I860Model {
+    var i860Model: i860XpModel {
         get { .n11 }
         set { i860Choice = newValue }
     }

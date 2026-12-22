@@ -27,7 +27,7 @@ let package = Package(
         .package(path: "../MacXTServices"),
         .package(path: "../MacXTChips"),
         .package(path: "../MacXTDimension"),
-        .package(path: "../../../I860")
+        .package(path: "../../../i860Xp")
     ],
     targets: [
         .target(name: "GuestBrowserHost", dependencies: [.product(name: "UserModeNetwork", package: "MacXTServices")], path: "GuestBrowserHost/Sources/GuestBrowserHost"),
@@ -38,7 +38,7 @@ let package = Package(
         .testTarget(name: "SystemInfoHostTests", dependencies: ["SystemInfoHost"], path: "SystemInfoHost/Tests/SystemInfoHostTests"),
         .target(name: "GuestPatches", path: "GuestPatches/Sources/GuestPatches"),
         .testTarget(name: "GuestPatchesTests", dependencies: ["GuestPatches"], path: "GuestPatches/Tests/GuestPatchesTests"),
-        .target(name: "N11Clock", dependencies: [.product(name: "I860", package: "I860"), .product(name: "NeXTdimension", package: "MacXTDimension")], path: "N11Clock/Sources/N11Clock"),
+        .target(name: "N11Clock", dependencies: [.product(name: "i860Xp", package: "i860Xp"), .product(name: "NeXTdimension", package: "MacXTDimension")], path: "N11Clock/Sources/N11Clock"),
         .testTarget(name: "N11ClockTests", dependencies: ["N11Clock"], path: "N11Clock/Tests/N11ClockTests"),
         .target(name: "StartupDisk", path: "StartupDisk/Sources/StartupDisk"),
         .testTarget(name: "StartupDiskTests", dependencies: ["StartupDisk"], path: "StartupDisk/Tests/StartupDiskTests"),

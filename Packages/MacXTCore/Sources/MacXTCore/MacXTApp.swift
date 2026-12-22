@@ -5,7 +5,7 @@
 import AppKit
 import GuestBrowserHost
 import GuestScreen
-import I860
+import i860Xp
 import Intel82077
 import MacXTMachine
 import MB8795Ethernet

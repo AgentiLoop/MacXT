@@ -1,10 +1,10 @@
 import Foundation
-import I860
+import i860Xp
 import Testing
 import NeXTdimension
 
 // The byte lanes between the board's memory and its i860 (CLEANROOM_II.md section 4.13,
-// vectors 57–59): the wiring the I860 package's "Not from the manual" notes speak of, run here
+// vectors 57–59): the wiring the i860Xp package's "Not from the manual" notes speak of, run here
 // on the board itself with the processor that depends on it.
 
 /// An EEPROM image whose reset code at $FFFFFF00 is `program`, least significant byte
@@ -41,10 +41,10 @@ private let dirbase: UInt32 = 2
 
 /// A board and its processor out of reset; `instructions` are run.
 private func run(_ program: [UInt32], instructions: Int = 64,
-                 preparing prepare: (inout DimensionBoard) -> Void = { _ in }) -> (I860, DimensionBoard) {
+                 preparing prepare: (inout DimensionBoard) -> Void = { _ in }) -> (i860Xp, DimensionBoard) {
     var board = DimensionBoard(rom: boardROM(program))
     prepare(&board)
-    var cpu = I860()
+    var cpu = i860Xp()
     cpu.reset()
     var left = instructions
     while left > 0, !cpu.stopped { left -= max(1, cpu.run(memory: &board, instructions: left)) }

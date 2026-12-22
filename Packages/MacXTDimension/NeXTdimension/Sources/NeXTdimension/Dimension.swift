@@ -10,7 +10,7 @@
 import Bt463RAMDAC
 import Foundation
 import GuestScreen
-import I860
+import i860Xp
 
 private final class BoardMemory {
     let bytes: UnsafeMutableRawBufferPointer
@@ -40,7 +40,7 @@ private final class BoardMemory {
     }
 }
 
-public struct DimensionBoard: I860Bus {
+public struct DimensionBoard: i860XpBus {
     /// Megabytes in each of the four memory banks: 16, or 0 for an empty bank.
     public static let defaultBanks = [16, 16, 0, 0]
     /// What the slot's ID register holds: valid, NeXT's manufacturer number, board 1. NeXT's

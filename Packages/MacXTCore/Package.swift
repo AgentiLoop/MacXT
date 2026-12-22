@@ -16,13 +16,13 @@ let package = Package(
         .package(path: "../MacXTServices"),
         .package(path: "../MacXTPlus"),
         .package(path: "../../../M68K"),
-        .package(path: "../../../I860")
+        .package(path: "../../../i860Xp")
     ],
     targets: [
         .target(name: "MacXTCore", dependencies: [
             .product(name: "MacXTMachine", package: "MacXTMachine"),
             .product(name: "M68K", package: "M68K"),
-            .product(name: "I860", package: "I860"),
+            .product(name: "i860Xp", package: "i860Xp"),
             .product(name: "EmulatorAudio", package: "MacXTHost"),
             .product(name: "EmulatorDisplay", package: "MacXTHost"),
             .product(name: "EmulatorMedia", package: "MacXTHost"),

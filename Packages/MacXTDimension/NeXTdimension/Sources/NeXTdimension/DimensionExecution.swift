@@ -6,10 +6,10 @@
 //   (CLEANROOM_SPEC.md 6.6).
 import Foundation
 import GuestScreen
-import I860
+import i860Xp
 
 public final class Dimension: @unchecked Sendable {
-    public var cpu = I860()
+    public var cpu = i860Xp()
     public var board: DimensionBoard
     public var instructionsPerMicrosecond = 50
     public private(set) var kernelRefusesScreen = false

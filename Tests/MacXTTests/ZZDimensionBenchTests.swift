@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import MacXTCore
 @testable import MacXTMachine
-import I860
+import i860Xp
 
 /// MACXT_NDB_HD: disk copy. MACXT_NDB_MODE: cube | nd | turbo. MACXT_NDB_LIMIT millions, MACXT_NDB_STEP millions.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_NDB_HD"] != nil))
@@ -89,7 +89,7 @@ func benchDimension() throws {
 func benchDimensionROM() throws {
     let rom = try Data(contentsOf: URL(fileURLWithPath: NSHomeDirectory() + "/Downloads/NeXTROMS/NeXTDimension/dimension_eeprom.bin"))
     var board = DimensionBoard(rom: rom)
-    var cpu = I860()
+    var cpu = i860Xp()
     cpu.reset()
     let start = ProcessInfo.processInfo.systemUptime
     var ran = 0
@@ -121,10 +121,10 @@ private func stateLine(_ machine: NeXTMachine) -> String {
     return line
 }
 
-private func boardLine(_ cpu: I860, _ board: DimensionBoard) -> String {
+private func boardLine(_ cpu: i860Xp, _ board: DimensionBoard) -> String {
     var registers: UInt64 = 0xCBF2_9CE4_8422_2325
     for index in 0..<32 { registers = (registers ^ UInt64(cpu[r: index]) ^ UInt64(cpu[f: index]) << 32) &* 0x0000_0100_0000_01B3 }
-    for register in [I860.ControlRegister.fir, .psr, .dirbase, .db, .fsr, .epsr] { registers = (registers ^ UInt64(cpu[register])) &* 0x0000_0100_0000_01B3 }
+    for register in [i860Xp.ControlRegister.fir, .psr, .dirbase, .db, .fsr, .epsr] { registers = (registers ^ UInt64(cpu[register])) &* 0x0000_0100_0000_01B3 }
     return String(format: "i860 pc %08X executed %llu regs %016llX ram %016llX vram %016llX activity %d", cpu.pc, cpu.executed, registers,
                   fnv(board.ram), fnv(board.vram), board.activity)
 }

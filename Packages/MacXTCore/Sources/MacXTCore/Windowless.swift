@@ -5,7 +5,7 @@ import CoreGraphics
 import EmulatorMedia
 import Foundation
 import GuestScreen
-import I860
+import i860Xp
 import ImageIO
 import LANBridge
 import M68K

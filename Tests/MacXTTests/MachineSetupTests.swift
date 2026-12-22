@@ -1,4 +1,4 @@
-import I860
+import i860Xp
 import Intel82077
 import MB8795Ethernet
 import GuestScreen

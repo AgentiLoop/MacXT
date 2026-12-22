@@ -1,5 +1,5 @@
 import Foundation
-import I860
+import i860Xp
 import Testing
 import NeXTdimension
 
