@@ -216,7 +216,7 @@ public enum HDScreen {
         let need = layout.lineBytes(color: color) * (height + layout.tailRows) + (color ? 0 : layout.monoReserve)
         var size = 1
         while size < need { size <<= 1 }
-        return size
+        return width == 2048 && height == 1280 ? size << 1 : size
     }
 
     public static func describing(width: Int, height: Int, rom image: [UInt8], turbo: Bool, color: Bool) throws -> [UInt8] {
