@@ -240,11 +240,7 @@ struct MenuCommands: Commands {
             Divider()
             Menu("i860") {
                 Text(Self.nextStart)
-                Picker("Model", selection: setting(\.i860Model, idle: .n10)) {
-                    Text(N10Clock.name(.n10)).tag(I860Model.n10)
-                    Text(N10Clock.name(.n11)).tag(I860Model.n11)
-                }
-                .pickerStyle(.inline)
+                Text(N10Clock.name(megahertz: session?.i860Megahertz ?? 25))
             }
             .disabled(session == nil)
             Menu("Screen Size") {
