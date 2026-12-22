@@ -22,7 +22,7 @@ has been reorganised: the machine is `Packages/MacXTMachine`, and what else left
 named in Part 1. Every device module used has its own
 `Packages/<Parent>/<Name>/CLEANROOM_SPEC.md` (the six parent packages, the 37 modules and
 what each depends on are in `Packages/README.md`); the
-68040 core is `../M68K`, the i860 `../I860`, the DSP56001 `../DSP`, each with its own
+68040 core is `../M68K`, the i860 `../I860`, the DSP56001 `../DSP56003`, each with its own
 specification. Register addresses come from NetBSD `sys/arch/next68k/include/cpu.h` as the
 source states; register *behaviour* not documented there was fitted to what the NeXT ROMs,
 NeXTSTEP 3.3 and OPENSTEP 4.2 read back, and is marked **[compat]**. Guest-binary byte

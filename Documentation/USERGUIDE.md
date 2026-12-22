@@ -1,7 +1,7 @@
 # MacXT user guide
 
 MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
-[I860](https://github.com/AgentiLoop/I860) and [DSP](https://github.com/AgentiLoop/DSP)
+[I860](https://github.com/AgentiLoop/I860) and [DSP56003](https://github.com/AgentiLoop/DSP56003)
 Swift packages are by Todd Bruss.
 
 MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to

@@ -414,3 +414,51 @@ private func catchUpMatches(_ program: [UInt32]) {
     #expect(reply == caughtReply)
     #expect(reply == [0, 0, 0x42])   // the first word, $21, doubled; the rest wait for the host
 }
+
+// The DSP56001 has 512 words of program memory; its bootstrap ends when they are full, HF0
+// or not, and P:$200 up is the private memory it shares with X and Y.
+@Test(arguments: [false, true]) func bootstrapEndsAt512WordsWithoutHF0(turbo: Bool) throws {
+    var rig = Rig(turbo: turbo)
+    rig.kernelReset()
+    let program = echo + [UInt32](repeating: 0, count: 512 - echo.count)
+    for word in program.dropLast() { rig.send(word) }
+    #expect(!rig.board.dsp.isRunning)
+    rig.send(0)
+    #expect(rig.board.dsp.isRunning)
+    try rig.run(microseconds: 10)
+    rig.send(0x000021)
+    try rig.run(microseconds: 10)
+    let reply = rig.receive()
+    #expect(reply == [0, 0, 0x42])
+}
+
+@Test(arguments: [false, true]) func programMemoryFrom200IsSharedWithXAndY(turbo: Bool) throws {
+    var rig = Rig(turbo: turbo)
+    rig.load([
+        0x56F400, 0x123456, // move #$123456,a
+        0x567000, 0x000200, // move a,x:$200
+        0x567000, 0x0011FF, // move a,x:$11ff
+        0x0C0006,           // jmp $6
+    ])
+    try rig.run(microseconds: 20)
+    for address: UInt32 in [0x200, 0x11FF] {
+        for space in [DSP56K.xMemory, DSP56K.yMemory, DSP56K.pMemory] {
+            #expect(word(rig.board, space, address) == 0x123456)
+        }
+    }
+}
+
+@Test func aFaultIsKeptUntilTheMachineResets() throws {
+    var rig = Rig()
+    rig.load(echo)
+    try rig.run(microseconds: 10)
+    #expect(rig.board.fault == nil)
+    rig.load([0x000000, 0x0000FF])
+    try rig.run(microseconds: 10)
+    #expect(!rig.board.dsp.isRunning)
+    #expect(rig.board.fault == "Unsupported instruction at P:$1, instruction $ff")
+    rig.kernelReset()
+    #expect(rig.board.fault != nil && rig.board.dsp.executionFault == nil)
+    rig.board.reset(scr2Byte3: 0)
+    #expect(rig.board.fault == nil)
+}

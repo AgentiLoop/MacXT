@@ -50,6 +50,7 @@ public struct DSPBoard {
     public enum Unsupported: Error, CustomStringConvertible { case unpackedDMA, bothDirections }
     public private(set) var dsp: DSP56K
     public var atcFrameCounts: ATCFrameCounts
+    public private(set) var fault: String?
     public init(turbo: Bool, clockMHz: Int)
     public mutating func setFastPaths(score: Bool, phraseCompiler: Bool)
     public static func hostRegister(_ address: UInt32) -> Int?
@@ -121,7 +122,7 @@ memory" [NeXT doc], and the kernel switches the memory off and on at every boot 
 What the DSP reads at an external address meanwhile is the `DSP` package's rule (0).
 
 `reset(scr2Byte3:)`, the machine's reset: the stored control byte 0, the processor reset, the
-filter afresh, the switch from the byte given. `init` leaves the switch to its caller.
+filter afresh, `fault` cleared, the switch from the byte given. `init` leaves the switch to its caller.
 
 ### 3.4 The interrupt to the CPU
 
@@ -152,6 +153,10 @@ the DSP has run again [Motorola for the double buffering; the bound is MacXT's].
 waits for DMA and the channel is ready. `catchUp(microseconds:)` runs that many microseconds
 of the processor alone, stopping when it no longer runs free; with no DMA channel armed it
 leaves the DSP where as many calls of `microsecond` would.
+
+A program that does something the processor package does not implement stops the DSP. `fault`
+then says what, where and at which instruction, and the same line goes to the Mac's log
+once. The guest's reset of the DSP leaves `fault`; the machine's reset clears it [MacXT].
 
 ### 3.6 DMA
 
@@ -308,7 +313,8 @@ interrupt as the kernel enables and disables it on each kind of board, and not i
 TXD behind its enable; when the board needs time; DMA from the DSP in the chip's three modes;
 unpacked words on a turbo board, both ways; the refusal on the other boards; DSPunpk and
 DSPblock leaving a 16-bit transfer alone; 16-bit DMA to the DSP; catching up against single
-microseconds.
+microseconds; the bootstrap's end at 512 words without HF0; program memory from `$200` shared
+with X and Y; a fault kept until the machine's reset.
 
 Machine-level tests through the bus are in the root `Tests/MacXTTests` (`DSPBoardTests.swift`,
 `DSPHostPortTests.swift`, `DSPCompiledLoopTests.swift`).

@@ -189,7 +189,8 @@ Bundle/make-app.sh        # .build/MacXT.app
   with the web browser and System Info; and the steps to install NeXTSTEP 3.3 on a new
   hard disk image. The MacXT Tools disk image is included; NeXT ROMs and operating
   system images are not.
-- [DSP_EMULATION.md](Documentation/DSP_EMULATION.md): the DSP56001 emulator (package DSP) and the ATC Sound Fix, with what
+- [DSP_EMULATION.md](Documentation/DSP_EMULATION.md): how the DSP56001 is emulated (the DSP56003 package in its
+  DSP56001 compatibility mode) and the ATC Sound Fix, with what
   was measured.
 - [DEVELOPMENT_DETAILS.md](Documentation/DEVELOPMENT_DETAILS.md): the stories of the ATC Sound Fix,
   the NeXTdimension board and the 1920 by 1080 screen; how each part works, what was
@@ -199,7 +200,7 @@ Bundle/make-app.sh        # .build/MacXT.app
 ### Credits
 
 MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
-[I860](https://github.com/AgentiLoop/I860) and [DSP](https://github.com/AgentiLoop/DSP)
+[I860](https://github.com/AgentiLoop/I860) and [DSP56003](https://github.com/AgentiLoop/DSP56003)
 Swift packages are by Todd Bruss.
 
 ### License
@@ -212,7 +213,7 @@ business use. You may not redistribute, resell, reverse engineer, or create deri
 works of it. It is provided "as is", without warranty of any kind. See
 [LICENSE](LICENSE) for the full text.
 
-The M68K, I860 and DSP processor packages MacXT is built on are separate Swift packages,
+The M68K, I860 and DSP56003 processor packages MacXT is built on are separate Swift packages,
 each distributed under the MIT License.
 
 MacXT ships no NeXT ROM or operating system: you supply your own.

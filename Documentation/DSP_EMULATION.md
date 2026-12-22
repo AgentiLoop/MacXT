@@ -2,7 +2,12 @@
 
 ## Status
 
-MacXT emulates the Motorola DSP56001 of the NeXT boards.
+MacXT emulates the Motorola DSP56001 of the NeXT boards with the DSP56003 package, whose
+library is still named `DSP`, in its DSP56001 compatibility mode: `launch(chipMode:)`, not
+`launchNative`. In that mode the bootstrap from the host is mode 1 and ends at 512 words or
+at HF0, program memory is internal below P:$200 and the board's external memory from there
+up, the X data ROM holds the companding tables, and X and Y have separate halves of the
+external memory above $8000. The package's README says what it does not implement.
 
 The DSP is not the sound output. Sound out on these machines goes through the board's
 sound-out DMA (`soundOutMicrosecond` in `BoardRegisters.swift`), with no part for the DSP.
@@ -12,8 +17,9 @@ processing, array processing (FFTs, filters, vector arithmetic) and hardware on 
 port. A normal NeXTSTEP session leaves it idle; a profile of a NeXTSTEP 3.3 boot shows no
 time in it (`COPROCESSOR_OVERHAUL.md`, "Step 1 result").
 
-- **The processor** is the [DSP](https://github.com/AgentiLoop/DSP) package
-  (MIT), written from Motorola's
+- **The processor** is the [DSP56003](https://github.com/AgentiLoop/DSP56003) package
+  (MIT). The rest of this item, and the comparison below, describe the DSP package it
+  replaced, which was written from Motorola's
   documentation of the chip — the DSP56000/DSP56001 User's Manual (1990), the DSP56000
   Family Manual (1995) for the instruction descriptions, and the DSP56001 data sheet
   (1991) for the bootstrap mode and the data ROMs; the comments cite them by section.
@@ -46,7 +52,10 @@ time in it (`COPROCESSOR_OVERHAUL.md`, "Step 1 result").
   mode, which the kernel itself calls broken on the boards that are not turbo and which
   is refused there. The module's specification has the evidence; NeXTSTEP and OPENSTEP
   playing sounds through the DSP on the four boards are the check.
-- **Tests:** the DSP package's own tests (the host loader and an echo, the
+- **Faults:** an instruction the package does not implement stops the DSP. `DSPBoard.fault`
+  keeps the reason, the address and the instruction until the machine's reset, and the
+  Mac's log has it under the subsystem `com.agentiloop.MacXT`, category `DSP`.
+- **Tests:** the replaced DSP package's own tests (the host loader and an echo, the
   host request, a multiply-accumulate loop, a host command, address wrapping and the
   memory images, the state after reset, a subroutine call as the last word of a DO
   loop, and the manuals' worked examples: MACR, DIV, NORM, modulo and reverse-carry
@@ -146,15 +155,14 @@ is recorded through the SSI.
 
 ## Reference and attribution
 
-`DSP.swift` (package DSP) was written from Motorola's manuals of the chip:
+The DSP56003 package was written from Motorola's manuals (its README's "Hardware
+references"):
 
-- DSP56000/DSP56001 Digital Signal Processor User's Manual, Motorola 1990 — the
-  architecture, the status and mode registers, memory maps, the address generation
-  unit, processing states and interrupts, and the host interface (its Section 10);
-- DSP56000 Family Manual, Motorola 1995 — Appendix A, the instruction descriptions and
-  condition codes, and Section 7, the fast and long interrupt sequences;
-- DSP56001 Advance Information data sheet, Motorola 1991 — Appendix A, the bootstrap
-  mode and ROM, and Appendices C and D, the data ROM contents.
+- DSP56003/005 User's Manual (DSP56005UM) — memory and operating modes, the host
+  interface, and Appendix A, the data ROM listings;
+- DSP56000 Family Manual (DSP56000UM) — the programming model and Appendix A, the
+  instruction definitions;
+- DSP56001/D, Appendix C — the companding ROM of the compatibility mode.
 
 The board's side (`DSPBoard.swift`, the `NeXTDSP` module of MacXTBoard) was written for
 MacXT from the sources its header names; the particulars no documentation specifies
@@ -171,6 +179,7 @@ guest binaries are included.
 ## Verification commands
 
 - `swift build -c release`
-- `swift test --filter DSPTests`
+- `swift test --package-path ../DSP56003`
+- `swift test --package-path Packages/MacXTBoard --filter NeXTDSPTests`
 - `swift test --filter DSPHostPortTests`
 - `python3 Scripts/test-darkforest-repair.py`

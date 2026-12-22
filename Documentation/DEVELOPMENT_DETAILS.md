@@ -1,7 +1,7 @@
 # MacXT development details
 
 MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
-[I860](https://github.com/AgentiLoop/I860) and [DSP](https://github.com/AgentiLoop/DSP)
+[I860](https://github.com/AgentiLoop/I860) and [DSP56003](https://github.com/AgentiLoop/DSP56003)
 Swift packages are by Todd Bruss.
 
 How each part of MacXT works, what was measured, and what is not done. This is the
@@ -1048,7 +1048,7 @@ Requires macOS 14+, Swift 6 and Metal. The three processors are not in this repo
 Swift Package Manager fetches the published packages
 [M68K](https://github.com/AgentiLoop/M68K) (1.3.3 or later),
 [I860](https://github.com/AgentiLoop/I860) (2.0.0 or later) and
-[DSP](https://github.com/AgentiLoop/DSP) (1.0.0 or later), each under the MIT
+[DSP56003](https://github.com/AgentiLoop/DSP56003), each under the MIT
 License, at the versions pinned in `Package.resolved`. Older sections below that cite
 `../M68K/...` paths refer to files of the M68K package.
 

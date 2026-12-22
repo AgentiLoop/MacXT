@@ -1,7 +1,7 @@
 # MacXT on the command line
 
 MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
-[I860](https://github.com/AgentiLoop/I860) and [DSP](https://github.com/AgentiLoop/DSP)
+[I860](https://github.com/AgentiLoop/I860) and [DSP56003](https://github.com/AgentiLoop/DSP56003)
 Swift packages are by Todd Bruss.
 
 MacXT is one executable. Double-clicked as **MacXT.app** it opens a window in which you
@@ -57,7 +57,7 @@ Use a release build: a debug build is many times slower.
 
 Swift Package Manager fetches the three processors,
 [M68K](https://github.com/AgentiLoop/M68K), [I860](https://github.com/AgentiLoop/I860)
-and [DSP](https://github.com/AgentiLoop/DSP), at the versions that
+and [DSP56003](https://github.com/AgentiLoop/DSP56003), at the versions that
 `Package.resolved` records. `swift package update` resolves newer
 versions within the version requirements in `Package.swift`, not arbitrary major releases.
 

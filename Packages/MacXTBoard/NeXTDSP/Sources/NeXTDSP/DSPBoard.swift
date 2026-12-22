@@ -23,6 +23,9 @@
 import DSP
 import EmulatorAudio
 import NeXTDMA
+import os
+
+private let log = Logger(subsystem: "com.agentiloop.MacXT", category: "DSP")
 
 public struct DSPBoard {
     public enum Unsupported: Error, CustomStringConvertible {
@@ -41,6 +44,10 @@ public struct DSPBoard {
     public private(set) var dsp: DSP56K
     /// MacXT's own filter on sound data going to the DSP (EmulatorAudio).
     public var atcFrameCounts = ATCFrameCounts()
+
+    /// The last thing a DSP program did that the processor package does not emulate, which
+    /// stopped the DSP. Kept when the guest resets the DSP; the machine's reset clears it.
+    public private(set) var fault: String?
 
     private let turbo: Bool
 
@@ -153,6 +160,7 @@ public struct DSPBoard {
     /// The machine's reset.
     public mutating func reset(scr2Byte3: UInt8) {
         control = 0
+        fault = nil
         dsp.powerOnReset()
         rewindAddressCounter()
         atcFrameCounts.restart()
@@ -188,12 +196,27 @@ public struct DSPBoard {
 
     public func isActive(dmaReady: Bool) -> Bool { var board = self; return board.runsFree || (board.waitsForDMA && dmaReady) }
 
+    /// Runs the DSP for a microsecond. A fault stops it, so each is noted once.
+    private mutating func tick() {
+        guard dsp.isRunning else { return }
+        dsp.tick(clocks: clocksPerMicrosecond)
+        if !dsp.isRunning { noteFault() }
+    }
+
+    @inline(never) private mutating func noteFault() {
+        guard let reason = dsp.executionFault else { return }
+        let address = String(dsp.faultAddress ?? 0, radix: 16), word = String(dsp.faultInstruction ?? 0, radix: 16)
+        let text = "\(reason) at P:$\(address), instruction $\(word)"
+        fault = text
+        log.error("DSP stopped: \(text, privacy: .public)")
+    }
+
     /// One microsecond: the DSP runs, then the DMA channel serves the host port for as long
     /// as the port asks and the channel has bytes or room. The port holds one word each way
     /// beside the one the DSP has, so no more than two elements can move before the DSP has
     /// run again.
     public mutating func microsecond(dma: inout DMAController, ram: inout [UInt8], interrupts: inout UInt32) throws {
-        dsp.tick(clocks: clocksPerMicrosecond)
+        tick()
         for _ in 0..<8 {
             guard dsp.dmaPending, dma.dspReady else { break }
             try strobe(dma: &dma, ram: &ram, interrupts: &interrupts)
@@ -205,7 +228,7 @@ public struct DSPBoard {
     public mutating func catchUp(microseconds count: Int) {
         for _ in 0..<count {
             guard dsp.isRunning, !dsp.parked else { return }
-            dsp.tick(clocks: clocksPerMicrosecond)
+            tick()
         }
     }
 

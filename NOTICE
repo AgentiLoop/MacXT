@@ -9,8 +9,9 @@ MacXT's processors are separate Swift packages, each under the MIT License:
   - M68K       (https://github.com/AgentiLoop/M68K),      the Motorola 68000 family
   - I860       (https://github.com/AgentiLoop/I860),      the Intel i860 XP for the
                                                           NeXTdimension board
-  - DSP         (https://github.com/AgentiLoop/DSP),  the Motorola DSP56001
-                                                          sound processor
+  - DSP56003   (https://github.com/AgentiLoop/DSP56003),  the Motorola DSP56003, run in
+                                                          its DSP56001 compatibility mode
+                                                          as the NeXT boards' DSP56001
 
 Everything else in MacXT was written for MacXT in Swift. The hardware it emulates is
 described in the comments of each file, which cite what they were written from:
