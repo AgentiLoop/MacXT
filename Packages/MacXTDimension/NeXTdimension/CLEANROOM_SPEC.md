@@ -45,9 +45,9 @@ and slot space ($F2xxxxxx, last 16 MiB) become (3.14).
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `NeXTdimension` and test target `NeXTdimensionTests` of `Packages/MacXTDimension/Package.swift` (tools 6.0, macOS 14+). Depends on `I860` (package `I860`), `Bt463RAMDAC` (package `MacXTChips`), `GuestScreen` (package `MacXTHost`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; where each source file comes from (none is clean-room); hashes. |
-| `Sources/NeXTdimension/Dimension.swift` | 266 | `DimensionBoard` (conforms to `I860Bus`): state, the two memory blocks (zeroed 64 MiB main memory and video memory, shared by board copies), address decode, control registers, the 512 bytes at $FF000000, RAMDAC wiring, ROM, slot chip registers, picture conversion. |
-| `Sources/NeXTdimension/DimensionExecution.swift` | 123 | `Dimension` class: board + `I860`, machine-time advance, the display's vertical blanking, reset, idle-loop detection, kernel screen patch trigger. |
-| `Sources/NeXTdimension/DimensionStorage.swift` | 1 | A comment only: since the Clean Room II implementation the storage is `Dimension.swift`'s. |
+| `Sources/NeXTdimension/Dimension.swift` | 247 | `DimensionBoard` (conforms to `I860Bus`): state, the two memory blocks (zeroed 64 MiB main memory and video memory, shared by board copies), address decode, control registers, the 512 bytes at $FF000000, RAMDAC wiring, ROM, slot chip registers, picture conversion. |
+| `Sources/NeXTdimension/DimensionExecution.swift` | 215 | `Dimension` class: board + `I860`, machine-time advance, the display's vertical blanking, reset, idle-loop detection, kernel screen patch trigger. |
+| `Sources/NeXTdimension/BoardMemory.swift` | 48 | `BoardMemory`: a zeroed block at a fixed address, shared by board copies, with its 1, 2 and 4 byte accesses. |
 | `Sources/NeXTdimension/DimensionScreen.swift` | 72 | `DimensionBoard` extension: row pixels, video memory size, bank sizes, kernel patch, Window Server driver patch (for `Data` and for bytes in memory). Was `ScreenSize.swift` (108 lines) until `ScreenSize` itself moved to the `GuestScreen` module of `MacXTHost`. |
 | `Sources/NeXTdimension/DimensionSlot.swift` | 112 | The board as its host sees it: `DimensionBoard`'s host address decode and host byte access, `DimensionUnfit`, `Dimension.fitted`, `DimensionPace` (3.14–3.16). |
 | `Sources/.DS_Store` | 0 | Empty Finder metadata; no role. |
@@ -56,6 +56,7 @@ and slot space ($F2xxxxxx, last 16 MiB) become (3.14).
 | `Tests/NeXTdimensionTests/DitherTests.swift` | 79 | Swift Testing: the 512 bytes of memory at $FF000000; see Part 4. |
 | `Tests/NeXTdimensionTests/LaneTests.swift` | 118 | Swift Testing: section 3.17; see Part 4. |
 | `Tests/NeXTdimensionTests/SlotTests.swift` | 153 | Swift Testing: sections 3.14–3.16; see Part 4. |
+| `Tests/NeXTdimensionTests/WaitLoopTests.swift` | 119 | Swift Testing: section 3.13; see Part 4. |
 | `Tests/NeXTdimensionTests/DimensionBenchmarkTests.swift` | 59 | Swift Testing: memory traffic checksum, opt-in benchmark; see Part 4. |
 
 From I860: protocol `I860Bus` — byte/word/long read and write, `readBootByte(at:)`,
@@ -126,9 +127,10 @@ spaces); `option` = "WxH".
 | `@discardableResult func advance(nanoseconds: Int) -> Int` | 3.12. |
 | `static let framePeriod`, `static let blankDuration` | 3.12: ⌊10^9 / 68⌋ = 14,705,882 ns and 1,000,000 ns. |
 | `var nanosecondsToRetrace: Int` | Nanoseconds to the next start or end of a vertical blanking. |
-| `func reset()` | board.resetRegisters(); cpu.reset(); kernel-screen flag := screen ≠ standard; idle false; quiet calls 0. Memory kept. |
+| `func reset()` | board.resetRegisters(); cpu.reset(); kernel-screen flag := screen ≠ standard; idle false; nothing due; the watch at its start. Memory kept. |
 | `private(set) var idleInstructions: Int`, `private(set) var idle: Bool` | |
 | `@discardableResult func run(instructions count: Int) -> Int` | 3.13. |
+| `func hostWillWrite()` | 3.13: call before the host's first write to an idle board. |
 | `static func fitted(rom: Data, screen: ScreenSize = .standard, hasSlots: Bool) throws -> Dimension` | 3.16. |
 
 Used from one thread at a time.
@@ -313,8 +315,7 @@ Output width × height × 4 bytes. For each row y: if enabled, copy width × 4 b
 memory at y × rowPixels(screen) × 4 (VRAM pixels are R, G, B, X); otherwise zeros. Then every
 alpha byte := 255. (Standard: of 1152 pixels per row the first 1120 are shown.)
 
-Performance (allowed, not required; the present implementation, written from
-`CLEANROOM_II.md`, does neither): the alpha pass may OR each pixel, as a 32-bit word, with
+Performance (allowed, not required; the implementation does both): the alpha pass may OR each pixel, as a 32-bit word, with
 the word whose fourth byte is $FF, which vectorizes; the four bank masks may be inline
 values rather than an array, being read on every main-memory access.
 
@@ -347,28 +348,51 @@ Loop while remaining > 0 (negative input = 0):
 1. slice := min(remaining, blank due − clock); clock += slice; remaining −= slice.
 2. owed += slice × instructionsPerMicrosecond; run ⌊owed / 1000⌋ instructions (3.13); owed :=
    owed mod 1000; total += executed.
-3. If clock = blank due: in blank := not in blank; displayBlank(in blank) (3.4); blank due +=
+3. If clock = blank due: settle (3.13); in blank := not in blank; displayBlank(in blank) (3.4); blank due +=
    the blanking if now in blank, else period − blanking.
 Return the instructions executed (idle ones excluded).
 
-### 3.13 Dimension.run(instructions) — execution and idle skipping
+### 3.13 Dimension.run(instructions) — execution and wait loops
 
-1. If idle: if board activity, INT pin and resetRequested are unchanged since idling began
-   (activity same, interruptRequest same, no reset requested) → idleInstructions += count,
-   return 0. Else idle := false; if count > 2,700, idleInstructions += count − 2,700 and count
-   := 2,700 (the waking event is taken to be near the end of the period). **[compat]**
-2. If the kernel-screen flag is set and dirbase bit 7 (CS8) is clear: clear the flag;
-   kernelRefusesScreen := not describeScreenToKernel().
-3. before := activity. left := count. Loop: if resetRequested: clear it, cpu.reset(), set the
-   kernel-screen flag again if screen ≠ standard. Stop if left = 0 or the CPU is stopped. Else
-   left −= cpu.run(board, left) (it returns early on needsAttention).
-4. If activity changed or the CPU is stopped: quiet calls := 0; return count − left.
-5. quiet calls += 1; if fewer than quietNeeded (initially 2): return.
-6. Snapshot the CPU; for up to 64 single cycles: cycle; if activity changed, stop; if the CPU
-   state equals the snapshot: idle := true, record activity and INT, quietNeeded := 2, return
-   count − left.
-7. Not found: quiet calls := 0; quietNeeded := min(2 × quietNeeded, 64); return count − left.
-   (Instructions cycled during detection are not counted.)
+**The rule.** An i860 that waits goes round a loop which leaves processor and board as they
+were. While nothing the i860 could notice happens, any number of whole laps may be left out.
+A board that leaves them out must be, whenever it is looked at, exactly where a board that
+runs every instruction is.
+
+State: due (instructions the i860 is behind; below 0 when its last pair or trace went past the
+mark, which is carried on); the wait loop, if it is in one (instructions in a lap, and the
+activity counter and INT pin it was found with); hostWrote; the watch (span 256, instructions
+left of it, activity at its start).
+
+`run(count)`:
+1. In a wait loop with hostWrote: idleInstructions += count; wake; if resetRequested, clear it
+   and reset the processor (as in step 4); return 0. **[compat]** (The write ended the host's
+   batch, so the time now owed lies before it.)
+2. In a wait loop with activity and INT as found and no reset requested: due += count; leave
+   out the whole laps; return 0. Otherwise, if in a wait loop: wake.
+3. due += count. If the kernel-screen flag is set and dirbase bit 7 (CS8) is clear: clear the
+   flag; kernelRefusesScreen := not describeScreenToKernel().
+4. Loop: if resetRequested: clear it, cpu.reset(), set the kernel-screen flag again if screen ≠
+   standard. If the CPU is stopped: due := 0, end. If due ≤ 0 or a wait loop was found, end.
+   Run the smaller of due and what is left of the watch (it returns early on needsAttention),
+   and take what was executed from both. When the watch is over and at least 128 are due:
+   if activity changed during it, double the span (up to 16,384); else look for a loop. Begin
+   the next watch.
+5. Leave out the whole laps still due. Return the instructions executed in step 4.
+
+Leaving out laps: passed := ⌊due / lap⌋ × lap; due −= passed; idleInstructions += passed.
+
+Looking for a loop: snapshot the CPU; up to 64 single cycles, taken from due (hence the 128: a
+cycle is at most an aligned pair, and the look may not run ahead of time); if activity changes
+or the CPU stops, give up; if the CPU state equals the snapshot, that is a lap. Not found:
+double the span.
+
+Settling (in a wait loop with due > 0): run what is due, less than a lap. The i860 stays in the
+loop, wherever on it it now is. Done before each start and end of the blanking (3.12 step 3) and
+by `hostWillWrite()`, which then sets hostWrote; so the i860 meets every change at the place it
+had reached. Those instructions are not in any return value.
+
+Waking: no wait loop, hostWrote false, the watch begins again with span 256.
 
 ### 3.14 The board in its host's address space [NBIC]
 
@@ -512,6 +536,14 @@ loader does (hence 3.11's search of main memory as big-endian longs).
 | `dataLanesAreReversedWithinEightBytes` | 3.17 with the real processor in CS8: byte, word and long loads and stores with BE clear, a 64-bit load and store. |
 | `instructionsLieInTheOtherHalfOfTheirEightBytes` | 3.17: code stored by the host at address XOR 4 runs once the ROM has left CS8. |
 | `pageTableEntriesLieInTheOtherHalfToo` | 3.17: a two-level translation through entries stored at address XOR 4; the A bit written back there. |
+
+`WaitLoopTests.swift` (section 3.13):
+
+| Test | Behaviour pinned |
+|---|---|
+| `aSleepingBoardIsWhereAWakingOneIs` | Six loops (1 to 43 words, one that polls the blanking, one that never repeats) with blanking interrupts, 250 random stretches each and host writes and resets between them: processor state, registers, interrupt count and instructions passed equal those of a board that runs everything (`sleepsInWaitLoops` false); the loops that can be slept through are. |
+| `aHostWriteWakesTheBoardAfterTheTimeBeforeIt` | After `hostWillWrite` and a write, the next stretch is slept through and the one after sees the write. |
+| `aHostResetIsNotSleptThrough` | A reset so written is taken by the end of that next stretch. |
 
 `SlotTests.swift` (sections 3.14–3.16):
 

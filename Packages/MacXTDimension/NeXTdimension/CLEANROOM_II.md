@@ -268,6 +268,9 @@ Withdrawn: `CLEANROOM_SPEC.md` 3.12. `Dimension.reset()` is as before: the board
 
 ### 4.12 `Dimension`: running and idling
 
+**Superseded** (December 2026) by `CLEANROOM_SPEC.md` 3.13, which passes over whole laps of a
+wait loop and needs no assumption about when the wake-up happened. As first written:
+
 `run(instructions: k)` returns instructions actually executed:
 
 1. **Asleep.** If the guest was put to sleep (below) and since then `activity` has not changed,

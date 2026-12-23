@@ -2,10 +2,13 @@
   "Sources/NeXTdimension/Dimension.swift": {
     "kind": "re-derived December 2026 from NeXT's NextBus Interface Chip Specification, the code of NeXT's driver (ND_MachDriver_reloc) and guest traffic (CLEANROOM_SPEC.md, Part 6); replaces the source copied from Sources/MacXT/Dimension.swift"
   },
+  "Sources/NeXTdimension/BoardMemory.swift": {
+    "kind": "written again December 2026; was part of Dimension.swift"
+  },
   "Sources/NeXTdimension/DimensionExecution.swift": {
     "source": "Sources/MacXT/DimensionExecution.swift",
     "sha256": "9f627bb78c98aa69083600fb6fc43c81bf28fe556ccb9406124d01f05b9573d1",
-    "kind": "adapted legacy source; the display's blanking re-derived December 2026 (CLEANROOM_SPEC.md 3.12, 6.6)"
+    "kind": "adapted legacy source; the display's blanking re-derived December 2026 (CLEANROOM_SPEC.md 3.12, 6.6); running and waiting written again December 2026 (3.13), by an author who had read the version replaced"
   },
   "Sources/NeXTdimension/DimensionMemory.swift": {
     "source": "Sources/MacXT/DimensionMemory.swift",

@@ -413,7 +413,9 @@ keeps what a device sees the same as if every instruction were followed by its o
   memory (3.11).
 - `tick()`, `quietInstructionCount()`, `advance(instructions:)` delegate to `BusTiming`.
 - `syncSlotInterrupt()`: board remote interrupt := NeXTdimension host interrupt (if any).
-- `dimensionIdle`: set by the machine from the i860's idle state (3.8.5).
+- `dimensionIdle`: set by the machine from the i860's idle state (3.8.5). The first host write to
+  an idle board calls the board's `hostWillWrite()` before it is made, then sets needsAttention
+  and clears `dimensionIdle`.
 
 #### 3.2.6 Host-facing accessors (forwarded to the board)
 key(keycode, modifiers, down) → KMS; mouse(dx, dy, left, right) → KMS;

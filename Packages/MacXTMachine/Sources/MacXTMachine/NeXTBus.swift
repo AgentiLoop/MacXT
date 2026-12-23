@@ -662,6 +662,7 @@ var verboseBoot: Bool {
     /// A host write is about to reach the board: an idling i860 must hear of it.
     @inline(__always) private mutating func wakeSlotBoard() {
         guard dimensionIdle else { return }
+        dimension?.hostWillWrite()
         needsAttention = true
         dimensionIdle = false
     }

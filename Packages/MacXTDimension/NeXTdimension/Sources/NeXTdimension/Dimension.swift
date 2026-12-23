@@ -12,34 +12,6 @@ import Foundation
 import GuestScreen
 import i860Xp
 
-private final class BoardMemory {
-    let bytes: UnsafeMutableRawBufferPointer
-    init(count: Int) {
-        let address = UnsafeMutableRawPointer.allocate(byteCount: count, alignment: 16)
-        address.initializeMemory(as: UInt8.self, repeating: 0, count: count)
-        bytes = UnsafeMutableRawBufferPointer(start: address, count: count)
-    }
-    deinit { bytes.baseAddress!.deallocate() }
-
-    @inline(__always) func read(_ index: Int, _ width: Int) -> UInt32 {
-        guard index + width <= bytes.count else { return 0 }
-        switch width {
-        case 1: return UInt32(bytes[index])
-        case 2: return UInt32(UInt16(bigEndian: bytes.loadUnaligned(fromByteOffset: index, as: UInt16.self)))
-        default: return UInt32(bigEndian: bytes.loadUnaligned(fromByteOffset: index, as: UInt32.self))
-        }
-    }
-    @inline(__always) func write(_ value: UInt32, _ index: Int, _ width: Int) -> Bool {
-        guard index + width <= bytes.count else { return false }
-        switch width {
-        case 1: bytes[index] = UInt8(truncatingIfNeeded: value)
-        case 2: bytes.storeBytes(of: UInt16(truncatingIfNeeded: value).bigEndian, toByteOffset: index, as: UInt16.self)
-        default: bytes.storeBytes(of: value.bigEndian, toByteOffset: index, as: UInt32.self)
-        }
-        return true
-    }
-}
-
 public struct DimensionBoard: i860XpBus {
     /// Megabytes in each of the four memory banks: 16, or 0 for an empty bank.
     public static let defaultBanks = [16, 16, 0, 0]
@@ -75,7 +47,8 @@ public struct DimensionBoard: i860XpBus {
 
     private let main: BoardMemory
     private let video: BoardMemory
-    private let fitted: [Bool]
+    /// Bit n: bank n is fitted.
+    private let fittedBanks: UInt32
     private let rom: [UInt8]
     private var scratch = [UInt8](repeating: 0, count: 512)
     private var interruptRequestRegister: UInt32 = 0
@@ -90,7 +63,7 @@ public struct DimensionBoard: i860XpBus {
         self.screen = screen
         rowPixels = Self.rowPixels(screen)
         vramBytes = Self.videoMemoryBytes(screen)
-        fitted = banks.map { $0 != 0 }
+        fittedBanks = banks.indices.reduce(0) { banks[$1] == 0 ? $0 : $0 | 1 << UInt32($1) }
         main = BoardMemory(count: 64 << 20)
         video = BoardMemory(count: vramBytes)
         self.rom = Array(rom.prefix(128 << 10)) + [UInt8](repeating: 0, count: max(0, (128 << 10) - rom.count))
@@ -130,19 +103,22 @@ public struct DimensionBoard: i860XpBus {
         try body(main.bytes)
     }
     public static func rgba(vram: [UInt8], enabled: Bool, screen: ScreenSize = .standard) -> [UInt8] {
-        let pixels = screen.width * screen.height
-        guard pixels > 0 else { return [] }
-        var result = [UInt8](repeating: 0, count: pixels * 4)
-        if enabled {
-            let stride = rowPixels(screen) * 4
-            for row in 0..<screen.height {
-                let source = row * stride
-                let target = row * screen.width * 4
-                result.replaceSubrange(target..<target + screen.width * 4, with: vram[source..<source + screen.width * 4])
+        let (width, height) = (screen.width, screen.height)
+        let opaque = UInt32(bigEndian: 0x0000_00FF)
+        return [UInt8](unsafeUninitializedCapacity: width * height * 4) { picture, count in
+            count = width * height * 4
+            guard count > 0 else { return }
+            let target = UnsafeMutableRawBufferPointer(picture).bindMemory(to: UInt32.self)
+            guard enabled else { return target.update(repeating: opaque) }
+            let row = rowPixels(screen)
+            vram.withUnsafeBytes { memory in
+                precondition(memory.count >= (row * (height - 1) + width) * 4, "video memory is smaller than the picture")
+                for y in 0..<height {
+                    let line = memory.baseAddress! + y * row * 4, shown = target.baseAddress! + y * width
+                    for x in 0..<width { shown[x] = line.loadUnaligned(fromByteOffset: x * 4, as: UInt32.self) | opaque }
+                }
             }
         }
-        for alpha in Swift.stride(from: 3, to: result.count, by: 4) { result[alpha] = 255 }
-        return result
     }
 
     // MARK: The address map
@@ -154,12 +130,15 @@ public struct DimensionBoard: i860XpBus {
         return space == 0xF || space == UInt32(slot) ? address | 0xF000_0000 : nil
     }
 
+    /// Whether the bank a main memory address lies in is fitted.
+    @inline(__always) private func hasBank(_ address: UInt32) -> Bool { fittedBanks >> (address >> 24 & 3) & 1 != 0 }
+
     @inline(__always) private mutating func read(_ address: UInt32, width: Int) -> UInt32 {
         guard let address = boardAddress(address) else { return 0 }
         switch address >> 24 {
         case 0xF8...0xFB:
             // Four banks of 16 MiB; an empty one reads 0.
-            return fitted[Int(address >> 24 & 3)] ? main.read(Int(address & 0x03FF_FFFF), width) : 0
+            return hasBank(address) ? main.read(Int(address & 0x03FF_FFFF), width) : 0
         case 0xFE:
             // Video memory, again and again through its 16 MiB.
             return video.read(Int(address & 0x00FF_FFFF) & (vramBytes - 1), width)
@@ -173,7 +152,7 @@ public struct DimensionBoard: i860XpBus {
         activity &+= 1
         switch address >> 24 {
         case 0xF8...0xFB:
-            if fitted[Int(address >> 24 & 3)] { _ = main.write(value, Int(address & 0x03FF_FFFF), width) }
+            if hasBank(address) { _ = main.write(value, Int(address & 0x03FF_FFFF), width) }
         case 0xFE:
             if video.write(value, Int(address & 0x00FF_FFFF) & (vramBytes - 1), width) { vramWrites &+= 1 }
         case 0xFF: writeDevice(value, address & 0x00FF_FFFF, width)
@@ -190,7 +169,9 @@ public struct DimensionBoard: i860XpBus {
             activity &+= 1
             let first = Int(offset)
             guard first + width <= scratch.count else { return 0 }
-            return scratch[first..<first + width].reduce(0) { $0 << 8 | UInt32($1) }
+            var value: UInt32 = 0
+            for index in first..<first + width { value = value << 8 | UInt32(scratch[index]) }
+            return value
         case 0x20_0000, 0x20_0004, 0x20_0008, 0x20_000C:
             // The RAMDAC's four registers, each the byte at its address.
             activity &+= 1
