@@ -25,11 +25,16 @@ ASCII. Pixel buffers are row-major, top row first.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `GuestBrowserHost` and test target `GuestBrowserHostTests` of `Packages/MacXTPlus/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/GuestBrowserHost/WebBrowserHost.swift` | 333 | Protocol documentation and `WebBrowserProtocol.port`; `WebBrowserService` (message framing, dispatch, frame pacing); `WebHostServer` (stand-alone loopback listener). |
-| `Sources/GuestBrowserHost/WebFrameEncoder.swift` | 295 | `WebFrameEncoder`: pixel-format conversion with ordered dithering, text sharpening, run-length coding, row/rectangle difference encoding with scroll detection. |
+| `Sources/GuestBrowserHost/WebBrowserService.swift` | 102 | Protocol documentation, `WebBrowserProtocol.port`; `WebBrowserService`: message framing and dispatch. |
+| `Sources/GuestBrowserHost/WebBrowserSession.swift` | 226 | `Session`: what each message does, when pictures are taken and sent. |
+| `Sources/GuestBrowserHost/WebHostServer.swift` | 62 | `WebHostServer` (stand-alone). |
+| `Sources/GuestBrowserHost/WebFrameEncoder.swift` | 230 | `WebFrameEncoder`: what the guest has to be sent from one picture to the next. |
+| `Sources/GuestBrowserHost/PagePixels.swift` | 123 | `Dither`: the guest's pixel formats; `Sharpener`. |
+| `Sources/GuestBrowserHost/RunLength.swift` | 106 | `RunLength`: the run-length coding. |
 | `Sources/GuestBrowserHost/WebPage.swift` | 424 | Internal `WebPage`: off-screen WKWebView in a never-visible window; address parsing; snapshots; synthetic mouse/scroll/key events; NeXT-font mode script; scroll metrics; uploads/downloads; navigation delegate callbacks. |
 | `Sources/GuestBrowserHost/WebPageScripts.swift` | 126 | Internal `WebPageScripts.selectMenus`: a page script replacing native `<select>` pop-up menus with an in-page list. |
 | `Tests/GuestBrowserHostTests/WebBrowserTests.swift` | 224 | Encoder, framing, address and sharpening tests; see Part 6. |
+| `Tests/GuestBrowserHostTests/PictureWorkTests.swift` | 98 | Every dithered value; photographs seen before; a window that changes while pictures are made. |
 | `Tests/GuestBrowserHostTests/PublicServiceTests.swift` | 11 | Registering the service on a `UserNetwork`. |
 | `Tests/GuestBrowserHostTests/WebFrameEncoderReferenceTests.swift` | 157 | Per-pixel reference versions of conversion, sharpening and run-length coding that the encoder must match byte for byte; opt-in benchmark; see Part 6. |
 
@@ -135,7 +140,8 @@ Constants: large update = more than 8,192 bytes.
    frames < 0 (a large update is being held back).
 5. taking := true. Ask the page for scroll metrics (top, height, view, or none), then for a
    snapshot. When it arrives: taking := false; give up if no picture, no encoder, a picture
-   went in flight, or the size ≠ width × height × 4.
+   went in flight, or the window has changed since (`CLEANROOM_II.md` 4.5). What follows, up to the
+   update's bytes, is done on a queue; the decisions of 7 and after on the main thread again.
 6. If smoothing < 100, sharpen (4.3). scrolled := metrics.top − shown top (0 if either
    unknown). Update a copy of the encoder with converted(picture, top: metrics.top or 0).
 7. If the update is large: if > 2 s since input and < 1.5 s since the last large update, set

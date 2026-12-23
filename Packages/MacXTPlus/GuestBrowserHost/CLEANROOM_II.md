@@ -107,7 +107,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     func close()
     func resize(width: Int, height: Int)
     func go(to typed: String)
-    func snapshot(_ completion: @escaping ([UInt8]?) -> Void)
+    func snapshot(_ completion: @escaping (CGImage?) -> Void)
+    nonisolated static func pixels(of image: CGImage, width: Int, height: Int) -> [UInt8]?
     func scrollMetrics(_ completion: @escaping ((top: Int, height: Int, view: Int)?) -> Void)
     func scroll(kind: Int, value: Int)
     func scroll(dx: Int, dy: Int, x: Int, y: Int)
@@ -223,6 +224,14 @@ counter is advanced — about ten looks a second when idle); or more than 2 s ha
 the last input, less than 1.5 s since the last large update, and a large update is being held
 back (idle counter negative).
 
+**Threads** (since December 2026). WebKit is asked on the main thread, which also draws the
+emulator's window. From the image to the bytes of the update (`pixels(of:)` and the encoder's
+work) everything is done on a serial queue, one picture at a time, with a copy of the encoder; the
+result comes back to the main thread, where it is decided whether it is sent. `H`, `S`, `D` and the
+end of the connection begin a new window: a picture still being made for the one before is
+dropped when it arrives, and does not hold up the next. (Measured at 1000 × 700 on a page that
+moves: main thread busy 32–64% before, 2% now.)
+
 Otherwise the page is asked for its scroll metrics and then for a snapshot. When the snapshot
 arrives: give up if it failed, if a picture went in flight meanwhile, or if it is not exactly
 width × height × 4 bytes. If smoothing is below 100 the picture is sharpened (4.7). The scroll
@@ -314,6 +323,10 @@ The comparison unit is one byte for grey (four pixels) and one pixel otherwise.
 
 `invalidate()` forgets what is shown, so the next update sends everything.
 
+**`update(to: Photograph, scrolled:)`** (internal) sharpens if smoothing is below 100, converts and
+updates in one. A photograph whose pixels, top and smoothing are those the shown picture was made
+from gives an empty update at once.
+
 ### 4.7 WebPage: window, snapshots, addresses
 
 - **Window.** The view is a `WKWebView` of the given size (default persistent website data
@@ -336,7 +349,8 @@ The comparison unit is one byte for grey (four pixels) and one pixel otherwise.
   `%20`). Anything else gets `https://` in front. **[compat]** `go(to:)` loads the result; nil
   does nothing.
 - **snapshot**: one at a time — a call while one is running gets nil at once. WebKit snapshots
-  the view at the page width; the image is drawn, scaled to fill, with high interpolation, into
+  the view at the page width and hands over the image. `pixels(of:)`, callable on any thread, draws
+  it, scaled to fill, with high interpolation, into
   a width × height device-RGB bitmap with the alpha byte skipped, first filled white; the
   result is those bytes (R, G, B, unused), top row first, or nil on failure.
 

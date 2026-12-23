@@ -7,11 +7,17 @@ import UserModeNetwork
 
 // MARK: - The page and its pacing (main thread)
 
+/// WebKit has to be asked on the main thread, which also draws the emulator's window. Only
+/// that is done there: what follows a photograph, from its pixels to the bytes for the guest,
+/// is done on a queue, one picture at a time.
 final class Session: @unchecked Sendable {
     weak var service: WebBrowserService?
 
     @MainActor private var page: WebPage?
+    /// What the guest shows. A picture is worked on with a copy, which takes its place only when
+    /// the picture is sent; if there is another by then (`encoders`), the work was for nothing.
     @MainActor private var encoder: WebFrameEncoder?
+    @MainActor private var encoders = 0
     @MainActor private var timer: Timer?
     @MainActor private var pointer = (x: 0, y: 0)
     @MainActor private var smoothing = 100
@@ -30,7 +36,10 @@ final class Session: @unchecked Sendable {
 
     private static let largeUpdate = 8_192
 
-    nonisolated init() {}
+    private let home: String
+    private let queue = DispatchQueue(label: "MacXT web pictures", qos: .userInitiated)
+
+    nonisolated init(home: String) { self.home = home }
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -73,8 +82,7 @@ final class Session: @unchecked Sendable {
             guard let page, let old = encoder else { return }
             let (width, height) = (clamped(word(1)), clamped(word(3)))
             page.resize(width: width, height: height)
-            encoder = WebFrameEncoder(width: width, height: height, depth: old.depth)
-            shownTop = nil
+            begin(WebFrameEncoder(width: width, height: height, depth: old.depth))
         case "T":
             smoothing = min(100, Int(m[1]))
         case "N":
@@ -82,8 +90,7 @@ final class Session: @unchecked Sendable {
         case "D":
             guard let old = encoder, let depth = WebFrameEncoder.Depth(rawValue: m[1]) else { return }
             send("b", [depth.rawValue])
-            encoder = WebFrameEncoder(width: old.width, height: old.height, depth: depth)
-            shownTop = nil
+            begin(WebFrameEncoder(width: old.width, height: old.height, depth: depth))
         case "U":
             page?.go(to: String(decoding: m[3...], as: UTF8.self))
         case "B": page?.view.goBack()
@@ -114,8 +121,8 @@ final class Session: @unchecked Sendable {
         page?.close()
         let page = WebPage(width: width, height: height)
         self.page = page
-        encoder = WebFrameEncoder(width: width, height: height, depth: depth)
-        (inFlight, taking, shownTop, toldMetrics) = (false, false, nil, nil)
+        begin(WebFrameEncoder(width: width, height: height, depth: depth))
+        (inFlight, toldMetrics) = (false, nil)
 
         page.onTitle = { [weak self] in self?.send("t", text: $0) }
         page.onAddress = { [weak self] in self?.send("u", text: $0) }
@@ -127,7 +134,7 @@ final class Session: @unchecked Sendable {
             let title = Array(Array(name.utf8).prefix(255))
             self?.send("d", [0, UInt8(title.count)] + title + Self.long(data.count) + Array(data))
         }
-        page.go(to: WebPage.home)
+        page.go(to: home)
 
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
@@ -135,11 +142,19 @@ final class Session: @unchecked Sendable {
         }
     }
 
+    /// From here on the guest shows nothing, and a picture being made is not wanted any more.
+    @MainActor private func begin(_ new: WebFrameEncoder?) {
+        encoder = new
+        encoders += 1
+        (taking, shownTop) = (false, nil)
+    }
+
     @MainActor func end() {
         timer?.invalidate()
         timer = nil
         page?.close()
         page = nil
+        begin(nil)
     }
 
     // MARK: Pictures
@@ -154,25 +169,39 @@ final class Session: @unchecked Sendable {
         }
         if holdingBackLargeUpdate && quietFrames < 0 { return }
         taking = true
+        let number = encoders
         page.scrollMetrics { [weak self] metrics in
-            page.snapshot { rgba in
-                MainActor.assumeIsolated { self?.photographed(rgba, metrics) }
+            page.snapshot { image in
+                MainActor.assumeIsolated { self?.develop(image, metrics, for: number) }
             }
         }
     }
 
+    typealias Metrics = (top: Int, height: Int, view: Int)
+
     /// No input for 2 s and a large update less than 1.5 s ago: large updates wait.
     @MainActor private var holdingBackLargeUpdate: Bool { now - lastInput > 2 && now - lastLarge < 1.5 }
 
-    @MainActor private func photographed(_ picture: [UInt8]?, _ metrics: (top: Int, height: Int, view: Int)?) {
-        taking = false
-        guard var rgba = picture, var working = encoder, !inFlight,
-              rgba.count == working.width * working.height * 4 else { return }
-        if smoothing < 100 {
-            rgba = WebFrameEncoder.sharpened(rgba, width: working.width, height: working.height, smoothing: smoothing)
+    /// Has the photograph made into an update for the guest, on the queue.
+    @MainActor private func develop(_ image: CGImage?, _ metrics: Metrics?, for number: Int) {
+        guard number == encoders else { return }
+        guard let image, let encoder, !inFlight else { taking = false; return }
+        let smoothing = smoothing, scrolled = metrics.flatMap { m in shownTop.map { m.top - $0 } } ?? 0
+        queue.async { [weak self] in
+            var working = encoder
+            let update = WebPage.pixels(of: image, width: encoder.width, height: encoder.height).map {
+                working.update(to: .init(pixels: $0, top: metrics?.top ?? 0, smoothing: smoothing), scrolled: scrolled)
+            }
+            DispatchQueue.main.async { [working] in
+                MainActor.assumeIsolated { self?.developed(update, by: working, metrics, for: number) }
+            }
         }
-        let scrolled = metrics.flatMap { m in shownTop.map { m.top - $0 } } ?? 0
-        let update = rgba.withUnsafeBufferPointer { working.update(to: working.converted($0, top: metrics?.top ?? 0), scrolled: scrolled) }
+    }
+
+    @MainActor private func developed(_ update: [UInt8]?, by working: WebFrameEncoder, _ metrics: Metrics?, for number: Int) {
+        guard number == encoders else { return }
+        taking = false
+        guard let update, !inFlight else { return }
         if update.count > Self.largeUpdate {
             if holdingBackLargeUpdate { quietFrames = -1; return }   // try again later
             lastLarge = now

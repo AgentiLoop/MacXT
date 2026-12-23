@@ -13,6 +13,16 @@
   },
   "Sources/GuestBrowserHost/WebFrameEncoder.swift": {
     "source": "Sources/MacXT/WebFrameEncoder.swift",
-    "sha256": "f98479f4b7d13720a5dfbc1dfd554fa8cf2bbbaa1a402c61c3fcaf54d9fde509"
+    "sha256": "f98479f4b7d13720a5dfbc1dfd554fa8cf2bbbaa1a402c61c3fcaf54d9fde509",
+    "kind": "written again December 2026 from CLEANROOM_II.md, by an author who had read the version replaced; checked against it byte for byte"
+  },
+  "Sources/GuestBrowserHost/PagePixels.swift": {
+    "kind": "written again December 2026 from CLEANROOM_II.md, by an author who had read the version replaced; checked against it byte for byte"
+  },
+  "Sources/GuestBrowserHost/RunLength.swift": {
+    "kind": "written again December 2026 from CLEANROOM_II.md, by an author who had read the version replaced; checked against it byte for byte"
+  },
+  "Sources/GuestBrowserHost/WebBrowserSession.swift": {
+    "kind": "was part of WebBrowserHost.swift; the making of pictures moved off the main thread December 2026"
   }
 }

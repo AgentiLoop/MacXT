@@ -37,7 +37,7 @@ import WebKit
     page.onStatus = { statuses.append($0) }
     func snapshot() async throws -> [UInt8] {
         try await Task.sleep(for: .milliseconds(200))
-        return try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+        return try #require(await photograph(of: page))
     }
     let macPixels = try await snapshot()
     page.setNextFonts(true)
@@ -489,13 +489,21 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(Array(none[0..<3]) == [0, 0, 0] && Array(none[8..<11]) == [255, 255, 255])
 }
 
+/// The page as it is sent to the guest, before it is given the guest's colours.
+@MainActor private func photograph(of page: GuestBrowserHost.WebPage) async -> [UInt8]? {
+    let (width, height) = page.size
+    return await withCheckedContinuation { done in
+        page.snapshot { image in done.resume(returning: image.flatMap { GuestBrowserHost.WebPage.pixels(of: $0, width: width, height: height) }) }
+    }
+}
+
 @MainActor @Test func webTextLosesItsSmoothing() async throws {
     guard !NSScreen.screens.isEmpty else { return }
     let page = WebPage(width: 300, height: 80)
     defer { page.close() }
     let html = "<body style='margin:4px;font:24px Helvetica'>Smoothing Wg</body>"
     page.go(to: "data:text/html," + (try #require(html.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed))))
-    func shot() async -> [UInt8]? { await withCheckedContinuation { done in page.snapshot { done.resume(returning: $0) } } }
+    func shot() async -> [UInt8]? { await photograph(of: page) }
     /// The pixels of the text that are neither its ink nor its paper.
     func edges(_ rgba: [UInt8]) -> Int { stride(from: 0, to: rgba.count, by: 4).filter { rgba[$0] > 40 && rgba[$0] < 215 }.count }
     var rgba: [UInt8] = []
@@ -528,7 +536,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     page.mouse(kind: 2, x: 50, y: 25, clicks: 1)
     for _ in 0..<100 where page.view.title != "opened" { try await Task.sleep(for: .milliseconds(50)) }
     #expect(page.view.title == "opened")
-    let pixels = try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+    let pixels = try #require(await photograph(of: page))
     let center = (130 * 320 + 160) * 4
     #expect(Array(pixels[center..<center + 3]) == [0, 255, 0])
 }
@@ -576,7 +584,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     try #require(points.count == 8)
     // It is in the picture the machine gets: the row of what is chosen now is dark, the next one white.
     try await Task.sleep(for: .milliseconds(200))
-    let pixels = try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+    let pixels = try #require(await photograph(of: page))
     func pixel(_ x: Double, _ y: Double) -> [UInt8] { Array(pixels[(Int(y) * 320 + Int(x)) * 4..<(Int(y) * 320 + Int(x)) * 4 + 3]) }
     #expect(pixel(points[0], points[1])[0] < 128)
     #expect(pixel(points[2], points[3]) == [255, 255, 255])
@@ -631,7 +639,7 @@ func webGitHubMenuCheck() async throws {
         page.mouse(kind: 2, x: Int(point[0]), y: Int(point[1]), clicks: 1)
         try await Task.sleep(for: .seconds(2))
         #expect(try await page.view.evaluateJavaScript("\(selector).getAttribute('aria-expanded')") as? String == expanded)
-        let pixels = try #require(await withCheckedContinuation { continuation in page.snapshot { continuation.resume(returning: $0) } })
+        let pixels = try #require(await photograph(of: page))
         let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 800, pixelsHigh: 600, bitsPerSample: 8,
                                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 3200, bitsPerPixel: 32))
         let destination = try #require(bitmap.bitmapData)

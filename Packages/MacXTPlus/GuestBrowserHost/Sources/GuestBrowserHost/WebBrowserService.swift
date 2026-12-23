@@ -22,9 +22,12 @@ public final class WebBrowserService: GuestService, @unchecked Sendable {
     private let lock = NSLock()
     private var sender: (@Sendable (Data) -> Void)?
     private var input: [UInt8] = []                 // network queue only
-    private let session = Session()
+    private let session: Session
 
-    public init() {}
+    public convenience init() { self.init(home: WebPage.home) }
+
+    /// `home` is the page a new window begins with.
+    init(home: String) { session = Session(home: home) }
 
     public func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
         lock.withLock { sender = send }

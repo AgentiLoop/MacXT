@@ -7,21 +7,21 @@ import WebKit
 extension WebPage {
     // MARK: Pictures
 
-    /// The page as width × height RGBX pixels on white, top row first; nil while another
-    /// snapshot is being taken or on failure.
-    func snapshot(_ completion: @escaping ([UInt8]?) -> Void) {
+    /// The page as WebKit photographs it, at the resolution of the Mac's screen; nil while
+    /// another snapshot is being taken or on failure.
+    func snapshot(_ completion: @escaping (CGImage?) -> Void) {
         guard !taking else { return completion(nil) }
         taking = true
-        let (width, height) = size
         let settings = WKSnapshotConfiguration()
-        settings.snapshotWidth = NSNumber(value: width)
+        settings.snapshotWidth = NSNumber(value: size.width)
         view.takeSnapshot(with: settings) { [weak self] image, _ in
             self?.taking = false
-            completion(image.flatMap { Self.pixels(of: $0, width: width, height: height) })
+            completion(image?.cgImage(forProposedRect: nil, context: nil, hints: nil))
         }
     }
 
-    static func pixels(of image: NSImage, width: Int, height: Int) -> [UInt8]? {
+    /// A photograph as width × height RGBX pixels on white, top row first. For any thread.
+    nonisolated static func pixels(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
         guard width > 0, height > 0,
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: CGColorSpaceCreateDeviceRGB(),
@@ -30,10 +30,7 @@ extension WebPage {
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         context.fill(bounds)
         context.interpolationQuality = .high
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        image.draw(in: bounds)
-        NSGraphicsContext.restoreGraphicsState()
+        context.draw(image, in: bounds)
         guard let data = context.data else { return nil }
         return Array(UnsafeRawBufferPointer(start: data, count: width * height * 4))
     }
