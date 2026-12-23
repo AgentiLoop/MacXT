@@ -73,6 +73,14 @@ public extension NeXTMachine {
 
     var soundOutputRunning: Bool { bus.soundOutputRunning }
 
+    /// What the guest records; silence without one.
+    var soundSource: (any SoundSource)? {
+        get { bus.soundSource }
+        set { bus.soundSource = newValue }
+    }
+
+    var soundInputRunning: Bool { bus.soundInputRunning }
+
     var atcFrameCountsEnabled: Bool {
         get { bus.atcFrameCountsEnabled }
         set { bus.atcFrameCountsEnabled = newValue }

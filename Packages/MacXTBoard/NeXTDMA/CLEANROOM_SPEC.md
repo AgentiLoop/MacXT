@@ -177,6 +177,8 @@ there). The evidence for this channel is in the earlier measurement kept below
 - `soundOut`: the buffer handed over last time is done (3.3). If the channel is enabled with
   next before limit (both taken to longs: a frame of 16-bit stereo is a long), the whole
   buffer from next to limit is handed to the sound interface and next := limit.
+- `soundIn`: bytes into the buffer, next moves on, 3.3; what is left goes on into the buffer the
+  channel is chained to. Answers how many were taken.
 - `dspByte`: one byte at next, either way; next moves on; 3.3. Answers whether it was the
   buffer's last. `dspReady`: enabled with next before limit.
 - `sccTransmitByte`: the byte at next for the serial chip, the channel enabled and going from
@@ -300,5 +302,5 @@ across a mirror, a window's end and an empty bank. `BankedDMATests.swift` and
 
 ## Part 6 — Not modelled
 
-Copies within memory (R2M with M2R), sound in, the printer's channel, SCC receive, any
+Copies within memory (R2M with M2R), the printer's channel, SCC receive, any
 memory but main memory, the chip's timing on the bus.

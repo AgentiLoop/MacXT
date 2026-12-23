@@ -79,12 +79,15 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.readByte(at: 0x0200_E001) == 0)
 }
 
-@Test func kmsSoundInIsRefused() throws {
+@Test func kmsSoundInIsTurnedOnAndOff() throws {
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeByte(0x02, at: 0x0200_E002)
     try command(&bus, 0x07, 0) // sound out off
     try command(&bus, 0x03, 0) // sound in off
-    #expect(throws: KMS.Unsupported.self) { try command(&bus, 0x0B, 0) } // sound in on
+    try command(&bus, 0x0B, 0) // sound in on: once it stopped the machine
+    #expect(bus.soundInputRunning)
+    try command(&bus, 0x03, 0)
+    #expect(!bus.soundInputRunning)
 }
 
 // The sound box and a frame handed over directly only affect host audio.

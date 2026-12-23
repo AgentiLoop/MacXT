@@ -150,6 +150,14 @@ final class EmulatorSession: ObservableObject {
 
     var i860Megahertz: Int { model == .m68060 ? (machine.isTurbo ? 66 : 50) : (machine.isTurbo ? 33 : 25) }
 
+    /// The guest may record from the Mac's microphone, which is open only while it does.
+    @Published var microphoneOn = true {
+        didSet {
+            microphone?.allow(microphoneOn)
+            remember()
+        }
+    }
+
     @Published var soundOn = true {
         didSet {
             emulator?.sound.isMuted = !soundOn
@@ -227,6 +235,7 @@ final class EmulatorSession: ObservableObject {
 
     private var emulator: Emulator?
     private var player: SoundPlayer?
+    private var microphone: Microphone?
     private var network: UserNetwork?
     private var bridge: BPFLink?
     /// Why one of the forwarded ports is not there, although the machine runs.
@@ -333,6 +342,7 @@ final class EmulatorSession: ObservableObject {
         cdDrive = !options.has("--no-cd-drive")
         floppyLocked = options.has("--floppy-locked")
         soundOn = !options.has("--no-sound")
+        microphoneOn = !options.has("--no-microphone")
         atcSoundFix = !options.has("--no-atc-fix")
         compiledCode = options.has("--jit")
         if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
@@ -379,6 +389,7 @@ final class EmulatorSession: ObservableObject {
                          jit: compiledCode ? true : nil,
                          efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue,
                          forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "),
+                         microphone: microphoneOn ? nil : false,
                          optical: opticalURL?.path, opticalLocked: opticalLocked ? true : nil,
                          opticalDrive: opticalDrive ? true : nil)
         }
@@ -404,6 +415,7 @@ final class EmulatorSession: ObservableObject {
             cdDrive = newValue.cdDrive
             networkOn = newValue.network
             soundOn = newValue.sound
+            microphoneOn = newValue.microphone ?? true
             screen = newValue.display
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
@@ -688,6 +700,9 @@ final class EmulatorSession: ObservableObject {
 
             // From `start` on the machine belongs to the emulation thread.
             let withDrive = machine.hasMedia(in: .cdROM) != nil, withOptical = machine.hasMedia(in: .optical) != nil
+            let microphone = Microphone(isAllowed: microphoneOn)
+            machine.soundSource = microphone
+            self.microphone = microphone
             let emulator = Emulator(machine: machine)
             emulator.sound.isMuted = !soundOn
             emulator.start()
@@ -803,6 +818,8 @@ final class EmulatorSession: ObservableObject {
         activity = nil
         player?.stop()
         player = nil
+        microphone?.end()
+        microphone = nil
         network?.stop()
         network = nil
         bridge?.stop()
@@ -864,6 +881,7 @@ final class EmulatorSession: ObservableObject {
 
         let words = Self.notice(of: latest) ?? ownNotice
             ?? renderer?.failure.map { "The picture cannot be drawn: \($0)" }
+            ?? microphone?.failure
         if words != notice { notice = words }
 
         let now = ProcessInfo.processInfo.systemUptime

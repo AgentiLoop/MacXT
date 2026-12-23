@@ -156,6 +156,8 @@ guest before quitting or switching disks. SSD startup remains experimental.
   NeXTSTEP, which knows no wheel: MacXT finds its scroller on the screen and works it.
 - **Optical disks.** The NeXTcube can have its 256 MB optical disk drive (`--optical FILE`); NeXTSTEP
   writes, ejects and even starts from its disks.
+- **Microphone.** Programs in NeXTSTEP record from the Mac's microphone, which is open only while
+  they do; Machine > Microphone turns it off.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file

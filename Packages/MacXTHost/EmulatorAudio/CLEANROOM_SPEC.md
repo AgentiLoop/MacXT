@@ -188,3 +188,26 @@ Return result. Only frame-start count bytes are ever changed, and only from 0 to
 ## Part 5 — Not modelled
 Sample-rate conversion (the guest's rates are produced at 44.1 kHz by NeXTKMS), host output
 device selection, latency compensation, sound input, ATC decoding itself (done by the DSP).
+
+## Part 6 — What the guest records
+
+Added 23 December 2026.
+
+`SoundSource` is asked by the emulation thread and never makes it wait: `begin()` and `end()` as the
+guest records, `take(count)` for the next bytes, silence ($FF) where there are none. `Codec`: 8-bit
+mu-law (ITU-T G.711) at 8012.8210513 a second; its encoder takes sound of any rate and channels, a
+piece at a time, and lets nothing above half the rate through.
+
+- `RecordedSound`: a sound file, played once from the first time the guest records (`--sound-input`).
+- `Microphone`: the Mac's present input. It is open only while the guest records and the user allows
+  it (`allow`), and is opened and closed on a queue of its own. macOS asks the user the first time;
+  MacXT without its application bundle cannot let it ask, and records silence unless it was
+  allowed already. `failure` says why there is silence. An answer that comes when the recording is
+  over opens nothing. When the Mac's input changes it is opened again.
+- The Mac hands sound over in lumps, a tenth of a second assumed. `LumpySound` begins to flow when as
+  much waits as the largest lump had and 20 ms more; each time it runs dry it wants half as much
+  again, up to 100 ms; when more than twice that waits, the oldest is dropped down to it. In a
+  simulation of ten minutes with lumps up to 15 ms early or late and clocks half a thousandth apart,
+  less than a thousandth of the samples was silence.
+
+While the guest records, the app keeps the machine to the Mac's time, as while it plays.

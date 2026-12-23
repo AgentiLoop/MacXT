@@ -66,6 +66,11 @@ down and sideways. NeXTSTEP knows no wheel, so MacXT works the scroller beside i
 pointer go there, and come back when you stop. Where there is no scroller with arrows, nothing
 scrolls.
 
+**Recording.** When a program in the NeXT system records, MacXT opens the Mac's microphone, and closes
+it when the recording ends; the first time, macOS asks whether MacXT may. **Machine > Microphone**
+turns it off: the program then records silence. The right end of the toolbar says so if the
+microphone cannot be used.
+
 **Optical disks.** The NeXTcube (not the Turbo) can have its 256 MB optical disk drive. **Disk > New
 Blank Optical Disk…** makes a disk, which takes up room on the Mac only as it fills, and **Insert
 Optical Disk Image…** puts one in; with **Machine > Optical Disk Drive** the drive is there without

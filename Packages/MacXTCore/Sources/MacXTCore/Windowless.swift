@@ -2,6 +2,7 @@
 // of guest instructions or a script of input, writing the guest's screen to PNG files.
 
 import CoreGraphics
+import EmulatorAudio
 import EmulatorMedia
 import Foundation
 import GuestScreen
@@ -172,6 +173,9 @@ struct Windowless {
         }
         if let clock { machine.clockSeconds = clock }
         machine.atcFrameCountsEnabled = !has("--no-atc-fix")
+        if let url = try file("--sound-input") {
+            do { machine.soundSource = try RecordedSound(file: url) } catch { throw Refusal(words: "--sound-input: \(error.localizedDescription)") }
+        }
         if has("--nvram") {
             guard let path = value("--nvram"), !path.hasPrefix("--") else { throw Refusal(words: "--nvram requires a path") }
             nvram = URL(fileURLWithPath: path)

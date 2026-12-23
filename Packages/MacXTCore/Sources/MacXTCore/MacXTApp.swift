@@ -278,6 +278,7 @@ struct MenuCommands: Commands {
             }
             .disabled(session == nil)
             switchItem("Sound", \.soundOn)
+            switchItem("Microphone", \.microphoneOn)
             switchItem("ATC Sound Fix", \.atcSoundFix)
         }
         CommandMenu("CPU") {

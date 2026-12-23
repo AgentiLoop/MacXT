@@ -39,6 +39,8 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>The NeXT machine's connections to computers on your local network go through MacXT.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The NeXT machine records what your microphone hears, while a program in it is recording.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemovableVolumesUsageDescription</key>

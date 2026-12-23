@@ -263,10 +263,20 @@ extension BoardRegisters {
 
     var kmsRecordPending: Bool { kms.recordPending }
     var soundOutputRunning: Bool { kms.soundOutActive }
+    var soundInputRunning: Bool { kms.soundInActive }
 
     var soundSink: SoundBuffer? {
         get { kms.sink }
         set { kms.sink = newValue }
+    }
+
+    var soundSource: (any SoundSource)? {
+        get { kms.source }
+        set { kms.source = newValue }
+    }
+
+    mutating func soundInMicrosecond(ram: inout [UInt8]) {
+        kms.soundInMicrosecond(dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
     }
 
     mutating func soundMicrosecond(ram: [UInt8]) {
@@ -450,6 +460,7 @@ extension BoardRegisters {
             let now = microseconds
             var soonest = min(nextRetrace, now + Timing.second - now % Timing.second)
             if kms.soundOutActive { soonest = min(soonest, now + UInt64(kms.soundOutQuietMicroseconds)) }
+            if kms.soundInActive { soonest = min(soonest, now + UInt64(kms.soundInQuietMicroseconds)) }
             if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
             if dspRunsAlone { soonest = min(soonest, max(now + 1, dspSyncedAt + UInt64(dspHorizon))) }
             if let due = floppy.deadline { soonest = min(soonest, due) }
@@ -482,6 +493,7 @@ extension BoardRegisters {
         microseconds += UInt64(count)
         esp.pass(quietMicroseconds: count)
         kms.passSoundOut(quietMicroseconds: count)
+        kms.passSoundIn(quietMicroseconds: count)
     }
 
     mutating func advanceMicrosecond() {

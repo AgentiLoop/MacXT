@@ -72,6 +72,8 @@ struct MachineSetup: Codable, Equatable {
     var efficiency: String? = nil
     /// Ports of the Mac that lead to the guest ("8023:23 8021:21"); nil: none.
     var forwardedPorts: String? = nil
+    /// Whether the guest may record from the Mac's microphone; nil: yes, once macOS has asked the user.
+    var microphone: Bool? = nil
     /// The NeXTcube's optical disk drive: the disk in it, whether that is write-protected, and
     /// whether the drive is there without one.
     var optical: String? = nil
@@ -84,7 +86,7 @@ struct MachineSetup: Codable, Equatable {
         case atcSoundFix, networkSpeed
         case n11 = "i860Xp"
         case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency, forwardedPorts
-        case optical, opticalLocked, opticalDrive
+        case optical, opticalLocked, opticalDrive, microphone
     }
 }
 

@@ -19,5 +19,11 @@
   },
   "Tests/NeXTKMSTests/KMSPartsTests.swift": {
     "kind": "new"
+  },
+  "Sources/NeXTKMS/CodecClock.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md 3.7; the commands were known from MacXT2's reading of NeXT's audio_reloc, whose code was read but not copied, and traced here"
+  },
+  "Tests/NeXTKMSTests/SoundInTests.swift": {
+    "kind": "new tests"
   }
 }

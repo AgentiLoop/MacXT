@@ -22,5 +22,14 @@
     "sha256": "0a6281c8f544774e134a2ea19ef368d6540ec4129bad6fc0aca5a1c14c9c0023",
     "kind": "adapted legacy tests",
     "extracted_sha256": "fc048a1cb269a1ab92ff411dd36da399b4de41d05008705a9b49c35d12963012"
+  },
+  "Sources/EmulatorAudio/SoundSource.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md Part 6 and ITU-T G.711"
+  },
+  "Sources/EmulatorAudio/Microphone.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md Part 6; that the microphone is open only while the guest records is MacXT2's idea, whose code was read but not copied"
+  },
+  "Tests/EmulatorAudioTests/MicrophoneTests.swift": {
+    "kind": "new tests"
   }
 }

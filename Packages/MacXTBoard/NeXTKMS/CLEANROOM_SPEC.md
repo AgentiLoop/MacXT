@@ -41,11 +41,12 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal; times are micro
 | `Sources/NeXTKMS/MonitorWord.swift` | `MonitorWord`: the words of 3.3 and 3.4 and the two key combinations; `PollList`. |
 | `Sources/NeXTKMS/Converter.swift` | The protocol `SoundOutputDMA`; `Converter`: the time and the frames of 3.5. |
 | `Sources/NeXTKMS/SoundBox.swift` | `SoundBox`: the pins, the attenuator and the filter of 3.6. |
+| `Sources/NeXTKMS/CodecClock.swift` | The protocol `SoundInputDMA`; `CodecClock`: the time of 3.7. |
 | `Tests/NeXTKMSTests/KMSTests.swift` | Part 5. |
-| `Tests/NeXTKMSTests/KMSPartsTests.swift` | The parts by themselves: Part 5. |
+| `Tests/NeXTKMSTests/KMSPartsTests.swift`, `SoundInTests.swift` | The parts by themselves, and sound in: Part 5. |
 | `Tests/NeXTKMSTests/KMSMutedTests.swift`, `KMSSoundBenchmarkTests.swift` | What reaches the host for every setting of the switches; an opt-in benchmark. |
 
-It depends on `EmulatorAudio` for the buffer the host plays from.
+It depends on `EmulatorAudio` for the buffer the host plays from and the source it records from.
 
 ## Part 2 — Public interface
 
@@ -53,6 +54,9 @@ It depends on `EmulatorAudio` for the buffer the host plays from.
 public protocol SoundOutputDMA {
     mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
     func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8]   // by default, that range of ram
+}
+public protocol SoundInputDMA {
+    mutating func soundIn(_ bytes: [UInt8], ram: inout [UInt8], interrupts: inout UInt32) -> Int     // how many there was room for
 }
 public struct KMS {
     public enum Unsupported: Error, CustomStringConvertible { case command(UInt8, UInt32), dataByte(UInt32), keyboardInitiatedCPUReset }
@@ -62,6 +66,11 @@ public struct KMS {
     public static func register(_ address: UInt32) -> UInt32?
     public var revision: UInt8
     public var soundOutActive: Bool { get }
+    public var source: (any SoundSource)?
+    public var soundInActive: Bool { get }
+    public var soundInQuietMicroseconds: Int { get }
+    public mutating func passSoundIn(quietMicroseconds count: Int)
+    public mutating func soundInMicrosecond<DMA: SoundInputDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32)
     public var sink: SoundBuffer?
     public init()
     public var recordPending: Bool { get }
@@ -127,7 +136,7 @@ byte; with the bit clear it is dropped [assumed; the ROM and the kernel set the 
 | `$C2` | an attenuator byte in bits 31–24 | 3.6 |
 | `$C7` | one frame of sound | played if sound out is on [ROM `$01004142` and driver `$36C2`: sent to prime a converter that reports an underrun before its DMA channel has moved] |
 | `$07` + flags | — | sound out, 3.5: bit 3 on, bit 4 each frame twice, bit 5 a zero frame for the second [driver: 7 with its mode byte shifted left by 3; bit 0 on, bit 1 for 22 kHz, bit 2 zero fill] |
-| `$03` + flags | — | sound in: without bit 3, nothing; with it, refused — there is no microphone |
+| `$03` + flags | — | sound in, 3.7: with bit 3 on, without it off [driver: `$0B` and `$03`]; the other flags change nothing |
 | `$00` | — | nothing [kernel `km_reset` sends it after its word; the long `mon_reset` writes sets it] |
 
 Any other command, and any other word with `$C5`, is refused with `Unsupported.command`: no
@@ -255,6 +264,26 @@ leaves the range of its input. It runs with the speaker off, and stands still wh
 What goes to `sink`, for each sample: filtered if the filter is in, times the channel's gain,
 rounded and held to 16 bits; zero while the speaker is off.
 
+### 3.7 Sound in
+
+Added 23 December 2026; until then command `$0B` was refused, which stopped the machine as soon as
+a guest recorded. The codec gives 8012.8210513 bytes a second of 8-bit mu-law [NeXT header
+`sound/soundstruct.h`: `SND_RATE_CODEC`, `SND_FORMAT_MULAW_8`]. From `$0B` until `$03`, a block of
+16 is handed to the sound in channel each time it is full, every 1996.8 us, the remainder carried
+[a quad longword, the channel's unit; when within it the bytes move is MacXT's]. Bytes the channel
+has no room for are lost: bit 1 of byte 0 and the overrun interrupt. `source` is told of the
+beginning and the end, also by `reset()`, and asked for the bytes; without one they are $FF, silence.
+
+What the driver does [traced, NEXTSTEP 3.3, `sndrecord`]: channel control $00140000, two chained
+buffers of 128 bytes, control $00070000; bit 3 of byte 0 set, bit 1 cleared; command `$0B`. At each
+interrupt it chains a buffer of 256. To stop it chains no more; when the last buffer is full it clears
+bit 3 and waits for the overrun, which it clears, and sends `$03`. So the overrun has to come with
+bit 3 clear, too.
+
+Checked with a source of known bytes: `sndrecord` files on NEXTSTEP 3.3 (NeXTcube, NeXTstation Turbo
+Color), on OPENSTEP 4.2 and while `sndplay` played hold those bytes, none lost, from the 129th on:
+the file's header is 128 bytes long, as much as the first buffer.
+
 ## Part 4 — Evidence
 
 Logged in a scratch copy of MacXT: every read and write of the registers with its value, every
@@ -374,10 +403,13 @@ which of the 256 command bytes are taken.
 Machine-level tests of the registers on the bus, the interrupts and the DMA channel are in the
 root `Tests/MacXTTests/KMSTests.swift` and `TurboBoardTests.swift`.
 
+`SoundInTests.swift`: the codec's rate over ten seconds, by microseconds and by leaps; the driver's
+way to stop; silence without a source.
+
 ## Part 6 — Not modelled
 
 - The line's timing: its busy flags and clock in byte 2.
-- Sound in (the microphone), and bit 3 and bit 1 of byte 0 beyond being kept and cleared.
+- Bit 3 of byte 0 beyond being kept: the codec runs by its commands alone.
 - The keyboard's lights and its Power key.
 - The reset by Command-Alternate-*: refused, not performed.
 - An ADB keyboard and mouse on a turbo board (the ROM's flag at `mg@(997)` and the kernel's

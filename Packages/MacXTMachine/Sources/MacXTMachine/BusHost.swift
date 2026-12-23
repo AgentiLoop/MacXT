@@ -137,6 +137,13 @@ extension NeXTBus {
 
     var soundOutputRunning: Bool { board.soundOutputRunning }
 
+    var soundSource: (any SoundSource)? {
+        get { board.soundSource }
+        set { board.soundSource = newValue }
+    }
+
+    var soundInputRunning: Bool { board.soundInputRunning }
+
     var atcFrameCountsEnabled: Bool {
         get { board.atcFrameCounts.enabled }
         set { board.atcFrameCounts.enabled = newValue }

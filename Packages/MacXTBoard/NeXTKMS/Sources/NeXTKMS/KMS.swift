@@ -3,7 +3,8 @@
 //
 // This file is the interface as the guest sees it: twelve registers and three interrupts.
 // MonitorCommand.swift is what goes down the line to the monitor, MonitorWord.swift what comes
-// back up, Converter.swift the clock of sound out and SoundBox.swift the way to the speaker.
+// back up, Converter.swift the clock of sound out, SoundBox.swift the way to the speaker and
+// CodecClock.swift the clock of sound in.
 //
 // No manual for it is held. Each rule is written from NeXT's own software and documents:
 //   - NeXT's kernel (NeXTSTEP 3.3, /sdmach, which carries its symbols): mon_send, mon_csr_and,
@@ -53,7 +54,8 @@ public struct KMS {
         let rawValue: UInt8
         static let enables = SoundStatus(rawValue: 0x88)
         static let underrun = SoundStatus(rawValue: 0x20)
-        static let faults = SoundStatus(rawValue: 0x22)
+        static let overrun = SoundStatus(rawValue: 0x02)
+        static let faults: SoundStatus = [.underrun, .overrun]
     }
 
     /// Byte 1: the keyboard and mouse side.
@@ -76,6 +78,8 @@ public struct KMS {
     /// does, and uses the newer volume command if the answer is not 0).
     public var revision: UInt8 = 0
     public var sink: SoundBuffer?
+    /// What the microphone hears; without one, silence.
+    public var source: (any SoundSource)?
     /// Diagnostic word counts, retained across device resets; adapted from MacXT2.
     public private(set) var keyboardWordsReadByGuest = 0
     public private(set) var mouseWordsReadByGuest = 0
@@ -88,6 +92,7 @@ public struct KMS {
     private var pollList = PollList.cleared
     private var converter = Converter()
     private var soundBox = SoundBox()
+    private var codec = CodecClock()
 
     public init() {}
 
@@ -105,6 +110,7 @@ public struct KMS {
         received = MonitorWord()
         pollList = .cleared
         converter.stop()
+        stopRecording()
     }
 
     // MARK: Registers
@@ -176,6 +182,10 @@ public struct KMS {
             if !soundOutActive { soundBox.settle() }
             converter.start(repetition)
         case .stopSound: converter.stop()
+        case .startRecording:
+            codec.start()
+            source?.begin()
+        case .stopRecording: stopRecording()
         }
     }
 
@@ -215,6 +225,30 @@ public struct KMS {
         received = word
         input.formUnion(.arrived)
         interrupts |= Self.keyMouseIRQ
+    }
+
+    // MARK: Sound in
+
+    public var soundInActive: Bool { codec.isRunning }
+    public var soundInQuietMicroseconds: Int { max(1, codec.wait) }
+    public mutating func passSoundIn(quietMicroseconds count: Int) { codec.pass(count) }
+
+    private mutating func stopRecording() {
+        guard codec.isRunning else { return }
+        codec.stop()
+        source?.end()
+    }
+
+    /// One microsecond of the codec: a block that is full goes to the DMA channel. What that has no
+    /// room for is lost, and reported.
+    public mutating func soundInMicrosecond<DMA: SoundInputDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32) {
+        codec.pass(1)
+        guard soundInActive, codec.wait <= 0 else { return }
+        codec.fill()
+        let bytes = source?.take(CodecClock.block) ?? [UInt8](repeating: Codec.silence, count: CodecClock.block)
+        guard dma.soundIn(bytes, ram: &ram, interrupts: &interrupts) < bytes.count else { return }
+        sound.insert(.overrun)
+        interrupts |= Self.overrunIRQ
     }
 
     // MARK: Sound out

@@ -269,6 +269,24 @@ extension DMAController: SoundOutputDMA {
     }
 }
 
+// MARK: Sound in
+
+extension DMAController: SoundInputDMA {
+    /// The microphone's bytes go into the channel's buffer and, when that is full, on into the one
+    /// it is chained to.
+    public mutating func soundIn(_ bytes: [UInt8], ram: inout [UInt8], interrupts: inout UInt32) -> Int {
+        var taken = 0
+        while taken < bytes.count, self[.soundIn].hasWork {
+            let count = min(bytes.count - taken, self[.soundIn].leg.length)
+            guard let offset = bytesAhead(count, of: .soundIn, in: ram.count, &interrupts) else { break }
+            memory.put(bytes[taken..<(taken + count)], at: offset, in: &ram)
+            moveOn(count, .soundIn, &interrupts)
+            taken += count
+        }
+        return taken
+    }
+}
+
 // MARK: DSP, SCC and video
 
 extension DMAController {

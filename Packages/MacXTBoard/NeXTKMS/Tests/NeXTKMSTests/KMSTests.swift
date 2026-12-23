@@ -219,7 +219,7 @@ func mouseDeltaBoundariesPreserveButtons(delta: (Int, UInt32), releasedButtons: 
 
 @Test func whatNoGuestSendsIsRefused() throws {
     var rig = try Rig()
-    for (command, data): (UInt8, UInt32) in [(0xFF, 0xFFFF_FFFF), (0xC5, 0x1000_0000), (0xC5, 0xEF02_0000), (0xC5, 0xF100_0000), (0x0B, 0), (0xC3, 0), (0x01, 0)] {
+    for (command, data): (UInt8, UInt32) in [(0xFF, 0xFFFF_FFFF), (0xC5, 0x1000_0000), (0xC5, 0xEF02_0000), (0xC5, 0xF100_0000), (0xC3, 0), (0x01, 0)] {
         #expect(throws: KMS.Unsupported.self) { try rig.send(command, data) }
     }
     #expect(throws: KMS.Unsupported.self) { try rig.write(4, 0) }

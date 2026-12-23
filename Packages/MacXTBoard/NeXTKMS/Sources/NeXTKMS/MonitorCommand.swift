@@ -16,6 +16,7 @@ enum MonitorCommand {
     case playFrame(UInt32)
     case startSound(Repetition)
     case stopSound
+    case startRecording, stopRecording
 
     init(_ code: UInt8, data: UInt32) throws {
         let top = UInt8(data >> 24)
@@ -32,8 +33,8 @@ enum MonitorCommand {
         case let code where code & 0xC7 == 0x07:
             guard code & 0x08 != 0 else { self = .stopSound; break }
             self = .startSound(code & 0x10 == 0 ? .once : code & 0x20 == 0 ? .twice : .onceThenSilence)
-        // Sound in, 00xxx011: it can be turned off, but there is no microphone to turn on.
-        case let code where code & 0xCF == 0x03: self = .nothing
+        // Sound in, 00xxx011: bit 3 on; the others are sound out's.
+        case let code where code & 0xC7 == 0x03: self = code & 0x08 == 0 ? .stopRecording : .startRecording
         default: throw KMS.Unsupported.command(code, data)
         }
     }

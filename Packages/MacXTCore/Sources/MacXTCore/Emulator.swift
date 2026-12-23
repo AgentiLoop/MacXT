@@ -53,7 +53,8 @@ final class Emulator: @unchecked Sendable {
         }
     }
 
-    /// One pass of the loop: the requests it took, and whether it must keep real speed (while sound plays).
+    /// One pass of the loop: the requests it took, and whether it must keep real speed (while sound is
+    /// played or recorded).
     private struct Turn {
         let inputs: [Input]
         let media: [(drive: NeXTMachine.Drive, medium: Media?)]
@@ -266,7 +267,7 @@ final class Emulator: @unchecked Sendable {
         requests.media = []
         requests.reset = false
         return Turn(inputs: asked.inputs, media: asked.media, reset: asked.reset, paused: asked.paused,
-                    limited: machine.soundOutputRunning)
+                    limited: machine.soundOutputRunning || machine.soundInputRunning)
     }
 
     /// Waits, while paused or halted, to be told; a paused MacXT costs no CPU.
