@@ -22,9 +22,12 @@ Notation: times are seconds of host uptime (Double).
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `EmulatorDisplay` and test target `EmulatorDisplayTests` of `Packages/MacXTHost/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/EmulatorDisplay/MetalDisplay.swift` | 275 | `MetalDisplay` (MTKView delegate: texture upload, aspect-fit draw, offscreen render), `DisplayError`, `FrameGate`, `DrawingStages`. Imports MetalKit and AppKit. |
+| `Sources/EmulatorDisplay/MetalDisplay.swift` | 176 | `MetalDisplay` (MTKView delegate: aspect-fit draw, offscreen render), `DisplayError`. |
+| `Sources/EmulatorDisplay/PictureMemory.swift` | 94 | `PictureFormat`; `PictureLayout`, which checks an upload; `PictureMemory`, the picture in memory the GPU reads. |
+| `Sources/EmulatorDisplay/FrameGate.swift` | 82 | `FrameGate`, `DrawingStages`. |
 | `Sources/EmulatorDisplay/DisplayWatchdog.swift` | 67 | `DisplayWatchdog` and `MainThreadPulse` — pure state machines. |
-| `Tests/EmulatorDisplayTests/DisplayTests.swift` | 53 | Swift Testing; see Part 4. |
+| `Tests/EmulatorDisplayTests/DisplayTests.swift` | 155 | Swift Testing; see Part 4. |
+| `Tests/EmulatorDisplayTests/PictureMemoryTests.swift` | 58 | Frames keep their picture; two places are enough; sizes that cannot be. |
 | `Tests/EmulatorDisplayTests/DisplayWatchdogTests.swift` | 41 | Swift Testing; see Part 4. |
 
 ---
@@ -107,8 +110,11 @@ committed C | finished X | finished with an error E | given up U" followed by
    `rgb444`, texel x / 4 for `gray2`) and taken apart as 2.2.1 says, a texture component c
    standing for the byte floor(c × 255 + 0.5). Compile errors throw.
 3. Render pipeline with those functions, colour attachment 0 in BGRA8 unorm.
-4. Picture texture: RGBA8 unorm, width × height, shared storage, shader-read (failure →
-   `resource("framebuffer texture")`).
+4. Picture memory: a buffer the processor and the GPU share, the rows packed (failure →
+   `resource("framebuffer texture")`). Since December 2026 there is no texture: the shader
+   loads each pixel from the buffer in one piece, 4, 2 or 1 bytes, and takes it apart. Where the
+   text below says texture, read this memory. (`CLEANROOM_II.md` 4.3 has the rule for frames
+   under way.)
 5. Upload an all-white picture (every byte 255).
 6. Observe workspace "screens did wake" and application "did change screen parameters"
    notifications; each marks a redraw pending.

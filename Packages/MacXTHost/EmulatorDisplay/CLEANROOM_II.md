@@ -26,8 +26,8 @@ that picture into a window on the Mac and keeps an eye on whether it actually ge
 
 It has three parts:
 
-- **A Metal presenter.** It is the delegate of an `MTKView`. It keeps one GPU texture holding
-  the most recent picture and, on each display refresh, draws that texture into the view,
+- **A Metal presenter.** It is the delegate of an `MTKView`. It keeps
+  the most recent picture in memory the GPU reads and, on each display refresh, draws it into the view,
   scaled to fit while keeping its shape (letterboxed), with nearest-pixel sampling so guest
   pixels stay sharp. The picture can be handed over either as ready-made RGBA or as the
   guest's video memory exactly as it lies in RAM (2-bit grey or 12-bit colour, with gaps
@@ -153,7 +153,7 @@ used with positive widths).
 - needs a command queue from the device, else throws `DisplayError.resource("command queue")`;
 - builds its render pipeline (colour attachment in BGRA8 unorm); a shader or pipeline error is
   thrown as Metal reports it;
-- needs a picture texture of `width` × `height`, else throws
+- needs memory for a picture of `width` × `height`, else throws
   `DisplayError.resource("framebuffer texture")` (a zero size fails this way);
 - then holds an opaque **black** picture of `width` × `height` (as if all-zero `rgbx` bytes
   had been uploaded), `hasUnshownPicture` true, `failure` nil, all counters zero, a fresh gate.
@@ -178,8 +178,14 @@ one of these holds, all computed without overflow for any `Int` arguments:
 
 When it proceeds it takes the pixels of every row (skipping gaps, reading no byte at or past
 `bytes.count`), makes them the current picture with this format and size, and sets
-`hasUnshownPicture`. If the GPU texture cannot be resized for a new format or size, nothing
+`hasUnshownPicture`. If there is no memory for a new format or size, nothing
 changes. A frame already submitted keeps drawing what it had.
+
+How (since December 2026): there are at most two buffers shared with the GPU, each with the last
+frame that reads it. A picture is copied, whole and with its rows packed, into the one shown last
+if that frame has completed or failed, else into the other if that is free and large enough, else
+into a new one that takes the other's place. (Looking for the rows that differ was measured to take
+as long as copying them all.)
 
 `upload(_ pixels:width:height:)` is the RGBA shortcut: it does nothing unless `width` > 0 and
 `width` ≤ `pixels.count` / 4 (integer division); otherwise it behaves exactly as the general

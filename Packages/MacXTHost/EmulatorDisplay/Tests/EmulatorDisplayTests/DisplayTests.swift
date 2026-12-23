@@ -112,9 +112,9 @@ import EmulatorDisplay
     #expect(try renderer.renderOffscreen(width: 1, height: 3) == expected)
 }
 
-/// An upload of a picture of the layout the renderer already holds replaces only the lines
-/// that changed; the result must be what a renderer given that picture alone shows.
-@MainActor @Test func rendererReplacesOnlyTheLinesThatChanged() throws {
+/// A picture goes where the last one was; nothing of that may be left. The result must be what a
+/// renderer given that picture alone shows.
+@MainActor @Test func rendererShowsNothingOfThePictureBefore() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let width = 5, height = 9
     for (format, rowBytes, tail) in [(PictureFormat.rgbx, 24, true), (.rgbx, 20, false), (.rgb444, 14, true), (.gray2, 2, false), (.gray2, 5, true)] {
@@ -151,12 +151,5 @@ import EmulatorDisplay
             renderer.upload(padded, format: format, width: width, height: height, rowBytes: rowBytes)
             #expect(try renderer.renderOffscreen(width: width, height: height) == shown(current))
         }
-        // The lines found are the first and last that differ.
-        let more = current.map { $0 ^ 0 }
-        #expect(MetalDisplay.changedLines(current, more, row: row, rowBytes: rowBytes, height: height).isEmpty)
-        var two = current
-        two[2 * rowBytes] ^= 1
-        two[7 * rowBytes + row - 1] ^= 1
-        #expect(MetalDisplay.changedLines(current, two, row: row, rowBytes: rowBytes, height: height) == 2..<8)
     }
 }

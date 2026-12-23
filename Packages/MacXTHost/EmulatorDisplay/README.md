@@ -1,6 +1,6 @@
 # Display upload layout validation — cycle 42
 
-`Sources/EmulatorDisplay/MetalDisplay.swift:263–295` now validates uploads using
+`PictureLayout` (since December 2026 in `Sources/EmulatorDisplay/PictureMemory.swift`) validates uploads using
 the available byte budget instead of multiplying untrusted dimensions and strides
 before checking the result. The RGBA convenience overload bounds its width before
 computing a row. The formatted overload checks positive dimensions/stride and

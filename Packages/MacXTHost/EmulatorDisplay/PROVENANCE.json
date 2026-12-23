@@ -1,10 +1,11 @@
 {
-  "Sources\/EmulatorDisplay\/MetalDisplay.swift" : {
-    "extracted_sha256" : "217de716e25a362028debf9188bc5f25962d75b1c64d93b15e69713fc03a1a06",
-    "sources" : {
-      "Sources\/MacXT\/DisplayWatchdog.swift" : "d4f9733b65bf35d5455c1fe3fa7141fd31c03ca83dd2ca3cbb9b8493e43429f6",
-      "Sources\/MacXT\/MetalDisplay.swift" : "727b57ca669125e90cdd6d1a892cdd9a14dba63941d1637512743d61fb5db50e"
-    }
+  "Sources/EmulatorDisplay/MetalDisplay.swift": {
+    "extracted_sha256": "217de716e25a362028debf9188bc5f25962d75b1c64d93b15e69713fc03a1a06",
+    "sources": {
+      "Sources/MacXT/DisplayWatchdog.swift": "d4f9733b65bf35d5455c1fe3fa7141fd31c03ca83dd2ca3cbb9b8493e43429f6",
+      "Sources/MacXT/MetalDisplay.swift": "727b57ca669125e90cdd6d1a892cdd9a14dba63941d1637512743d61fb5db50e"
+    },
+    "kind": "written again December 2026 from CLEANROOM_II.md, by an author who had read the version replaced; checked against it pixel by pixel"
   },
   "Sources/EmulatorDisplay/DisplayWatchdog.swift": {
     "source": "Sources/MacXT/DisplayWatchdog.swift",
@@ -18,5 +19,11 @@
     "sha256": "8e535714ebb2de48d2c74b096a51842febd29e528420f80027ca312bec1133c6",
     "kind": "adapted legacy tests",
     "extracted_sha256": "71b9b558fc27a96843dc108b65ccb80f0185775aee7a655e270fa889408f596b"
+  },
+  "Sources/EmulatorDisplay/PictureMemory.swift": {
+    "kind": "written again December 2026 from CLEANROOM_II.md, by an author who had read the version replaced; checked against it pixel by pixel"
+  },
+  "Sources/EmulatorDisplay/FrameGate.swift": {
+    "kind": "moved source; was part of MetalDisplay.swift"
   }
 }
