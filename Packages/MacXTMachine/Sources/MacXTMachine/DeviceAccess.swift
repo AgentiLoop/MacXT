@@ -176,10 +176,10 @@ extension NeXTBus {
 // MARK: - The PV disk
 
 extension NeXTBus {
-    /// A byte of one of its registers, each a long, most significant byte first.
+    /// One of its registers, each a long, whole.
     mutating func readPVDisk(_ disk: PVBlockDevice, _ offset: UInt32) throws -> UInt32 {
         try enterDeviceSpace()
-        return disk.readRegister(offset & ~3) >> ((3 - offset & 3) * 8) & 0xFF
+        return disk.readRegister(offset & ~3)
     }
 
     mutating func writePVDisk(_ disk: PVBlockDevice, _ value: UInt32, _ offset: UInt32) throws {
@@ -188,16 +188,10 @@ extension NeXTBus {
         // than advancing the RAM epoch, which every compiled block and the kernel patches'
         // search would then have to answer with a full pass over memory.
         let banks = ramBanks
-        let mapping: ((UInt32) -> Int?)? = banks.isFull ? nil : { banks.index(offset: Int($0 &- Self.ramBase)) }
-        disk.writeRegister(value, at: offset, ram: &ramBytes, ramBase: Self.ramBase, ramIndex: mapping)
-        guard offset == 36, value == 1, disk.completed > 0 else { return }
-        var done: UInt32 = 0
-        while done < disk.completed {
-            let address = disk.address + done
-            let count = min(disk.completed - done, 0x1000 - (address & 0xFFF))
-            if let index = ramIndex(of: address, width: count) { ramPages.wrote(from: index, count: Int(count)) }
-            done += count
-        }
+        let map: PVBlockDevice.Map? = banks.isFull ? nil : { banks.pieces(offset: Int($0 &- Self.ramBase), count: $1) }
+        let filled = disk.writeRegister(value, at: offset, ram: &ramBytes, ramBase: Self.ramBase, map: map)
+        guard !filled.isEmpty else { return }
+        for piece in filled { ramPages.wrote(from: piece.lowerBound, count: piece.count) }
         memoryWrites &+= 1
     }
 }

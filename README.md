@@ -54,33 +54,19 @@ Quadra 700).
 
 The [user guide](Documentation/USERGUIDE.md) has the steps for both.
 
-Bootstrap + SSD pairing
+### Starting from an SSD
 
-Keep `bootstrap.img` and `ssd.img` from the **same conversion** together in one folder.
-In either SSD image picker, choose either file: MacXT automatically selects its companion
-and assigns both roles correctly. A missing companion clears the old selection rather
-than leaving an image from another folder attached. Choose **Startup: SSD** to boot the
-pair; selecting files does not restart a running guest.
+**Disk > Convert HD to SSD…** makes `ssd.img` from a hard disk image, which stays as it is. Choose it in
+the SSD menu and start with **Startup: SSD**: NeXTSTEP then reads and writes its files without SCSI in
+between. The SSD needs no second file. The `bootstrap.img` that earlier versions made with it is
+not used any more; choose either and MacXT takes the `ssd.img` beside it.
 
-Before SSD startup, MacXT rejects missing or empty images, directories, reversed roles,
-different folders, the same file (including symlinks or hard links), and a read-only SSD.
-Do not mix a NeXTSTEP bootstrap with an OPENSTEP SSD, or combine separate conversions.
-These are **file-selection checks, not proof that the image contents belong together**
-and not verification of a completed guest boot.
+The SSD is a disk like any other to NeXTSTEP: if the machine was stopped without a shutdown, it checks
+and repairs the disk at the next start. (With a bootstrap it checked that instead, and the SSD's
+faults grew.) MacXT also gives it first aid before a Start.
 
-**Machine > Save Current as…** saves both image paths and the HD/SSD startup choice with
-the machine. A pair that fails validation cannot replace a named machine or the last
-remembered setup. Selecting a saved machine or reopening MacXT restores both paths and
-rechecks the files; SSD startup checks them again. No permanent “verified” flag is trusted.
-If files were moved or removed, select either image from the pair's new folder and save
-again. The last setup is remembered automatically and waits for Start on launch.
-Standalone PV data disks without a bootstrap remain supported when startup is HD.
-
-These persistence safeguards require a build containing this change; updating these
-docs does not update an already downloaded app. Keep backups and shut down inside the
-guest before quitting or switching disks. SSD startup remains experimental.
-
-### 
+**Machine > Save Current as…** saves the SSD and the startup choice with the machine. Keep backups, and
+shut down inside the guest before quitting or switching disks. SSD startup remains experimental.
 
 ### What works
 

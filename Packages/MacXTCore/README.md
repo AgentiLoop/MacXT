@@ -26,7 +26,7 @@ in MacXTChips; the NeXTdimension's slot rules in MacXTDimension).
 | `DisplayWatchdog.swift` | The diagnostic log and the main-thread watch |
 | `Windowless.swift` | `--windowless`: a machine run from the command line for a number of instructions or a script of input, writing its screen to PNG files |
 | `SystemInfo.swift` | `SystemInfoReport`: the text about the running machine that MacXTPlus's `SystemInfoHost` services send to the guest |
-| `SSDConverter.swift`, `DiskFirstAid.swift` | The disk tools: making an SSD and its bootstrap from a hard disk image, and offline repair of a disk image |
+| `SSDConverter.swift`, `DiskFirstAid.swift` | The disk tools: making an SSD from a hard disk image, and offline repair of a disk image |
 
 ## What it may use of the machine
 

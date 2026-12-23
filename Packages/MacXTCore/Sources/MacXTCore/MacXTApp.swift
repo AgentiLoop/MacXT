@@ -524,32 +524,25 @@ struct EmulatorView: View {
                         }
                         Text(session.startedVolume)
                     }
-                    .help("HD uses the HD image. SSD uses its separate patched bootstrap and PV image. CD-ROM starts from the .iso in the CD-ROM drive (put at SCSI ID 0), Floppy from the disk in the floppy drive.")
+                    .help("HD uses the HD image. SSD uses the SSD image. CD-ROM starts from the .iso in the CD-ROM drive (put at SCSI ID 0), Floppy from the disk in the floppy drive.")
                     Menu("HD: " + (session.name(of: session.hardDiskURL) ?? "Choose…")) {
                         Button("Choose Hard Disk Image…") {
-                            guard let disk = session.choose("Choose a hard disk or PV bootstrap image (it will be written to)",
+                            guard let disk = session.choose("Choose a hard disk image (it will be written to)",
                                                             in: "Documents") else { return }
                             session.hardDiskURL = disk
                         }
                         Button("None (next Start)") { session.hardDiskURL = nil }
                     }
                     Menu("SSD: " + (session.name(of: session.ssdURL) ?? "None")) {
-                        Text("PV SSD — requires a guest driver")
-                        Text("SSD startup uses a separate patched bootstrap")
-                        Button("Bootstrap: " + (session.name(of: session.ssdBootstrapURL) ?? "Choose…")) {
-                            guard let disk = session.choose("Choose the patched bootstrap matching this PV SSD",
+                        Button("Choose SSD Image…") {
+                            guard let disk = session.choose("Choose an SSD image, such as the ssd.img of the SSD converter (it will be written to)",
                                                             in: "Documents") else { return }
-                            session.selectSSDImage(disk, bootstrap: true)
-                        }
-                        Button("Choose PV SSD Image…") {
-                            guard let disk = session.choose("Choose the separate PV SSD image (requires a guest driver)",
-                                                            in: "Documents") else { return }
-                            session.selectSSDImage(disk, bootstrap: false)
+                            session.selectSSDImage(disk)
                         }
                         Toggle("Read Only (next Start)", isOn: $session.ssdReadOnly)
                         Button("None (next Start)") { session.ssdURL = nil }
                     }
-                    .help("Independent PV storage, not a SCSI image cache. Changes apply on the next Start.")
+                    .help("A disk without SCSI in between. Start from one that the SSD converter made with Startup: SSD; as a second disk it needs MacXT's driver in the guest. Changes apply on the next Start.")
                     Menu(session.cdName ?? "CD-ROM…") { DriveItems(session: session, drive: .cdROM) }
                         .help("CD-ROM drive: an image file or a disc in one of this Mac's drives")
                     Menu(session.name(of: session.floppyURL) ?? "Floppy…") { DriveItems(session: session, drive: .floppy) }

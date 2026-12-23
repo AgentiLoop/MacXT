@@ -33,6 +33,20 @@ public struct RAMBanks: Sendable, Equatable {
         return stretch.length == count ? stretch.index : nil
     }
 
+    /// The pieces of the backing array behind `count` bytes from `offset`, in order; nil if any of
+    /// them has no memory behind it.
+    public func pieces(offset: Int, count: Int) -> [Range<Int>]? {
+        guard offset >= 0, count > 0, offset < addressBytes, count <= addressBytes - offset else { return nil }
+        var pieces: [Range<Int>] = [], at = offset
+        while at < offset + count {
+            let (index, length) = stretch(at: at, upTo: offset + count - at)
+            guard let index else { return nil }
+            pieces.append(index..<index + length)
+            at += length
+        }
+        return pieces
+    }
+
     /// The longest run from an offset, `count` bytes at most, that is one piece of the backing
     /// array, or one piece of nothing (`index` nil) in an empty bank. The caller keeps the run
     /// within the four windows.

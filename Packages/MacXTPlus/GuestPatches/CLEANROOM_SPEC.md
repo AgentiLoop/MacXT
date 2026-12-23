@@ -222,8 +222,8 @@ no driver for it. `PVKernel.patched` takes the file of a NeXTSTEP 3.3 or OPENSTE
 and answers a copy in which the SCSI disk's *block* strategy routine is replaced by a
 driver for the PV disk, so that the root filesystem is read and written through it. The
 SCSI disk's own routine stays in the kernel, and so does the raw (character) device, which
-tools such as `fsck` use. The application's SSD converter writes the answer into the small
-"bootstrap" disk the ROM starts from; `SSDKernelPatch` (Part 8) takes its driver from it.
+tools such as `fsck` use. The application's SSD converter writes the answer into
+the SSD, which is the SCSI disk and the PV disk at once (`../PVBlock/CLEANROOM_SPEC.md`, 3.10); `SSDKernelPatch` (Part 8) takes its driver from it.
 
 ### 7.2 Public interface (must match exactly)
 

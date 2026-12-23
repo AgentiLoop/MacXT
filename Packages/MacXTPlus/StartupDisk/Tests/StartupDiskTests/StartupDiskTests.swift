@@ -25,8 +25,23 @@ import Testing
     #expect(StartupDisk(option: "tape") == nil)
 }
 
-@Test func pairNeedsBothFiles() {
-    #expect(SSDPair.problem(ssd: nil, bootstrap: nil, readOnly: false)?.contains("together") == true)
+@Test func anSSDIsCheckedBeforeAStart() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), ssd = folder.appending(path: "ssd.img")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    #expect(SSDStart.problem(ssd: nil, readOnly: false)?.contains("needs an SSD") == true)
+    #expect(SSDStart.problem(ssd: ssd, readOnly: false)?.contains("Could not read") == true)
+    #expect(SSDStart.problem(ssd: folder, readOnly: false)?.contains("regular") == true)
+    try Data().write(to: ssd)
+    #expect(SSDStart.problem(ssd: ssd, readOnly: false)?.contains("nonempty") == true)
+    try Data([1]).write(to: ssd)
+    #expect(SSDStart.problem(ssd: ssd, readOnly: false) == nil)
+    #expect(SSDStart.problem(ssd: ssd, readOnly: true)?.contains("writable") == true)
+    // A pair of an earlier version: either file stands for the SSD.
+    let bootstrap = folder.appending(path: "bootstrap.img"), other = folder.appending(path: "other.img")
+    #expect(SSDStart.image(for: bootstrap).path == ssd.path && SSDStart.image(for: other) == other)
+    try FileManager.default.removeItem(at: ssd)
+    #expect(SSDStart.image(for: bootstrap) == bootstrap)
 }
 
 @Test func bootCommandFitsTheNVRAMField() {

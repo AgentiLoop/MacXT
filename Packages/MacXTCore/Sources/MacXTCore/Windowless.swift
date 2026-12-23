@@ -114,15 +114,17 @@ struct Windowless {
         } ?? .standard
 
         let startup = try value("--startup").map { option in
-            guard let disk = StartupDisk(option: option), disk != .ssd else {
-                throw Refusal(words: "--startup must be hd, cd (or iso) or floppy")
+            guard let disk = StartupDisk(option: option) else {
+                throw Refusal(words: "--startup must be hd, ssd, cd (or iso) or floppy")
             }
             return disk
         } ?? .hd
+        let ssd = try file("--pv-disk")
+        if startup == .ssd, let problem = SSDStart.problem(ssd: ssd, readOnly: has("--pv-read-only")) { throw Refusal(words: problem) }
 
         var targets: [Int: SCSITarget] = [:]
         do {
-            let hd = try file("--hd")
+            let hd = startup == .ssd ? ssd : try file("--hd")
             let disc = try file("--cd")
             let ids = startup.scsiIDs(hardDisk: hd != nil, cdROM: !has("--no-cd-drive") || disc != nil)
             if let hd, let id = ids.hardDisk { targets[id] = try SCSITarget(writableDisk: hd) }
@@ -155,8 +157,8 @@ struct Windowless {
                                       machine: MachineType(color: has("--color"), turbo: has("--turbo")),
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
                                       dimensionROM: board, dimensionScreen: screen, floppyDrive: true, opticalDrive: optical)
-            if let disk = try file("--pv-disk") {
-                machine.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
+            if let ssd {
+                machine.pvBlock = try PVBlockDevice(url: ssd, writable: !has("--pv-read-only"), locking: startup != .ssd)
             }
             if let board = machine.dimension {
                 N11Clock.fit(board)

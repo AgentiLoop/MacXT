@@ -115,9 +115,10 @@ final class EmulatorSession: ObservableObject {
         get { startup == .ssd }
         set { startup = newValue ? .ssd : .hd }
     }
-    @Published var ssdBootstrapURL: URL? { didSet { remember() } }
     @Published private(set) var startedVolume = "Not started"
-    var startupDiskURL: URL? { startupSSD ? ssdBootstrapURL : hardDiskURL }
+    /// The SSD is its own startup disk: its kernel has the PV driver, and the ROM, the kernel's first
+    /// steps and the raw device reach the same image by SCSI.
+    var startupDiskURL: URL? { startupSSD ? ssdURL : hardDiskURL }
     @Published private(set) var cdURL: URL? { didSet { remember() } }
     @Published var cdDrive = true { didSet { remember() } }
     @Published private(set) var floppyURL: URL? { didSet { remember() } }
@@ -336,7 +337,6 @@ final class EmulatorSession: ObservableObject {
             ssdURL = URL(fileURLWithPath: path)
             ssdReadOnly = options.has("--pv-read-only")
         }
-        ssdBootstrapURL = options.file("--ssd-bootstrap")
         if let option = options.value("--startup") {
             guard let disk = StartupDisk(option: option) else {
                 return say("--startup requires hd, ssd, cd (or iso) or floppy")
@@ -392,7 +392,7 @@ final class EmulatorSession: ObservableObject {
                          networkSpeed: networkSpeed == 10 ? nil : networkSpeed,
                          n11: i860Choice.map { $0 == .n11 },
                          ssd: ssdURL?.path, ssdReadOnly: ssdReadOnly ? true : nil,
-                         startupSSD: startupSSD ? true : nil, ssdBootstrap: ssdBootstrapURL?.path,
+                         startupSSD: startupSSD ? true : nil,
                          verboseBoot: verboseBoot ? nil : false,
                          startup: startup == .cd || startup == .floppy ? startup : nil,
                          nvram: nvramURL?.path, bridge: bridgeInterface,
@@ -416,7 +416,6 @@ final class EmulatorSession: ObservableObject {
             ssdURL = file(newValue.ssd)
             ssdReadOnly = newValue.ssdReadOnly == true
             startup = newValue.startup ?? (newValue.startupSSD == true ? .ssd : .hd)
-            ssdBootstrapURL = file(newValue.ssdBootstrap)
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
             floppyLocked = newValue.floppyLocked && floppyURL != nil
@@ -440,21 +439,19 @@ final class EmulatorSession: ObservableObject {
             efficiency = newValue.efficiency.flatMap(EfficiencyMode.init(rawValue:)) ?? .mc68060
             forwardedPorts = newValue.forwardedPorts.flatMap(ForwardedPort.list) ?? []
             restoring = false
-            if validateSSDPairForSaving() { remember() }
+            if validateSSDForSaving() { remember() }
         }
     }
 
-    /// Standalone PV disks remain usable without an SSD-startup bootstrap.
-    func validateSSDPairForSaving() -> Bool {
-        guard startupSSD || ssdBootstrapURL != nil else { return true }
-        guard let problem = ssdPairProblem else { return true }
-        say("SSD pair needs attention: " + problem)
+    func validateSSDForSaving() -> Bool {
+        guard startupSSD, let problem = ssdProblem else { return true }
+        say("The SSD needs attention: " + problem)
         return false
     }
 
     private func remember() {
         guard remembers, !restoring else { return }
-        if startupSSD || ssdBootstrapURL != nil, ssdPairProblem != nil { return }
+        if startupSSD, ssdProblem != nil { return }
         store?.last = SavedMachine(name: savedName ?? "", setup: setup)
     }
 
@@ -506,30 +503,12 @@ final class EmulatorSession: ObservableObject {
 
     // MARK: - Disks
 
-    func selectSSDImage(_ url: URL, bootstrap: Bool) {
-        let folder = url.deletingLastPathComponent()
-        let ssd = folder.appendingPathComponent("ssd.img")
-        let boot = folder.appendingPathComponent("bootstrap.img")
-        let conventional = ["ssd.img", "bootstrap.img"].contains(url.lastPathComponent)
-        restoring = true
-        if conventional {
-            ssdURL = FileManager.default.fileExists(atPath: ssd.path) ? ssd : nil
-            ssdBootstrapURL = FileManager.default.fileExists(atPath: boot.path) ? boot : nil
-        } else if bootstrap {
-            ssdBootstrapURL = url
-            ssdURL = FileManager.default.fileExists(atPath: ssd.path) ? ssd : nil
-        } else {
-            ssdURL = url
-            ssdBootstrapURL = FileManager.default.fileExists(atPath: boot.path) ? boot : nil
-        }
-        restoring = false
-        remember()
-        say(ssdPairProblem ?? "SSD and bootstrap selected from \(folder.path). Applies on the next Start.")
+    func selectSSDImage(_ url: URL) {
+        ssdURL = SSDStart.image(for: url)
+        say(startupSSD ? ssdProblem : nil)
     }
 
-    var ssdPairProblem: String? {
-        SSDPair.problem(ssd: ssdURL, bootstrap: ssdBootstrapURL, readOnly: ssdReadOnly)
-    }
+    var ssdProblem: String? { SSDStart.problem(ssd: ssdURL, readOnly: ssdReadOnly) }
 
     func choose(_ title: String, in folder: String) -> URL? { SessionDiskActions.choose(title, in: folder) }
 
@@ -665,7 +644,7 @@ final class EmulatorSession: ObservableObject {
             return report(ownNotice ?? "")
         }
         guard let romURL else { return }
-        if startupSSD, let problem = ssdPairProblem {
+        if startupSSD, let problem = ssdProblem {
             return say("Could not start: " + problem)
         }
         if startup == .cd, cdURL == nil {
@@ -680,6 +659,7 @@ final class EmulatorSession: ObservableObject {
         if let gone = needed.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
             return say("Could not start: \(gone.path) is missing")
         }
+        // The SSD that is started from comes twice; first aid looks at each file once.
         let disks = [startupDiskURL, ssdReadOnly ? nil : ssdURL].compactMap { $0 }
         guard !disks.isEmpty else { return finishStart(rom: romURL) }
         let requestedSetup = setup
@@ -741,7 +721,7 @@ final class EmulatorSession: ObservableObject {
             hasMachine = true
             switch startup {
             case .hd: startedVolume = "Started: HD (root unverified)"
-            case .ssd: startedVolume = "Started: SSD via bootstrap (root unverified)"
+            case .ssd: startedVolume = "Started: SSD (root unverified)"
             case .cd: startedVolume = "Started: CD-ROM \(cdName ?? "") (root unverified)"
             case .floppy: startedVolume = "Started: floppy \(name(of: floppyURL) ?? "") (root unverified)"
             }
@@ -775,7 +755,7 @@ final class EmulatorSession: ObservableObject {
                                       screen: board == nil ? screenSizeAtStart : .standard,
                                       scsiTargets: targets, dimensionROM: board,
                                       dimensionScreen: screenSizeAtStart, floppyDrive: true, opticalDrive: fitsOpticalDrive)
-        machine.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
+        machine.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly, locking: !startupSSD) }
         // A kept NVRAM comes first; the Boot menu still decides verbose or graphical, and the
         // Startup menu the boot drive only when it asks for the floppy or a CD-ROM (otherwise a
         // boot command the guest set is kept).

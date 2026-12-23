@@ -95,14 +95,12 @@ func ssdConverterRealImage() throws {
     try DiskFirstAid.prepare(source, checker: helper)
     let before = try SHA256.hash(data: Data(contentsOf: source, options: .mappedIfSafe))
     let destination = env["MACXT_CONVERTER_OUTPUT"].map { URL(fileURLWithPath: $0) }
-        ?? folder.appendingPathComponent("pair")
-    let pair = try SSDConverter.convert(source: source, folder: destination, helper: helper)
+        ?? folder.appendingPathComponent("ssd")
+    let ssd = try SSDConverter.convert(source: source, folder: destination, helper: helper)
     #expect(try SHA256.hash(data: Data(contentsOf: source, options: .mappedIfSafe)) == before)
-    for image in [pair.ssd, pair.bootstrap] {
-        let file = try FileHandle(forReadingFrom: image)
-        defer { try? file.close() }
-        #expect(try DiskFirstAid.volume(in: file)?.state == 1)
-    }
-    #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).sorted() == ["ReadMe.txt", "bootstrap.img", "ssd.img"])
-    print("CONVERTED PAIR: \(destination.path)")
+    let file = try FileHandle(forReadingFrom: ssd)
+    defer { try? file.close() }
+    #expect(try DiskFirstAid.volume(in: file)?.state == 1)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).sorted() == ["ReadMe.txt", "ssd.img"])
+    print("CONVERTED: \(destination.path)")
 }

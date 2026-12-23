@@ -5,7 +5,6 @@
 //   commands and status codes ("MacXT PV block ABI 1") are defined in CLEANROOM_SPEC.md 3.2-3.6.
 //   The guest's side of the ABI is Guest/PVBlock/pvblock.c and root.c.
 
-import Darwin
 import Foundation
 
 /// MacXT PV block ABI 1. All registers are aligned big-endian 32-bit words.
@@ -19,9 +18,14 @@ public final class PVBlockDevice {
 
     public enum Failure: Error { case invalidImage, inUse, system(Int32) }
     public enum Status: UInt32 { case ok, invalidCommand, invalidRange, ioError, readOnly }
+    private enum Command: UInt32 { case read = 1, write, flush }
 
-    private let fd: Int32
-    public let sectors: UInt32
+    /// Where a stretch of guest physical addresses lies in the memory handed over, in order and in as
+    /// few pieces as it takes; nil if any of it is not there.
+    public typealias Map = (_ address: UInt32, _ count: Int) -> [Range<Int>]?
+
+    private let file: ImageFile
+    public var sectors: UInt32 { file.sectors }
     public let writable: Bool
     private var lba: UInt32 = 0
     public private(set) var address: UInt32 = 0
@@ -38,35 +42,23 @@ public final class PVBlockDevice {
     public var transformRead: ((UnsafeMutableRawBufferPointer) -> Void)?
 
     /// `locking: false` only for sharing one image with a SCSI target that already holds
-    /// the lock (runtime SSD patch: raw devices use SCSI, the block device uses PV).
+    /// the lock: the disk the guest starts from, whose raw device is SCSI's.
     public init(url: URL, writable: Bool = true, locking: Bool = true) throws {
-        let descriptor = open(url.path, (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW)
-        guard descriptor >= 0 else { throw Failure.system(errno) }
-        var accepted = false
-        defer { if !accepted { close(descriptor) } }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0,
-              info.st_mode & S_IFMT == S_IFREG, info.st_size > 0,
-              info.st_size % 512 == 0, info.st_size / 512 <= Int64(Int32.max) else {
-            throw Failure.invalidImage
-        }
-        guard !locking || flock(descriptor, (writable ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
-            throw Failure.inUse
-        }
-        fd = descriptor
-        sectors = UInt32(info.st_size / 512)
+        file = try ImageFile(url: url, writable: writable, locking: locking)
         self.writable = writable
-        accepted = true
     }
 
-    deinit { close(fd) }
+    /// The guest may not have flushed what it wrote last.
+    deinit { if writeBytes > 0 { _ = file.flush() } }
+
+    // MARK: Registers
 
     public func readRegister(_ offset: UInt32) -> UInt32 {
         switch offset {
         case 0: return Self.magic
         case 4: return 1
         case 8: return sectors
-        case 12: return 512
+        case 12: return UInt32(ImageFile.sectorBytes)
         case 16: return Self.maximumTransfer
         case 20: return writable ? 1 : 0
         case 24: return lba
@@ -81,86 +73,91 @@ public final class PVBlockDevice {
         }
     }
 
-    /// `ramIndex` maps each guest physical byte to backing RAM; nil keeps the flat map.
-    public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32,
-                              ramIndex: ((UInt32) -> Int?)? = nil) {
+    /// Answers the pieces of `ram` that a read filled. Without a `map`, memory begins at `ramBase`
+    /// and lies as the guest sees it.
+    @discardableResult
+    public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32, map: Map? = nil) -> [Range<Int>] {
         switch offset {
         case 24: lba = value
         case 28: address = value
         case 32: length = value
-        case 36: execute(value, ram: &ram, ramBase: ramBase, ramIndex: ramIndex)
+        case 36: return execute(value, &ram, ramBase, map)
         default: break
         }
+        return []
     }
 
-    public func reset() {
-        lba = 0
-        address = 0
-        length = 0
-        status = .ok
-        completed = 0
-    }
+    public func reset() { (lba, address, length, status, completed) = (0, 0, 0, .ok, 0) }
 
-    private func execute(_ command: UInt32, ram: inout [UInt8], ramBase: UInt32,
-                         ramIndex: ((UInt32) -> Int?)?) {
-        status = .ok
-        completed = 0
-        if command == 3 {
-            guard writable else { return }
-            var result: Int32
-            repeat { result = fsync(fd) } while result < 0 && errno == EINTR
-            if result == 0 { flushes += 1 } else { status = .ioError }
-            return
+    // MARK: Commands
+
+    private func execute(_ number: UInt32, _ ram: inout [UInt8], _ ramBase: UInt32, _ map: Map?) -> [Range<Int>] {
+        (status, completed) = (.ok, 0)
+        switch Command(rawValue: number) {
+        case nil:
+            status = .invalidCommand
+        case .flush:
+            guard writable else { break }
+            if file.flush() { flushes += 1 } else { status = .ioError }
+        case .write where !writable:
+            status = .readOnly
+        case .read, .write:
+            // All of it is looked at before anything moves.
+            guard let pieces = pieces(ram.count, ramBase, map) else { status = .invalidRange; break }
+            return transfer(pieces, &ram, writing: number == Command.write.rawValue)
         }
-        guard command == 1 || command == 2 else { status = .invalidCommand; return }
-        guard command != 2 || writable else { status = .readOnly; return }
-        guard length > 0, length <= Self.maximumTransfer, length % 512 == 0,
-              lba < sectors, length / 512 <= sectors - lba,
-              address >= ramBase, length - 1 <= UInt32.max - address else { status = .invalidRange; return }
-        let index = Int(address - ramBase), count = Int(length)
-        // Validate every mapped byte before touching the disk or RAM. A transfer may cross
-        // populated banks or wrap a mirror, but must never reach an empty bank.
-        var indices: [Int] = []
-        if let ramIndex {
-            indices.reserveCapacity(count)
-            for offset in 0..<count {
-                guard let mapped = ramIndex(address + UInt32(offset)), ram.indices.contains(mapped) else {
-                    status = .invalidRange
-                    return
+        return []
+    }
+
+    /// Where in memory the transfer goes; nil if any part of it is not on the disk or not in memory.
+    private func pieces(_ size: Int, _ ramBase: UInt32, _ map: Map?) -> [Range<Int>]? {
+        let count = Int(length)
+        guard count > 0, length <= Self.maximumTransfer, count % ImageFile.sectorBytes == 0,
+              lba < sectors, length / UInt32(ImageFile.sectorBytes) <= sectors - lba,
+              address >= ramBase, length - 1 <= UInt32.max - address else { return nil }
+        if let map { return map(address, count).flatMap { $0.allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= size } ? $0 : nil } }
+        let start = Int(address - ramBase)
+        return start <= size && count <= size - start ? [start..<start + count] : nil
+    }
+
+    private func transfer(_ pieces: [Range<Int>], _ ram: inout [UInt8], writing: Bool) -> [Range<Int>] {
+        let done = ram.withUnsafeMutableBytes { memory in
+            if pieces.count == 1 { return move(UnsafeMutableRawBufferPointer(rebasing: memory[pieces[0]]), writing) }
+            // Across banks: through a buffer, for the guest patches want to see it in one piece.
+            return withUnsafeTemporaryAllocation(byteCount: Int(length), alignment: 16) { buffer in
+                func copy(_ count: Int, _ body: (_ piece: UnsafeMutableRawBufferPointer, _ buffer: UnsafeMutableRawBufferPointer) -> Void) {
+                    var at = 0
+                    for piece in pieces where at < count {
+                        let size = min(piece.count, count - at)
+                        body(UnsafeMutableRawBufferPointer(rebasing: memory[piece.lowerBound..<piece.lowerBound + size]),
+                             UnsafeMutableRawBufferPointer(rebasing: buffer[at..<at + size]))
+                        at += size
+                    }
                 }
-                indices.append(mapped)
-            }
-        } else {
-            guard index <= ram.count, count <= ram.count - index else { status = .invalidRange; return }
-        }
-        let diskOffset = off_t(lba) * 512
-        func transfer(_ memory: UnsafeMutableRawBufferPointer) {
-            var done = 0
-            while done < count {
-                let moved = command == 1
-                    ? pread(fd, memory.baseAddress!.advanced(by: done), count - done, diskOffset + off_t(done))
-                    : pwrite(fd, memory.baseAddress!.advanced(by: done), count - done, diskOffset + off_t(done))
-                if moved < 0 && errno == EINTR { continue }
-                guard moved > 0 else { status = .ioError; break }
-                done += moved
-            }
-            completed = UInt32(done)
-            if command == 1, done > 0, let transformRead {
-                transformRead(UnsafeMutableRawBufferPointer(rebasing: memory[..<done]))
+                if writing { copy(buffer.count) { $1.copyMemory(from: UnsafeRawBufferPointer($0)) } }
+                let done = move(buffer, writing)
+                if !writing { copy(done) { $0.copyMemory(from: UnsafeRawBufferPointer($1)) } }
+                return done
             }
         }
-        if ramIndex != nil {
-            var bytes = command == 1 ? [UInt8](repeating: 0, count: count) : indices.map { ram[$0] }
-            bytes.withUnsafeMutableBytes { transfer($0) }
-            if command == 1 {
-                for offset in 0..<Int(completed) { ram[indices[offset]] = bytes[offset] }
-            }
-        } else {
-            ram.withUnsafeMutableBytes { memory in
-                transfer(UnsafeMutableRawBufferPointer(rebasing: memory[index..<index + count]))
-            }
+        completed = UInt32(done)
+        if done < Int(length) { status = .ioError }
+        guard !writing else {
+            writeBytes += UInt64(done)
+            return []
         }
-        if command == 1 { readBytes += UInt64(completed) }
-        else { writeBytes += UInt64(completed) }
+        readBytes += UInt64(done)
+        var rest = done
+        return pieces.compactMap { piece in
+            let size = min(piece.count, rest)
+            rest -= size
+            return size > 0 ? piece.lowerBound..<piece.lowerBound + size : nil
+        }
+    }
+
+    private func move(_ memory: UnsafeMutableRawBufferPointer, _ writing: Bool) -> Int {
+        let done = file.transfer(memory, sector: lba, writing: writing)
+        if !writing, done > 0 { transformRead?(UnsafeMutableRawBufferPointer(rebasing: memory[..<done])) }
+        return done
     }
 }

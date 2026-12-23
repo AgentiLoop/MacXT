@@ -301,8 +301,8 @@ It got in the way of the graphical boot.
 The toolbar's **Startup** menu says what the next Start starts from:
 
 - **HD** (the default): the hard disk image in the HD menu.
-- **SSD (PV root)**: the SSD made by the SSD converter, through its patched bootstrap.
-  Experimental.
+- **SSD (PV root)**: the SSD made by the SSD converter (its `ssd.img`; a `bootstrap.img` of an
+  earlier version is no longer needed). Experimental.
 - **CD-ROM (.iso)**: the disc in the CD-ROM drive, which MacXT puts at SCSI ID 0, ahead of
   the hard disk. A turbo machine with the Rev 3.3 v74 ROM starts the OPENSTEP 4.2 installer
   from the bootable CD copy with nothing typed. The Rev 2.5 v66 ROM does not start from a

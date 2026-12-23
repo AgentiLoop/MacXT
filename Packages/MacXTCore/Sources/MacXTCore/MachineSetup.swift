@@ -56,7 +56,6 @@ struct MachineSetup: Codable, Equatable {
     var ssd: String? = nil
     var ssdReadOnly: Bool? = nil
     var startupSSD: Bool? = nil
-    var ssdBootstrap: String? = nil
     var verboseBoot: Bool? = nil
     /// CD-ROM or floppy startup; nil for HD and SSD, which `startupSSD` keeps as before.
     var startup: StartupDisk? = nil
@@ -87,7 +86,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case n11 = "i860Xp"
-        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency, forwardedPorts
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency, forwardedPorts
         case optical, opticalLocked, opticalDrive, microphone, printing
     }
 }
@@ -235,7 +234,7 @@ extension EmulatorSession {
     }
 
     func save(named raw: String) {
-        guard let name = tidy(raw), validateSSDPairForSaving() else { return }
+        guard let name = tidy(raw), validateSSDForSaving() else { return }
         let entry = SavedMachine(name: name, setup: setup)
         if let slot = machines.firstIndex(where: { $0.name == name }) {
             machines[slot] = entry

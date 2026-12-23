@@ -27,28 +27,24 @@ import Testing
     reopened.select(try #require(reopened.machines.first))
     #expect(reopened.hardDiskURL == hd && reopened.ssdURL == ssd)
     let remembered = store.last
-    let bootstrap = folder.appendingPathComponent("bootstrap.img")
     session.ssdReadOnly = false
-    let beforeInvalidPair = store.last
-    session.ssdBootstrapURL = bootstrap
+    let beforeMissing = store.last
     session.startupSSD = true
-    #expect(session.ssdPairProblem != nil)
-    #expect(store.last == beforeInvalidPair)
+    #expect(session.ssdProblem != nil)
+    #expect(store.last == beforeMissing)
     let rejected = EmulatorSession(store: store, arguments: ["MacXT"])
-    #expect(!rejected.startupSSD && rejected.ssdBootstrapURL == nil)
-    for image in [ssd, bootstrap] {
-        try Data([1, 2, 3, 4]).write(to: image)
-    }
-    try #require(session.ssdPairProblem == nil)
+    #expect(!rejected.startupSSD)
+    try Data([1, 2, 3, 4]).write(to: ssd)
+    try #require(session.ssdProblem == nil)
     session.save(named: "SSD")
     let selected = EmulatorSession(store: store, arguments: ["MacXT"])
-    #expect(selected.startupSSD && selected.startupDiskURL == bootstrap)
+    #expect(selected.startupSSD && selected.startupDiskURL == ssd)
     selected.startupSSD = false
     #expect(selected.startupDiskURL == hd && selected.ssdURL == ssd)
     selected.startupSSD = true
-    #expect(selected.startupDiskURL == bootstrap && selected.hardDiskURL == hd)
-    let explicit = EmulatorSession(arguments: ["MacXT", "--startup", "ssd", "--ssd-bootstrap", bootstrap.path, "--pv-disk", ssd.path, "--hd", hd.path])
-    #expect(explicit.startupSSD && explicit.startupDiskURL == bootstrap && explicit.hardDiskURL == hd)
+    #expect(selected.startupDiskURL == ssd && selected.hardDiskURL == hd)
+    let explicit = EmulatorSession(arguments: ["MacXT", "--startup", "ssd", "--pv-disk", ssd.path, "--hd", hd.path])
+    #expect(explicit.startupSSD && explicit.startupDiskURL == ssd && explicit.hardDiskURL == hd)
     let invalid = EmulatorSession(arguments: ["MacXT", "--startup", "invalid"])
     #expect(invalid.notice == "--startup requires hd, ssd, cd (or iso) or floppy")
     store.last = remembered

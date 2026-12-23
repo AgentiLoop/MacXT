@@ -2,8 +2,8 @@
 
 Subject: the module at `Packages/MacXTPlus/StartupDisk/` (library product `StartupDisk`):
 the choice of the volume a machine starts from (`StartupDisk`), the check of a boot command
-(`BootCommand`) and the check of an SSD with its bootstrap disk (`SSDPair`). It decides and
-checks; it touches no machine, and only `SSDPair` looks at files.
+(`BootCommand`) and the check of an SSD (`SSDStart`). It decides and
+checks; it touches no machine, and only `SSDStart` looks at files.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
@@ -15,7 +15,7 @@ Manual: none. No NeXT ROM manual is held, so what the ROM does with its boot com
 v66 ROM and is recorded in the sources — `fd` starts the floppy disk, `sd` the first SCSI
 disk, `sd -s` starts NeXTSTEP 3.3 single-user, the ROM's `p` command refuses a command of
 more than 11 characters, and that ROM does not start from a CD-ROM drive (device type 5;
-`DEVELOPMENT_DETAILS.md`). The choice itself, the SSD and its bootstrap are MacXT's own.
+`DEVELOPMENT_DETAILS.md`). The choice itself, and the SSD are MacXT's own.
 
 ---
 
@@ -27,7 +27,7 @@ more than 11 characters, and that ROM does not start from a CD-ROM drive (device
 | `LICENSE`, `NOTICE.md`, `PROVENANCE.json` | — | MIT licence; where the code came from. | — |
 | `Sources/StartupDisk/StartupDisk.swift` | 58 | `StartupDisk`: the four choices, their names, the boot drive and the SCSI IDs. | 2.1, 3.1 |
 | `Sources/StartupDisk/BootCommand.swift` | 21 | `BootCommand`: whether a text can be the ROM's boot command. | 2.2, 3.2 |
-| `Sources/StartupDisk/SSDPair.swift` | 40 | `SSDPair`: what is wrong with an SSD and its bootstrap. | 2.3, 3.3 |
+| `Sources/StartupDisk/SSDStart.swift` | 31 | `SSDStart`: what stands in the way of a start from an SSD. | 2.3, 3.3 |
 | `Tests/StartupDiskTests/StartupDiskTests.swift` | 38 | Swift Testing; see Part 4. | — |
 
 ## Part 2 — Public interface (must match exactly)
@@ -53,11 +53,12 @@ Cases, in this order, with their raw values: `hd` "hd", `ssd` "ssd", `cd` "cd", 
 | `public static let longest = 11` | |
 | `public static func problem(_ text: String) -> String?` | 3.2. |
 
-### 2.3 `public enum SSDPair` (no cases)
+### 2.3 `public enum SSDStart` (no cases)
 
 | Member | Behaviour |
 |---|---|
-| `public static func problem(ssd ssdURL: URL?, bootstrap bootstrapURL: URL?, readOnly: Bool) -> String?` | 3.3. |
+| `public static func problem(ssd url: URL?, readOnly: Bool) -> String?` | 3.3. |
+| `public static func image(for chosen: URL) -> URL` | 3.3. |
 
 ## Part 3 — Detailed behaviour
 
@@ -76,8 +77,7 @@ machine does not have.
 
 "sd" starts the first SCSI disk, so a start from a CD-ROM image puts the CD-ROM drive
 first and the hard disk after it. An SSD start is a start from the hard-disk place: the
-bootstrap disk is the machine's hard disk and the SSD is the PV disk beside it
-(`../PVBlock/CLEANROOM_SPEC.md`).
+SSD is the machine's hard disk and its PV disk at once (`../PVBlock/CLEANROOM_SPEC.md`, 3.10).
 
 ### 3.2 BootCommand
 `problem(text)`: the first of these that applies, else nil:
@@ -89,26 +89,19 @@ The empty text has no problem: it means that no command is set. Nothing about th
 the command is checked (a device, then optionally a file and kernel arguments); the ROM
 reads it.
 
-### 3.3 SSDPair
-`problem(ssd, bootstrap, readOnly)`: the first of these that applies, else nil. Both file
-names are first made standard with symbolic links followed.
-1. Either is nil: "SSD startup needs ssd.img and bootstrap.img together in the same folder.
-   Choose either file in the SSD menu."
-2. The two are the same file name: "SSD and bootstrap must be separate files, not the same
-   image."
-3. The SSD's last name is "bootstrap.img" or the bootstrap's is "ssd.img": "SSD and bootstrap
-   are reversed. Select ssd.img as SSD and bootstrap.img as Bootstrap."
-4. They are in different folders: "SSD and bootstrap are from different folders. Choose a
-   matching pair from one conversion folder."
-5. Either is not a regular file or is empty: "SSD and bootstrap must be nonempty regular
-   image files."
-6. Both have the same file number on the same volume: "SSD and bootstrap must be separate
-   files, not hard links to the same image."
-7. The files cannot be examined: "Could not read the SSD pair: " and the system's reason.
-8. `readOnly` is true, or the SSD file cannot be written: "SSD startup needs a writable SSD.
-   Turn off Read Only and check file permissions."
+### 3.3 SSDStart
+`problem(ssd, readOnly)`: the first of these that applies, else nil.
+1. There is none: "SSD startup needs an SSD. Choose its ssd.img in the SSD menu, or make one with Disk >
+   Convert HD to SSD."
+2. It cannot be examined: "Could not read the SSD: " and the system's reason.
+3. It is not a regular file, or empty: "The SSD must be a nonempty regular image file."
+4. `readOnly`, or the file cannot be written: "SSD startup needs a writable SSD. Turn off Read Only and
+   check file permissions."
 
-The files' contents are not read.
+Its contents are not read. An SSD whose kernel does not have the driver starts all the same, by SCSI.
+
+`image(for:)`: earlier versions made a second file, `bootstrap.img`, and had both chosen. For a file of
+that name beside an `ssd.img` the answer is that; for any other the file itself.
 
 ### 3.4 How the application uses them
 - Making a machine (`EmulatorSession`, the windowless runner): the drives get the IDs of
@@ -119,8 +112,8 @@ The files' contents are not read.
   runner, when there is no kept file or the choice is anything but `hd`.
 - `BootCommand.problem` is asked for `--boot-command`, for the Boot Command panel and for a
   command read from a saved setup (one with a problem is dropped).
-- `SSDPair.problem` is asked before an SSD start, when a pair is chosen and when a setup with
-  an SSD is saved; its text is what the user is shown.
+- `SSDStart.problem` is asked before an SSD start, when an SSD is chosen and when a setup that
+  starts from one is saved; its text is what the user is shown.
 
 ## Part 4 — Test file
 
@@ -129,7 +122,7 @@ The files' contents are not read.
 | `floppyStartsWithFdAndTheRestWithSd` | `bootDrive` of the four choices. |
 | `cdStartupPutsTheDriveFirst` | `cd` with both drives: (1, 0); `cd` without a hard disk: (nil, 0); `hd` with both: (0, 1); `floppy` with a CD-ROM drive only: (nil, 0); `ssd` with a hard disk only: (0, nil). |
 | `optionSpellings` | "ISO", "cd", "fd", "floppy", "ssd", "hd"; "tape" is nil. |
-| `pairNeedsBothFiles` | Rule 1 of 3.3. |
+| `anSSDIsCheckedBeforeAStart` | 3.3, both functions. |
 | `bootCommandFitsTheNVRAMField` | "sd -s" and an 11-character command pass; 12 characters and a non-ASCII letter do not; the empty text passes. |
 
 The application's `Tests/MacXTTests/StartupDiskSessionTests.swift` covers 3.4.

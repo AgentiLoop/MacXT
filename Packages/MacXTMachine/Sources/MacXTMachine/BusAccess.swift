@@ -137,7 +137,8 @@ extension NeXTBus {
         case .writeFunction(let alias) where width == 1: return alias.function == 0 ? 0xFF : 0
         case .slot(let board, let slot):
             if let answer = readSlot(board, slot, width) { return answer }
-        case .pvDisk(let disk, let offset) where width == 1: return try readPVDisk(disk, offset)
+        case .pvDisk(let disk, let offset) where width == 4 && offset % 4 == 0: return try readPVDisk(disk, offset)
+        case .pvDisk(let disk, let offset) where width == 1: return try readPVDisk(disk, offset) >> ((3 - offset & 3) * 8) & 0xFF
         default: break
         }
         // Nobody takes it whole: the upper half first, each half with a place of its own.

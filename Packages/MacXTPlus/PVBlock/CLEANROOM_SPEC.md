@@ -8,6 +8,9 @@ ABI 1", that the guest drivers in `Guest/PVBlock/` are written against.
 Audience: an implementation team that must NOT read the existing source. This document
 describes observable behaviour, state and interfaces only. It contains no source code.
 
+The internals were written again in December 2026 by an author who had read them; old and new did
+the same over 54,000 random register writes, 6,666 of them transfers.
+
 Scope of evidence: `PVBlockDevice.swift` as it stood in MacXTCore (MacXT HEAD 3f04bd6), its
 tests, the bus code that decoded its registers (`NeXTBus.swift`, same commit), and the two
 guest drivers `Guest/PVBlock/pvblock.c` and `Guest/PVBlock/root.c`.
@@ -30,7 +33,8 @@ byte array together with the guest physical address of its first byte (`ramBase`
 | `LICENSE` | 21 | MIT licence. |
 | `NOTICE.md` | 3 | Where the code came from. |
 | `PROVENANCE.json` | 12 | The files it was taken from and their SHA-256. |
-| `Sources/PVBlock/PVBlockDevice.swift` | 149 | The `PVBlockDevice` class: image file, registers, commands, counters, read transform. |
+| `Sources/PVBlock/PVBlockDevice.swift` | 163 | The `PVBlockDevice` class: registers, commands, counters, read transform. |
+| `Sources/PVBlock/ImageFile.swift` | 50 | `ImageFile`: opening, lock, flush, bytes at a place in the image. |
 | `Tests/PVBlockTests/PVTransferTests.swift` | 123 | Swift Testing; see Part 4. |
 | `Tests/PVBlockTests/PVBlockDeviceTests.swift` | 116 | Swift Testing; see Part 4. |
 
@@ -61,7 +65,8 @@ address space beyond the two constants in Part 2; the machine decodes the addres
 | `public var transformRead: ((UnsafeMutableRawBufferPointer) -> Void)?` | 3.7. nil initially. |
 | `public init(url: URL, writable: Bool = true, locking: Bool = true) throws` | 3.1. |
 | `public func readRegister(_ offset: UInt32) -> UInt32` | 3.2. |
-| `public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32)` | 3.3. |
+| `public typealias Map = (_ address: UInt32, _ count: Int) -> [Range<Int>]?` | Where a stretch of guest addresses lies in RAM: its pieces in order, nil if any of it is not there. |
+| `public func writeRegister(_ value: UInt32, at offset: UInt32, ram: inout [UInt8], ramBase: UInt32, map: Map? = nil) -> [Range<Int>]` | 3.3. Answers the pieces of RAM that a read filled, else none. |
 | `public func reset()` | 3.6. |
 
 ---
@@ -79,7 +84,7 @@ With `locking` true the device then takes an advisory lock on the file without w
 exclusive when writable, shared when read-only. If the lock is held by someone else: `inUse`.
 So a second writable device on the same image fails, a writable one fails while a read-only
 one is open, and two read-only ones can share. `locking: false` takes no lock; it is for one
-image shared with a SCSI target that already holds the lock.
+image shared with a SCSI target that already holds the lock: the disk the guest starts from (3.10).
 
 `sectors` := file size / 512, fixed at `init`. The file is closed, and its lock released,
 when the device is deallocated. The file is never resized.
@@ -140,6 +145,10 @@ so far, and that count is added to `readBytes` (command 1) or `writeBytes` (comm
 read cut short reports `ioError` together with the partial count, and the bytes that did
 arrive are in RAM.
 
+With a `map` (a machine with small or missing memory banks) the bytes go to and from the pieces it
+names, through a buffer if there is more than one, so that 3.7 sees them in one. If it answers nil,
+or a piece lies outside RAM: `invalidRange`, and nothing moves.
+
 A write only reads RAM: RAM is not copied or changed by it, even when the caller holds
 another reference to the same array. Writes are not synchronised to storage one by one;
 only the flush command does that. **[compat]** (`root.c` flushes after every synchronous
@@ -169,8 +178,8 @@ Not part of this module, recorded here because it is part of the ABI the guest s
 
 - With a PV disk attached, guest physical addresses $40000000–$4000003F are the register
   block. Without one, those addresses are decoded as on a machine without the device.
-- A byte read returns the addressed byte of the aligned register, most significant first;
-  word and long reads are made of byte reads.
+- A long read at a multiple of 4 returns the register; a byte read its addressed byte, most
+  significant first; word reads are made of byte reads.
 - Only a long write at an offset that is a multiple of 4 reaches `writeRegister`, with
   the machine's main memory and its base address ($04000000). Byte and word writes are
   decoded as if the device were not there.
@@ -189,6 +198,23 @@ at most one 8192-byte page per command, as a guest physical address (`pvblock.c`
 interrupts off); write LBA, address, length, then the command; and take the command as failed
 unless status reads 0 and completed equals the length asked for.
 
+### 3.10 The disk the guest starts from
+The SSD converter puts the driver of `root.c` into the kernel on the SSD. A start from it uses one
+image in two ways: as the SCSI disk, by which the ROM loads the kernel and the kernel reads the
+label and serves the raw device `/dev/rsd0a`, and as the PV disk, by which the kernel's block
+device reads and writes files. Both are the same file, so each sees at once what the other wrote.
+
+Until 23 December 2026 the SCSI disk was a second file, `bootstrap.img`, and the raw device was
+that file's. NeXTSTEP checks its disk at startup through the raw device: it found the untouched
+bootstrap clean, whatever state the SSD was in, and went on to use the SSD unrepaired. MacXT's own
+first aid saw to it before a Start, but not before a Reset or a restart after a crash. Measured
+with eight hard stops each (NEXTSTEP 3.3): 213 faults on the SSD with a bootstrap, 1 (the summary)
+on one that is its own. NEXTSTEP 3.3 and OPENSTEP 4.2 repair it and restart by themselves.
+
+What was tried and left out: flushing in the background. The kernel flushes after every write it
+waits for, 6,100 times when 50 MB of files are unpacked; but flushes in the background held up
+the writes to the same file, and even without any flush the unpacking took as long.
+
 ---
 
 ## Part 4 — Test files
@@ -198,6 +224,7 @@ unless status reads 0 and completed equals the length asked for.
 | `pvTransfersPreserveSnapshotsAndBoundaries` | 512, 4096 and 65536-byte writes then reads at unaligned RAM offsets: image contents, the bytes on either side in RAM, a retained copy of RAM unchanged, totals 70144 bytes each way. |
 | `pvRejectedTransfersLeaveRAMAndDiskUnchanged` | Read-only write gives `readOnly`; seven bad ranges give `invalidRange` with completed 0; command 9 gives `invalidCommand`; RAM, image and counters unchanged. |
 | `pvShortReadReportsPartialCompletionAndPreservesSnapshot` | Image truncated to 700 bytes after opening: a 1024-byte read gives `ioError`, completed 700, the 700 bytes in RAM, nothing beyond. |
+| `pvTransfersGoThroughMemoryInPieces` | 3.5 with a `map`: a read and a write over two pieces, memory that is not there, a piece outside RAM, an image that ends in the second piece. |
 | `pvSharedRAMWriteBenchmark` | Opt-in (`MACXT_PV_WRITE_BENCHMARK=1`): 64 KiB writes from 8 MiB of RAM with and without another owner of the array; checksum 63700. |
 | `pvBlockDescribesItselfAndForgetsATransferOnReset` | `base`, `registerBytes`; registers 0–20 of a 256-sector writable image; registers after a write and a flush; `reset()` clears LBA, address, length, status and completed but not the counters. |
 | `pvBlockRejectsInvalidTransfersWithoutChangingDiskOrRAM` | Eight bad LBA, address and length combinations for commands 1 and 2; command 99; a second writable device on the image is refused. |
