@@ -16,10 +16,12 @@ public final class FrameLine: Sendable {
         var sent = 0, received = 0
     }
     private let line = OSAllocatedUnfairLock(initialState: Line())
-    private let arrival = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    /// In a structure: a bare closure would be wrapped once more each time the lock is taken.
+    private struct Arrival { var call: (@Sendable () -> Void)? }
+    private let arrival = OSAllocatedUnfairLock(initialState: Arrival())
 
     /// Called after each frame that finds the line empty.
-    public func whenFramesArrive(_ call: @escaping @Sendable () -> Void) { arrival.withLock { $0 = call } }
+    public func whenFramesArrive(_ call: @escaping @Sendable () -> Void) { arrival.withLock { $0.call = call } }
 
     public init() {}
 
@@ -35,7 +37,7 @@ public final class FrameLine: Sendable {
             line.count += 1
             return line.count == 1
         }
-        if isFirst { arrival.withLock { $0 }?() }
+        if isFirst { arrival.withLock { $0.call }?() }
     }
 
     public func take() -> [UInt8]? {
