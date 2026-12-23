@@ -267,6 +267,10 @@ Each turn:
 - *Called*, it wakes at once and may go on for one frame and 3 ms, the guest's next look at the
   mouse and the drawing after it, as long as it is under 34 ms ahead. So being ahead costs no delay.
 
+- For 50 guest ms after the guest *sent a frame* it may be waiting for the answer: it is let ahead by
+  0.3 ms only, in slices of a quarter, or it would rest up to 12 ms in vain at every question. A frame
+  that comes is seen to at once. Listing 1,200 files over NFS: 15 s before this, 2 s with it.
+
 Measured, NeXTSTEP 3.3 idle at its desktop (M-series Mac, network on), before and after: 490 and
 about 65 wakeups a second; guest time 1.03 and 1.00 of real; a mouse movement to the finished
 picture 8-10 ms and 0.3 ms (median), 15-19 ms and 0.8 ms (worst of 60); a TCP echo through a forwarded

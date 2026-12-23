@@ -53,7 +53,7 @@ public struct RemoteProgram: Sendable {
     let changing: Set<UInt32>
     /// Calls are answered on this queue, so the network goes on however long one takes.
     let queue: DispatchQueue
-    let answer: @Sendable (RemoteCall) -> Answer
+    public let answer: @Sendable (RemoteCall) -> Answer
 
     public init(number: UInt32, version: UInt32, port: UInt16, changing: Set<UInt32> = [], queue: DispatchQueue,
                 answer: @escaping @Sendable (RemoteCall) -> Answer) {

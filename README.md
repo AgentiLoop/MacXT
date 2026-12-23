@@ -94,6 +94,7 @@ shut down inside the guest before quitting or switching disks. SSD startup remai
   CD-ROM, and a Macintosh (HFS) disc mounts like an image. Eject in the guest's Workspace before changing discs; physical ejection is a
   separate macOS operation. See [the SuperDrive guide](Documentation/USERGUIDE.md#apple-superdrive-and-physical-cd-roms)
   for setup, limits and troubleshooting.
+- **A shared folder.** Choose a folder of the Mac in Machine > Shared Folder, and NeXTSTEP has it as `/Net/mac/Shared`.
 - **Sound.** What NeXTSTEP plays is heard on the Mac. The machine has its DSP (a Motorola DSP56001),
   which NeXTSTEP uses to decompress sounds, and the ATC Sound Fix for the ones NeXT's
   own decoder leaves silent.

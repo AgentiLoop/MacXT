@@ -90,6 +90,24 @@ private struct Run {
     #expect(guest <= GuestPace.longestLead + 0.003)
 }
 
+@Test func whileItWaitsForTheNetworkTheGuestIsNotLetAhead() {
+    var pace = GuestPace()
+    pace.restart(at: 0)
+    pace.passed(0.00025, rest: 0.00025, from: 0, to: 0, .free)
+    #expect(!pace.sleeps(at: 0) && !pace.isWaiting)
+    pace.frameSent()
+    pace.passed(0.00025, rest: 0.00025, from: 0, to: 0, .free)
+    #expect(pace.isWaiting && pace.sleeps(at: 0))
+    // The answer is seen to at once, and then it waits as before.
+    pace.frameArrived()
+    #expect(!pace.sleeps(at: 0))
+    for _ in 0..<8 { pace.passed(0.00025, rest: 0.00025, from: 0, to: 0, .free) }
+    #expect(pace.sleeps(at: 0))
+    // It does not wait for ever.
+    pace.passed(GuestPace.patience, rest: 0, from: 0, to: 1, .free)
+    #expect(!pace.isWaiting)
+}
+
 @Test func whileThePictureMovesNoFrameIsPassedOver() {
     var pace = GuestPace()
     pace.restart(at: 0)
