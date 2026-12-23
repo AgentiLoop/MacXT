@@ -27,13 +27,14 @@ never verified.
 | `Package.swift` | — | No manifest of its own: target and library product `UserModeNetwork` and test target `UserModeNetworkTests` of `Packages/MacXTServices/Package.swift` (tools 6.0, macOS 14+). Depends on `MB8795Ethernet` (package `MacXTChips`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
 | `Sources/UserModeNetwork/UserNetwork.swift` | 64 | `UserNetwork`: the handle the machine and the application hold; the network's plan. |
-| `Sources/UserModeNetwork/Gateway.swift` | 230 | Internal `Gateway`: frames from and to the guest, ARP, IP, the alarm (3.11). |
+| `Sources/UserModeNetwork/Gateway.swift` | 242 | Internal `Gateway`: frames from and to the guest, ARP, IP, the alarm (3.11). |
 | `Sources/UserModeNetwork/GatewayICMP.swift` | 70 | ICMP answers; `EchoSocket`, pings through the Mac. |
 | `Sources/UserModeNetwork/GatewayUDP.swift` | 93 | UDP dispatch and forwarding. |
 | `Sources/UserModeNetwork/GatewayServices.swift` | 126 | BOOTP/DHCP, RIP, NTP, local DNS names. |
 | `Sources/UserModeNetwork/WireFormat.swift` | 105 | `Fields` (reading a packet), `FrameWriter` (writing one where it stays), the checksum. |
-| `Sources/UserModeNetwork/UserTCP.swift` | 131 | The table of TCP connections; segment headers; segments nobody takes. |
-| `Sources/UserModeNetwork/TCPFlow.swift` | 226 | `Flow`: one guest connection. |
+| `Sources/UserModeNetwork/UserTCP.swift` | 146 | The table of TCP connections; segment headers; segments nobody takes. |
+| `Sources/UserModeNetwork/TCPFlow.swift` | 253 | `Flow`: one guest connection. |
+| `Sources/UserModeNetwork/ForwardedPorts.swift` | 182 | `ForwardedPort`, the Mac's ports that lead to the guest, `FTPPeer`. `CLEANROOM_II.md`, 4.14. |
 | `Sources/UserModeNetwork/Outbox.swift` | 83 | `Outbox`: what a connection has for the guest, sent and acknowledged. |
 | `Sources/UserModeNetwork/StreamPeer.swift` | 131 | Host-socket and in-process peers. |
 | `Sources/UserModeNetwork/GuestService.swift` | 18 | `GuestService`. |

@@ -30,6 +30,8 @@ final class UserTCP {
     /// The gateway owns this and outlives it.
     private unowned let gateway: Gateway
     private var flows: [Key: Flow] = [:]
+    /// The gateway's own port in the last connection it made to the guest.
+    private var ownPort = UInt16.random(in: 49_152...65_535)
 
     init(gateway: Gateway) { self.gateway = gateway }
 
@@ -89,16 +91,29 @@ final class UserTCP {
                                    flags: .init(rawValue: segment.byte(13)), window: Int(segment.word(14)))
         let payload = segment.from(headerLength)
         let opening = header.flags.contains(.syn) && !header.flags.contains(.ack)
+        let segmentSize = min(max(Self.segmentSize(in: Fields(segment[20..<headerLength])) ?? 536, 64), 1460)
 
         if let flow = flows[key] {
-            guard opening, flow.state == .established else { return flow.input(header, payload) }
+            guard opening, flow.state == .established else { return flow.input(header, payload, segmentSize: segmentSize) }
             flow.close(reset: false)        // the guest has started over on the same ports
         }
         guard !header.flags.contains(.rst) else { return }
         guard opening, let peer = peer(for: key) else { return refuse(key, header, payload.count) }
-        let flow = Flow(owner: self, key: key, peer: peer, opening: header,
-                        segmentSize: min(max(Self.segmentSize(in: Fields(segment[20..<headerLength])) ?? 536, 64), 1460))
-        flows[key] = flow
+        start(Flow(owner: self, key: key, peer: peer, opening: header, segmentSize: segmentSize))
+    }
+
+    /// Connects `peer` to a port of the guest's: here the gateway is the one that calls.
+    func call(_ guestPort: UInt16, _ peer: any StreamPeer) {
+        var key: Key
+        repeat {
+            ownPort = ownPort == 65_535 ? 49_152 : ownPort + 1
+            key = Key(guestPort: guestPort, address: UserNetwork.gateway, port: ownPort)
+        } while flows[key] != nil
+        start(Flow(owner: self, key: key, peer: peer))
+    }
+
+    private func start(_ flow: Flow) {
+        flows[flow.key] = flow
         flow.connect()
     }
 

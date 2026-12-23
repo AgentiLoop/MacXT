@@ -107,6 +107,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--boot-command TEXT` | The ROM's boot command, kernel arguments included, written into NVRAM at Start: MacXT's boot-args. `sd -s` boots NeXTSTEP single-user (checked with NeXTSTEP 3.3 and the Rev 2.5 v66 ROM: it reaches the single-user shell); `fd` boots the floppy disk. At most 11 characters, the room the NVRAM has (the ROM's own `p` command refuses longer ones). It takes the place of the `--startup` boot drive. Boot > Boot Command…; also windowless. |
 | `--nvram PATH` | Keep the NVRAM (the clock chip's 32 bytes: boot command, verbose switch and the rest the ROM's `p` command sets) in this file: read at Start, written when the machine is switched off, powers down or MacXT quits. Machine > NVRAM File. Without it every Start begins from MacXT's defaults. |
 | `--bridge IF` | Bridge the Ethernet onto this Mac interface (`en0`) through `/dev/bpf*` instead of the private network: the guest is on the LAN with its ROM's Ethernet address. Needs read and write access to `/dev/bpf*`; use a wired interface. The gateway services are not there while bridged. Machine > Network Connection. |
+| `--forward-port MAC:NEXT` | A port of this Mac that leads to one of the NeXT, on the private network; several in one list: `--forward-port 8023:23,8021:21`. See "The network" below. |
 | `--i860 xp` | Optional: XP (N11) is always used. Machine > i860 displays the CPU-matched rate: 25/33 MHz for 68040, 50/66 MHz for 68060 (standard/Turbo). No model selector. |
 | `--jit` | Run the 68040's common integer instructions as compiled AArch64 code (arm64 Macs only; see "Running a machine without a window" and JIT.md). The machine behaves the same: the same picture and registers as interpreting, on every boot checked. NeXTSTEP 3.3 and OPENSTEP 4.2 started about 1.7 times as fast (see "The JIT" below). The window's **Boot > Compiled 68040 Code (JIT)** is the same switch: kept with the machine, applies on the next Start. A window opened with options has only what they say, so it needs `--jit` itself. |
 | `--no-atc-fix` | Turn off Machine > ATC Sound Fix, so that ATC sounds with a zero frame count (DarkForest's) play silence, as NeXT's DSP decoder does with them. See "The ATC Sound Fix" below. |
@@ -155,6 +156,7 @@ The rest of the menus, each item with its option and with what it acts on:
 | **Machine > CD-ROM Drive** | `--no-cd-drive` | The next Start. |
 | **Machine > Network** | `--no-network` | The next Start. |
 | **Machine > Network Speed**: 10 Mb, 100 Mb, 1 Gb, 2.5 Gb | `--network-speed` | The next Start. Off while Network is off. |
+| **Machine > Forwarded Ports…** | `--forward-port` | The next Start. |
 | **Machine > Sound** | `--no-sound` | The running machine. |
 | **Machine > ATC Sound Fix** | `--no-atc-fix` | The next Start. |
 | **Window > 50% Size** to **200% Size** | none | The window: its size in percent of the guest screen (50, 75, 100, 125, 150, 200). A size the Mac's display has no room for is off. |
@@ -253,7 +255,23 @@ no privileges: NeXTSTEP 3.3 with its factory settings configures itself when it 
 | `10.7.4.53` | The name server, which passes queries on to the Mac's. |
 
 TCP connections, UDP and `ping` work from the machine outward. Nothing outside can
-connect to the machine, and other machines on the Mac's own network do not see it.
+connect to the machine, except this Mac through a forwarded port (below), and other machines on the Mac's own network do not see it.
+
+#### From the Mac to the NeXT
+
+With **Machine > Forwarded Ports…** or `--forward-port
+8023:23,8021:21`, programs on this Mac, and on no other computer, reach the NeXT once NeXTSTEP
+is up:
+
+```
+curl -N telnet://127.0.0.1:8023                            # log in; or any telnet program
+curl -T picture.tiff ftp://me:PASSWORD@127.0.0.1:8021/     # copy a file to the NeXT
+curl -O ftp://me:PASSWORD@127.0.0.1:8021/picture.tiff      # and back
+```
+
+NeXTSTEP refuses `root` over the network, and files for a user without a password: set one with
+`passwd`. FTP programs must use passive mode, as most do. Without a window the option brings the
+network with it, and the NeXT then runs no faster than its own clock.
 
 #### The link's speed
 
@@ -437,7 +455,7 @@ MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
 | `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
 | `--jit` | Run runs of the 68040's common integer instructions (moves, arithmetic and logic, tests, branches, calls and returns, MOVEM, shifts, bit operations; memory operands included) as compiled AArch64 code (M68K `MC68040BlockCache`; arm64 Macs only). The result is the same, picture for picture; at the end it prints how many blocks were compiled and what share of instructions they ran. See "The JIT" below. |
 | `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
-| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--startup` (not `ssd`), `--boot-command`, `--nvram`, `--bridge`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
+| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--startup` (not `ssd`), `--boot-command`, `--nvram`, `--bridge`, `--forward-port`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
 
 With a NeXTdimension board each picture is two files: the CPU board's screen under the
 name given, and the board's screen with `-dimension` before the extension.

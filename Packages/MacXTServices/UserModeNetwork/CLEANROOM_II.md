@@ -74,6 +74,7 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     public var counts: (sent: Int, received: Int) { get }
     public func transmit(_ frame: [UInt8])
     public func receive() -> [UInt8]?
+    public func forward(_ port: ForwardedPort) throws      // 4.14
     public func settle()
     public func stop()
 
@@ -461,7 +462,45 @@ that are dropped; bytes it handed over before are still sent, followed by the ga
 For a service that greets on `opened`, answers each message and finally replies and calls
 `close`, the calls it sees are: `drained`, `received`, `drained`, `received`, `closed`.
 
+### 4.14 Ports of the Mac that lead to the guest
+
+Added 22 December 2026. **[compat]** throughout, except what FTP is (RFC 959).
+
+`ForwardedPort` is a pair written `mac:guest` in decimal, both 1 to 65535 (`8023:23`), and
+`ForwardedPort.list(_:)` any number of them separated by commas or white space; it is nil if one
+cannot be read or a port of the Mac's comes twice. `help` says so in words.
+
+`forward(port)` listens on the Mac's TCP port `port.mac`, on 127.0.0.1 only, so that nobody
+else on the Mac's network can reach the guest; it returns when that is so, or throws
+`ForwardedPort.Unavailable`, whose description names the port and the system's reason. The port
+is given back by `stop()`; it can be had again at once, also just after a session.
+
+**A connection to the port** is accepted, and the gateway then calls the guest: a connection of
+4.13 whose far end is 10.7.4.1 and a port of the gateway's own, from 49152 to 65535, the next one
+each time, not one in use. It goes through *connecting* as in 4.13 and then, in place of
+*opening*, *calling*: SYN with a random sequence ISS, acknowledgement 0, MSS option 1460. The SYN
+is sent again as in 4.13; after 7 without an answer (half a minute) the connection is reset. A
+SYN|ACK that acknowledges exactly ISS + 1 makes it *established*; the window, the sequence and
+the MSS option (536 without one) are the guest's; it is acknowledged at once and data follows. A
+RST ends it, and the program on the Mac sees its connection end. Other segments are ignored. A
+SYN|ACK repeated later is acknowledged again. From there all is as in 4.13. What the program
+sent before the guest answered is kept for it. The guest need not have sent any frame before;
+frames then go to FF:FF:FF:FF:FF:FF and 10.7.4.20.
+
+**FTP** (guest port 21). For each file or listing the guest's server opens a port and names it in
+its answer to PASV: a line beginning `227 ` whose last run of digits and commas is six numbers,
+address and port. The Mac cannot reach that address. If it is the guest's, the gateway opens a
+free port of the Mac's own for it, on 127.0.0.1, for one connection within a minute, and the line
+becomes `227 Entering Passive Mode (127,0,0,1,p1,p2)` with that port; if it cannot, `425 Can't
+open passive connection`. All else passes unchanged and in order. The last bytes of what the
+guest sent are held back only while they may be the beginning of such a line (under 512 bytes);
+at the end of the stream they are sent. EPSV is not looked at: NeXT's server does not know it.
+
 ## 5. How MacXT uses it
+
+- `--forward-port` and Machine > Forwarded Ports… give the list; the session forwards each port
+  at Start and says so if it cannot. In a windowless run the option brings the private network
+  with it, and the guest then goes no faster than its own time.
 
 - `EmulatorSession` creates one `UserNetwork()` per running machine with networking enabled,
   attaches it to the Ethernet controller as its `NetworkAttachment`, and registers services:
@@ -545,7 +584,8 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
 ## 7. Not modelled
 
 Reassembly of fragmented guest packets; IP options; protocols other than ICMP echo/mask, UDP
-and TCP; connections initiated from outside towards the guest; TCP urgent data, window
+and TCP; connections initiated from outside towards the guest other than through a forwarded
+port (4.14), and UDP that way; FTP's active mode through one; TCP urgent data, window
 scaling, SACK, timestamps and keep-alive; reordering buffers; IPv6; NetInfo writes or any
 domain beyond the fixed eight directories; DHCP lease state (every request gets the same
 answer); ICMP errors to the guest for unreachable destinations.

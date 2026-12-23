@@ -1,22 +1,25 @@
-// One guest TCP connection, ended at the gateway: opening, segments from the guest, sending to
-// it, time and ending. From CLEANROOM_II.md, section 4.13.
+// One guest TCP connection, ended at the gateway: opening from either side, segments from the
+// guest, sending to it, time and ending. From CLEANROOM_II.md, sections 4.13 and 4.14.
 // Manual: RFC 793 (TCP), RFC 1122 4.2.2.17 (probing a closed window), RFC 2001 (fast retransmit).
 //   How far the gateway goes in each is specified in 4.13.
 import Foundation
 
 /// The guest-facing state of one connection, joined to a peer.
 final class Flow: @unchecked Sendable {
-    enum State { case connecting, opening, established, closed }
+    /// The peer is being connected; then the guest is, by answering its call or by calling it.
+    enum State { case connecting, opening, calling, established, closed }
     typealias Flags = SegmentHeader.Flags
 
     private unowned let owner: UserTCP
     let key: UserTCP.Key
     private let peer: any StreamPeer
-    private let segmentSize: Int
+    private var segmentSize = 536
+    /// The guest opened this connection, not the gateway.
+    private let guestCalled: Bool
     private(set) var state = State.connecting
 
     // From the guest
-    private var receiveNext: UInt32
+    private var receiveNext: UInt32 = 0
     private var guestFinished = false
     /// Bytes handed to the peer that it has not taken yet: the offered window is less by them.
     private var writesInFlight = 0
@@ -25,7 +28,7 @@ final class Flow: @unchecked Sendable {
     // To the guest. The number before the outbox's first is the opening's own.
     private let initialSequence: UInt32
     private var outbox: Outbox
-    private var guestWindow: Int
+    private var guestWindow = 0
     private var reading = false
 
     // Recovery
@@ -35,18 +38,27 @@ final class Flow: @unchecked Sendable {
     private var duplicates = 0
 
     private static let firstInterval = 0.5, longestInterval = 8.0, mostRetransmissions = 40
+    /// A guest that does not answer a call within half a minute is not there.
+    private static let mostCalls = 7
     /// No more is read from the peer while so much waits for the guest.
     private static let readLimit = 128 << 10
     /// The largest segment the guest is told to send.
     private static let offeredSegmentSize: UInt16 = 1460
 
-    init(owner: UserTCP, key: UserTCP.Key, peer: any StreamPeer, opening: SegmentHeader, segmentSize: Int,
+    /// `opening` is the segment with which the guest called; without one, it is to be called.
+    init(owner: UserTCP, key: UserTCP.Key, peer: any StreamPeer, opening: SegmentHeader? = nil, segmentSize: Int = 536,
          initialSequence: UInt32 = .random(in: 0...UInt32.max)) {
-        (self.owner, self.key, self.peer, self.segmentSize) = (owner, key, peer, segmentSize)
+        (self.owner, self.key, self.peer, guestCalled) = (owner, key, peer, opening != nil)
         self.initialSequence = initialSequence
         outbox = Outbox(first: initialSequence &+ 1)
+        if let opening { meet(opening, segmentSize) }
+    }
+
+    /// What the guest's SYN says.
+    private func meet(_ opening: SegmentHeader, _ segmentSize: Int) {
         guestWindow = opening.window
         receiveNext = opening.sequence &+ 1
+        self.segmentSize = segmentSize
     }
 
     // MARK: Segments to the guest
@@ -60,7 +72,10 @@ final class Flow: @unchecked Sendable {
     }
 
     private func acknowledgeGuest() { emit(outbox.next, .ack) }
-    private func offerConnection() { emit(initialSequence, [.syn, .ack], segmentSize: Self.offeredSegmentSize) }
+    /// The gateway's SYN: an answer to the guest's, or a call.
+    private func offerConnection() {
+        emit(initialSequence, guestCalled ? [.syn, .ack] : .syn, segmentSize: Self.offeredSegmentSize)
+    }
     private func armTimer() { deadline = .now() + interval }
 
     // MARK: Opening
@@ -72,7 +87,7 @@ final class Flow: @unchecked Sendable {
     private func peerReady(_ ready: Bool) {
         switch (state, ready) {
         case (.connecting, true):
-            state = .opening
+            state = guestCalled ? .opening : .calling
             offerConnection()
             armTimer()
         case (.closed, _), (_, true):
@@ -89,19 +104,24 @@ final class Flow: @unchecked Sendable {
 
     // MARK: Segments from the guest
 
-    func input(_ header: SegmentHeader, _ payload: ArraySlice<UInt8>) {
+    func input(_ header: SegmentHeader, _ payload: ArraySlice<UInt8>, segmentSize: Int) {
         if header.flags.contains(.rst) { return close(reset: false) }
         switch state {
         case .connecting, .closed:
             return
+        case .calling:
+            guard header.flags.isSuperset(of: [.syn, .ack]), header.acknowledgement == outbox.acknowledged else { return }
+            meet(header, segmentSize)
+            opened()
+            acknowledgeGuest()
+            return pump()
         case .opening:
             if header.flags.contains(.syn) { return offerConnection() }
             guard header.flags.contains(.ack), header.acknowledgement == outbox.acknowledged else { return }
-            state = .established
-            deadline = nil
-            retransmissions = 0
+            opened()
         case .established:
-            break
+            // The guest's answer to a call again: it has not heard that it arrived.
+            if header.flags.contains(.syn) { return acknowledgeGuest() }
         }
 
         let finishes = header.flags.contains(.fin), carries = !payload.isEmpty || finishes
@@ -115,6 +135,13 @@ final class Flow: @unchecked Sendable {
             acknowledgeGuest()
         }
         finishIfDone()
+    }
+
+    private func opened() {
+        state = .established
+        deadline = nil
+        interval = Self.firstInterval
+        retransmissions = 0
     }
 
     /// Gives the peer the guest's next bytes, or (nil) the end of them, which counts as one.
@@ -196,9 +223,9 @@ final class Flow: @unchecked Sendable {
 
     func timedOut() {
         retransmissions += 1
-        guard retransmissions <= Self.mostRetransmissions else { return close(reset: true) }
+        guard retransmissions <= (state == .calling ? Self.mostCalls : Self.mostRetransmissions) else { return close(reset: true) }
         interval = min(2 * interval, Self.longestInterval)
-        guard state == .opening else { return resend() }
+        guard state == .opening || state == .calling else { return resend() }
         offerConnection()
         armTimer()
     }
@@ -210,7 +237,7 @@ final class Flow: @unchecked Sendable {
     func close(reset: Bool) {
         guard state != .closed else { return }
         if reset {
-            owner.send(key, SegmentHeader(sequence: state == .connecting ? 0 : outbox.next, acknowledgement: receiveNext,
+            owner.send(key, SegmentHeader(sequence: state == .connecting && guestCalled ? 0 : outbox.next, acknowledgement: receiveNext,
                                           flags: [.rst, .ack], window: 0))
         }
         abandon()

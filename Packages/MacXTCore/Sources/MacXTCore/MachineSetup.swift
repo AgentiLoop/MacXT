@@ -70,6 +70,8 @@ struct MachineSetup: Codable, Equatable {
     var jit: Bool? = nil
     /// Efficiency mode ("off", "060", "all"); nil: the default, the 68060 only.
     var efficiency: String? = nil
+    /// Ports of the Mac that lead to the guest ("8023:23 8021:21"); nil: none.
+    var forwardedPorts: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case model, machine, screen, display
@@ -77,7 +79,7 @@ struct MachineSetup: Codable, Equatable {
         case floppyLocked, cdDrive, network, sound
         case atcSoundFix, networkSpeed
         case n11 = "i860Xp"
-        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency
+        case solidStateDisk, ssd, ssdReadOnly, startupSSD, ssdBootstrap, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency, forwardedPorts
     }
 }
 

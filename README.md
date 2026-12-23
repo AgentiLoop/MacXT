@@ -150,6 +150,8 @@ guest before quitting or switching disks. SSD startup remains experimental.
   arguments included: `sd -s` starts NeXTSTEP single-user. At most 11 characters.
 - **NVRAM file and bridged Ethernet.** Machine > NVRAM File (`--nvram`) keeps the NVRAM between
   runs; Machine > Network Connection (`--bridge IF`) puts the Ethernet on a Mac interface.
+  Machine > Forwarded Ports (`--forward-port 8023:23,8021:21`) lets this Mac `telnet` into the
+  NeXT and copy files to and from it with FTP.
 - **Clock.** The Workspace shows the Mac's date and time.
 - **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
   made, and the ones you save under a name with their disks and settings. Each ROM file

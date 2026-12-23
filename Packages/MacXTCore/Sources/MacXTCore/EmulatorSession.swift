@@ -130,6 +130,8 @@ final class EmulatorSession: ObservableObject {
     @Published var nvramURL: URL? { didSet { remember() } }
     /// A Mac interface to bridge the Ethernet onto instead of the private network.
     @Published var bridgeInterface: String? { didSet { remember() } }
+    /// Ports of the Mac that lead to the guest on the private network.
+    @Published var forwardedPorts: [ForwardedPort] = [] { didSet { remember() } }
     /// The boot command, kernel arguments included (BootCommand); empty: the Startup menu decides.
     @Published var bootCommand = "" { didSet { remember() } }
     /// Legacy saved model choice; every value now selects XP.
@@ -220,6 +222,8 @@ final class EmulatorSession: ObservableObject {
     private var player: SoundPlayer?
     private var network: UserNetwork?
     private var bridge: BPFLink?
+    /// Why one of the forwarded ports is not there, although the machine runs.
+    private var portProblem: String?
     /// Where the running machine's NVRAM goes: at switch-off, at the guest's power-down, at quit.
     private var nvramTarget: URL?
     private var savedNVRAM: [UInt8] = []
@@ -331,6 +335,12 @@ final class EmulatorSession: ObservableObject {
         if let board = options.file("--dimension") { dimensionURL = board }
         if let file = options.value("--nvram"), !file.hasPrefix("--") { nvramURL = URL(fileURLWithPath: file) }
         if let interface = options.value("--bridge"), !interface.hasPrefix("--") { bridgeInterface = interface }
+        if options.has("--forward-port") {
+            guard let ports = ForwardedPort.list(options.value("--forward-port") ?? ""), !ports.isEmpty else {
+                return say("--forward-port: " + ForwardedPort.help)
+            }
+            forwardedPorts = ports
+        }
         if let command = options.value("--boot-command") {
             if let problem = BootCommand.problem(command) { return say("--boot-command: " + problem) }
             bootCommand = command
@@ -357,7 +367,8 @@ final class EmulatorSession: ObservableObject {
                          nvram: nvramURL?.path, bridge: bridgeInterface,
                          bootCommand: bootCommand.isEmpty ? nil : bootCommand,
                          jit: compiledCode ? true : nil,
-                         efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue)
+                         efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue,
+                         forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "))
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -388,6 +399,7 @@ final class EmulatorSession: ObservableObject {
             i860Choice = newValue.n11.map { _ in .n11 }
             compiledCode = newValue.jit == true
             efficiency = newValue.efficiency.flatMap(EfficiencyMode.init(rawValue:)) ?? .mc68060
+            forwardedPorts = newValue.forwardedPorts.flatMap(ForwardedPort.list) ?? []
             restoring = false
             if validateSSDPairForSaving() { remember() }
         }
@@ -495,6 +507,22 @@ final class EmulatorSession: ObservableObject {
         let text = field.stringValue.trimmingCharacters(in: .whitespaces)
         if let problem = BootCommand.problem(text) { return say(problem) }
         bootCommand = text
+    }
+
+    /// Asks for the ports of the Mac that lead to the guest; an empty answer: none.
+    func chooseForwardedPorts() {
+        let alert = NSAlert()
+        alert.messageText = "Forwarded Ports"
+        alert.informativeText = "Ports of this Mac that lead to the NeXT, each as Mac port:NeXT port. With 8023:23, curl -N telnet://127.0.0.1:8023 in Terminal logs in to the NeXT; 8021:21 is for files, with ftp://127.0.0.1:8021. Other computers cannot use them. Leave it empty for none. Applies on the next Start."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = forwardedPorts.map(\.description).joined(separator: " ")
+        field.placeholderString = "8023:23 8021:21"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let ports = ForwardedPort.list(field.stringValue) else { return say("Forwarded Ports: " + ForwardedPort.help) }
+        forwardedPorts = ports
     }
 
     /// A file to keep the NVRAM in: an existing one is used as it is, a new one is written at
@@ -637,6 +665,7 @@ final class EmulatorSession: ObservableObject {
             case .floppy: startedVolume = "Started: floppy \(name(of: floppyURL) ?? "") (root unverified)"
             }
             report("Started \(romURL.lastPathComponent)")
+            if let portProblem { say(portProblem) }
         } catch {
             say("Could not start: \(error)")
             report(ownNotice ?? "")
@@ -707,6 +736,10 @@ final class EmulatorSession: ObservableObject {
             gateway.addService(port: PostScriptPrintService.port) { PostScriptPrintService() }
             gateway.addService(port: RawPostScriptPrintService.port) { RawPostScriptPrintService() }
             network = gateway
+            portProblem = nil
+            for port in forwardedPorts {
+                do { try gateway.forward(port) } catch { portProblem = error.localizedDescription }
+            }
         }
         return machine
     }

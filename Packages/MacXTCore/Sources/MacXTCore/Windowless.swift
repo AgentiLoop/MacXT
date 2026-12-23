@@ -17,6 +17,7 @@ import NeXTdimension
 import PVBlock
 import SCSITargetKit
 import StartupDisk
+import UserModeNetwork
 
 struct Windowless {
     /// A command line or script the run cannot follow, or a file it cannot use.
@@ -52,6 +53,8 @@ struct Windowless {
     /// NVStore file: read at the start, written at the end of the run.
     let nvram: URL?
     private var bridge: BPFLink?
+    /// The private network, there only for `--forward-port`: its replies carry the Mac's time.
+    private var network: UserNetwork?
     let diagnostics: WindowlessDiagnostics
 
     // MARK: - Reading the command line
@@ -188,6 +191,18 @@ struct Windowless {
         } else {
             bridge = nil
         }
+        if has("--forward-port") {
+            guard let ports = ForwardedPort.list(value("--forward-port") ?? ""), !ports.isEmpty else {
+                throw Refusal(words: "--forward-port: " + ForwardedPort.help)
+            }
+            guard bridge == nil else { throw Refusal(words: "--forward-port and --bridge exclude each other") }
+            let gateway = UserNetwork()
+            do { try ports.forEach(gateway.forward) } catch { throw Refusal(words: error.localizedDescription) }
+            machine.network = gateway
+            network = gateway
+        } else {
+            network = nil
+        }
         machine.runsHostRoutines = !has("--no-host-routines")
         guard let efficiency = EfficiencyMode(rawValue: value("--efficiency") ?? EfficiencyMode.mc68060.rawValue) else {
             throw Refusal(words: "--efficiency must be off, 060 or all")
@@ -315,16 +330,25 @@ struct Windowless {
         }
         if let bridge { print("Bridged to \(bridge.interface): \(bridge.counts.sent) frames sent, \(bridge.counts.received) received.") }
         bridge?.stop()
+        network?.stop()
         return ending
     }
 
     /// Runs `count` more instructions, or as many as are left of the budget.
     private func advance(by count: Int) throws {
         let end = min(machine.instructions + max(0, count), budget ?? .max)
+        let start = (at: machine.instructions, time: ProcessInfo.processInfo.systemUptime)
+        // Somebody on the Mac talks to the guest: no faster than its own time, or its patience
+        // with a login or a lost packet is over at once.
+        let slice = network == nil ? 10_000_000 : machine.instructionsPerSecond / 500
         while machine.instructions < end {
             let before = machine.instructions
+            if network != nil {
+                let due = start.time + Double(before - start.at) / Double(machine.instructionsPerSecond)
+                Thread.sleep(forTimeInterval: max(0, due - ProcessInfo.processInfo.systemUptime))
+            }
             do {
-                try machine.run(instructions: min(end - before, 10_000_000), skippingIdle: true)
+                try machine.run(instructions: min(end - before, slice), skippingIdle: true)
             } catch let error as RTCSerial.Unsupported where error == .powerDown {
                 throw Stopped(ending: .poweredOff)
             }

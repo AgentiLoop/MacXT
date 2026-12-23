@@ -348,6 +348,7 @@ once:
 | `--boot-command TEXT` | **Boot > Boot Command…**: what the ROM boots, with kernel arguments (`sd -s` for single-user), at most 11 characters. |
 | `--nvram PATH` | **Machine > NVRAM File**: keep the NVRAM in this file between runs. |
 | `--bridge IF` | **Machine > Network Connection**: bridge the Ethernet onto a Mac interface. |
+| `--forward-port 8023:23,8021:21` | **Machine > Forwarded Ports…**: ports of this Mac that lead to the NeXT's `telnet` and `ftp`. |
 | `--network-speed 100`, `1000` or `2500` | **Machine > Network Speed**. |
 | `--jit` | **Boot > Compiled 68040 Code (JIT)**: run the 68040 as compiled code on an Apple silicon Mac, about 1.7 times as fast on the starts measured. See [COMMAND_LINE.md](COMMAND_LINE.md#the-jit). |
 | `--no-network`, `--no-sound`, `--no-atc-fix` | **Machine > Network**, **Sound** and **ATC Sound Fix** off. |

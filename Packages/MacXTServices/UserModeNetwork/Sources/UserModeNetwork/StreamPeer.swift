@@ -22,6 +22,9 @@ protocol StreamPeer: AnyObject {
 final class SocketPeer: StreamPeer, @unchecked Sendable {
     let connection: NWConnection
 
+    /// One that somebody on the Mac has made to us.
+    init(_ connection: NWConnection) { self.connection = connection }
+
     init(host: NWEndpoint.Host, port: NWEndpoint.Port) {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true

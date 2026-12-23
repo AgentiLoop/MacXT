@@ -33,5 +33,11 @@
   },
   "Sources/UserModeNetwork/Outbox.swift": {
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
+  },
+  "Sources/UserModeNetwork/ForwardedPorts.swift": {
+    "kind": "new December 2026, from CLEANROOM_II.md 4.14 and RFC 959; the idea of forwarding a port of the Mac is MacXT2's, whose code was not used"
+  },
+  "Tests/UserModeNetworkTests/ForwardedPortTests.swift": {
+    "kind": "new tests"
   }
 }

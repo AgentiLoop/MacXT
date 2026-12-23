@@ -267,6 +267,8 @@ struct MenuCommands: Commands {
                 }
             }
             .disabled(session == nil || !(session?.networkOn ?? true))
+            Button("Forwarded Ports…") { session?.chooseForwardedPorts() }
+                .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
             Menu("NVRAM File") {
                 Text(session?.nvramURL.map { "Kept in " + $0.lastPathComponent } ?? "Not kept: defaults at every Start")
                 Button("Keep NVRAM in File…") { session?.chooseNVRAMFile() }

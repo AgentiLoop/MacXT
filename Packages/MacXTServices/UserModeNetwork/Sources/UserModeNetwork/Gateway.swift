@@ -35,6 +35,8 @@ final class Gateway: @unchecked Sendable {
     private(set) lazy var tcp = UserTCP(gateway: self)
     var datagrams: [FlowKey: Datagrams] = [:]
     var echo: EchoSocket?
+    /// The Mac's ports that lead to the guest (ForwardedPorts.swift).
+    var listeners: [ObjectIdentifier: NWListener] = [:]
     private(set) var stopped = false
 
     private var alarm: DispatchSourceTimer?
@@ -53,11 +55,20 @@ final class Gateway: @unchecked Sendable {
         stopped = true
         alarm?.cancel()
         alarm = nil
+        listeners.values.forEach { $0.cancel() }
+        listeners.removeAll()
         tcp.stop()
         datagrams.values.forEach { $0.connection.forceCancel() }
         datagrams.removeAll()
         echo?.close()
         echo = nil
+    }
+
+    /// Connects `peer`, which is there already, to a port of the guest's.
+    func call(_ guestPort: UInt16, _ peer: any StreamPeer) {
+        guard !stopped else { return peer.close() }
+        if alarm == nil { startAlarm() }        // the guest may not have said a word yet
+        tcp.call(guestPort, peer)
     }
 
     // MARK: Frames from the guest
