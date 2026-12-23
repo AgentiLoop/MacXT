@@ -4,13 +4,14 @@
 import AppKit
 import WebKit
 
-/// A web page rendered off-screen on the Mac for the guest's WebBrowser: WebKit in a window
-/// placed far outside every screen, driven by synthetic events and photographed on demand.
+/// A web page rendered on the Mac for the guest's WebBrowser, driven by synthetic events and
+/// photographed on demand. WebKit's view is in a window placed far outside every screen, or in
+/// the glass that shows the guest's screen, where the guest's window has the page.
 @MainActor
 final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     nonisolated static let home = "https://duckduckgo.com/lite/"
 
-    let view: WKWebView
+    let view: PageView
     var nextFonts = false
 
     var onTitle: ((String) -> Void)?
@@ -24,6 +25,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     var onFileRequest: (() -> Void)?
 
     let window: Hideaway
+    /// Around `view` while it is in the glass.
+    private(set) var pane: PagePane?
     var size: (width: Int, height: Int)
     var observations: [NSKeyValueObservation] = []
     var taking = false
@@ -48,7 +51,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     /// Keys WebKit passes back up the responder chain must not reach the Mac's menus.
     static let keyGuard: Any? = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
         let number = event.windowNumber
-        let ours = MainActor.assumeIsolated { WebPage.pageWindows.contains(number) }
+        nonisolated(unsafe) let key = event     // monitors are called on the main thread
+        let ours = MainActor.assumeIsolated { WebPage.pageWindows.contains(number) || PageView.hasPassed(key) }
         return ours ? nil : event
     }
 
@@ -56,7 +60,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         size = (width, height)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
-        view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)
+        view = PageView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)
         view.appearance = NSAppearance(named: .aqua)
         window = Hideaway(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height),
                           styleMask: .borderless, backing: .buffered, defer: false)
@@ -87,6 +91,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+        pane?.close()
+        pane = nil
         Self.pageWindows.remove(window.windowNumber)
         window.orderOut(nil)
         window.contentView = nil
@@ -95,7 +101,28 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     func resize(width: Int, height: Int) {
         size = (width, height)
         window.setContentSize(NSSize(width: width, height: height))
+        if let pane { return pane.arrange() }
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    }
+
+    /// Shows the page itself in the glass, or with no place takes it back to its own window.
+    func show(at place: PagePlace?, in glass: (any PageGlass)?) {
+        guard let place, let glass else {
+            guard let pane else { return }
+            pane.close()
+            self.pane = nil
+            view.pageZoom = 1
+            window.contentView = view
+            view.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height)
+            window.makeFirstResponder(view)
+            return
+        }
+        if let pane { return pane.move(to: place) }
+        window.contentView = nil
+        let pane = PagePane(view, at: place) { [weak self] in self?.size ?? (0, 0) }
+        self.pane = pane
+        glass.addSubview(pane)
+        pane.arrange()
     }
 
     // MARK: Addresses

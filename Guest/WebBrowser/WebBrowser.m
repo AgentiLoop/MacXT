@@ -8,11 +8,17 @@
  * port 3333 of the host "mac" (10.7.4.1, the gateway of MacXT's network). The messages
  * are listed in WebBrowserHost.swift.
  *
+ * With Live Page on, MacXT puts WebKit's own view over the page in this window, on the
+ * Mac's screen. The Mac is told where the page is and which windows are in front of it;
+ * the window server knows, and is asked many times a second.
+ *
  * Build, with the NEXTSTEP 3.3 Developer tools (the Workspace starts only programs
  * that have an icon in their __ICON segment):
+ *     pswrap -a -h WebBrowserWraps.h -o WebBrowserWraps.c WebBrowserWraps.psw
  *     cc -O -Wall -sectcreate __ICON __header WebBrowser.iconheader \
  *        -sectcreate __ICON app WebBrowser.tiff -segprot __ICON r r \
- *        -o WebBrowser.app/WebBrowser WebBrowser.m -lNeXT_s -lsys_s
+ *        -o WebBrowser.app/WebBrowser WebBrowser.m WebBrowserWraps.c -lNeXT_s -lsys_s
+ *     strip WebBrowser.app/WebBrowser
  */
 
 #import <appkit/appkit.h>
@@ -27,11 +33,15 @@
 #import <netdb.h>
 #import <libc.h>
 #import <errno.h>
+#import "WebBrowserWraps.h"
 
 #define PORT 3333
 #define TOOLBAR 30.0
 #define STATUSBAR 20.0
 #define TILE 32
+#define LONGEST_PLACE (12 + 8 * 40)     /* a place message with the 40 covers a wrap answers */
+#define PLACE_SECONDS 0.02              /* between looks at where the page is... */
+#define RESTING_LOOKS 3                 /* ...and only every third while nothing moves */
 
 @interface PageView : View
 {
@@ -74,6 +84,10 @@
     int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
     int nextFonts;
     id nextFontItem, macFontItem;
+    BOOL live;                  /* the Mac shows the page itself over this window */
+    id liveItem;
+    unsigned char place[LONGEST_PLACE];     /* the last place the Mac was told */
+    int placeLength, looksAtRest;
     int pageWidth, pageHeight;
     unsigned char *input;
     int inputLength, inputCapacity;
@@ -102,6 +116,8 @@
 - fonts:sender;
 - sendFonts;
 - colors:sender;
+- live:sender;
+- tellPlace;
 @end
 
 static void word(unsigned char *p, int value)
@@ -231,6 +247,11 @@ static void socketReady(int fd, void *userData)
     [(id)userData readSocket];
 }
 
+static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
+{
+    [(id)userData tellPlace];
+}
+
 @implementation Browser
 
 - (BOOL)isColor { return color; }
@@ -357,6 +378,7 @@ static void socketReady(int fd, void *userData)
 - smooth:sender
 {
     smoothing = [[sender selectedCell] tag];
+    if (live) [self status:"Text Smoothing shows when Live Page is off."];
     return [self sendSmoothing];
 }
 
@@ -390,6 +412,70 @@ static void socketReady(int fd, void *userData)
     [self sendBytes:m length:2];
     return [self status:wanted == 8 ? "Changing to 256 colors..." : wanted == 12 ? "Changing to 4096 colors..."
                       : wanted == 16 ? "Changing to thousands of colors..." : "Changing to millions of colors..."];
+}
+
+/* Live Page: on, the Mac shows the page itself; off, its pictures are drawn here, in this
+ * screen's colors and with the Text Smoothing and Colors chosen. */
+- live:sender
+{
+    live = !live;
+    [liveItem setState:live];
+    return [self tellPlace];
+}
+
+/* Tells the Mac where the page is on the screen, if that has changed: 'L', whether to show
+ * it there, whether the screen is deep, the screen's size, the page's top left corner on it,
+ * and the parts of the page that other windows are in front of, from its own top left. */
+- tellPlace
+{
+    unsigned char m[LONGEST_PLACE];
+    float x, y, covers[160];
+    int onScreen = 0, count = 0, i, n = 12, number;
+    const NXScreen *screen = [window screen];
+    NXRect page, cover;
+
+    if (sock < 0 || (looksAtRest > 50 && looksAtRest % RESTING_LOOKS && looksAtRest++)) return self;
+    bzero((char *)m, sizeof m);
+    m[0] = 'L';
+    if (live && screen) {
+        NX_DURING
+            NXConvertWinNumToGlobal([window windowNum], (unsigned int *)&number);
+            WBwindowPlace(number, 40, &x, &y, &onScreen, &count, covers);
+        NX_HANDLER
+            onScreen = 0;
+        NX_ENDHANDLER
+    }
+    if (onScreen) {
+        [pageView getBounds:&page];
+        [pageView convertRect:&page toView:nil];
+        page.origin.x += x;
+        page.origin.y += y;
+        m[1] = 1;
+        m[2] = deep;
+        word(m + 3, (int)screen->screenBounds.size.width);
+        word(m + 5, (int)screen->screenBounds.size.height);
+        word(m + 7, (int)(page.origin.x - screen->screenBounds.origin.x));
+        word(m + 9, (int)(screen->screenBounds.origin.y + screen->screenBounds.size.height
+                          - page.origin.y - page.size.height));
+        for (i = 0; i < count; i++) {
+            NXSetRect(&cover, covers[4 * i], covers[4 * i + 1], covers[4 * i + 2], covers[4 * i + 3]);
+            if (!NXIntersectionRect(&page, &cover)) continue;
+            word(m + n, (int)(cover.origin.x - page.origin.x));
+            word(m + n + 2, (int)(page.origin.y + page.size.height - cover.origin.y - cover.size.height));
+            word(m + n + 4, (int)cover.size.width);
+            word(m + n + 6, (int)cover.size.height);
+            n += 8;
+            m[11]++;
+        }
+    }
+    if (n == placeLength && bcmp(m, place, n) == 0) {
+        looksAtRest++;
+        return self;
+    }
+    bcopy(m, place, n);
+    placeLength = n;
+    looksAtRest = 0;
+    return [self sendBytes:m length:n];
 }
 
 - back:sender { return [self sendLetter:'B']; }
@@ -647,7 +733,7 @@ static void socketReady(int fd, void *userData)
         if (n < 2) return 0;
         if (m[1] == 8 || m[1] == 12 || (deep && (m[1] == 16 || m[1] == 24))) {
             depth = m[1];
-            [self status:depth == 8 ? "256 colors" : depth == 12 ? "4096 colors"
+            [self status:live ? "Colors show when Live Page is off." : depth == 8 ? "256 colors" : depth == 12 ? "4096 colors"
                         : depth == 16 ? "Thousands of colors" : "Millions of colors"];
         }
         return 2;
@@ -798,6 +884,7 @@ static void socketReady(int fd, void *userData)
     [self sendSize:'H'];
     if (smoothing != 100) [self sendSmoothing];
     if (nextFonts) [self sendFonts];
+    DPSAddTimedEntry(PLACE_SECONDS, lookAtPlace, (void *)self, NX_MODALRESPTHRESHOLD);
     [self status:"Connected to the Mac."];
     return self;
 }
@@ -886,6 +973,9 @@ static void socketReady(int fd, void *userData)
         item = [menu addItem:"Colors" action:@selector(submenuAction:) keyEquivalent:0];
         [menu setSubmenu:colors forItem:item];
     }
+    liveItem = [menu addItem:"Live Page" action:@selector(live:) keyEquivalent:'l'];
+    [liveItem setTarget:self];
+    [liveItem setState:live];
     [[menu addItem:"Back" action:@selector(back:) keyEquivalent:'['] setTarget:self];
     [[menu addItem:"Forward" action:@selector(forward:) keyEquivalent:']'] setTarget:self];
     [[menu addItem:"Reload" action:@selector(reload:) keyEquivalent:'r'] setTarget:self];
@@ -907,6 +997,7 @@ static void socketReady(int fd, void *userData)
     file = -1;
     smoothing = 100;
     nextFonts = 0;
+    live = YES;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
     deep = color && NXBPSFromDepth(screen->depth) >= 8;
     depth = color ? 12 : 2;

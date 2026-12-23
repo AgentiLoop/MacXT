@@ -77,19 +77,34 @@ extension WebPage {
     func scroll(dx: Int, dy: Int, x: Int, y: Int) {
         guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                                   wheel1: Int32(clamping: -dy), wheel2: Int32(clamping: -dx), wheel3: 0) else { return }
-        let frame = window.frame, screenTop = NSScreen.screens.first?.frame.maxY ?? 0
-        wheel.location = CGPoint(x: frame.minX + CGFloat(x), y: screenTop - (frame.maxY - CGFloat(y)))
+        guard let window = view.window else { return }
+        let place = window.convertPoint(toScreen: inWindow(x: x, y: y)), screenTop = NSScreen.screens.first?.frame.maxY ?? 0
+        wheel.location = CGPoint(x: place.x, y: screenTop - place.y)
         if let event = NSEvent(cgEvent: wheel) { view.scrollWheel(with: event) }
     }
 
     // MARK: Mouse and keys
 
+    /// A place in the page as one in the window it is in.
+    private func inWindow(x: Int, y: Int) -> NSPoint {
+        let zoom = pane?.zoom ?? 1
+        return view.convert(NSPoint(x: Double(x) * zoom, y: Double(y) * zoom), to: nil)
+    }
+
+    /// In the glass the page gets the Mac's keyboard focus, so that it shows its caret; from the
+    /// glass only, not from a field of the Mac's own.
+    private func takeFocus() {
+        guard let pane, let window = pane.window, window.firstResponder === pane.superview else { return }
+        window.makeFirstResponder(view)
+    }
+
     func mouse(kind: Int, x: Int, y: Int, clicks: Int) {
         let types: [NSEvent.EventType] = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged]
         guard types.indices.contains(kind) else { return }
         eventNumber += 1
-        guard let event = NSEvent.mouseEvent(with: types[kind], location: NSPoint(x: x, y: size.height - y), modifierFlags: [],
-                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        if kind == 1 { takeFocus() }
+        guard let event = NSEvent.mouseEvent(with: types[kind], location: inWindow(x: x, y: y), modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (view.window ?? window).windowNumber,
                                              context: nil, eventNumber: eventNumber, clickCount: max(1, clicks),
                                              pressure: kind == 2 ? 0 : 1) else { return }
         switch kind {
@@ -145,10 +160,11 @@ extension WebPage {
     }
 
     func send(_ down: Bool, _ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) {
+        takeFocus()
         guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
-                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (view.window ?? window).windowNumber,
                                            context: nil, characters: text, charactersIgnoringModifiers: text.lowercased(),
                                            isARepeat: false, keyCode: code) else { return }
-        if down { view.keyDown(with: event) } else { view.keyUp(with: event) }
+        view.pass(key: event)
     }
 }

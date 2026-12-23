@@ -29,13 +29,20 @@ Type an address or some words to search for in the field and press Return.
 Click and type in the page as usual. The arrow keys and the Up and Down
 buttons scroll. Files the page downloads are saved in ~/Downloads; when a
 page asks for a file to upload, an Open panel lets you choose it.
+Live Page in the menu (Command-l), on at first, has the Mac show the page
+itself in this window, at the Mac's full speed, detail and colors; the wheel
+or trackpad scrolls it. Windows in front of it stay in front. With it off,
+pictures of the page are drawn in NeXTSTEP, with its colors.
 Text Smoothing in the menu sets how much of the Mac's antialiasing of text
-is kept, from 100% to Off.
+is kept, from 100% to Off; like Colors, it shows when Live Page is off.
 
 The Source folder has what it is built from, with the Developer tools:
+    pswrap -a -h WebBrowserWraps.h -o WebBrowserWraps.c WebBrowserWraps.psw
     cc -O -sectcreate __ICON __header WebBrowser.iconheader \
        -sectcreate __ICON app WebBrowser.tiff -segprot __ICON r r \
-       -o WebBrowser.app/WebBrowser WebBrowser.m -lNeXT_s -lsys_s
+       -o WebBrowser.app/WebBrowser WebBrowser.m WebBrowserWraps.c \
+       -lNeXT_s -lsys_s
+    strip WebBrowser.app/WebBrowser
 
 WebBrowser was written by Todd Bruss.
 The Source folder's LICENSE.txt is the same MIT License.

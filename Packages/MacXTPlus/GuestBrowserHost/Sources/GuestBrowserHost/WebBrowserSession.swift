@@ -38,8 +38,17 @@ final class Session: @unchecked Sendable {
 
     private let home: String
     private let queue = DispatchQueue(label: "MacXT web pictures", qos: .userInitiated)
+    private let glass: @MainActor @Sendable () -> (any PageGlass)?
 
-    nonisolated init(home: String) { self.home = home }
+    // While the page itself is in the glass.
+    @MainActor private var place: PagePlace?
+    @MainActor private var pictureIsBehind = false
+    @MainActor private var nextLook = 0.0
+
+    /// How long nothing must have happened before the guest gets a picture of a page in the glass.
+    private static let settled = 0.7
+
+    nonisolated init(home: String, glass: @escaping @MainActor @Sendable () -> (any PageGlass)?) { (self.home, self.glass) = (home, glass) }
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -74,6 +83,7 @@ final class Session: @unchecked Sendable {
         }
         quietFrames = 0
         lastInput = now
+        pictureIsBehind = true
 
         switch letter {
         case "H":
@@ -102,6 +112,9 @@ final class Session: @unchecked Sendable {
             page?.mouse(kind: Int(m[1]), x: pointer.x, y: pointer.y, clicks: Int(m[6]))
         case "W":
             page?.scroll(dx: signed(1), dy: signed(3), x: pointer.x, y: pointer.y)
+        case "L":
+            place = PagePlace(m)
+            page?.show(at: place, in: glass())
         case "V":
             if m[1] == 2 { lastKnob = now }
             page?.scroll(kind: Int(m[1]), value: m[1] == 2 ? word(2) : signed(2))
@@ -127,13 +140,17 @@ final class Session: @unchecked Sendable {
         page.onTitle = { [weak self] in self?.send("t", text: $0) }
         page.onAddress = { [weak self] in self?.send("u", text: $0) }
         page.onStatus = { [weak self] in self?.send("s", text: $0) }
-        page.onProgress = { [weak self] in self?.send("p", [UInt8(max(0, min(100, $0 * 100)))]) }
+        page.onProgress = { [weak self] in
+            self?.pictureIsBehind = true
+            self?.send("p", [UInt8(max(0, min(100, $0 * 100)))])
+        }
         page.onHistory = { [weak self] in self?.send("n", [$0 ? 1 : 0, $1 ? 1 : 0]) }
         page.onFileRequest = { [weak self] in self?.send("f") }
         page.onDownload = { [weak self] name, data in
             let title = Array(Array(name.utf8).prefix(255))
             self?.send("d", [0, UInt8(title.count)] + title + Self.long(data.count) + Array(data))
         }
+        page.show(at: place, in: glass())
         page.go(to: home)
 
         timer?.invalidate()
@@ -162,6 +179,7 @@ final class Session: @unchecked Sendable {
     /// One tick: perhaps photograph the page and send what changed.
     @MainActor private func frame() {
         guard let page, !inFlight, !taking else { return }
+        if let pane = page.pane { return look(at: page, in: pane) }
         if now < notBefore && now - lastKnob < 0.3 { return }
         if quietFrames > 60 && quietFrames % 6 != 0 {       // idle: about ten a second
             quietFrames += 1
@@ -178,6 +196,38 @@ final class Session: @unchecked Sendable {
     }
 
     typealias Metrics = (top: Int, height: Int, view: Int)
+
+    /// The page itself is in the glass: the guest is told where it is scrolled to, and gets a
+    /// picture only once things have settled. That one is seen where the page is not, as when a
+    /// window that was in front has just moved away.
+    @MainActor private func look(at page: WebPage, in pane: PagePane) {
+        guard now >= nextLook else { return }
+        nextLook = now + 0.1
+        if pane.lastScroll > lastInput { (lastInput, pictureIsBehind) = (pane.lastScroll, true) }
+        let wantsPicture = pictureIsBehind && now - lastInput > Self.settled
+        taking = true
+        let number = encoders
+        page.scrollMetrics { [weak self] metrics in
+            guard let self, number == encoders else { return }
+            guard wantsPicture else {
+                taking = false
+                let scroller = scroller(metrics)
+                if !scroller.isEmpty { service?.transmit(scroller) }
+                return
+            }
+            pictureIsBehind = false
+            page.snapshot { image in
+                MainActor.assumeIsolated { self.develop(image, metrics, for: number) }
+            }
+        }
+    }
+
+    /// Message "v", if the scroller has to change.
+    @MainActor private func scroller(_ metrics: Metrics?) -> [UInt8] {
+        guard let m = metrics, toldMetrics != [m.top, m.height, m.view] else { return [] }
+        toldMetrics = [m.top, m.height, m.view]
+        return [UInt8(ascii: "v")] + Self.long(m.top) + Self.long(m.height) + Self.long(m.view)
+    }
 
     /// No input for 2 s and a large update less than 1.5 s ago: large updates wait.
     @MainActor private var holdingBackLargeUpdate: Bool { now - lastInput > 2 && now - lastLarge < 1.5 }
@@ -203,16 +253,12 @@ final class Session: @unchecked Sendable {
         taking = false
         guard let update, !inFlight else { return }
         if update.count > Self.largeUpdate {
-            if holdingBackLargeUpdate { quietFrames = -1; return }   // try again later
+            if holdingBackLargeUpdate { (quietFrames, pictureIsBehind) = (-1, true); return }   // try again later
             lastLarge = now
         }
         encoder = working
         shownTop = metrics?.top
-        var scroller: [UInt8] = []
-        if let m = metrics, toldMetrics != [m.top, m.height, m.view] {
-            toldMetrics = [m.top, m.height, m.view]
-            scroller = [UInt8(ascii: "v")] + Self.long(m.top) + Self.long(m.height) + Self.long(m.view)
-        }
+        let scroller = scroller(metrics)
         if update.isEmpty {
             if !scroller.isEmpty { service?.transmit(scroller) }
             quietFrames += 1
