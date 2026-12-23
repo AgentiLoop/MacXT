@@ -28,7 +28,7 @@ let package = Package(
     dependencies: [
         .package(path: "../MacXTChips"),
         .package(path: "../MacXTHost"),
-        .package(name: "DSP", path: "../../../DSP56003")
+        .package(path: "../../../DSP56003")
     ],
     targets: [
         .target(name: "NeXTOpticalController", dependencies: [.product(name: "EmulatorMedia", package: "MacXTHost"), .product(name: "OpticalECC", package: "MacXTChips")], path: "NeXTOpticalController/Sources/NeXTOpticalController"),
@@ -49,8 +49,8 @@ let package = Package(
         .testTarget(name: "NeXTInterfaceChipTests", dependencies: ["NeXTInterfaceChip"], path: "NeXTInterfaceChip/Tests/NeXTInterfaceChipTests"),
         .target(name: "NeXTSerial", dependencies: [.product(name: "Z8530", package: "MacXTChips")], path: "NeXTSerial/Sources/NeXTSerial"),
         .testTarget(name: "NeXTSerialTests", dependencies: ["NeXTSerial"], path: "NeXTSerial/Tests/NeXTSerialTests"),
-        .target(name: "NeXTDSP", dependencies: [.product(name: "DSP", package: "DSP"), .product(name: "EmulatorAudio", package: "MacXTHost"), "NeXTDMA"], path: "NeXTDSP/Sources/NeXTDSP"),
-        .testTarget(name: "NeXTDSPTests", dependencies: ["NeXTDSP", "NeXTDMA", .product(name: "DSP", package: "DSP")], path: "NeXTDSP/Tests/NeXTDSPTests"),
+        .target(name: "NeXTDSP", dependencies: [.product(name: "DSP56003", package: "DSP56003"), .product(name: "EmulatorAudio", package: "MacXTHost"), "NeXTDMA"], path: "NeXTDSP/Sources/NeXTDSP"),
+        .testTarget(name: "NeXTDSPTests", dependencies: ["NeXTDSP", "NeXTDMA", .product(name: "DSP56003", package: "DSP56003")], path: "NeXTDSP/Tests/NeXTDSPTests"),
         .target(name: "NeXTBoardFacts", dependencies: [], path: "NeXTBoardFacts/Sources/NeXTBoardFacts"),
         .testTarget(name: "NeXTBoardFactsTests", dependencies: ["NeXTBoardFacts"], path: "NeXTBoardFacts/Tests/NeXTBoardFactsTests"),
         .target(name: "NeXTcube", dependencies: ["NeXTBoardFacts"], path: "NeXTcube/Sources/NeXTcube"),

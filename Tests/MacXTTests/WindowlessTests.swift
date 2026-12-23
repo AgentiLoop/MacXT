@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import Testing
@@ -111,6 +112,8 @@ private func pixel(_ path: String, _ x: Int, _ y: Int) -> [UInt8]? {
                       ["--windowless", "--rom", rom, "--instructions", "9", "--screen", "1x1"],
                       ["--windowless", "--rom", rom, "--instructions", "9", "--hd", "/no/such/disk"],
                       ["--windowless", "--rom", rom, "--script", "/no/such/script"],
+                      ["--windowless", "--rom", rom, "--instructions", "9", "--sound-output"],
+                      ["--windowless", "--rom", rom, "--instructions", "9", "--sound-output", "/no/such/folder/a.wav"],
                       ["--windowless", "--rom", rom, "--instructions", "9", "--clock", "-5"]] {
         #expect(throws: Windowless.Refusal.self, "\(arguments)") { try Windowless(arguments: ["MacXT"] + arguments) }
     }
@@ -118,4 +121,20 @@ private func pixel(_ path: String, _ x: Int, _ y: Int) -> [UInt8]? {
     #expect(!plain.machine.runsHostRoutines)
     let pinned = try Windowless(arguments: ["MacXT", "--windowless", "--rom", rom, "--instructions", "9", "--clock", "900000000"])
     #expect(pinned.machine.bus.clockSeconds == 900_000_000)
+}
+
+@MainActor @Test func windowlessWritesTheSoundOfTheRun() throws {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent("windowless-\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: path) }
+    let run = try Windowless(arguments: ["MacXT", "--windowless", "--rom", try screenROM(), "--no-cd-drive", "--instructions", "9",
+                                         "--sound-output", path.path])
+    #expect(try Data(contentsOf: path).count == 44)
+    let samples: [Int16] = [1, -2, 300, -32768]
+    try #require(run.machine.soundSink).append(samples)
+    #expect(run.run() == .budget)
+    let file = try AVAudioFile(forReading: path, commonFormat: .pcmFormatInt16, interleaved: true)
+    #expect(file.fileFormat.sampleRate == 44_100 && file.fileFormat.channelCount == 2 && file.length == 2)
+    let sound = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 2))
+    try file.read(into: sound)
+    #expect(Array(UnsafeBufferPointer(start: sound.int16ChannelData?[0], count: 4)) == samples)
 }

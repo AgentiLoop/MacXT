@@ -463,13 +463,14 @@ MacXT --windowless --rom Rev_2.5_v66.BIN --hd hd-copy.img --no-cd-drive \
 | --- | --- |
 | `--windowless` | Run without a window. `--rom` is required. |
 | `--sound-input FILE` | What the guest records: a sound file (WAV, AIFF and others), once, and then silence. Without it a windowless guest records silence; the Mac's microphone is never used. |
+| `--sound-output FILE` | Write what the guest plays to this WAV file (44.1 kHz, 16-bit stereo) when the run ends. Time in which the guest plays nothing is left out. |
 | `--instructions N` | Stop after N guest instructions (6.25 million are one guest second on the non-turbo machines). |
 | `--script PATH` | Run the commands in this file (below), then stop, or go on to `--instructions` if it is given. At least one of the two is required. |
 | `--screenshot PATH` | Write the screen to this PNG file when the run ends. |
 | `--clock SECONDS` | Start the guest's clock and the disks' clock at this time (seconds since 1970) instead of the Mac's. The guest then reads no host time, so the same options give the same run, picture for picture. |
 | `--jit` | Run runs of the 68040's common integer instructions (moves, arithmetic and logic, tests, branches, calls and returns, MOVEM, shifts, bit operations; memory operands included) as compiled AArch64 code (M68K `MC68040BlockCache`; arm64 Macs only). The result is the same, picture for picture; at the end it prints how many blocks were compiled and what share of instructions they ran. See "The JIT" below. |
 | `--no-host-routines` | Execute every guest instruction, also the loops MacXT otherwise runs as host code; the result is the same, only slower. For comparison. |
-| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--optical`, `--optical-locked`, `--optical-drive`, `--startup`, `--pv-disk`, `--boot-command`, `--nvram`, `--bridge`, `--forward-port`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network and no sound. |
+| `--hd`, `--cd`, `--no-cd-drive`, `--floppy`, `--floppy-locked`, `--optical`, `--optical-locked`, `--optical-drive`, `--startup`, `--pv-disk`, `--boot-command`, `--nvram`, `--bridge`, `--forward-port`, `--color`, `--turbo`, `--screen`, `--dimension`, `--i860`, `--no-atc-fix` | As for the window. The hard disk is written in place: use a copy. There is no network, and no sound is played. |
 
 With a NeXTdimension board each picture is two files: the CPU board's screen under the
 name given, and the board's screen with `-dimension` before the extension.

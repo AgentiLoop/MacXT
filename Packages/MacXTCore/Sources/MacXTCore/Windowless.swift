@@ -60,6 +60,7 @@ struct Windowless {
     /// The private network, there only for `--forward-port`, `--print-folder` and `--share`: its replies carry the Mac's time.
     private var network: UserNetwork?
     let diagnostics: WindowlessDiagnostics
+    private let recording: SoundRecording?
 
     // MARK: - Reading the command line
 
@@ -180,6 +181,13 @@ struct Windowless {
         machine.atcFrameCountsEnabled = !has("--no-atc-fix")
         if let url = try file("--sound-input") {
             do { machine.soundSource = try RecordedSound(file: url) } catch { throw Refusal(words: "--sound-input: \(error.localizedDescription)") }
+        }
+        if has("--sound-output") {
+            guard let path = value("--sound-output"), !path.hasPrefix("--") else { throw Refusal(words: "--sound-output requires a path") }
+            do { recording = try SoundRecording(file: URL(fileURLWithPath: path)) } catch { throw Refusal(words: "--sound-output: \(error.localizedDescription)") }
+            machine.soundSink = recording?.buffer
+        } else {
+            recording = nil
         }
         if has("--nvram") {
             guard let path = value("--nvram"), !path.hasPrefix("--") else { throw Refusal(words: "--nvram requires a path") }
@@ -355,6 +363,12 @@ struct Windowless {
         if let nvram {
             do { try NVStore.save(machine.clockRAM, to: nvram) } catch { print("NVRAM not saved: \(error.localizedDescription)") }
         }
+        if let recording {
+            do {
+                try recording.save()
+                print(String(format: "Sound written: %.2f seconds", recording.seconds))
+            } catch { print("Sound not saved: \(error.localizedDescription)") }
+        }
         if let bridge { print("Bridged to \(bridge.interface): \(bridge.counts.sent) frames sent, \(bridge.counts.received) received.") }
         bridge?.stop()
         network?.stop()
@@ -367,7 +381,7 @@ struct Windowless {
         let start = (at: machine.instructions, time: ProcessInfo.processInfo.systemUptime)
         // Somebody on the Mac talks to the guest: no faster than its own time, or its patience
         // with a login or a lost packet is over at once.
-        let slice = network == nil ? 10_000_000 : machine.instructionsPerSecond / 2000
+        let slice = network != nil ? machine.instructionsPerSecond / 2000 : recording != nil ? machine.instructionsPerSecond / 4 : 10_000_000
         while machine.instructions < end {
             let before = machine.instructions
             if network != nil {
@@ -379,6 +393,7 @@ struct Windowless {
             } catch let error as RTCSerial.Unsupported where error == .powerDown {
                 throw Stopped(ending: .poweredOff)
             }
+            recording?.drain()
             if diagnostics.stopped { throw Stopped(ending: .diagnostic) }
             if machine.instructions == before { throw Stopped(ending: .halted("CPU stopped")) }
         }
