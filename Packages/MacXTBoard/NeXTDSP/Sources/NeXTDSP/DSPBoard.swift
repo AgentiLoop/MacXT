@@ -20,7 +20,7 @@
 // processor the guest loads programs into, to unpack compressed sounds among other things
 // (Documentation/DSP_EMULATION.md).
 
-import DSP
+import DSP56003
 import EmulatorAudio
 import NeXTDMA
 import os

@@ -1,5 +1,5 @@
 import Testing
-import DSP
+import DSP56003
 import NeXTDMA
 import NeXTDSP
 

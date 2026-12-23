@@ -2,8 +2,7 @@
 
 ## Status
 
-MacXT emulates the Motorola DSP56001 of the NeXT boards with the DSP56003 package, whose
-library is still named `DSP`, in its DSP56001 compatibility mode: `launch(chipMode:)`, not
+MacXT emulates the Motorola DSP56001 of the NeXT boards with the DSP56003 package, in its DSP56001 compatibility mode: `launch(chipMode:)`, not
 `launchNative`. In that mode the bootstrap from the host is mode 1 and ends at 512 words or
 at HF0, program memory is internal below P:$200 and the board's external memory from there
 up, the X data ROM holds the companding tables, and X and Y have separate halves of the

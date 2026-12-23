@@ -1,7 +1,7 @@
 # NeXTDSP — Behavioural Specification (re-derived December 2026)
 
 Subject: the module `NeXTDSP` of `Packages/MacXTBoard`: a NeXT CPU board's side of its
-Motorola DSP56001, `DSPBoard`. It owns the processor (the package `DSP`) and connects it to the
+Motorola DSP56001, `DSPBoard`. It owns the processor (the package `DSP56003`) and connects it to the
 board: the host port at `$02008000`, the DSP's bits of system control register 2 (SCR2), the
 switch of the DSP's private memory, DMA between main memory and the host port, and the DSP's
 interrupt to the CPU.
@@ -39,7 +39,7 @@ request line; TXD is the DSP's serial transmit pin, used as an output.
 | `Sources/NeXTDSP/DSPBoard.swift` | The value type `DSPBoard`. |
 | `Tests/NeXTDSPTests/DSPBoardTests.swift` | Part 5. |
 
-It depends on `DSP` (the processor, an external package with its own specification),
+It depends on `DSP56003` (the processor, an external package with its own specification),
 `EmulatorAudio` (`ATCFrameCounts`, MacXT's filter on compressed sound going to the DSP) and
 `NeXTDMA` (`DMAController`: `dspReady`, `dspByte`).
 
@@ -108,7 +108,7 @@ is MODA high and MODB low [Motorola].
 
 NeXT's appendix gives the DSP 8K words of private RAM and says that SCR2 has a further enable
 for it [NeXT doc, Details of the DSP]. The processor is made with 8192 words of
-external memory; their two images in the DSP's address spaces are the `DSP` package's, after
+external memory; their two images in the DSP's address spaces are the `DSP56003` package's, after
 the same appendix.
 
 `memoryEnable(scr2Byte3:)` takes SCR2's low byte. Bit 5 set, the memory is on on a turbo
@@ -119,7 +119,7 @@ the older DMA chip and clears it on a turbo board, and afterwards the reverse].
 Switched off, the memory is not reached by the DSP and keeps its contents: they are there
 again when it is switched on ("Booting the DSP clears neither external memory nor on-chip data
 memory" [NeXT doc], and the kernel switches the memory off and on at every boot of the DSP).
-What the DSP reads at an external address meanwhile is the `DSP` package's rule (0).
+What the DSP reads at an external address meanwhile is the `DSP56003` package's rule (0).
 
 `reset(scr2Byte3:)`, the machine's reset: the stored control byte 0, the processor reset, the
 filter afresh, `fault` cleared, the switch from the byte given. `init` leaves the switch to its caller.

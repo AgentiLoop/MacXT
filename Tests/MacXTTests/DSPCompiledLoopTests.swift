@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import DSP
+@testable import DSP56003
 @testable import MacXTCore
 @testable import MacXTMachine
 

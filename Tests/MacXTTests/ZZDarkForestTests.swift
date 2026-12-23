@@ -7,7 +7,7 @@ import CoreGraphics
 import Foundation
 import Testing
 import Vision
-@testable import DSP
+@testable import DSP56003
 @testable import MacXTCore
 @testable import MacXTMachine
 
