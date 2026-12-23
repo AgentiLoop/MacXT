@@ -180,6 +180,10 @@ guest binaries are included.
 
 - `swift build -c release`
 - `swift test --package-path ../DSP56003`
+- `swift test -c release --filter guestUsesTheDSP`, with `MACXT_DSP_HD` (a NeXTSTEP 3.3 disk
+  with the Developer tools; it is copied) and `MACXT_DSP_ROM`, `MACXT_DSP_TURBO_ROM` or both:
+  NeXTSTEP builds and runs an array program (`Guest/DSPArrays`), `sndcompress` and the Music
+  Kit's `playscore`, and the results are checked. Skipped without them.
 - `swift test --package-path Packages/MacXTBoard --filter NeXTDSPTests`
 - `swift test --filter DSPHostPortTests`
 - `python3 Scripts/test-darkforest-repair.py`
