@@ -21,6 +21,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     var onHistory: ((_ back: Bool, _ forward: Bool) -> Void)?
     /// The page saved a file; it goes to the guest.
     var onDownload: ((_ name: String, _ data: Data) -> Void)?
+    /// The page copied a text.
+    var onCopy: ((String) -> Void)?
     /// The page asks for a file; the guest answers with `provideFile`.
     var onFileRequest: (() -> Void)?
 
@@ -79,6 +81,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         view.navigationDelegate = self
         view.uiDelegate = self
         installScripts()
+        configuration.userContentController.add(CopyEar(self), name: Self.copyMessage)
         observations = [
             view.observe(\.title) { [weak self] v, _ in MainActor.assumeIsolated { self?.onTitle?(v.title ?? "") } },
             view.observe(\.url) { [weak self] v, _ in MainActor.assumeIsolated { self?.onAddress?(v.url?.absoluteString ?? "") } },
@@ -94,6 +97,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+        view.configuration.userContentController.removeScriptMessageHandler(forName: Self.copyMessage)
         pane?.close()
         pane = nil
         Self.pageWindows.remove(window.windowNumber)

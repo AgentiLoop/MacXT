@@ -29,6 +29,8 @@ Type an address or some words to search for in the field and press Return.
 Click and type in the page as usual. The arrow keys and the Up and Down
 buttons scroll. Files the page downloads are saved in ~/Downloads; when a
 page asks for a file to upload, an Open panel lets you choose it.
+A page's own Copy buttons, and Copy (Command-c) for what is selected in the
+page, put the text on the NeXTSTEP pasteboard.
 Live Page in the menu (Command-l), on at first, has the Mac show the page
 itself in this window, at the Mac's full speed, detail and colors; the wheel
 or trackpad scrolls it. Windows in front of it stay in front. With it off,

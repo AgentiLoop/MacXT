@@ -70,6 +70,7 @@ extension WebPage {
         let scripts = view.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: WebPageScripts.selectMenus, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        scripts.addUserScript(WKUserScript(source: Self.copyWatch, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         scripts.addUserScript(WKUserScript(source: WebPageScripts.noDrags, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         scripts.addUserScript(WKUserScript(source: Self.fontMode + "\nmacxtSetFonts(\(nextFonts));",
                                            injectionTime: .atDocumentEnd, forMainFrameOnly: false))

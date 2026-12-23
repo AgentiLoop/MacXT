@@ -350,6 +350,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     // These selectors identify the guest that handles the host's scroll metrics/copy messages.
     #expect(executable.contains("scrollTop:height:view:"))
     #expect(executable.contains("shiftBy:"))
+    #expect(executable.contains("copied:length:"))
     // And the one with the Color menu (256 / 4096 colors, thousands and millions).
     #expect(executable.contains("colors:"))
     #expect(executable.contains("fonts:"))

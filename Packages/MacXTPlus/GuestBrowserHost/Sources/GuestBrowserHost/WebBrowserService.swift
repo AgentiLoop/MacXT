@@ -9,9 +9,9 @@ import UserModeNetwork
 /// The guest's WebBrowser talks to the Mac over one TCP connection to the gateway's port
 /// 3333. The guest sends single-letter commands in capitals (H hello, D depth, S size,
 /// U address, B F R X navigation, A picture shown, M mouse, W wheel, V scroller, K key,
-/// P file, T smoothing, N fonts, L the page's place on the screen); the Mac answers in lower case (b depth, c scroll,
+/// P file, T smoothing, N fonts, C copies are understood, L the page's place on the screen); the Mac answers in lower case (b depth, c scroll,
 /// r rectangle, e end of picture, v scroller, t u s title/address/status, p progress,
-/// n history, d download, f file wanted). Numbers are big-endian.
+/// n history, d download, f file wanted, k a text the page copied). Numbers are big-endian.
 public enum WebBrowserProtocol {
     public static let port: UInt16 = 3333
 }
@@ -59,7 +59,7 @@ public final class WebBrowserService: GuestService, @unchecked Sendable {
         let available = data.count - start
         func word(_ at: Int) -> Int { Int(data[start + at]) << 8 | Int(data[start + at + 1]) }
         switch letter {
-        case "B", "F", "R", "X", "A": return 1
+        case "B", "F", "R", "X", "A", "C": return 1
         case "T", "D", "N": return 2
         case "V": return 4
         case "S", "W": return 5

@@ -107,6 +107,8 @@
 - sendLetter:(char)letter;
 - mouse:(int)kind at:(const NXPoint *)point clicks:(int)clicks;
 - key:(int)down event:(NXEvent *)event;
+- copyPage;
+- copied:(const char *)text length:(int)length;
 - readSocket;
 - finishDownload;
 - layout;
@@ -239,6 +241,7 @@ static void expandColors(const unsigned char *in, unsigned char *buffer, int cou
 
 - keyDown:(NXEvent *)event { [browser key:1 event:event]; return self; }
 - keyUp:(NXEvent *)event { [browser key:0 event:event]; return self; }
+- copy:sender { [browser copyPage]; return self; }
 
 @end
 
@@ -328,6 +331,25 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
     word(m + 3, event->data.key.charCode);
     word(m + 5, flags);
     return [self sendBytes:m length:7];
+}
+
+/* Edit > Copy: the Mac answers with what is selected in the page. */
+- copyPage
+{
+    static const unsigned char press[7] = {'K', 1, 0, 0, 'c', 0, 8};
+
+    return [self sendBytes:press length:7];
+}
+
+/* A text the page copied, by this or by a button of its own. */
+- copied:(const char *)text length:(int)length
+{
+    id pasteboard = [Pasteboard new];
+
+    [pasteboard declareTypes:&NXAsciiPboardType num:1 owner:nil];
+    if ([pasteboard writeType:NXAsciiPboardType data:text length:length]) [self status:"Copied."];
+    else [self status:"Could not copy."];
+    return self;
 }
 
 /* The page scrolled by lines (kind 0) or pages (1), or to a place (2: 65535ths of the way down). */
@@ -762,6 +784,12 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
             stale = YES;
         }
         return 3 + length;
+    case 'k':
+        if (n < 5) return 0;
+        length = long32(m + 1);
+        if (n < 5 + length) return 0;
+        [self copied:(char *)m + 5 length:length];
+        return 5 + length;
     case 'p':
         if (n < 2) return 0;
         loading = m[1] < 100;
@@ -885,6 +913,7 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
     /* at the priority of modal loops, so that the page keeps up while the scroller's knob is dragged */
     DPSAddFD(sock, socketReady, (void *)self, NX_MODALRESPTHRESHOLD);
     [self sendSize:'H'];
+    [self sendLetter:'C'];
     if (smoothing != 100) [self sendSmoothing];
     if (nextFonts) [self sendFonts];
     DPSAddTimedEntry(PLACE_SECONDS, lookAtPlace, (void *)self, NX_MODALRESPTHRESHOLD);

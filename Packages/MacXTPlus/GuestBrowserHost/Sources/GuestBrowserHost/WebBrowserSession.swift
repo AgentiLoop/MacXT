@@ -21,6 +21,9 @@ final class Session: @unchecked Sendable {
     @MainActor private var timer: Timer?
     @MainActor private var pointer = (x: 0, y: 0)
     @MainActor private var smoothing = 100
+    /// The guest knows what to do with a copied text. A WebBrowser from before would lose its place in what it is sent.
+    @MainActor private var takesCopies = false
+    @MainActor private var lastPress = -Double.infinity
 
     // Pacing, in seconds of system uptime.
     @MainActor private var inFlight = false
@@ -35,6 +38,9 @@ final class Session: @unchecked Sendable {
     @MainActor private var toldMetrics: [Int]?
 
     private static let largeUpdate = 8_192
+    /// So long after a click or a key a page may copy: it may have to fetch the text first.
+    private static let copyTime = 10.0
+    private static let longestCopy = 1 << 20
 
     private let home: String
     private let queue = DispatchQueue(label: "MacXT web pictures", qos: .userInitiated)
@@ -116,6 +122,7 @@ final class Session: @unchecked Sendable {
         case "X": page?.view.stopLoading()
         case "M":
             pointer = (word(2), word(4))
+            if m[1] == 1 || m[1] == 2 { lastPress = now }
             page?.mouse(kind: Int(m[1]), x: pointer.x, y: pointer.y, clicks: Int(m[6]))
         case "W":
             page?.scroll(dx: signed(1), dy: signed(3), x: pointer.x, y: pointer.y)
@@ -125,7 +132,14 @@ final class Session: @unchecked Sendable {
         case "V":
             if m[1] == 2 { lastKnob = now }
             page?.scroll(kind: Int(m[1]), value: m[1] == 2 ? word(2) : signed(2))
+        case "C":
+            takesCopies = true
         case "K":
+            lastPress = now
+            if m[2] == 0, word(3) == 0x63, word(5) & 8 != 0 {        // Command-c
+                if m[1] != 0 { page?.copySelection() }
+                return
+            }
             page?.key(down: m[1] != 0, set: Int(m[2]), character: word(3), flags: word(5))
         case "P":
             let length = word(1)
@@ -152,6 +166,7 @@ final class Session: @unchecked Sendable {
             self?.send("p", [UInt8(max(0, min(100, $0 * 100)))])
         }
         page.onHistory = { [weak self] in self?.send("n", [$0 ? 1 : 0, $1 ? 1 : 0]) }
+        page.onCopy = { [weak self] in self?.copied($0) }
         page.onFileRequest = { [weak self] in self?.send("f") }
         page.onDownload = { [weak self] name, data in
             let title = Array(Array(name.utf8).prefix(255))
@@ -179,6 +194,15 @@ final class Session: @unchecked Sendable {
         encoder = new
         encoders += 1
         (taking, shownTop) = (false, nil)
+    }
+
+    /// Message "k", for the guest's pasteboard, if the user can have meant it.
+    @MainActor private func copied(_ text: String) {
+        guard takesCopies, now - lastPress < Self.copyTime else { return }
+        let bytes = WebPage.pasteboardBytes(text)
+        guard !bytes.isEmpty else { return }
+        guard bytes.count <= Self.longestCopy else { return send("s", text: "Too much to copy.") }
+        send("k", Self.long(bytes.count) + bytes)
     }
 
     @MainActor func end() {

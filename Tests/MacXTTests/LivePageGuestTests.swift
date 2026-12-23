@@ -58,7 +58,7 @@ func pageIsLiveInTheGuest() async throws {
         view.mouseUp(with: event(.leftMouseUp, to.0, to.1))
         await pause(0.5)
     }
-    let codes: [Character: UInt16] = ["k": 40, "l": 37, "o": 31]
+    let codes: [Character: UInt16] = ["k": 40, "l": 37, "o": 31, "a": 0, "c": 8, "v": 9, "\r": 36]
     func type(_ text: String, _ flags: NSEvent.ModifierFlags = []) async {
         for character in text {
             for kind in [NSEvent.EventType.keyDown, .keyUp] {
@@ -222,6 +222,35 @@ func pageIsLiveInTheGuest() async throws {
         for (x, y) in [(part.minX - 2, part.midY), (part.maxX + 1, part.midY)] where x > 0 && x < after.width && !parts.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) {
             #expect(!isPage(x, y), "\(x), \(y)")
         }
+    }
+
+    // What a page copies is on the guest's pasteboard: pasted as an address there, it is gone to.
+    let board = NSPasteboard.general        // WebKit writes to the Mac's too; it is put back as it was
+    let kept = (board.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
+    defer {
+        board.clearContents()
+        board.writeObjects(kept.map { pairs in let item = NSPasteboardItem(); pairs.forEach { item.setData($1, forType: $0) }; return item })
+    }
+    let title2 = (Double(after.minX) + 60, Double(after.minY) - 40)     // the window to the front again
+    await drag(title2, title2)
+    for (way, act) in [("button", "navigator.clipboard.writeText(document.title + 'button')"),
+                       ("old-button", "const t = document.createElement('textarea'); t.value = document.title + 'old-button'; document.body.append(t); t.select(); document.execCommand('copy'); t.remove()"),
+                       ("command", "getSelection().selectAllChildren(document.getElementById('p'))")] {
+        let start = "data:text/html,pasted-by-"
+        web.loadHTMLString("<title>\(start)</title><button style='position:absolute;left:100px;top:100px;width:200px;height:100px' onclick=\"\(act)\">b</button><p id=p>\(start)command</p>", baseURL: URL(string: "https://example.com"))
+        await pause(2)
+        await drag((after.minX + 200, after.minY + 150), (after.minX + 200, after.minY + 150))
+        if way == "command" { await type("c", .command) }
+        await pause(1)
+        try save("copied-\(way)")
+        board.clearContents()       // so that nothing can come from there
+        await drag((after.minX + 460, after.minY - 17), (after.minX + 460, after.minY - 17))
+        await type("a", .command)
+        await type("v", .command)
+        await pause(0.5)
+        try save("pasted-\(way)")
+        await type("\r")
+        #expect(await until(8) { web.url?.absoluteString == start + way }, "\(way): \(web.url?.absoluteString ?? "none")")
     }
     session.reset()
     #expect(pane() == nil)

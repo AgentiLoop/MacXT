@@ -264,7 +264,9 @@ WebKit on the Mac, so today's web works in it; the network must be on.
 Type an address, or words to search for, and press Return. **Back**, **Forward** and
 **Reload** are buttons and menu commands. Click, drag and type in the page as in any
 window. A file that a page downloads is saved in `Downloads` in your home folder on the
-NeXT side.
+NeXT side. A page's own Copy buttons, and **Edit > Copy** (Command-c) for what is selected
+in the page, put the text on the NeXTSTEP pasteboard, for any application there.
+This needs the WebBrowser of the current MacXT Tools disk.
 
 **Live Page** in the menu (Command-l) is on at first: the Mac shows the page itself in
 WebBrowser's window, at the Mac's own speed, detail and colors, also on a monochrome

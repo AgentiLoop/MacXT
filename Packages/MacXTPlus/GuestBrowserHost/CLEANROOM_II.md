@@ -145,6 +145,7 @@ From the guest (length includes the letter):
 | `T` | 2 | percent 8 | how much text smoothing to keep (100 = all) |
 | `N` | 2 | 0 or 1 | page fonts / NeXT fonts |
 | `L` | 12 + 8n | shown 8, NeXTdimension's screen 8, screen width 16, height 16, page's left 16, top 16 (signed, from the screen's top left), n 8, then n times x 16, y 16, width 16, height 16 (signed, from the page's top left) | Live Page: show the page itself there, except in the n rectangles, which other windows cover; with shown 0, pictures only (`PagePane.swift`; added after this specification) |
+| `C` | 1 | — | the guest understands `k` (`WebPage+Copy.swift`; added after this specification) |
 
 To the guest:
 
@@ -160,6 +161,7 @@ To the guest:
 | `n` | back 8, forward 8 (0/1) | history buttons |
 | `d` | 0, n 8, name, size 32, data | a downloaded file (the name is at most 255 bytes of UTF-8, so the 16-bit length's high byte is always 0) |
 | `f` | — | the page wants a file; the guest answers `P` |
+| `k` | n 32, n bytes in NeXTSTEP's encoding | a text the page copied, for the pasteboard; only after `C`, and within 10 s of a click or key |
 
 Text in `t`, `u`, `s`: the first 300 Unicode scalars; every scalar that is not ASCII, or is
 below 32, becomes `?`.
