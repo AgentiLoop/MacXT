@@ -144,6 +144,7 @@ From the guest (length includes the letter):
 | `P` | 7 + n + size | n 16, name, size 32, data; size $FFFFFFFF means "no file" and carries no data | answer to a file request |
 | `T` | 2 | percent 8 | how much text smoothing to keep (100 = all) |
 | `N` | 2 | 0 or 1 | page fonts / NeXT fonts |
+| `L` | 12 + 8n | shown 8, NeXTdimension's screen 8, screen width 16, height 16, page's left 16, top 16 (signed, from the screen's top left), n 8, then n times x 16, y 16, width 16, height 16 (signed, from the page's top left) | Live Page: show the page itself there, except in the n rectangles, which other windows cover; with shown 0, pictures only (`PagePane.swift`; added after this specification) |
 
 To the guest:
 

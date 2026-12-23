@@ -266,7 +266,14 @@ Type an address, or words to search for, and press Return. **Back**, **Forward**
 window. A file that a page downloads is saved in `Downloads` in your home folder on the
 NeXT side.
 
-Two of WebBrowser's menus set how the page looks:
+**Live Page** in the menu (Command-l) is on at first: the Mac shows the page itself in
+WebBrowser's window, at the Mac's own speed, detail and colors, also on a monochrome
+machine. The Mac's wheel or trackpad scrolls it, the Mac's pointer is seen over it, and
+windows and menus in front of it stay in front. Turn it off to have NeXTSTEP draw the page
+in its own colors. Copies of WebBrowser from before Live Page still draw it that way:
+copy the new one from the MacXT Tools disk.
+
+Two of WebBrowser's menus set how the page looks while Live Page is off:
 
 - **Text Smoothing** keeps 100%, 75%, 50% or 25% of the Mac's smoothing of text, or none
   of it (**Off**).

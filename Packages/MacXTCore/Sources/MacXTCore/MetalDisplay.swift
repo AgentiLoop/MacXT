@@ -2,6 +2,7 @@
 // and pointer handling, written from CLEANROOM_SPEC.md (8.4, 8.5) only.
 
 import EmulatorDisplay
+import GuestBrowserHost
 import GuestScreen
 import MacXTMachine
 import MetalKit
@@ -251,13 +252,14 @@ final class GuestView: MTKView {
     /// What the guest shows, for the wheel to find a scroller in.
     var guestPicture: (() -> GuestPicture?)?
     var screen = ScreenSize.standard {
-        didSet { if screen != oldValue { guestPointer = nil; refit() } }
+        didSet { if screen != oldValue { guestPointer = nil; refit(); arrangePages() } }
     }
     private(set) var captured = false
     var hasGuestPicture = false {
         didSet {
             guard hasGuestPicture != oldValue else { return }
             guestPointer = nil
+            pages.forEach { $0.isHidden = !hasGuestPicture }
             if !hasGuestPicture { releaseInput() }
         }
     }
@@ -296,7 +298,7 @@ final class GuestView: MTKView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self,
+        guard hasKeys,
               event.modifierFlags.contains(.command),
               pointerIsGuests || event.keyCode != KeyLayout.quitKey,
               let code = KeyLayout.nextCode(for: event.keyCode) else { return false }
@@ -325,6 +327,11 @@ final class GuestView: MTKView {
     private var guestPointer: (x: Int, y: Int)?
     private var heldButtons = 0
     private(set) var hostCursorHidden = false
+    private var wasOverPage = false
+    /// The picture is the NeXTdimension's, not the CPU board's.
+    var showsBoard = false {
+        didSet { if showsBoard != oldValue { arrangePages() } }
+    }
 
     /// Where the guest screen is drawn in the view: scaled to fit, centred.
     private var screenRect: NSRect {
@@ -356,7 +363,7 @@ final class GuestView: MTKView {
         let area = screenRect
         guard area.width > 0, area.height > 0 else { return }
         let point = convert(event.locationInWindow, from: nil)
-        setHostCursorHidden(heldButtons > 0 || area.contains(point))
+        showCursor(at: point)
         let x = Int((point.x - area.minX) / area.width * CGFloat(screen.width))
         let y = Int((isFlipped ? point.y - area.minY : area.maxY - point.y) / area.height * CGFloat(screen.height))
         if let home = hand.home {
@@ -430,7 +437,7 @@ final class GuestView: MTKView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        takeKeys(event)
         if followsHostPointer {
             press(left: true, down: true, event)
         } else if captured {
@@ -445,7 +452,7 @@ final class GuestView: MTKView {
         buttonIfCaptured(left: true, down: false)
     }
     override func rightMouseDown(with event: NSEvent) {
-        if followsHostPointer { window?.makeFirstResponder(self); return press(left: false, down: true, event) }
+        if followsHostPointer { takeKeys(event); return press(left: false, down: true, event) }
         buttonIfCaptured(left: false, down: true)
     }
     override func rightMouseUp(with event: NSEvent) {
@@ -538,8 +545,9 @@ final class GuestView: MTKView {
         // releases a capture.
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
+                if PagePane.isPages(event) { return true }
                 guard let self, let window = self.window, window.isKeyWindow, self.pointerIsGuests,
-                      (event.window ?? NSApp.keyWindow) === window, window.firstResponder === self else { return false }
+                      (event.window ?? NSApp.keyWindow) === window, self.hasKeys else { return false }
                 switch event.type {
                 case .keyDown: self.keyDown(with: event)
                 case .keyUp: self.keyUp(with: event)
@@ -604,10 +612,75 @@ final class GuestView: MTKView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        arrangePages()
         tellScale()
     }
 
     private func tellScale() { onScaleChange?(screen.windowScale(contentSize: frame.size)) }
+}
+
+// MARK: - Web pages above the picture
+
+/// The guest's WebBrowser has the Mac show the page itself where its window is. The keyboard
+/// and the mouse stay the guest's, which hands on what is meant for the page; only the wheel,
+/// which NeXTSTEP does not know, goes to the page directly.
+extension GuestView: PageGlass {
+    private var pages: [PagePane] { subviews.compactMap { $0 as? PagePane } }
+
+    var guestScreenRect: NSRect { screenRect }
+
+    /// Over a page the guest's own pointer is out of sight and the Mac's takes its place, so the
+    /// two have to be together: a captured pointer is nowhere on the Mac's screen.
+    var takesPages: Bool { followsHostPointer }
+
+    func shows(width: Int, height: Int, deep: Bool) -> Bool {
+        screen.width == width && screen.height == height && deep == showsBoard
+    }
+
+    func pagesMoved() {
+        guard followsHostPointer, hasGuestPicture, let window, window.isKeyWindow else { return }
+        showCursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if subview is PagePane { subview.isHidden = !hasGuestPicture }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+    override func scrollWheel(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pages.first { $0.isSeen(at: point) }?.scroll(event)
+    }
+
+    private func arrangePages() { pages.forEach { $0.arrange() } }
+
+    /// The machine was reset: nothing it had on its screen is there any more.
+    func removePages() {
+        if pages.contains(where: \.hasKeys) { window?.makeFirstResponder(self) }
+        pages.forEach { $0.removeFromSuperview() }
+    }
+
+    private func pageIsSeen(at point: NSPoint) -> Bool { pages.contains { $0.isSeen(at: point) } }
+
+    /// Keys come here, or to a page, which passes them back.
+    private var hasKeys: Bool { window?.firstResponder === self || pages.contains(where: \.hasKeys) }
+
+    /// A click on a page leaves it the focus, or its caret would blink away for a moment.
+    private func takeKeys(_ event: NSEvent) {
+        if pages.contains(where: \.hasKeys), pageIsSeen(at: convert(event.locationInWindow, from: nil)) { return }
+        window?.makeFirstResponder(self)
+    }
+
+    /// The Mac's pointer is hidden over the guest's screen, where the guest shows its own,
+    /// except over a page, which is above the guest's.
+    private func showCursor(at point: NSPoint) {
+        let isOverPage = pageIsSeen(at: point)
+        setHostCursorHidden(!isOverPage && (heldButtons > 0 || screenRect.contains(point)))
+        if wasOverPage && !isOverPage { NSCursor.arrow.set() }      // the page may have set another
+        wasOverPage = isOverPage
+    }
 }
 
 // MARK: - SwiftUI host

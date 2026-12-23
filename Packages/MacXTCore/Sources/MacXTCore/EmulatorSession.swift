@@ -500,6 +500,7 @@ final class EmulatorSession: ObservableObject {
         }
         view.closeGuard.mayClose = { [weak self] in self?.mayEndMachine(for: .close) ?? true }
         view.screen = showing.board ? built.boardScreen : built.screen
+        view.showsBoard = showing.board
         guard watchTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
@@ -810,7 +811,9 @@ final class EmulatorSession: ObservableObject {
             machine.networkSpeed = networkSpeed
             machine.network = gateway
             let facts = SystemInfoReport(machine: machine)
-            gateway.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
+            gateway.addService(port: WebBrowserProtocol.port) { [weak self] in
+                WebBrowserService(glass: { [weak self] in self?.view.flatMap { $0.takesPages ? $0 : nil } })
+            }
             gateway.addService(port: SystemInfoReport.port) { SystemInfoService(report: facts) }
             gateway.addService(port: SystemInfoReport.clipboardPort) { SystemInfoClipboardService(report: facts) }
             let printer = GuestPrinter(printing ?? .usual) { [weak self] words in
@@ -879,7 +882,10 @@ final class EmulatorSession: ObservableObject {
         running = !emulator.isPaused
     }
 
-    func reset() { emulator?.reset() }
+    func reset() {
+        view?.removePages()
+        emulator?.reset()
+    }
 
     // MARK: - Every display refresh
 
@@ -964,6 +970,7 @@ final class EmulatorSession: ObservableObject {
             renderer?.upload(video: latest.video, color: built.color, turbo: built.turbo, screen: size)
         }
         if let view, view.screen != size { view.screen = size }
+        view?.showsBoard = board != nil
     }
 
     // MARK: - Notices and the status log
