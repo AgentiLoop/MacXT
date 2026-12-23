@@ -149,13 +149,20 @@ When playing starts again (step 1) with a gap open, the gap is added to `missing
   `buffer.render` with the first channel buffer as `left` and the second (if present) as
   `right`, for the callback's frame count; with no first buffer it does nothing. The callback
   always reports success.
-- `isRunning` = the engine is running.
+- Everything done to the engine (making it, starting, pausing, stopping) is done on a serial queue,
+  in the order asked for; no call here waits for it. (Measured on the main thread before December
+  2026: 80 to 200 ms to make the first engine, 10 to 140 ms for a start, 1 to 12 ms for a pause.)
+  An engine that could not be made is made at the next start.
+- `failure`: why the engine did not start, or could not be made, when last tried; nil once it has
+  started.
+- `isRunning`: the engine runs or has been asked to, and there is no failure.
 - `service(now:)` (called every display refresh): if `buffer.pendingFrames` > 0, forget any
-  quiet start time and, if the engine is not running and there is no failure, start it (a
-  thrown error becomes `failure`, its localized description). Otherwise, if the engine is
-  running: remember `now` as the quiet start time if none is set, and once more than 3 seconds
-  have passed since it, pause the engine and forget the time.
-- `stop()`: stops the engine and empties the buffer (takes everything out).
+  quiet start time and ask for the engine to be started if it is not running: at once if it was
+  not wanted, and after that every 0.25 s, since the Mac stops an engine whose output changes;
+  every 5 s while there is a failure. Otherwise, if it is wanted: remember `now` as the quiet start
+  time if none is set, and once more than 3 seconds have passed since it, have the engine paused
+  and forget the time.
+- `stop()`: has the engine stopped, and empties the buffer (takes everything out) at once.
 
 ### 4.5 `ATCFrameCounts`
 

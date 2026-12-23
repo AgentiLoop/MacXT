@@ -23,9 +23,12 @@ sample (interleaved, left first).
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `EmulatorAudio` and test target `EmulatorAudioTests` of `Packages/MacXTHost/Package.swift` (tools 6.0, macOS 14+). No dependencies. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/EmulatorAudio/SoundOutput.swift` | 259 | `SoundBuffer` (thread-safe stereo ring with lead-in and overflow policy, render to float channels) and `SoundPlayer` (AVAudioEngine source node, start/pause service). Imports AVFoundation. |
+| `Sources/EmulatorAudio/SoundBuffer.swift` | 107 | `SoundBuffer` (one lock around the rest) and its `Tally`; `PlaybackRule`: lead-in and gaps. |
+| `Sources/EmulatorAudio/SampleRing.swift` | 91 | `SampleRing`: the waiting samples, and their conversion. |
+| `Sources/EmulatorAudio/SoundPlayer.swift` | 127 | `SoundPlayer`: the Mac's audio engine, on a queue of its own. |
 | `Sources/EmulatorAudio/ATCFrameCounts.swift` | 116 | `ATCFrameCounts`: streaming filter that replaces zero ATC frame counts with $FF. |
 | `Tests/EmulatorAudioTests/ATCFrameCountsTests.swift` | 97 | Swift Testing (includes one opt-in benchmark); see Part 4. |
+| `Tests/EmulatorAudioTests/SoundPlayerTests.swift` | 130 | The player with a scripted engine: slow, failing, stopping by itself; two threads at one buffer. |
 | `Tests/EmulatorAudioTests/SoundBufferTests.swift` | 219 | Swift Testing (includes two opt-in benchmarks); see Part 4. |
 
 ---

@@ -82,6 +82,12 @@ private func temporaryFile(_ data: Data) throws -> URL {
     session.romURL = rom
     session.start()
     #expect(session.hasMachine && session.notice == nil && session.cdURL == iso)
+    // A running guest has to let go of its disc; this one switches itself off, and then nobody has it.
+    let deadline = Date().addingTimeInterval(10)
+    while session.notice == nil, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.005)
+        session.refresh()
+    }
     session.insert(nil, in: .cdROM)
     #expect(session.cdURL == nil)
     session.insert(iso, in: .cdROM)

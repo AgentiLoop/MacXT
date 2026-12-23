@@ -2,7 +2,7 @@
 
 ## Bounded silence accounting — cycle 45
 
-`SoundOutput.swift:192–197` now uses one bounded transition for both the first
+`PlaybackRule` (since December 2026 in `SoundBuffer.swift`) uses one bounded transition for both the first
 silent tail after playback and later silent callbacks. A pending gap is either
 absent or at most `SoundBuffer.longestGap` frames. The transition compares the
 new silence against the remaining budget before adding, rather than accepting
@@ -11,7 +11,7 @@ an unrestricted first tail and limiting only subsequent callbacks.
 Earlier, a single callback that exhausted playback and supplied more than
 `longestGap` silent frames left that entire tail pending. Resuming sound on the
 next callback counted the tail as missing audio, contrary to the documented
-quarter-second limit (`SoundOutput.swift:78–80,91–92`). Splitting the same silence
+quarter-second limit (`SoundBuffer.longestGap`). Splitting the same silence
 across callbacks could produce a different tally.
 
 `Tests/EmulatorAudioTests/SoundBufferTests.swift:197–217` checks silence lengths

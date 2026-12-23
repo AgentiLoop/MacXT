@@ -557,7 +557,7 @@ and [CLI example](COMMAND_LINE.md#physical-cd-roms-and-apple-superdrive).
 ### Sound, a CD-ROM drive and a floppy disk drive (cycle 60)
 
 **Sound.** What the guest sends to its sound output is played on the Mac
-(`SoundOutput.swift`): the samples the output loop takes from the sound-out DMA channel
+(`SoundBuffer.swift`, `SoundPlayer.swift`): the samples the output loop takes from the sound-out DMA channel
 go, with the volume control applied (attenuation in 2 dB steps for each channel, mute,
 de-emphasis), into a `SoundBuffer`, and an `AVAudioEngine` source node plays that. 22.05
 kHz sounds arrive doubled, by repetition or with zeros, as the guest asks. The output

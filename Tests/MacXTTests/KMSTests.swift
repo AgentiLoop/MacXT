@@ -495,11 +495,11 @@ func soundBatchesMatchSingleTicks(board: MachineType) throws {
     #expect(!player.isRunning)
     buffer.append([Int16](repeating: 0, count: SoundBuffer.rate / 5 * 2)) // 0.2 s of silence
     player.service(now: 1)
+    let deadline = Date().addingTimeInterval(5)
+    while buffer.pendingFrames > 0, player.failure == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
     // A host without an audio output cannot play; nothing else is to be expected of it.
     guard player.failure == nil else { return }
     #expect(player.isRunning)
-    let deadline = Date().addingTimeInterval(5)
-    while buffer.pendingFrames > 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
     #expect(buffer.pendingFrames == 0)
     // Three seconds with nothing to play, and the engine is paused again.
     player.service(now: 10)
