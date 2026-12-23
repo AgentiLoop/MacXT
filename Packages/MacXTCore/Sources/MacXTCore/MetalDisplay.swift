@@ -23,9 +23,12 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         }
     }
     var onPictureAvailabilityChange: ((Bool) -> Void)?
+    /// The picture on the screen, for whoever has to find something in it.
+    private(set) var picture: GuestPicture?
 
     func clearVideo() {
         hasGuestPicture = false
+        picture = nil
         super.upload([85, 85, 85, 255], format: .rgbx, width: 1, height: 1, rowBytes: 4)
     }
 
@@ -35,6 +38,7 @@ final class MetalDisplay: EmulatorDisplay.MetalDisplay {
         guard bytes.count >= (h - 1) * rowBytes + row else { return clearVideo() }
         guard !Self.pictureIsWhite(bytes, format: format, width: w, height: h, rowBytes: rowBytes) else { return clearVideo() }
         super.upload(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
+        picture = GuestPicture(bytes: bytes, format: format, screen: screen, rowBytes: rowBytes)
         hasGuestPicture = !Self.pictureIsBlack(bytes, format: format, width: w, height: h, rowBytes: rowBytes)
     }
 
@@ -244,6 +248,8 @@ final class GuestView: MTKView {
     var onInput: ((Emulator.Input) -> Void)?
     var onCaptureChange: ((Bool) -> Void)?
     var onScaleChange: ((Int?) -> Void)?
+    /// What the guest shows, for the wheel to find a scroller in.
+    var guestPicture: (() -> GuestPicture?)?
     var screen = ScreenSize.standard {
         didSet { if screen != oldValue { guestPointer = nil; refit() } }
     }
@@ -352,7 +358,15 @@ final class GuestView: MTKView {
         setHostCursorHidden(heldButtons > 0 || area.contains(point))
         let x = Int((point.x - area.minX) / area.width * CGFloat(screen.width))
         let y = Int((isFlipped ? point.y - area.minY : area.maxY - point.y) / area.height * CGFloat(screen.height))
-        let target = (x: max(0, min(screen.width - 1, x)), y: max(0, min(screen.height - 1, y)))
+        if let home = hand.home {
+            // A wheel is not turned without the mouse shaking a little.
+            guard heldButtons > 0 || abs(x - home.x) + abs(y - home.y) > 8 else { return }
+            endScrolling()
+        }
+        movePointer(to: (x: max(0, min(screen.width - 1, x)), y: max(0, min(screen.height - 1, y))))
+    }
+
+    private func movePointer(to target: (x: Int, y: Int)) {
         let from: (x: Int, y: Int)
         if let known = guestPointer {
             from = known
@@ -362,6 +376,50 @@ final class GuestView: MTKView {
         }
         guestPointer = target
         if target.x != from.x || target.y != from.y { emit(.move(dx: target.x - from.x, dy: target.y - from.y)) }
+    }
+
+    // The wheel
+    //
+    // NeXTSTEP knows none. Its scrollers do what one would, so the wheel works them, as ScrollHand
+    // describes: the guest's pointer goes there and comes back when the wheel rests.
+
+    private var hand = ScrollHand()
+    private var handRests: DispatchWorkItem?
+    var clock: () -> Double = { ProcessInfo.processInfo.systemUptime }
+
+    override func scrollWheel(with event: NSEvent) {
+        let area = screenRect
+        guard followsHostPointer, hasGuestPicture, heldButtons == 0, area.width > 0 else { return }
+        // A trackpad moves by points, a wheel by lines.
+        let unit = event.hasPreciseScrollingDeltas ? Double(screen.width) / area.width : ScrollHand.line
+        if hand.home == nil { followHostPointer(event) }
+        scroll(dx: event.scrollingDeltaX * unit, dy: event.scrollingDeltaY * unit)
+    }
+
+    /// What is under the pointer is to move by so many dots of the guest's.
+    func scroll(dx: Double, dy: Double) {
+        guard let pointer = guestPointer, let picture = guestPicture?() else { return }
+        let now = clock()
+        perform(hand.scroll(dx: dx, dy: dy, from: pointer, in: picture, now: now))
+        handRests?.cancel()
+        let rest = DispatchWorkItem { [weak self] in self?.endScrolling() }
+        handRests = rest
+        DispatchQueue.main.asyncAfter(deadline: .now() + hand.patience(now: now), execute: rest)
+    }
+
+    func endScrolling() {
+        handRests?.cancel()
+        handRests = nil
+        perform(hand.letGo())
+    }
+
+    private func perform(_ steps: [ScrollHand.Step]) {
+        for step in steps {
+            switch step {
+            case let .go(x, y): movePointer(to: (x, y))
+            case let .button(down): emit(.button(left: true, down: down))
+            }
+        }
     }
 
     private func press(left: Bool, down: Bool, _ event: NSEvent) {
@@ -399,6 +457,7 @@ final class GuestView: MTKView {
 
     override func mouseEntered(with event: NSEvent) {
         guard followsHostPointer else { return }
+        endScrolling()
         guestPointer = nil
         followHostPointer(event)
     }
@@ -431,6 +490,7 @@ final class GuestView: MTKView {
     }
 
     func releaseInput() {
+        endScrolling()
         if followsHostPointer {
             setHostCursorHidden(false)
             if heldButtons > 0 {

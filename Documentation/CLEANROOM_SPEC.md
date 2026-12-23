@@ -155,6 +155,8 @@ the table.
 | `MacXTApp.swift` | 317 | B | `@main` entry (`--cpu`, `--web-host`, `--probe-rom` CLI), SwiftUI app, menus (Machine, Disk, Debug, Window sizes), toolbar. |
 | `MachineSetup.swift` | 339 | B | `ROMKind`, `MachineSetup`, `SavedMachine`, `MachinePreset`, `MachineStore` (user defaults), saved-machine operations, machine menu views. |
 | `MetalDisplay.swift` | 269 | B | App subclass of the EmulatorDisplay renderer, window scales, `GuestView` (keyboard map, modifiers, mouse capture), `MetalScreen`. |
+| `NeXTScroller.swift` | 125 | new | The guest's scrollers as they are in its picture (8.6). |
+| `ScrollHand.swift` | 109 | new | What the wheel does with them (8.6). |
 | `DisplayWatchdog.swift` | 91 | B | `DiagnosticLog` (per-process log file and `sample` captures) and `MainThreadWatch` (main-thread hang detector). |
 | `Tests/MacXTTests/*.swift` | 57 tracked files, 10,147 lines (61 / 11,042 with four untracked local ZZ diagnostics) | — | Surveyed in Part 9. |
 
@@ -569,6 +571,46 @@ Activates the app on appear.
   with modifiers 0 if any modifier was down.
 
 ---
+
+### 8.6 The wheel
+
+Added 22 December 2026. NeXTSTEP knows no wheel. The Mac's wheel, and two fingers on a trackpad,
+work the scroller of what is under the pointer, as its user would by hand. The idea of having the
+wheel do something in the guest is MacXT2's, which presses the arrow keys; those go to the window
+that has the keyboard, and move the caret in a text and the history in a Terminal.
+
+**The scroller in the picture** (`NeXTScroller`). Read off the screens of NEXTSTEP 3.3 (grey and
+colour, and on the NeXTdimension) and OPENSTEP 4.2, which are the same dot for dot. Levels: black 0, dark 1, light 2,
+white 3; other colours are none of them. Across, a scroller is 18 inside its frame, the first and
+the last of these a light line (level 2) all along. Upright: the trough, then the arrow up and
+the arrow down, 17 each, and a light line. Level: the arrow left, the arrow right, a light line,
+the trough. An arrow is nine by nine, in the middle of its button, 4 from the button's
+beginning: a dot is dark where twice its distance from the middle is less than its distance from
+the tip, half dark where equal. The knob has a white edge, the only white in the trough at the
+third dot across; it is as long as from the first to the last of these. Without something to
+scroll there are neither arrows nor knob, and so no scroller. The guest's pointer may hide one of
+the two light lines and one half of an arrow.
+
+*Which one*: the nearest to the left of the pointer that reaches to its height, or the nearest
+below it that reaches to its place; the pointer may be on it. None if a black line along the
+scroller's direction, 40 or longer where the pointer's own line meets it, is in between: another
+window's edge.
+
+**The hand** (`ScrollHand`). What is shown is to move by the wheel's distance: points of a trackpad
+in dots of the guest, lines of a wheel as 14 dots each. The greater of the two directions at the
+beginning counts for the whole time.
+- *Reach*: dots of the document for one of the knob = length of the scroller / length of the knob.
+- Up to 4, the knob is taken in its middle, button down, and moved; no further than the trough.
+- Above, whole lines of 14 are clicks on an arrow, one for each, none at the end of the trough.
+  Measured: NEXTSTEP 3.3 scrolls one line for each click, 14 dots in Edit, about nine in a second;
+  forgets those not yet answered when the pointer leaves the arrow; and follows a dragged knob
+  within 0.2 s however far it goes. So with more than 4 clicks waiting the knob is taken instead,
+  and is moved for those too.
+- After 0.3 s without the wheel, or 0.25 s after the last click must have been answered, the button
+  is let go and the pointer put back. The same at once when the pointer is moved by more than 8
+  dots, a button is pressed, the pointer enters the view or the input is released.
+- Nothing is done while a button is held, or with the pointer captured (`CaptureGuestPointer`):
+  where the guest has it is not known then.
 
 ## Part 9 — Test-suite survey (`Tests/MacXTTests`, Swift Testing)
 The survey below is the baseline's. The folder now holds 80 files. `Cube030Tests` and

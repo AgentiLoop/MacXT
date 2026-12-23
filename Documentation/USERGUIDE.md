@@ -61,6 +61,11 @@ Click the screen to give it the keyboard and capture the mouse. **Escape release
 mouse.** While the mouse is captured every key goes to the NeXT system, Command-Q included (with the mouse released, Command-Q quits MacXT), and Option is the NeXT
 Alternate key.
 
+**Scrolling.** The wheel, or two fingers on a trackpad, scroll what is under the pointer, up and
+down and sideways. NeXTSTEP knows no wheel, so MacXT works the scroller beside it: you see the
+pointer go there, and come back when you stop. Where there is no scroller with arrows, nothing
+scrolls.
+
 Shut the system down from its Workspace before you quit. While it shuts down, which
 takes some twenty seconds with nothing on its screen, the right end of the toolbar says
 **Please wait for system shutdown...**, then **Safe to quit MacXT** once it has powered

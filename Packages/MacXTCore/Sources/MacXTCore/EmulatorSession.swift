@@ -443,6 +443,7 @@ final class EmulatorSession: ObservableObject {
     func attach(_ view: GuestView) {
         self.view = view
         view.onInput = { [weak self] input in self?.emulator?.send(input) }
+        view.guestPicture = { [weak self] in self?.renderer?.picture }
         view.onCaptureChange = { [weak self] captured in self?.mouseCaptured = captured }
         view.onScaleChange = { [weak self] scale in
             DispatchQueue.main.async { self?.windowScale = scale }
