@@ -271,6 +271,8 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(length("H") == 6 && length("S") == 5 && length("W") == 5 && length("V") == 4 && length("M") == 7 && length("K") == 7)
     #expect(length("B") == 1 && length("F") == 1 && length("R") == 1 && length("X") == 1 && length("A") == 1)
     #expect(length("T") == 2 && length("D") == 2)
+    // The page's place: how many covers follow is the last of its twelve bytes.
+    #expect(length("L", [UInt8](repeating: 0, count: 10)) == nil && length("L", [UInt8](repeating: 0, count: 10) + [3]) == 36)
     // An address: its length follows the letter.
     #expect(length("U") == nil && length("U", [0]) == nil && length("U", [0, 5]) == 8)
     // A file: name, then size; "none" has no data.

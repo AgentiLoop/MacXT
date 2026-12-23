@@ -1,0 +1,28 @@
+/* Window server questions for WebBrowser. Copyright (c) 2026 Todd Bruss, AgentiLoop.ai.
+ * MIT License; see LICENSE.txt. Window numbers are the server's global numbers. */
+
+/* Where a window is, whether it is ordered in, and the frames (x, y, width, height) of the
+ * first `limit` windows of any application that are in front of it and overlap it. */
+defineps WBwindowPlace(int pageWindow, limit | float *windowX, *windowY; boolean *isOnScreen; int *coverCount; float covers[160])
+    20 dict begin
+    /isFound false def /count 0 def
+    pageWindow currentwindowbounds
+    /pageHeight exch def /pageWidth exch def /pageY exch def /pageX exch def
+    0 countscreenlist array 0 screenlist {
+        isFound { pop } {
+            dup pageWindow eq { pop /isFound true def } {
+                currentwindowbounds
+                /coverHeight exch def /coverWidth exch def /coverY exch def /coverX exch def
+                count limit lt
+                coverX pageX pageWidth add lt and coverX coverWidth add pageX gt and
+                coverY pageY pageHeight add lt and coverY coverHeight add pageY gt and
+                {
+                    coverX covers coverY covers coverWidth covers coverHeight covers
+                    /count count 1 add def
+                } if
+            } ifelse
+        } ifelse
+    } forall
+    pageX windowX pageY windowY isFound isOnScreen count coverCount
+    end
+endps

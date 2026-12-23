@@ -116,7 +116,8 @@ guest before quitting or switching disks. SSD startup remains experimental.
   the Ethernet link 100 Mb, 1 Gb or 2.5 Gb instead of the 10 Mb of the real boards.
 - **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
   the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive. Written by
-  Todd Bruss. Its Color menu sends the page in 256 or 4,096 colors, and on a
+  Todd Bruss. With Live Page on, the Mac shows the page itself in the NeXT window, at
+  full speed. With it off, its Color menu sends the page in 256 or 4,096 colors, and on a
   NeXTdimension screen in thousands or millions; its Text Smoothing menu sets how much
   of the Mac's smoothing of text is kept.
 - **System Info for NeXTSTEP** (`Guest/SystemInfo`), on the MacXT Tools disk too. It

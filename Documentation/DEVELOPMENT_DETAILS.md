@@ -457,6 +457,16 @@ inside MacXT; the messages are listed at the top of `WebBrowserHost.swift`.
   one is not taken before that, so the rate follows what the machine can show.
 - **Input.** Mouse clicks, drags and movement, keys with their modifiers, and scrolling
   go to WebKit as the events a real mouse and keyboard would make.
+- **Live Page.** While the guest says where the page is (message `L`), the `WKWebView`
+  itself is a subview of the guest's view (`PagePane` in the glass, `GuestView`), above the
+  picture. WebBrowser asks the window server for its window's place and for the windows in
+  front of it up to 50 times a second, 17 while nothing moves (`WebBrowserWraps.psw`), and
+  the pane shows only what they leave. Mouse and keys still go through the guest; the wheel
+  goes to the page directly. The guest gets a picture only once things have been still for
+  0.7 seconds, for what shows when a window in front moves away. Hidden, miniaturized or
+  with Live Page off, the web view goes back to its own window and pictures are sent as
+  before. `LivePageGuestTests.swift` checks it in a running guest: NeXTSTEP 3.3 on the color
+  board and on a NeXTdimension, and OPENSTEP 4.2.
 - **Files.** A download that WebKit makes is sent to the machine and saved in
   `~/Downloads` there. When a page opens a file chooser, NeXTSTEP shows an Open panel
   and the chosen file goes to the Mac and to the page.

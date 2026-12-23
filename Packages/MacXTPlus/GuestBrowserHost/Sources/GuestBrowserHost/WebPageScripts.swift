@@ -3,6 +3,9 @@
 // Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 /// Scripts injected into every page the guest browses.
 enum WebPageScripts {
+    /// A drag of the Mac's would take the mouse away from the guest with its button still down.
+    static let noDrags = "addEventListener('dragstart', event => event.preventDefault(), true)"
+
     /// Pop-up menus (`<select>`) drawn inside the page. WebKit would show a native Mac menu
     /// beside a window that is on no screen, where the guest can neither see nor click it.
     ///
