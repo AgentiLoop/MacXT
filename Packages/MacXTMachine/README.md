@@ -31,7 +31,9 @@ NeXTdimension, the guest patches, the PV disk).
 | `RunLoop.swift`, `WaitLoop.swift` | The batched run loop and the NeXTdimension's pace; the guest's wait loops, passed over exactly |
 | `HostInput.swift`, `ShutdownWatch.swift` | Keyboard and mouse on their way to the guest; shutdown detection |
 | `MachineAccess.swift` | What the app reads and sets on a machine (the rest of its public interface) |
-| `NeXTBus.swift`, `BusMemory.swift` | What answers at each address; picture conversion |
+| `NeXTBus.swift` | The bus: what it is made of, main memory |
+| `BusAccess.swift`, `DeviceAccess.swift`, `BusMemory.swift` | What answers at each address; the devices; memory-write functions and picture conversion |
+| `BusTime.swift`, `BusHost.swift` | Clocks and device time; the host's side of the devices |
 | `BusTiming.swift` | Device time for each instruction, and skipping quiet stretches |
 | `BoardRegisters.swift`, `BoardRegisterIO.swift` | The board's devices and glue state; byte decode of the register space |
 | `Processor.swift`, `MachineTypes.swift` | `CPUModel`, the 68040 wrapper; `MachineType`, the two error types |

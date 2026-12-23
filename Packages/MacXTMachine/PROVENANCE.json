@@ -4,6 +4,18 @@
     "sha256": "e2af317cb7dbfd9363997bcdc84cd08fb01fb9b55b22f21cbbd7844ce4938d40",
     "kind": "moved source"
   },
+  "Sources/MacXTMachine/BusAccess.swift": {
+    "kind": "written again December 2026, by an author who had read the version replaced; was part of NeXTBus.swift; checked against it access by access"
+  },
+  "Sources/MacXTMachine/DeviceAccess.swift": {
+    "kind": "written again December 2026 as BusAccess.swift; the registers read without side effects moved unchanged"
+  },
+  "Sources/MacXTMachine/BusTime.swift": {
+    "kind": "moved source; was part of NeXTBus.swift"
+  },
+  "Sources/MacXTMachine/BusHost.swift": {
+    "kind": "moved source; was part of NeXTBus.swift"
+  },
   "Sources/MacXTMachine/BoardRegisters.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/BoardRegisters.swift (MacXT d81a4fd)",
     "sha256": "b160a7aa02a3745787f4b05fd0312d89df900cc58c571fd1aff6e74671f96ecb",

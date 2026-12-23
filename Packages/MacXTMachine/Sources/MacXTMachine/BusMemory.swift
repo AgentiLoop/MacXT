@@ -44,14 +44,18 @@ enum BusMemory {
     // MARK: Memory write functions (non-turbo monochrome boards)
 
     /// The memory an alias writes through to, and the function it combines with.
+    struct Alias {
+        let target: UInt32
+        let function: UInt32
+    }
+
     @inline(__always)
-    static func writeFunction(at address: UInt32, videoCount: Int, videoMask: UInt32)
-        -> (target: UInt32, function: UInt32)? {
+    static func writeFunction(at address: UInt32, videoCount: Int, videoMask: UInt32) -> Alias? {
         switch address >> 28 {
         case 0x1:
-            return (0x0400_0000 | address & 0x03FF_FFFF, address >> 26 & 3)
+            return Alias(target: 0x0400_0000 | address & 0x03FF_FFFF, function: address >> 26 & 3)
         case 0x0 where address >= 0x0C00_0000 && Int(address & 0x00FF_FFFF) < videoCount:
-            return (0x0B00_0000 | address & videoMask, address >> 24 & 3)
+            return Alias(target: 0x0B00_0000 | address & videoMask, function: address >> 24 & 3)
         default:
             return nil
         }
@@ -79,6 +83,16 @@ enum BusMemory {
         let low = base | Int(old & 15) << 4 | Int(new & 15)
         let high = base | Int(old >> 4) << 4 | Int(new >> 4)
         return pixelTable[low] | pixelTable[high] << 4
+    }
+
+    /// The same for `width` bytes, each combined on its own.
+    static func combined(old: UInt32, new: UInt32, width: Int, function: UInt32) -> UInt32 {
+        var result: UInt32 = 0
+        for shift in stride(from: UInt32(width - 1) * 8, through: 0, by: -8) {
+            result = result << 8 | UInt32(combinedByte(old: UInt8(truncatingIfNeeded: old >> shift),
+                                                       new: UInt8(truncatingIfNeeded: new >> shift), function: function))
+        }
+        return result
     }
 
     // MARK: Picture (the formats are the boards': NeXTcube's `CubeBoard`, NeXTstation's `StationBoard`)

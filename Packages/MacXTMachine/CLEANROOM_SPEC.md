@@ -101,8 +101,12 @@ host-side `MachineError` that stops the emulation.
 | `README.md`, `LICENSE`, `NOTICE.md`, `PROVENANCE.json` | — | What the package is and why it is one target; MIT licence; where the sources came from, with their SHA-256. | — |
 | `Sources/MacXTMachine/Processor.swift` | 83 | `CPUModel` and `Processor`, a thin wrapper over the M68K library's `MC68040`. | 2.1 |
 | `Sources/MacXTMachine/MachineTypes.swift` | 97 | `MachineType` (four boards), `NeXTBusError`, `MachineError` and its messages. | 2.2 |
-| `Sources/MacXTMachine/NeXTBus.swift` | 679 | `NeXTBus` (conforms to `M68KBus`): ROM, RAM and video maps, the NeXTdimension slot, the PV disk, device dispatch, device time, timing constants, the host's side of the devices. | 3.1, 3.2 |
-| `Sources/MacXTMachine/BusMemory.swift` | 109 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
+| `Sources/MacXTMachine/NeXTBus.swift` | 248 | `NeXTBus` (conforms to `M68KBus`): what it is made of, construction, main memory and its change counts. | 3.2.1, 3.11 |
+| `Sources/MacXTMachine/BusAccess.swift` | 225 | The processor's reads and writes: where an address lies, and one path for all widths. | 3.2.2–3.2.4 |
+| `Sources/MacXTMachine/DeviceAccess.swift` | 234 | Accesses to the board's devices, the interface chip, the PV disk and the NeXTdimension's slot. | 3.2.3–3.2.5 |
+| `Sources/MacXTMachine/BusTime.swift` | 119 | Clocks, device time following a batch, reset of the devices. | 3.1, 3.2.5 |
+| `Sources/MacXTMachine/BusHost.swift` | 153 | The host's side of the devices; the picture. | 3.2.6, 3.2.7 |
+| `Sources/MacXTMachine/BusMemory.swift` | 123 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
 | `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, the calm between them. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 491 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 297 | Byte read and write decode of the board register space. | 3.5 |
@@ -338,6 +342,12 @@ video size); NeXTdimension non-register addresses go to the board's word/long re
 → bus error). A long read at a 32-bit DMA register (3.4.6) begins a device access and
 returns the register as it is after that. Everything else is composed of two words / two
 bytes, most significant first.
+
+The implementation asks this once for an access of any width: main memory first, then the
+*place* the address lies in (device, video, ROM, main memory's window, write function, slot, PV
+disk; no two overlap), which takes the access whole or not at all; what is not taken is made in
+halves, the upper first, each with a place of its own. So an error is that of the first byte
+nobody answers, and a write that fails there has made what came before.
 
 #### 3.2.4 Byte write
 1. ROM ranges → halt `readOnly(A)`.
@@ -1079,6 +1089,7 @@ beyond retrace interrupts; NextBus boards other than one NeXTdimension in slot 2
 | `ROMChecksumTests.swift` | `screenROMChecksumMatchesIndependentCRC`; opt-in benchmark | The ROM checksum after the screen patch (3.9.2) against zlib's CRC-32. |
 | `BoardFactsTests.swift` | `machineTypeNamesTheBoardItsModuleDescribes`, `busIsBuiltFromTheBoardsFacts`, `nextBusAnswersOnlyWhereTheBoardHasIt`, `memoryWriteFunctionsOnlyWhereTheBoardBlends`, `colourRegistersAnswerOnlyOnTheStations`, `pictureConversionsAreTheBoards` | For each of the four boards, every fact of its `BoardFacts` (NeXTcube, NeXTstation) as the guest finds it on the bus: memory sizes, the video address and window, SCR1, SCR2 after reset, the interrupt mask reading back, the floppy identity bytes, the interface chip and slot registers, the NeXTdimension's need of a slot, the write-function aliases, the colour registers; and that the machine's picture conversions are the board modules'. |
 | `ClockAndBatchTests.swift` | `boardsRunTwiceTheirRealClockAndTheROMOfTheOlderOnesItsOwn`, `deviceTimeFollowsTheClockInUse`, `machineLeavesTheROMsClockOnlyWhenTheProcessorLeavesTheROM`, `deviceAccessInsideABatchSeesTheTimeOfItsInstruction`, `resetInsideABatchIsDoneBeforeItsInstructionsOwnTime`, `onlyThe68040IsAModel` | The clocks of 3.1 on the four boards, a machine's ROM clock at start, after reset and while the processor stays in the ROM; a device access inside a batch reads what it reads one instruction at a time and its time is not passed twice, a memory access moves no device time (3.2.5); a reset inside a batch is done at catch-up; `CPUModel` (2.1). |
+| `BusAccessTests.swift` | `aWideReadIsItsBytesAcrossEveryEdgeOfMemory`, `aWideWriteThatFailsHalfwayHasMadeItsUpperHalf`, `registerAccessesAreReportedWholeAndMemoryIsNot` | Words and longs around every edge of ROM, main memory's banks and video memory on the four boards are their bytes, or the error of the first that fails; the order of halves; what the diagnostic observer hears (3.2.3, 3.2.4). |
 | `SchedulingTests.swift` | `scheduledSCSIAdvanceMatchesIndividualTicks`, `aRememberedCalmIsWhatTheDevicesWouldAnswer`, `wideReadsOfQuietRegistersAreTheirBytes`; opt-in benchmark | `BusTiming.advance` equals the same number of single ticks, with and without a SCSI transfer, on both kinds of board; 4,000 random device writes, reads, host inputs and changes of clock on each of the four boards, the calm left after each being what the devices answer when asked again (3.3); a word or a long of registers read without side effects is its bytes and leaves the batch running (3.2.5). |
 
 ### 5.2 The application's tests
