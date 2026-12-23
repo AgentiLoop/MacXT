@@ -54,6 +54,7 @@ public struct Ethernet {
     public static let txIRQ: UInt32 = 0x0000_0400
 
     public var network: (any NetworkAttachment)?
+    public private(set) var framesSent = 0
     public var turbo = false
     public var megabitsPerSecond: Int {
         get { pacing.megabitsPerSecond }
@@ -278,7 +279,12 @@ public struct Ethernet {
             // The turbo boards send every buffer as a frame; on the others the channel's limit
             // carries a flag at the frame's end, and without it more is to come.
             guard turbo || last else { return true }
-            if link == .twistedPair { network?.transmit(outgoing) } else { arrive(outgoing) }
+            if link == .twistedPair {
+                framesSent &+= 1
+                network?.transmit(outgoing)
+            } else {
+                arrive(outgoing)
+            }
         }
         outgoing.removeAll(keepingCapacity: true)
         if turbo { transmitter.status |= Transmit.ready }

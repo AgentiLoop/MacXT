@@ -14,6 +14,7 @@ import MetalKit
 import StartupDisk
 import NeXTdimension
 import PostScriptPrinting
+import SharedFolder
 import SCSITargetKit
 import SwiftUI
 
@@ -278,6 +279,8 @@ struct MenuCommands: Commands {
                 .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
             Menu("Print To") { PrintItems(session: session) }
                 .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
+            Menu("Shared Folder") { SharedFolderItems(session: session) }
+                .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
             Menu("NVRAM File") {
                 Text(session?.nvramURL.map { "Kept in " + $0.lastPathComponent } ?? "Not kept: defaults at every Start")
                 Button("Keep NVRAM in File…") { session?.chooseNVRAMFile() }
@@ -348,6 +351,25 @@ struct MenuCommands: Commands {
                     .disabled(!(session?.windowFits(percent) ?? false))
             }
         }
+    }
+}
+
+/// The folder of the Mac's that NeXTSTEP finds.
+struct SharedFolderItems: View {
+    let session: EmulatorSession?
+
+    var body: some View {
+        if let folder = session?.sharedFolder {
+            Text("\u{201C}\(folder.lastPathComponent)\u{201D} is \(SharedFolder.guestPath)")
+        } else {
+            Text("Not shared")
+        }
+        Button("Choose Folder…") { session?.chooseSharedFolder() }
+        Toggle("Read Only", isOn: Binding(get: { session?.sharedReadOnly ?? false }, set: { session?.sharedReadOnly = $0 }))
+        Button("Show in Finder") { if let folder = session?.sharedFolder { NSWorkspace.shared.open(folder) } }
+            .disabled(session?.sharedFolder == nil)
+        Button("Stop Sharing") { session?.sharedFolder = nil }
+            .disabled(session?.sharedFolder == nil)
     }
 }
 

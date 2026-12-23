@@ -99,6 +99,7 @@ extension NeXTBus {
         }
     }
 
+    var networkFramesSent: Int { board.networkFramesSent }
     var network: (any NetworkAttachment)? {
         get { board.network }
         set {

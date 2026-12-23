@@ -9,7 +9,8 @@
 /// sleeps until the Mac has caught up. To sleep seldom it lets the guest get well ahead first.
 /// What the guest is ahead is also what an answer would come late by; so when something comes in
 /// for it, a key or a packet, the thread is woken and may go on ahead a little more, until the
-/// guest has had its next look at things.
+/// guest has had its next look at things. And while the guest waits for an answer from the network,
+/// it is not let ahead: what it rests before the answer is there, it waits for in vain.
 struct GuestPace {
     enum Way {
         case free
@@ -28,6 +29,9 @@ struct GuestPace {
     static let answer = 1.0 / 68 + 0.003, longestLead = 0.034
     /// How late the thread may wake without the guest losing time by it.
     private static let mostBehind = 0.03
+    /// So long after the guest sent something it may be waiting for the answer, and then gets no
+    /// further ahead than this.
+    static let patience = 0.05, waitingLead = 0.0003
     /// Time gained by working faster than the real machine is given back while the guest rests, by
     /// resting an eighth longer. A guest with little to do so keeps the Mac's time; one that is busy
     /// is not held up. More than a second is never given back. Time lost is made up likewise.
@@ -39,6 +43,10 @@ struct GuestPace {
     private var wasExact = false
     /// What may still pass before the thread sleeps again, after a call.
     private var answering = 0.0
+    /// A frame came: the guest sees to it until it rests.
+    private var receiving = false, received = 0.0
+    private var waiting = 0.0
+    var isWaiting: Bool { waiting > 0 }
     /// Guest seconds since the last two pictures.
     private var sincePicture = 1.0, moving = 0.0
 
@@ -47,6 +55,9 @@ struct GuestPace {
         sincePicture += guest
         moving = max(0, moving - guest)
         answering = max(0, answering - guest)
+        waiting = max(0, waiting - guest)
+        if receiving, received >= 0.001, rest > guest / 2 { receiving = false }
+        received += guest
         switch way {
         case .exact:
             if !wasExact { due = max(due, start) }
@@ -70,14 +81,20 @@ struct GuestPace {
         sincePicture = 0
     }
 
-    /// Something came in for the guest.
+    /// The user did something, or something else was asked for.
     mutating func called() { if !wasExact { answering = Self.answer } }
+
+    /// A frame came in from the network.
+    mutating func frameArrived() { if !wasExact { (receiving, received) = (true, 0) } }
+
+    /// The guest sent a frame.
+    mutating func frameSent() { waiting = Self.patience }
 
     /// Whether the thread is to sleep now: until `due`, unless it is called.
     func sleeps(at now: Double) -> Bool {
         let ahead = due - now
-        if answering > 0, ahead < Self.longestLead { return false }
-        return ahead >= (wasExact ? Self.exactLead : moving > 0 ? Self.movingLead : Self.stillLead)
+        if answering > 0 || receiving, ahead < Self.longestLead { return false }
+        return ahead >= (wasExact ? Self.exactLead : waiting > 0 ? Self.waitingLead : moving > 0 ? Self.movingLead : Self.stillLead)
     }
 
     /// From when on a call wakes the thread; nil: not at all.

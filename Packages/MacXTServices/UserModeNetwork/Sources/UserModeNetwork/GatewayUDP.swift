@@ -27,6 +27,12 @@ extension Gateway {
         let port = datagram.word(2), payload = Fields(datagram[8..<length])
         let sender: Endpoint = (source, datagram.word(0)), local = UserNetwork.isLocal(destination)
 
+        if destination == UserNetwork.gateway || destination & 0xFF == 0xFF && local,
+           programs.take(payload.bytes, to: port, from: sender.port, home: queue, reply: { [weak self] in
+               guard let self, !stopped else { return }
+               emitUDP(from: (UserNetwork.gateway, port), to: sender, $0)
+           }) { return }
+
         switch port {
         case 67:
             bootp(payload)

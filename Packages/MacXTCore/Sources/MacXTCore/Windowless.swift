@@ -16,6 +16,7 @@ import N11Clock
 import NVStore
 import NeXTdimension
 import PostScriptPrinting
+import SharedFolder
 import PVBlock
 import SCSITargetKit
 import StartupDisk
@@ -56,7 +57,7 @@ struct Windowless {
     /// NVStore file: read at the start, written at the end of the run.
     let nvram: URL?
     private var bridge: BPFLink?
-    /// The private network, there only for `--forward-port` and `--print-folder`: its replies carry the Mac's time.
+    /// The private network, there only for `--forward-port`, `--print-folder` and `--share`: its replies carry the Mac's time.
     private var network: UserNetwork?
     let diagnostics: WindowlessDiagnostics
 
@@ -206,12 +207,15 @@ struct Windowless {
         } else {
             bridge = nil
         }
-        if has("--forward-port") || has("--print-folder") {
-            guard bridge == nil else { throw Refusal(words: "--forward-port and --print-folder need the private network, which --bridge replaces") }
+        if has("--forward-port") || has("--print-folder") || has("--share") {
+            guard bridge == nil else { throw Refusal(words: "--forward-port, --print-folder and --share need the private network, which --bridge replaces") }
             let gateway = UserNetwork()
             if has("--print-folder") {
                 guard let folder = value("--print-folder"), !folder.hasPrefix("--") else { throw Refusal(words: "--print-folder requires a path") }
                 gateway.attach(GuestPrinter(.folder(URL(fileURLWithPath: folder, isDirectory: true))))
+            }
+            if has("--share") {
+                gateway.attach(SharedFolder(try EmulatorSession.folderToShare(value("--share")).get(), isReadOnly: has("--share-read-only")))
             }
             if has("--forward-port") {
                 guard let ports = ForwardedPort.list(value("--forward-port") ?? ""), !ports.isEmpty else {
@@ -363,7 +367,7 @@ struct Windowless {
         let start = (at: machine.instructions, time: ProcessInfo.processInfo.systemUptime)
         // Somebody on the Mac talks to the guest: no faster than its own time, or its patience
         // with a login or a lost packet is over at once.
-        let slice = network == nil ? 10_000_000 : machine.instructionsPerSecond / 500
+        let slice = network == nil ? 10_000_000 : machine.instructionsPerSecond / 2000
         while machine.instructions < end {
             let before = machine.instructions
             if network != nil {

@@ -429,6 +429,7 @@ extension BoardRegisters {
 // MARK: - Network
 
 extension BoardRegisters {
+    var networkFramesSent: Int { ethernet.framesSent }
     var network: (any NetworkAttachment)? {
         get { ethernet.network }
         set { ethernet.network = newValue }
