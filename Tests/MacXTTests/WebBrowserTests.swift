@@ -346,6 +346,11 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
         let asset = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/\(name)")))
         #expect(try file("Source/WebBrowser/\(name)") == asset)
     }
+    for name in ["SharedClipboard.m", "SharedClipboard.iconheader", "SharedClipboard.tiff", "ReadMe.txt"] {
+        let asset = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/SharedClipboard/\(name)")))
+        #expect(try file("Source/SharedClipboard/\(name)") == asset)
+    }
+    #expect(String(decoding: try file("SharedClipboard.app/SharedClipboard"), as: UTF8.self).contains("MacXTclp"))
     let executable = String(decoding: try file("WebBrowser.app/WebBrowser"), as: UTF8.self)
     // These selectors identify the guest that handles the host's scroll metrics/copy messages.
     #expect(executable.contains("scrollTop:height:view:"))

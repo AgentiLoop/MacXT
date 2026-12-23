@@ -104,6 +104,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--pv-disk FILE` | The SSD: MacXT's own disk without SCSI in between. With `--startup ssd` the machine starts from it; otherwise it is a second disk, for which the guest needs MacXT's driver. `--pv-read-only` protects it. |
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-microphone` | A NeXT program that records gets silence instead of what the Mac's microphone hears. |
+| `--no-clipboard` | What is copied stays where it is: on the Mac or in the NeXT. Otherwise SharedClipboard.app, turned on in the NeXT, makes one of both. Needs the private network. |
 | `--share FOLDER`, `--share-read-only` | A folder of this Mac that NeXTSTEP finds by itself as `/Net/mac/Shared`, with nothing to set up there. Whoever uses the NeXT may change and delete what is in it, unless it is read-only. Needs the private network. |
 | `--printer QUEUE`, `--print-folder FOLDER` | Where NeXTSTEP's printer "Mac" prints to: a print queue of this Mac (`lpstat -e` lists them) or files in a folder. Without a window only the folder can be used; it brings the network with it. |
 | `--no-network` | Leave the Ethernet connector empty. |
@@ -164,6 +165,7 @@ The rest of the menus, each item with its option and with what it acts on:
 | **Machine > Forwarded Ports…** | `--forward-port` | The next Start. |
 | **Machine > Sound** | `--no-sound` | The running machine. |
 | **Machine > Microphone** | `--no-microphone` | The running machine. |
+| **Machine > Shared Clipboard** | `--no-clipboard` | At once. |
 | **Machine > Shared Folder** | `--share`, `--share-read-only` | At once. |
 | **Machine > Print To** | `--printer`, `--print-folder` | The next print job. |
 | **Machine > ATC Sound Fix** | `--no-atc-fix` | The next Start. |

@@ -291,6 +291,12 @@ of the colors. The menus:
 
 ## System Info
 
+**SharedClipboard.app** is on the MacXT Tools disk too. Open it once in NeXTSTEP and choose
+**Turn On**: from then on you can paste there what you copied on the Mac, and on the Mac what you
+copied there: text, styled text and pictures. The Mac's goes over when you click MacXT's window,
+and the NeXT's comes back after Command-C or Command-X and when you leave the window. Open it again
+to turn it off, or use **Machine > Shared Clipboard**.
+
 **SystemInfo.app** is on the MacXT Tools disk too. It shows what the machine that is
 running has: the processor and the board, the memory, the
 FPU, the video memory, each screen's size and colors, the network link's speed, and the

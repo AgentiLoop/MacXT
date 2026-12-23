@@ -1,0 +1,17 @@
+{
+  "Sources/SharedClipboard/ClipboardContents.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+  },
+  "Sources/SharedClipboard/ClipboardExchange.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+  },
+  "Sources/SharedClipboard/GuestClipboard.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+  },
+  "Sources/SharedClipboard/GuestForms.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+  },
+  "Tests/SharedClipboardTests/SharedClipboardTests.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+  }
+}

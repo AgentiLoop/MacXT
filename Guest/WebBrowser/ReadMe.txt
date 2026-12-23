@@ -1,6 +1,7 @@
 MacXT Tools
 
-WebBrowser.app, SystemInfo.app and WindowShade.app by Todd Bruss
+WebBrowser.app, SystemInfo.app, WindowShade.app and SharedClipboard.app
+by Todd Bruss
 Copyright (c) 2026 AgentiLoop.ai. MIT License: see LICENSE.txt.
 Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 on 68k,
 and designed to work with the MacXT emulator only. WebBrowser and
@@ -19,6 +20,10 @@ bar of any application's window, panel, tool palette or menu and it rolls
 up into its title bar; double-click the rolled-up bar to roll it down. Unshade All
 (Command-U) and Quit roll every window down; it keeps working while hidden.
 See Source/WindowShade/ReadMe.txt for details and build instructions.
+
+SharedClipboard.app lets you paste here what you copied on the Mac, and the
+other way round: open it once and choose Turn On.
+See Source/SharedClipboard/ReadMe.txt for details and build instructions.
 
 WebBrowser.app is a web browser for NeXTSTEP 3.3 and OPENSTEP 4.2 running in
 MacXT. Copy it to
