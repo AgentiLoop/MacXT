@@ -325,7 +325,15 @@ final class GuestView: MTKView {
     /// Where the guest's pointer is, in guest pixels from the top left, or nil until it has
     /// been pushed into the corner.
     private var guestPointer: (x: Int, y: Int)?
-    private var heldButtons = 0
+    private var heldButtons = 0 {
+        didSet {
+            guard heldButtons == 0, oldValue > 0 else { return }
+            pressedOutsidePages = nil
+            pages.forEach { $0.land() }
+        }
+    }
+    /// Where the button that is held was pressed, if that was not on a web page.
+    private var pressedOutsidePages: NSPoint?
     private(set) var hostCursorHidden = false
     private var wasOverPage = false
     /// The picture is the NeXTdimension's, not the CPU board's.
@@ -434,6 +442,8 @@ final class GuestView: MTKView {
     }
 
     private func press(left: Bool, down: Bool, _ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if down, heldButtons == 0, !pageIsSeen(at: point) { pressedOutsidePages = point }
         heldButtons = max(0, heldButtons + (down ? 1 : -1))
         followHostPointer(event)
         emit(.button(left: left, down: down))
@@ -483,6 +493,7 @@ final class GuestView: MTKView {
     }
 
     private func slide(_ event: NSEvent) {
+        if let start = pressedOutsidePages { pages.forEach { $0.dragged(from: start) } }
         if followsHostPointer { return followHostPointer(event) }
         guard captured, bounds.width > 0, bounds.height > 0 else { return }
         let ratio = min(bounds.width / CGFloat(screen.width), bounds.height / CGFloat(screen.height))
@@ -639,6 +650,8 @@ extension GuestView: PageGlass {
     func shows(width: Int, height: Int, deep: Bool) -> Bool {
         screen.width == width && screen.height == height && deep == showsBoard
     }
+
+    var dragsOutsidePages: Bool { pressedOutsidePages != nil }
 
     func pagesMoved() {
         guard followsHostPointer, hasGuestPicture, let window, window.isKeyWindow else { return }

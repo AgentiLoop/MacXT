@@ -344,9 +344,9 @@ today's web works in it.
   When a page asks for a file to upload, an Open panel in NeXTSTEP lets you choose it.
 - Resizing the window resizes the page. A pop-up menu of a page opens in the page.
 - **Live Page** in its menu, on at first, has the Mac show the page itself in the window,
-  at the Mac's own speed, detail and colors; the Mac's wheel or trackpad scrolls it. What
-  follows about smoothing and colors is for when it is off, or when the mouse is captured
-  (`CaptureGuestPointer`), which it does not work with.
+  at the Mac's own speed, detail and colors; the Mac's wheel or trackpad scrolls it. NeXTSTEP
+  draws the page while a window is dragged, with NeXT fonts, less smoothing or fewer colors
+  than the screen has, and when the mouse is captured (`CaptureGuestPointer`).
 - **Text Smoothing** in its menu keeps 100%, 75%, 50% or 25% of the Mac's smoothing of
   text, or none of it (**Off**).
 - **Color** in its menu, on a color machine, sets how many colors the Mac sends. See

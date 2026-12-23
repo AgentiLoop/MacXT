@@ -32,9 +32,11 @@ page asks for a file to upload, an Open panel lets you choose it.
 Live Page in the menu (Command-l), on at first, has the Mac show the page
 itself in this window, at the Mac's full speed, detail and colors; the wheel
 or trackpad scrolls it. Windows in front of it stay in front. With it off,
-pictures of the page are drawn in NeXTSTEP, with its colors.
+and while a window is dragged, pictures of the page are drawn in NeXTSTEP.
+So they are with NeXT Fonts, less Text Smoothing or fewer Colors; choose
+Mac, 100% and the last of the Colors to have the page itself back.
 Text Smoothing in the menu sets how much of the Mac's antialiasing of text
-is kept, from 100% to Off; like Colors, it shows when Live Page is off.
+is kept, from 100% to Off.
 
 The Source folder has what it is built from, with the Developer tools:
     pswrap -a -h WebBrowserWraps.h -o WebBrowserWraps.c WebBrowserWraps.psw

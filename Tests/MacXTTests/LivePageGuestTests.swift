@@ -164,13 +164,18 @@ func pageIsLiveInTheGuest() async throws {
     await type("l", .command)
     #expect(await until(5) { pane() != nil })
 
-    // The window dragged by its title: the page goes along.
+    // The window dragged by its title: the page gives way to the guest's own picture until it is let go of.
     let before = try #require(place())
     let title = (Double(before.midX), Double(before.minY) - 40)
     let started = ProcessInfo.processInfo.systemUptime
-    var moves: [(Double, CGRect)] = []
+    var moves: [(Double, CGRect)] = [], late = 0, seenApart = 0
     let watch = Task { @MainActor in
         while !Task.isCancelled {
+            // The page itself, seen where its window is not any more.
+            if let now = place(), let there = try? magenta(), pane()?.inSight.isEmpty == false {
+                late += 1
+                if there != now { seenApart += 1 }
+            }
             if let now = place(), now != moves.last?.1 { moves.append((ProcessInfo.processInfo.systemUptime - started, now)) }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -178,6 +183,9 @@ func pageIsLiveInTheGuest() async throws {
     await drag(title, (title.0 + 60, title.1 + 50), steps: 30)
     watch.cancel()
     print("LIVE drag", moves.map { "\(Int($0.0 * 1000)):\(Int($0.1.minX)),\(Int($0.1.minY))" })
+    print("LIVE page and picture apart", seenApart, "of", late, "looks")
+    #expect(seenApart == 0)
+    #expect(await until(2) { pane()?.inSight.isEmpty == false })
     let after = try #require(place())
     #expect(after.origin != before.origin && after.size == before.size)
     await pause(2)

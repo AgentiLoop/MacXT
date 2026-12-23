@@ -273,13 +273,17 @@ windows and menus in front of it stay in front. Turn it off to have NeXTSTEP dra
 in its own colors. Copies of WebBrowser from before Live Page still draw it that way:
 copy the new one from the MacXT Tools disk.
 
-Two of WebBrowser's menus set how the page looks while Live Page is off:
+While a window is dragged, and with any of the choices below that looks other than on the
+Mac, NeXTSTEP draws the page. For the page itself again choose Mac fonts, 100% and the last
+of the colors. The menus:
 
+- **Fonts** shows the page in NeXT's Helvetica, Times and Courier without smoothing
+  (**NeXT**), or in its own (**Mac**).
 - **Text Smoothing** keeps 100%, 75%, 50% or 25% of the Mac's smoothing of text, or none
   of it (**Off**).
 - **Color**, on a color machine, sets how many colors the Mac sends: **256 Colors** or
-  **4096 Colors**, which is what it starts with, and on a NeXTdimension screen also
-  **Thousands** and **Millions**. Fewer colors are less to send, and more colors are
+  **4096 Colors**, and on a NeXTdimension screen also **Thousands** and **Millions**. It
+  starts with the most there are. Fewer colors are less to send, and more colors are
   closer to the page as the Mac draws it. The Mac sends the page again in the colors
   chosen.
 

@@ -465,7 +465,12 @@ inside MacXT; the messages are listed at the top of `WebBrowserHost.swift`.
   goes to the page directly. The guest gets a picture only once things have been still for
   0.7 seconds, for what shows when a window in front moves away. Hidden, miniaturized or
   with Live Page off, the web view goes back to its own window and pictures are sent as
-  before. `LivePageGuestTests.swift` checks it in a running guest: NeXTSTEP 3.3 on the color
+  before. So they are with NeXT fonts, less smoothing or fewer colors than the screen has,
+  which the web view would not show (`Session.showPage`), and drawn at one pixel to the
+  guest's one, so that unsmoothed text stays so on a Retina display. While a window is
+  dragged the pane is lifted and the guest's picture seen, which moves with the window
+  exactly; the pane lands 0.15 s after the button is let go of and the window rests.
+  `LivePageGuestTests.swift` checks it in a running guest: NeXTSTEP 3.3 on the color
   board and on a NeXTdimension, and OPENSTEP 4.2.
 - **Files.** A download that WebKit makes is sent to the machine and saved in
   `~/Downloads` there. When a page opens a file chooser, NeXTSTEP shows an Open panel

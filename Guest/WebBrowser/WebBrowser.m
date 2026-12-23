@@ -378,7 +378,8 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
 - smooth:sender
 {
     smoothing = [[sender selectedCell] tag];
-    if (live) [self status:"Text Smoothing shows when Live Page is off."];
+    [self status:smoothing == 100 ? "Text Smoothing 100%" : smoothing == 75 ? "Text Smoothing 75%"
+                : smoothing == 50 ? "Text Smoothing 50%" : smoothing == 25 ? "Text Smoothing 25%" : "Text Smoothing off"];
     return [self sendSmoothing];
 }
 
@@ -414,12 +415,14 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
                       : wanted == 16 ? "Changing to thousands of colors..." : "Changing to millions of colors..."];
 }
 
-/* Live Page: on, the Mac shows the page itself; off, its pictures are drawn here, in this
- * screen's colors and with the Text Smoothing and Colors chosen. */
+/* Live Page: on, the Mac shows the page itself, as long as it is to look as on the Mac; with
+ * NeXT's fonts, less Text Smoothing or fewer Colors, or off, its pictures are drawn here. */
 - live:sender
 {
     live = !live;
     [liveItem setState:live];
+    if (live && (nextFonts || smoothing != 100 || depth != (deep ? 24 : 12)))
+        [self status:"Live Page shows with Mac fonts, 100% Text Smoothing and the most Colors."];
     return [self tellPlace];
 }
 
@@ -733,7 +736,7 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
         if (n < 2) return 0;
         if (m[1] == 8 || m[1] == 12 || (deep && (m[1] == 16 || m[1] == 24))) {
             depth = m[1];
-            [self status:live ? "Colors show when Live Page is off." : depth == 8 ? "256 colors" : depth == 12 ? "4096 colors"
+            [self status:depth == 8 ? "256 colors" : depth == 12 ? "4096 colors"
                         : depth == 16 ? "Thousands of colors" : "Millions of colors"];
         }
         return 2;
@@ -1000,7 +1003,7 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
     live = YES;
     color = screen && NXNumberOfColorComponents(NXColorSpaceFromDepth(screen->depth)) > 1;
     deep = color && NXBPSFromDepth(screen->depth) >= 8;
-    depth = color ? 12 : 2;
+    depth = deep ? 24 : color ? 12 : 2;
     [self makeMenu];
     window = [[Window alloc] initContent:&content style:NX_RESIZEBARSTYLE backing:NX_BUFFERED
                               buttonMask:NX_CLOSEBUTTONMASK | NX_MINIATURIZEBUTTONMASK defer:NO];

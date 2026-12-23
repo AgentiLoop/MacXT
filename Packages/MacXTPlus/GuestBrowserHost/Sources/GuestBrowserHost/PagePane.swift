@@ -12,6 +12,8 @@ public protocol PageGlass: NSView {
     func shows(width: Int, height: Int, deep: Bool) -> Bool
     /// A page came, went or moved.
     func pagesMoved()
+    /// Whether a mouse button is held that was not pressed on a page: the guest may be moving a window.
+    var dragsOutsidePages: Bool { get }
 }
 
 /// Where the guest's WebBrowser says its page is: message "L". In guest pixels from the top left.
@@ -79,6 +81,14 @@ public final class PagePane: NSView {
     private var place: PagePlace
     private(set) var inSight: [CGRect] = []          // in the page, in guest pixels
     private(set) var lastScroll = -Double.infinity
+    /// While windows are dragged the guest's own picture of the page is seen: the page itself would
+    /// always be a little behind its window.
+    private(set) var isLifted = false
+    private var landing: DispatchWorkItem?
+    /// What the guest is given to say where a window it let go of has come to rest.
+    static let landingTime = 0.15
+    /// The window's title bar and tool bar, above the page.
+    private static let handle = 60.0
 
     init(_ web: WKWebView, at place: PagePlace, pageSize: @escaping () -> (width: Int, height: Int)) {
         (self.web, self.place, self.pageSize) = (web, place, pageSize)
@@ -99,7 +109,31 @@ public final class PagePane: NSView {
 
     func move(to place: PagePlace) {
         self.place = place
+        if glass?.dragsOutsidePages == true { isLifted = true }
+        if isLifted { land() }
         arrange()
+    }
+
+    /// The mouse is dragged from `point` in the glass, which is not on a page. By the window's title:
+    /// the page gives way at once, before the guest has said that the window moved.
+    public func dragged(from point: NSPoint) {
+        let above = (point.y - frame.maxY) / zoom
+        guard !isLifted, !inSight.isEmpty, point.x >= frame.minX, point.x <= frame.maxX, above >= 0, above <= Self.handle else { return }
+        isLifted = true
+        arrange()
+    }
+
+    /// The page comes back once no button is held and the window has rested for a moment.
+    public func land() {
+        landing?.cancel()
+        guard isLifted else { return }
+        let landing = DispatchWorkItem { [weak self] in
+            guard let self, glass?.dragsOutsidePages != true else { return }     // letting go calls again
+            isLifted = false
+            arrange()
+        }
+        self.landing = landing
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.landingTime, execute: landing)
     }
 
     /// Also for when the glass has another size or shows another screen.
@@ -108,7 +142,7 @@ public final class PagePane: NSView {
         let zoom = zoom, area = glass.guestScreenRect, page = pageSize()
         let whole = CGRect(x: 0, y: 0, width: page.width, height: page.height)
         let screen = CGRect(x: -place.origin.x, y: -place.origin.y, width: CGFloat(place.screen.width), height: CGFloat(place.screen.height))
-        inSight = glass.shows(width: place.screen.width, height: place.screen.height, deep: place.deep)
+        inSight = !isLifted && glass.shows(width: place.screen.width, height: place.screen.height, deep: place.deep)
             ? PagePlace.parts(of: whole.intersection(screen), without: place.covers).filter { !$0.isEmpty } : []
         let size = NSSize(width: whole.width * zoom, height: whole.height * zoom)
         CATransaction.begin()
@@ -150,6 +184,7 @@ public final class PagePane: NSView {
     public static func isPages(_ event: NSEvent) -> Bool { PageView.hasPassed(event) }
 
     func close() {
+        landing?.cancel()
         let glass = glass, window = window, hasKeys = hasKeys
         removeFromSuperview()
         if hasKeys { window?.makeFirstResponder(glass) }

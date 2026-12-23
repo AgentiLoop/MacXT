@@ -43,6 +43,9 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         override var canBecomeMain: Bool { false }
         override var isKeyWindow: Bool { true }
         override var isMainWindow: Bool { true }
+        /// The guest's pixels are what is drawn: a Retina picture made smaller would smooth again what
+        /// NeXT's fonts are to have unsmoothed.
+        override var backingScaleFactor: CGFloat { 1 }
         override var occlusionState: NSWindow.OcclusionState { .visible }
     }
 

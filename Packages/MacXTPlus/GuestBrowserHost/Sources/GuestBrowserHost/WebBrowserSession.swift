@@ -43,6 +43,8 @@ final class Session: @unchecked Sendable {
     // While the page itself is in the glass.
     @MainActor private var place: PagePlace?
     @MainActor private var pictureIsBehind = false
+    /// The colors chosen in the guest's menu, if any were.
+    @MainActor private var chosenDepth: WebFrameEncoder.Depth?
     @MainActor private var nextLook = 0.0
 
     /// How long nothing must have happened before the guest gets a picture of a page in the glass.
@@ -95,11 +97,16 @@ final class Session: @unchecked Sendable {
             begin(WebFrameEncoder(width: width, height: height, depth: old.depth))
         case "T":
             smoothing = min(100, Int(m[1]))
+            showPage()
         case "N":
-            if m[1] <= 1 { page?.setNextFonts(m[1] == 1) }
+            guard m[1] <= 1 else { return }
+            page?.setNextFonts(m[1] == 1)
+            showPage()
         case "D":
             guard let old = encoder, let depth = WebFrameEncoder.Depth(rawValue: m[1]) else { return }
             send("b", [depth.rawValue])
+            chosenDepth = depth
+            showPage()
             begin(WebFrameEncoder(width: old.width, height: old.height, depth: depth))
         case "U":
             page?.go(to: String(decoding: m[3...], as: UTF8.self))
@@ -114,7 +121,7 @@ final class Session: @unchecked Sendable {
             page?.scroll(dx: signed(1), dy: signed(3), x: pointer.x, y: pointer.y)
         case "L":
             place = PagePlace(m)
-            page?.show(at: place, in: glass())
+            showPage()
         case "V":
             if m[1] == 2 { lastKnob = now }
             page?.scroll(kind: Int(m[1]), value: m[1] == 2 ? word(2) : signed(2))
@@ -135,7 +142,7 @@ final class Session: @unchecked Sendable {
         let page = WebPage(width: width, height: height)
         self.page = page
         begin(WebFrameEncoder(width: width, height: height, depth: depth))
-        (inFlight, toldMetrics) = (false, nil)
+        (inFlight, toldMetrics, chosenDepth) = (false, nil, nil)
 
         page.onTitle = { [weak self] in self?.send("t", text: $0) }
         page.onAddress = { [weak self] in self?.send("u", text: $0) }
@@ -150,13 +157,21 @@ final class Session: @unchecked Sendable {
             let title = Array(Array(name.utf8).prefix(255))
             self?.send("d", [0, UInt8(title.count)] + title + Self.long(data.count) + Array(data))
         }
-        page.show(at: place, in: glass())
+        showPage()
         page.go(to: home)
 
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.frame() }
         }
+    }
+
+    /// The page itself is in the glass if it looks as asked for: with the Mac's fonts and smoothing, and
+    /// all the colors the guest's screen has. Anything less is for pictures to show.
+    @MainActor private func showPage() {
+        guard let page else { return }
+        let allColors = chosenDepth.map { $0 == (place?.deep == true ? .trueColor : .color) } ?? true
+        page.show(at: allColors && smoothing == 100 && !page.nextFonts ? place : nil, in: glass())
     }
 
     /// From here on the guest shows nothing, and a picture being made is not wanted any more.
@@ -204,7 +219,7 @@ final class Session: @unchecked Sendable {
         guard now >= nextLook else { return }
         nextLook = now + 0.1
         if pane.lastScroll > lastInput { (lastInput, pictureIsBehind) = (pane.lastScroll, true) }
-        let wantsPicture = pictureIsBehind && now - lastInput > Self.settled
+        let wantsPicture = pictureIsBehind && (pane.isLifted || now - lastInput > Self.settled)
         taking = true
         let number = encoders
         page.scrollMetrics { [weak self] metrics in
