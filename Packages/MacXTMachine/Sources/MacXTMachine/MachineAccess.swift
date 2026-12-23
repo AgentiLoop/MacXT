@@ -88,6 +88,8 @@ public extension NeXTMachine {
 
     // MARK: Network
 
+    /// How many frames the guest has sent: after one it may be waiting for an answer.
+    var networkFramesSent: Int { bus.networkFramesSent }
     var network: (any NetworkAttachment)? {
         get { bus.network }
         set { bus.network = newValue }

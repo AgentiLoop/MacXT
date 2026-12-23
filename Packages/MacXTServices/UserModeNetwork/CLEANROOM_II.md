@@ -176,8 +176,9 @@ the guest's is claimed by the gateway — and a probe for the guest's address se
 is answered too. **[compat]**
 
 **IPv4.** Needs at least 20 bytes, version 4, header length ≥ 20, header length ≤ total length
-≤ bytes present, and no fragmentation (flags/offset AND $3FFF must be 0; DF alone is fine) —
-anything else is dropped. If the source address is inside 10.7.4.0/24 and is neither .2 nor
+≤ bytes present — anything else is dropped. A packet in pieces is put together (`Reassembly`): eight
+at a time, the oldest giving way; pieces that overlap or lie behind the last drop the packet, the same
+piece again is ignored. If the source address is inside 10.7.4.0/24 and is neither .2 nor
 .3, it becomes the guest address (replies then go to it). The body is the bytes between the
 header and the total length; protocol 1 is ICMP, 6 TCP, 17 UDP, others are dropped. "Local"
 below means inside 10.7.4.0/24 or exactly 255.255.255.255.
@@ -504,6 +505,16 @@ open passive connection`. All else passes unchanged and in order. The last bytes
 guest sent are held back only while they may be the beginning of such a line (under 512 bytes);
 at the end of the stream they are sent. EPSV is not looked at: NeXT's server does not know it.
 
+### 4.15 Programs of the application's (`RemoteProgram`)
+
+RFC 1057 over UDP. A program has a number, a version, a port of the gateway's and a queue on which its
+calls are answered, so a slow answer holds nothing else up. The port mapper gives its port for UDP and
+0 for anything else, and passes indirect calls on, silent unless they succeed. Another version is
+answered with accept status 2 and the one there is. A call that comes again (the same bytes from the same
+port) while the first is under way is dropped; if it changed something, the first answer, kept for
+the last 64, is sent again and nothing is done twice. `announce(folder:)` puts `mac:PATH` into the
+NetInfo directory /mounts with dir /Net, type nfs and options rw, net, intr (autonfsmount(8)).
+
 ## 5. How MacXT uses it
 
 - `--forward-port` and Machine > Forwarded Ports… give the list; the session forwards each port
@@ -591,7 +602,7 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
 
 ## 7. Not modelled
 
-Reassembly of fragmented guest packets; IP options; protocols other than ICMP echo/mask, UDP
+IP options; protocols other than ICMP echo/mask, UDP
 and TCP; connections initiated from outside towards the guest other than through a forwarded
 port (4.14), and UDP that way; FTP's active mode through one; TCP urgent data, window
 scaling, SACK, timestamps and keep-alive; reordering buffers; IPv6; NetInfo writes or any

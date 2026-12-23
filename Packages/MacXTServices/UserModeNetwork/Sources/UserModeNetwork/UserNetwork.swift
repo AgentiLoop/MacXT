@@ -51,6 +51,13 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     /// Has the guest find a printer. To be called before it starts, for it keeps what it was told.
     public func announce(_ printer: NetworkPrinter) { queue.sync { engine.announce(printer) } }
 
+    /// Has the guest find a folder, which a program for its files (NFS) serves: it is
+    /// /Net/mac and `path` there. To be called before the guest starts.
+    public func announce(folder path: String) { queue.sync { engine.announce(folder: path) } }
+
+    /// Lets the guest call a program of the application's.
+    public func add(_ program: RemoteProgram) { queue.sync { engine.programs.add(program) } }
+
     public var counts: (sent: Int, received: Int) { line.counts }
 
     public func transmit(_ frame: [UInt8]) {

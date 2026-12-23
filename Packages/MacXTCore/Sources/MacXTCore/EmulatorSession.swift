@@ -21,6 +21,7 @@ import N11Clock
 import NVStore
 import NeXTdimension
 import PostScriptPrinting
+import SharedFolder
 import PVBlock
 import SCSITargetKit
 import StartupDisk
@@ -167,6 +168,20 @@ final class EmulatorSession: ObservableObject {
         }
     }
 
+    /// The folder NeXTSTEP finds as /Net/mac/Shared; nil: none. It takes effect at once, also while the NeXT runs.
+    @Published var sharedFolder: URL? {
+        didSet {
+            shared?.folder = sharedFolder
+            remember()
+        }
+    }
+    @Published var sharedReadOnly = false {
+        didSet {
+            shared?.isReadOnly = sharedReadOnly
+            remember()
+        }
+    }
+
     @Published var soundOn = true {
         didSet {
             emulator?.sound.isMuted = !soundOn
@@ -246,6 +261,7 @@ final class EmulatorSession: ObservableObject {
     private var player: SoundPlayer?
     private var microphone: Microphone?
     private var printer: GuestPrinter?
+    private var shared: SharedFolder?
     private var network: UserNetwork?
     private var bridge: BPFLink?
     /// Why one of the forwarded ports is not there, although the machine runs.
@@ -367,6 +383,13 @@ final class EmulatorSession: ObservableObject {
         microphoneOn = !options.has("--no-microphone")
         printing = options.value("--printer").map(PrintDestination.printer)
             ?? options.value("--print-folder").map { .folder(URL(fileURLWithPath: $0, isDirectory: true)) }
+        if options.has("--share") {
+            switch Self.folderToShare(options.value("--share")) {
+            case let .success(folder): sharedFolder = folder
+            case let .failure(refusal): return say(refusal.words)
+            }
+        }
+        sharedReadOnly = options.has("--share-read-only")
         atcSoundFix = !options.has("--no-atc-fix")
         compiledCode = options.has("--jit")
         if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
@@ -413,7 +436,7 @@ final class EmulatorSession: ObservableObject {
                          jit: compiledCode ? true : nil,
                          efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue,
                          forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "),
-                         printing: printing?.rawValue, microphone: microphoneOn ? nil : false,
+                         printing: printing?.rawValue, shared: sharedFolder?.path, sharedReadOnly: sharedReadOnly ? true : nil, microphone: microphoneOn ? nil : false,
                          optical: opticalURL?.path, opticalLocked: opticalLocked ? true : nil,
                          opticalDrive: opticalDrive ? true : nil)
         }
@@ -440,6 +463,8 @@ final class EmulatorSession: ObservableObject {
             soundOn = newValue.sound
             microphoneOn = newValue.microphone ?? true
             printing = newValue.printing.flatMap(PrintDestination.init(rawValue:))
+            sharedFolder = file(newValue.shared)
+            sharedReadOnly = newValue.sharedReadOnly == true
             screen = newValue.display
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
@@ -571,6 +596,24 @@ final class EmulatorSession: ObservableObject {
     /// The folder with the printed files, if they go to one.
     var printFolder: URL? {
         if case let .folder(folder) = printing ?? .usual { folder } else { nil }
+    }
+
+    /// The folder `--share` names, or what is wrong with it.
+    static func folderToShare(_ path: String?) -> Result<URL, Windowless.Refusal> {
+        var isFolder: ObjCBool = false
+        guard let path, !path.hasPrefix("--") else { return .failure(.init(words: "--share requires a folder")) }
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else { return .failure(.init(words: "--share: there is no folder \(path)")) }
+        return .success(URL(fileURLWithPath: path, isDirectory: true))
+    }
+
+    /// Asks for the folder the NeXT is to find.
+    func chooseSharedFolder() {
+        let panel = NSOpenPanel()
+        (panel.title, panel.prompt) = ("Share a Folder", "Share")
+        panel.message = "NeXTSTEP finds this folder as \(SharedFolder.guestPath). It may change and delete what is in it, unless it is read-only."
+        (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
+        panel.directoryURL = sharedFolder
+        if panel.runModal() == .OK, let folder = panel.url { sharedFolder = folder }
     }
 
     /// A file to keep the NVRAM in: an existing one is used as it is, a new one is written at
@@ -821,6 +864,9 @@ final class EmulatorSession: ObservableObject {
             }
             gateway.attach(printer)
             self.printer = printer
+            let shared = SharedFolder(sharedFolder, isReadOnly: sharedReadOnly)
+            gateway.attach(shared)
+            self.shared = shared
             network = gateway
             portProblem = nil
             for port in forwardedPorts {
@@ -848,6 +894,7 @@ final class EmulatorSession: ObservableObject {
         network?.stop()
         network = nil
         printer = nil
+        shared = nil
         bridge?.stop()
         bridge = nil
         running = false

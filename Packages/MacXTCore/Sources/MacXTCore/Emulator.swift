@@ -63,6 +63,8 @@ final class Emulator: @unchecked Sendable {
         var paused = false
         /// Any of these, or a frame from the network, since the thread last looked: a reason to wake it.
         var isCalling = false
+        /// The network has a frame.
+        var hasFrame = false
 
         mutating func add(_ input: Input) {
             if paused {
@@ -80,7 +82,7 @@ final class Emulator: @unchecked Sendable {
         mutating func take() -> Requests {
             var asked = self
             if paused { asked.inputs = [] } else { inputs = [] }
-            (media, reset, isCalling) = ([], false, false)
+            (media, reset, isCalling, hasFrame) = ([], false, false, false)
             return asked
         }
     }
@@ -137,7 +139,7 @@ final class Emulator: @unchecked Sendable {
     // MARK: - From any thread
 
     func start() {
-        machine.network?.whenFramesArrive { [weak self] in self?.call { _ in } }
+        machine.network?.whenFramesArrive { [weak self] in self?.call { $0.hasFrame = true } }
         let thread = Thread { [self] in run() }
         thread.name = "MacXT emulation"
         thread.stackSize = 8 << 20
@@ -219,7 +221,8 @@ final class Emulator: @unchecked Sendable {
                 continue
             }
             asked.inputs.forEach(deliver)
-            if asked.isCalling { pace.called() }
+            if asked.hasFrame { pace.frameArrived() }
+            if !asked.inputs.isEmpty || !asked.media.isEmpty || asked.reset { pace.called() }
 
             let start = Self.hostTime
             if drawing.isOverdue(at: machine.instructions) {
@@ -229,8 +232,9 @@ final class Emulator: @unchecked Sendable {
                 publish(picture: false)
             }
 
-            let position = machine.instructions, rest = machine.restInstructions, services = machine.scsiServices
+            let position = machine.instructions, rest = machine.restInstructions, services = machine.scsiServices, sent = machine.networkFramesSent
             runSlice(&drawing)
+            if machine.networkFramesSent != sent { pace.frameSent() }
 
             // A medium that went without the host taking it: the guest ejected it.
             for drive in NeXTMachine.Drive.allCases {
@@ -246,9 +250,9 @@ final class Emulator: @unchecked Sendable {
         }
     }
 
-    /// A guest millisecond.
+    /// A guest millisecond; a quarter of one while the guest waits for the network.
     private func runSlice(_ drawing: inout DrawingWatch) {
-        let end = machine.instructions + slice
+        let end = machine.instructions + (pace.isWaiting ? slice / 4 : slice)
         while machine.instructions < end {
             let before = machine.instructions
             do {

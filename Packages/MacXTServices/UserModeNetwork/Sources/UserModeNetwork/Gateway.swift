@@ -24,11 +24,14 @@ final class Gateway: @unchecked Sendable {
 
     var services: [UInt16: @Sendable () -> any GuestService] = [:]
     private(set) var netInfo: NetInfoServer
+    let programs = RemotePrograms()
+    private var printer: NetworkPrinter?, folder: String?
 
     // The guest, as its frames show it.
     private(set) var guestAddress = UserNetwork.guest
     private var guestMAC: [UInt8] = Array(repeating: 0xFF, count: 6)
     private var identification: UInt16 = 1
+    private var pieces = Reassembly()
 
     private(set) lazy var tcp = UserTCP(gateway: self)
     var datagrams: [FlowKey: Datagrams] = [:]
@@ -50,9 +53,9 @@ final class Gateway: @unchecked Sendable {
         serveNetInfo()
     }
 
-    private static func directory(printer: NetworkPrinter? = nil) -> NetInfoServer {
+    private static func directory(printer: NetworkPrinter? = nil, folder: String? = nil) -> NetInfoServer {
         NetInfoServer(machine: UserNetwork.guestName, address: UserNetwork.guest, gatewayName: UserNetwork.gatewayName,
-                      gateway: UserNetwork.gateway, nameServer: UserNetwork.nameServer, printer: printer)
+                      gateway: UserNetwork.gateway, nameServer: UserNetwork.nameServer, printer: printer, folder: folder)
     }
 
     private func serveNetInfo() {
@@ -62,7 +65,18 @@ final class Gateway: @unchecked Sendable {
 
     /// From now on the guest finds `printer` in the network's NetInfo domain.
     func announce(_ printer: NetworkPrinter) {
-        netInfo = Self.directory(printer: printer)
+        self.printer = printer
+        tellAgain()
+    }
+
+    /// And finds a folder of the gateway's.
+    func announce(folder: String) {
+        self.folder = folder
+        tellAgain()
+    }
+
+    private func tellAgain() {
+        netInfo = Self.directory(printer: printer, folder: folder)
         serveNetInfo()
     }
 
@@ -118,13 +132,16 @@ final class Gateway: @unchecked Sendable {
     private func ip(_ packet: Fields) {
         guard packet.count >= 20, packet.byte(0) >> 4 == 4 else { return }
         let headerLength = Int(packet.byte(0) & 0xF) * 4, total = Int(packet.word(2))
-        guard headerLength >= 20, headerLength <= total, total <= packet.count,
-              packet.word(6) & 0x3FFF == 0 else { return }       // no fragments
+        guard headerLength >= 20, headerLength <= total, total <= packet.count else { return }
         let source = packet.long(12), destination = packet.long(16)
         if source & UserNetwork.mask == UserNetwork.network, source != UserNetwork.gateway, source != UserNetwork.nameServer {
             guestAddress = source
         }
-        let body = Fields(packet[headerLength..<total])
+        var body = Fields(packet[headerLength..<total])
+        if packet.word(6) & 0x3FFF != 0 {
+            guard let whole = pieces.add(packet, body: body.bytes) else { return }
+            body = Fields(whole)
+        }
         switch packet.byte(9) {
         case 1: icmp(body, from: source, to: destination)
         case 6: tcp.input(body, to: destination)

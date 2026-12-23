@@ -65,7 +65,7 @@ struct NetInfoServer {
     private let machine: String
     private let gateway: UInt32
 
-    init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32, printer: NetworkPrinter? = nil) {
+    init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32, printer: NetworkPrinter? = nil, folder: String? = nil) {
         func dotted(_ a: UInt32, octets: Int = 4) -> String {
             (0..<octets).map { String(a >> (24 - 8 * $0) & 0xFF) }.joined(separator: ".")
         }
@@ -94,6 +94,14 @@ struct NetInfoServer {
                 ("rm", [gatewayName]), ("rp", [printer.queue]), ("sd", ["/usr/spool/NeXT/\(printer.name)"]), ("mx", ["0"]),
             ]))
         }
+        if let folder {
+            // autonfsmount(8): what has the option "net" is mounted by itself, under /Net and the
+            // machine's name, when somebody looks there.
+            layout.append((7, [
+                ("name", ["\(gatewayName):\(folder)"]), ("dir", ["/Net"]), ("type", ["nfs"]), ("opts", ["rw", "net", "intr"]),
+                ("freq", ["0"]), ("passno", ["0"]),
+            ]))
+        }
         directories = layout.indices.map { id in
             Directory(parent: layout[id].0,
                       children: layout.indices.filter { layout[$0].0 == id },
@@ -107,28 +115,20 @@ struct NetInfoServer {
     func reply(to call: [UInt8]) -> [UInt8]? { reply(to: call[...]) }
 
     private func reply(to call: ArraySlice<UInt8>) -> [UInt8]? {
-        var message = XDRReader(call)
-        guard let xid = message.long(), message.long() == 0, message.long() == 2,
-              let programNumber = message.long(), message.long() != nil, let procedure = message.long(),
-              message.long() != nil, message.opaque() != nil,      // credentials
-              message.long() != nil, message.opaque() != nil       // verifier
-        else { return nil }
-        let header = XDRWriter()
-        header.long(xid).long(1).long(0).long(0).long(0)           // reply, accepted, null verifier
-
-        if programNumber == Program.portMapper.rawValue && procedure == 5 {   // CALLIT
-            var forward = XDRReader(message.rest)
+        guard let message = RemoteCallMessage(call) else { return nil }
+        if message.program == Program.portMapper.rawValue && message.procedure == 5 {   // CALLIT
+            var forward = XDRReader(message.arguments)
             guard let target = forward.long(), forward.long() != nil, let inner = forward.long(),
                   let arguments = forward.opaque(),
                   case .result(let result) = perform(target, inner, arguments) else { return nil }
             let port = Program(rawValue: target)?.port ?? 0
-            return header.long(0).long(Int(port)).opaque(result).bytes
+            return message.reply(0).long(Int(port)).opaque(result).bytes
         }
-        switch perform(programNumber, procedure, message.rest) {
-        case .result(let result): return header.long(0).raw(result).bytes
-        case .unavailable: return header.long(1).bytes
-        case .noSuchProcedure: return header.long(3).bytes
-        case .garbage: return header.long(4).bytes
+        switch perform(message.program, message.procedure, message.arguments) {
+        case .result(let result): return message.reply(0).raw(result).bytes
+        case .unavailable: return message.reply(1).bytes
+        case .noSuchProcedure: return message.reply(3).bytes
+        case .garbage: return message.reply(4).bytes
         }
     }
 
