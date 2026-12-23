@@ -103,6 +103,7 @@ either. The ROM files and the saved machines are still in its menu.
 | `--startup hd`, `ssd`, `cd` (or `iso`), `floppy` (or `fd`) | The startup disk: the toolbar's Startup menu. `hd` (the default) the `--hd` image; `ssd` the `--ssd-bootstrap` image with the `--pv-disk` SSD; `cd` the `--cd` image, with the CD-ROM drive moved to SCSI ID 0 and the hard disk after it; `floppy` the `--floppy` disk, by setting the ROM's boot command in NVRAM to `fd`. Measured: a turbo machine with the Rev 3.3 v74 ROM and `--startup iso --cd openstep42-m68k-boot.iso` starts the OPENSTEP installer with nothing typed; the Rev 2.5 v66 ROM with `--startup floppy` and the NeXTSTEP 3.3 boot floppy disk loads from the floppy and waits for the CD-ROM, as `bfd` does. The Rev 2.5 v66 ROM does not start from a CD-ROM. Applies on the next Start. |
 | `--no-sound` | Do not play the guest's sound. |
 | `--no-microphone` | A NeXT program that records gets silence instead of what the Mac's microphone hears. |
+| `--printer QUEUE`, `--print-folder FOLDER` | Where NeXTSTEP's printer "Mac" prints to: a print queue of this Mac (`lpstat -e` lists them) or files in a folder. Without a window only the folder can be used; it brings the network with it. |
 | `--no-network` | Leave the Ethernet connector empty. |
 | `--optical FILE` | A 256 MB optical disk in the NeXTcube's drive (not the Turbo's; it has none). `--optical-locked` write-protects it, `--optical-drive` builds the drive in without a disk. |
 | `--network-speed N` | The speed of the Ethernet link in megabits a second: `10` (the real boards', and the default), `100`, `1000` or `2500`. See "The network" below. |
@@ -161,6 +162,7 @@ The rest of the menus, each item with its option and with what it acts on:
 | **Machine > Forwarded Ports…** | `--forward-port` | The next Start. |
 | **Machine > Sound** | `--no-sound` | The running machine. |
 | **Machine > Microphone** | `--no-microphone` | The running machine. |
+| **Machine > Print To** | `--printer`, `--print-folder` | The next print job. |
 | **Machine > ATC Sound Fix** | `--no-atc-fix` | The next Start. |
 | **Window > 50% Size** to **200% Size** | none | The window: its size in percent of the guest screen (50, 75, 100, 125, 150, 200). A size the Mac's display has no room for is off. |
 | **Debug > Log Status** | none | Writes the machine's state, and the reason if it halts, to `~/Library/Logs/MacXT/`. |

@@ -5,12 +5,12 @@ import Testing
 private final class PrintProbe: @unchecked Sendable {
     let lock = NSLock()
     var replies: [UInt8] = []
-    var jobs: [PostScriptJob] = []
+    var jobs: [PrintJob] = []
     var completion: (@Sendable (Bool) -> Void)?
     let ended = DispatchSemaphore(value: 0)
 
-    func service() -> PostScriptPrintService {
-        let service = PostScriptPrintService { job, completion in
+    func service() -> LinePrinterDaemon {
+        let service = LinePrinterDaemon { job, completion in
             self.lock.withLock { self.jobs.append(job); self.completion = completion }
         }
         service.opened(send: { data in self.lock.withLock { self.replies += data } },
@@ -19,7 +19,7 @@ private final class PrintProbe: @unchecked Sendable {
     }
     func acknowledge(_ accepted: Bool) { lock.withLock { completion }?(accepted) }
     var bytes: [UInt8] { lock.withLock { replies } }
-    var submitted: [PostScriptJob] { lock.withLock { jobs } }
+    var submitted: [PrintJob] { lock.withLock { jobs } }
 }
 
 private let printPS = Data("%!PS-Adobe-3.0\n0 0 1 setrgbcolor\n72 72 36 36 rectfill\nshowpage\n".utf8)
@@ -161,7 +161,7 @@ private func printTransfer(controlFirst: Bool = false, control: Data = printCont
     }
 
     @Test func boundsConcurrentTransfersAndReleasesSlots() {
-        var probes: [PrintProbe] = [], receivers: [PostScriptPrintService] = []
+        var probes: [PrintProbe] = [], receivers: [LinePrinterDaemon] = []
         for _ in 0..<5 {
             let probe = PrintProbe(), receiver = probe.service()
             receiver.received(Data("\u{2}lp\n".utf8))
@@ -235,8 +235,8 @@ private func printTransfer(controlFirst: Bool = false, control: Data = printCont
 
 
     @Test func hostArgumentsKeepPSRawAndDoNotInterpretTitle() {
-        let job = PostScriptJob(data: printPS, title: "-d other; $(touch /tmp/no)", copies: 2)
-        let arguments = HostPostScriptPrinter.arguments(file: URL(fileURLWithPath: "/tmp/private/job.ps"), job: job)
+        let job = PrintJob(data: printPS, title: "-d other; $(touch /tmp/no)", copies: 2)
+        let arguments = GuestPrinter.arguments(file: URL(fileURLWithPath: "/tmp/private/job.ps"), queue: "HP_Color_Laser_PS", job: job)
         #expect(arguments == ["-h", "localhost", "-d", "HP_Color_Laser_PS", "-o", "raw", "-o", "job-sheets=none",
                               "-n", "2", "-t", job.title, "--", "/tmp/private/job.ps"])
     }
@@ -247,8 +247,8 @@ private func printTransfer(controlFirst: Bool = false, control: Data = printCont
         let lock = NSLock(); var jobs: [Data] = []; var replies: [UInt8] = []
     }
     let box = Box()
-    let submit: PostScriptPrintService.Submit = { job, done in box.lock.withLock { box.jobs.append(job.data) }; done(true) }
-    let service = RawPostScriptPrintService(submit: submit)
+    let submit: TakeJob = { job, done in box.lock.withLock { box.jobs.append(job.data) }; done(true) }
+    let service = RawPrinterPort(takeJob: submit)
     service.opened(send: { d in box.lock.withLock { box.replies += d } }, close: {})
     service.received(Data([4]) + printPS.prefix(10))
     service.received(printPS.dropFirst(10) + Data([4]))
@@ -257,7 +257,7 @@ private func printTransfer(controlFirst: Bool = false, control: Data = printCont
     service.received(printPS)
     service.closed()
     #expect(box.jobs == [printPS, printPS])
-    let other = RawPostScriptPrintService(submit: submit)
+    let other = RawPrinterPort(takeJob: submit)
     other.opened(send: { _ in }, close: {})
     other.received(Data("not postscript".utf8))
     other.closed()

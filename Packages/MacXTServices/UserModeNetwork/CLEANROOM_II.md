@@ -75,6 +75,7 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     public func transmit(_ frame: [UInt8])
     public func receive() -> [UInt8]?
     public func forward(_ port: ForwardedPort) throws      // 4.14
+    public func announce(_ printer: NetworkPrinter)        // 4.12
     public func settle()
     public func stop()
 
@@ -308,6 +309,12 @@ the IDs whose parent is this one, ascending.
 | 5 | 4 | `name`: [m]; `ip_address`: [a dotted]; `serves`: [`m/local`] |
 | 6 | 4 | `name`: [g]; `ip_address`: [G dotted]; `serves`: [`./network`] |
 | 7 | 0 | `name`: [`mounts`] |
+
+After `announce(printer)` (`NetworkPrinter`: name, note, type, queue; added 23 December 2026) there are
+two more: 8, in 0, `name`: [`printers`]; and 9, in 8, with `name`, `note`, `ty` (type), `lp`: [empty],
+`rm`: [gateway name], `rp`: [queue], `sd`: [`/usr/spool/NeXT/` + name] and `mx`: [`0`], the names of
+printcap(5). NeXTSTEP looks for `/printers` in this domain as in its own, makes the spool folder and
+offers the printer in its print panel.
 
 Where this layout comes from: CLEANROOM_SPEC.md, "NetInfo domain: evidence".
 
@@ -588,5 +595,5 @@ Reassembly of fragmented guest packets; IP options; protocols other than ICMP ec
 and TCP; connections initiated from outside towards the guest other than through a forwarded
 port (4.14), and UDP that way; FTP's active mode through one; TCP urgent data, window
 scaling, SACK, timestamps and keep-alive; reordering buffers; IPv6; NetInfo writes or any
-domain beyond the fixed eight directories; DHCP lease state (every request gets the same
+domain beyond the directories of 4.12; DHCP lease state (every request gets the same
 answer); ICMP errors to the guest for unreachable destinations.

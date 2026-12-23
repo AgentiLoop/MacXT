@@ -346,8 +346,8 @@ calling the display watch (6.9). `setWindowScale(p)` / `windowFits(p)` forward t
    floppyDrive: true)`; insert the
    floppy (locked as chosen); atcFrameCountsEnabled := atcSoundFix.
 6. Network on: `UserNetwork` with services on WebBrowserProtocol.port (WebBrowserService),
-   3334 (SystemInfoService), 3335 (SystemInfoClipboardService), PostScriptPrintService.port,
-   RawPostScriptPrintService.port; bus.networkSpeed := networkSpeed; attach.
+   3334 (SystemInfoService), 3335 (SystemInfoClipboardService), PostScriptPrinting (`gateway.attach(GuestPrinter)`,
+   ports 515 and 9100); bus.networkSpeed := networkSpeed; attach.
 7. Remember colour, turbo, CPU screen, board screen; view.screen; reset shown-frame state.
    Create the Emulator (mute), start it; begin a
    user-initiated-allowing-idle-sleep activity "A NeXT machine is running"; hasCDDrive =

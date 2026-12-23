@@ -7,8 +7,8 @@ private final class LineProbe: @unchecked Sendable {
     var jobs: [Data] = []
     var closes = 0
 
-    func service() -> PostScriptPrintService {
-        let service = PostScriptPrintService { job, _ in self.jobs.append(job.data) }
+    func service() -> LinePrinterDaemon {
+        let service = LinePrinterDaemon { job, _ in self.jobs.append(job.data) }
         service.opened(send: { self.replies.append(contentsOf: $0) }, close: { self.closes += 1 })
         return service
     }

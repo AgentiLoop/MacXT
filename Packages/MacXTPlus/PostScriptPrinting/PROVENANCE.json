@@ -1,9 +1,21 @@
 {
-  "Sources/PostScriptPrinting/PostScriptPrinting.swift": {
-    "source": "Sources/MacXT/PostScriptPrinting.swift",
-    "sha256": "4e038e19dfb108c91bc25a975f573f9280e9de008bb675202ba73ffb0ea02c24",
-    "kind": "adapted legacy source",
-    "extracted_sha256": "22789f7e05d1e79c10fe4f7385166ad254db8bd83b887b4eb9a0977950834513"
+  "Sources/PostScriptPrinting/PrintJob.swift": {
+    "kind": "written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version replaced (one file, PostScriptPrinting.swift); the protocol checked against it over 60,000 random connections"
+  },
+  "Sources/PostScriptPrinting/LineDaemonDialogue.swift": {
+    "kind": "written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version replaced (one file, PostScriptPrinting.swift); the protocol checked against it over 60,000 random connections"
+  },
+  "Sources/PostScriptPrinting/PrintServices.swift": {
+    "kind": "written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version replaced (one file, PostScriptPrinting.swift); the protocol checked against it over 60,000 random connections"
+  },
+  "Sources/PostScriptPrinting/GuestPrinter.swift": {
+    "kind": "written again December 2026 from CLEANROOM_SPEC.md, by an author who had read the version replaced (one file, PostScriptPrinting.swift); the protocol checked against it over 60,000 random connections"
+  },
+  "Sources/PostScriptPrinting/PrintDestination.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+  },
+  "Sources/PostScriptPrinting/PDFMaker.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md"
   },
   "Tests/PostScriptPrintingTests/PostScriptPrintingTests.swift": {
     "source": "Tests/MacXTTests/PostScriptPrintingTests.swift",
@@ -11,10 +23,7 @@
     "kind": "adapted legacy tests",
     "extracted_sha256": "18f4e40436e7be9ee6b01886d5140e4d38eec8c11af64881484937874ca8942d"
   },
-  "README.md": {
-    "source": "POSTSCRIPT_PRINTING.md",
-    "sha256": "a657c435620e0d5e1e11cd5ed15dd9628a4a12f758b9d55477c99b581dc5818f",
-    "kind": "moved documentation",
-    "extracted_sha256": "a657c435620e0d5e1e11cd5ed15dd9628a4a12f758b9d55477c99b581dc5818f"
+  "Tests/PostScriptPrintingTests/GuestPrinterTests.swift": {
+    "kind": "new tests"
   }
 }

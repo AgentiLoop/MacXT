@@ -66,6 +66,11 @@ down and sideways. NeXTSTEP knows no wheel, so MacXT works the scroller beside i
 pointer go there, and come back when you stop. Where there is no scroller with arrows, nothing
 scrolls.
 
+**Printing.** Choose Print in any program: the printer "Mac" is there by itself when the network is on.
+**Machine > Print To** says where it goes: one of this Mac's printers, or files in a folder, which are
+PDF if [Ghostscript](https://www.ghostscript.com) is installed and PostScript if not. See
+[Printing](../Packages/MacXTPlus/PostScriptPrinting/README.md).
+
 **Recording.** When a program in the NeXT system records, MacXT opens the Mac's microphone, and closes
 it when the recording ends; the first time, macOS asks whether MacXT may. **Machine > Microphone**
 turns it off: the program then records silence. The right end of the toolbar says so if the

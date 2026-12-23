@@ -48,6 +48,9 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
         queue.sync { engine.services[port] = make }
     }
 
+    /// Has the guest find a printer. To be called before it starts, for it keeps what it was told.
+    public func announce(_ printer: NetworkPrinter) { queue.sync { engine.announce(printer) } }
+
     public var counts: (sent: Int, received: Int) { line.counts }
 
     public func transmit(_ frame: [UInt8]) {

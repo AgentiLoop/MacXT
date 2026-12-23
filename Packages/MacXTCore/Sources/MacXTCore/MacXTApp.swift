@@ -13,6 +13,7 @@ import LANBridge
 import MetalKit
 import StartupDisk
 import NeXTdimension
+import PostScriptPrinting
 import SCSITargetKit
 import SwiftUI
 
@@ -270,6 +271,8 @@ struct MenuCommands: Commands {
             .disabled(session == nil || !(session?.networkOn ?? true))
             Button("Forwarded Ports…") { session?.chooseForwardedPorts() }
                 .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
+            Menu("Print To") { PrintItems(session: session) }
+                .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
             Menu("NVRAM File") {
                 Text(session?.nvramURL.map { "Kept in " + $0.lastPathComponent } ?? "Not kept: defaults at every Start")
                 Button("Keep NVRAM in File…") { session?.chooseNVRAMFile() }
@@ -340,6 +343,37 @@ struct MenuCommands: Commands {
                     .disabled(!(session?.windowFits(percent) ?? false))
             }
         }
+    }
+}
+
+/// Where the NeXT prints to.
+struct PrintItems: View {
+    let session: EmulatorSession?
+
+    var body: some View {
+        let chosen = session?.printing ?? .usual
+        ForEach(MacPrinter.all()) { printer in
+            item(printer.canPrint ? printer.name : printer.name + " (Needs Ghostscript)", chosen == .printer(printer.queue)) {
+                session?.printing = .printer(printer.queue)
+            }
+            .disabled(!printer.canPrint)
+        }
+        Divider()
+        item(session?.printFolder.map { "Files in \u{201C}\($0.lastPathComponent)\u{201D}" } ?? "Files in \u{201C}\(PrintDestination.usualFolder.lastPathComponent)\u{201D}",
+             session?.printFolder != nil) {
+            if session?.printFolder == nil { session?.printing = .folder(PrintDestination.usualFolder) }
+        }
+        Button("Choose Folder…") { session?.choosePrintFolder() }
+        Button("Show Printed Files") {
+            guard let folder = session?.printFolder else { return }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(folder)
+        }
+        .disabled(session?.printFolder == nil)
+    }
+
+    private func item(_ title: String, _ isOn: Bool, _ choose: @escaping () -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { isOn }, set: { _ in choose() }))
     }
 }
 

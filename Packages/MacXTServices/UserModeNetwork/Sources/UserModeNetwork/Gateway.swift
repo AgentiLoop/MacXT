@@ -23,9 +23,7 @@ final class Gateway: @unchecked Sendable {
     private let line: FrameLine
 
     var services: [UInt16: @Sendable () -> any GuestService] = [:]
-    let netInfo = NetInfoServer(machine: UserNetwork.guestName, address: UserNetwork.guest,
-                                gatewayName: UserNetwork.gatewayName, gateway: UserNetwork.gateway,
-                                nameServer: UserNetwork.nameServer)
+    private(set) var netInfo: NetInfoServer
 
     // The guest, as its frames show it.
     private(set) var guestAddress = UserNetwork.guest
@@ -48,8 +46,24 @@ final class Gateway: @unchecked Sendable {
     init(queue: DispatchQueue, line: FrameLine, gatewayHost: String, hostNameServer: String) {
         (self.queue, self.line) = (queue, line)
         (self.gatewayHost, self.hostNameServer) = (gatewayHost, hostNameServer)
+        netInfo = Self.directory()
+        serveNetInfo()
+    }
+
+    private static func directory(printer: NetworkPrinter? = nil) -> NetInfoServer {
+        NetInfoServer(machine: UserNetwork.guestName, address: UserNetwork.guest, gatewayName: UserNetwork.gatewayName,
+                      gateway: UserNetwork.gateway, nameServer: UserNetwork.nameServer, printer: printer)
+    }
+
+    private func serveNetInfo() {
         let server = netInfo
         for port in NetInfoServer.ports { services[port] = { NetInfoConnection(server) } }
+    }
+
+    /// From now on the guest finds `printer` in the network's NetInfo domain.
+    func announce(_ printer: NetworkPrinter) {
+        netInfo = Self.directory(printer: printer)
+        serveNetInfo()
     }
 
     func stop() {

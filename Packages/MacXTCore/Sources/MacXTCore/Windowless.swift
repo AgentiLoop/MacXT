@@ -15,6 +15,7 @@ import MC68HC68T1Clock
 import N11Clock
 import NVStore
 import NeXTdimension
+import PostScriptPrinting
 import PVBlock
 import SCSITargetKit
 import StartupDisk
@@ -54,7 +55,7 @@ struct Windowless {
     /// NVStore file: read at the start, written at the end of the run.
     let nvram: URL?
     private var bridge: BPFLink?
-    /// The private network, there only for `--forward-port`: its replies carry the Mac's time.
+    /// The private network, there only for `--forward-port` and `--print-folder`: its replies carry the Mac's time.
     private var network: UserNetwork?
     let diagnostics: WindowlessDiagnostics
 
@@ -202,13 +203,19 @@ struct Windowless {
         } else {
             bridge = nil
         }
-        if has("--forward-port") {
-            guard let ports = ForwardedPort.list(value("--forward-port") ?? ""), !ports.isEmpty else {
-                throw Refusal(words: "--forward-port: " + ForwardedPort.help)
-            }
-            guard bridge == nil else { throw Refusal(words: "--forward-port and --bridge exclude each other") }
+        if has("--forward-port") || has("--print-folder") {
+            guard bridge == nil else { throw Refusal(words: "--forward-port and --print-folder need the private network, which --bridge replaces") }
             let gateway = UserNetwork()
-            do { try ports.forEach(gateway.forward) } catch { throw Refusal(words: error.localizedDescription) }
+            if has("--print-folder") {
+                guard let folder = value("--print-folder"), !folder.hasPrefix("--") else { throw Refusal(words: "--print-folder requires a path") }
+                gateway.attach(GuestPrinter(.folder(URL(fileURLWithPath: folder, isDirectory: true))))
+            }
+            if has("--forward-port") {
+                guard let ports = ForwardedPort.list(value("--forward-port") ?? ""), !ports.isEmpty else {
+                    throw Refusal(words: "--forward-port: " + ForwardedPort.help)
+                }
+                do { try ports.forEach(gateway.forward) } catch { throw Refusal(words: error.localizedDescription) }
+            }
             machine.network = gateway
             network = gateway
         } else {

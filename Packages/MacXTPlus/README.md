@@ -12,7 +12,7 @@ name its specification section.
 
 | Module | What it is | Used in (MacXTMachine: `NeXTBus`, `NeXTMachine`; MacXTCore: the rest) |
 | --- | --- | --- |
-| `PostScriptPrinting` | LPD (515) and JetDirect (9100) print services on the guest's network that pass PostScript to a Mac print queue (moved from MacXTServices) | `EmulatorSession.build` |
+| `PostScriptPrinting` | the printer "Mac" that NeXTSTEP finds by itself on its network (LPD on 515, raw on 9100); jobs go to one of the Mac's printers or into a folder (moved from MacXTServices) | `EmulatorSession.build` |
 | `GuestBrowserHost` | Mac side of the guest's WebBrowser: off-screen WebKit, gateway port 3333 (moved from MacXTServices) | `EmulatorSession.build`, `MacXTApp` |
 | `SystemInfoHost` | System Info's gateway services: the report on port 3334, COPY/TIME on 3335. They send text; MacXTCore's `SystemInfoReport` builds it from the machine | `EmulatorSession.build` |
 | `GuestPatches` | Patches to what the guest loads: `HDScreen` (1920 × 1080: ROM display description with CRC fix, early-globals move, kernel video-memory patches), `StringTableFix` (OPENSTEP 4.2's graphical boot panel), `PVKernel` and `SSDKernelPatch` (the PV SSD's disk strategy in the bootstrap's kernel, or in a loaded kernel), `BoardClock` (the 50 or 66 MHz MacXT runs, reported by the kernel in place of the real board's 25 or 33) | `NeXTBus` (LargerScreen.swift, BoardClock.swift, disk reads), `SSDConverter`, `SSDKernelPatch.swift` |

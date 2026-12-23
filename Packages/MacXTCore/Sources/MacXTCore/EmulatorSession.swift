@@ -158,6 +158,14 @@ final class EmulatorSession: ObservableObject {
         }
     }
 
+    /// Where the NeXT's print jobs go; nil: the usual place. Takes effect with the next job.
+    @Published var printing: PrintDestination? {
+        didSet {
+            printer?.destination = printing ?? .usual
+            remember()
+        }
+    }
+
     @Published var soundOn = true {
         didSet {
             emulator?.sound.isMuted = !soundOn
@@ -236,6 +244,7 @@ final class EmulatorSession: ObservableObject {
     private var emulator: Emulator?
     private var player: SoundPlayer?
     private var microphone: Microphone?
+    private var printer: GuestPrinter?
     private var network: UserNetwork?
     private var bridge: BPFLink?
     /// Why one of the forwarded ports is not there, although the machine runs.
@@ -343,6 +352,8 @@ final class EmulatorSession: ObservableObject {
         floppyLocked = options.has("--floppy-locked")
         soundOn = !options.has("--no-sound")
         microphoneOn = !options.has("--no-microphone")
+        printing = options.value("--printer").map(PrintDestination.printer)
+            ?? options.value("--print-folder").map { .folder(URL(fileURLWithPath: $0, isDirectory: true)) }
         atcSoundFix = !options.has("--no-atc-fix")
         compiledCode = options.has("--jit")
         if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
@@ -389,7 +400,7 @@ final class EmulatorSession: ObservableObject {
                          jit: compiledCode ? true : nil,
                          efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue,
                          forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "),
-                         microphone: microphoneOn ? nil : false,
+                         printing: printing?.rawValue, microphone: microphoneOn ? nil : false,
                          optical: opticalURL?.path, opticalLocked: opticalLocked ? true : nil,
                          opticalDrive: opticalDrive ? true : nil)
         }
@@ -416,6 +427,7 @@ final class EmulatorSession: ObservableObject {
             networkOn = newValue.network
             soundOn = newValue.sound
             microphoneOn = newValue.microphone ?? true
+            printing = newValue.printing.flatMap(PrintDestination.init(rawValue:))
             screen = newValue.display
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
@@ -552,6 +564,19 @@ final class EmulatorSession: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         guard let ports = ForwardedPort.list(field.stringValue) else { return say("Forwarded Ports: " + ForwardedPort.help) }
         forwardedPorts = ports
+    }
+
+    /// Asks for the folder that keeps what the NeXT prints.
+    func choosePrintFolder() {
+        let panel = NSOpenPanel()
+        (panel.title, panel.message) = ("Print to Folder", "Choose the folder for what the NeXT prints")
+        (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
+        if panel.runModal() == .OK, let folder = panel.url { printing = .folder(folder) }
+    }
+
+    /// The folder with the printed files, if they go to one.
+    var printFolder: URL? {
+        if case let .folder(folder) = printing ?? .usual { folder } else { nil }
     }
 
     /// A file to keep the NVRAM in: an existing one is used as it is, a new one is written at
@@ -794,8 +819,11 @@ final class EmulatorSession: ObservableObject {
             gateway.addService(port: WebBrowserProtocol.port) { WebBrowserService() }
             gateway.addService(port: SystemInfoReport.port) { SystemInfoService(report: facts) }
             gateway.addService(port: SystemInfoReport.clipboardPort) { SystemInfoClipboardService(report: facts) }
-            gateway.addService(port: PostScriptPrintService.port) { PostScriptPrintService() }
-            gateway.addService(port: RawPostScriptPrintService.port) { RawPostScriptPrintService() }
+            let printer = GuestPrinter(printing ?? .usual) { [weak self] words in
+                Task { @MainActor in self?.say(words) }
+            }
+            gateway.attach(printer)
+            self.printer = printer
             network = gateway
             portProblem = nil
             for port in forwardedPorts {
@@ -822,6 +850,7 @@ final class EmulatorSession: ObservableObject {
         microphone = nil
         network?.stop()
         network = nil
+        printer = nil
         bridge?.stop()
         bridge = nil
         running = false

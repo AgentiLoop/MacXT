@@ -1,178 +1,121 @@
-# PostScriptPrinting — Clean-Room Behavioural Specification
+# PostScriptPrinting — Behavioural Specification (written again December 2026)
 
-Subject: the Swift package at `Packages/MacXTPlus/PostScriptPrinting/` (library product
-`PostScriptPrinting`): two guest-network print services that accept PostScript jobs from the
-emulated machine on the private user-mode network gateway and hand them, unchanged, to the
-host's CUPS queue `HP_Color_Laser_PS` with `/usr/bin/lp -o raw`. An RFC 1179 (LPD) receive-job
-subset on port 515 and an HP JetDirect raw socket on port 9100.
-Audience: an implementation team that must NOT read the existing source. This document
-describes observable behaviour, state and interfaces only. It contains no source code.
+Subject: the module at `Packages/MacXTPlus/PostScriptPrinting/`: the printer that NeXTSTEP finds on
+MacXT's private network, and what becomes of its jobs on the Mac: a printer or a folder of files.
+It is a network printer, not NeXT's laser printer (`NeXTPrinterInterface`).
 
-Scope of evidence: derived by reading `Sources/PostScriptPrinting/PostScriptPrinting.swift`,
-`README.md` and the test file (MacXT HEAD cfb55bb), plus the `GuestService` protocol in the
-UserModeNetwork package. This is a network printer, not emulation of NeXT printer hardware.
-Limits (sizes, slots, timeouts) and the accepted LPD subset are policy, marked **[compat]**
-where they shape guest-visible behaviour.
+Manual: RFC 1179 (the line printer daemon protocol); Apple's Core Printing and `lp(1)`; Adobe's
+Document Structuring Conventions for `%!` and `%%Title:`. Printing on port 9100 is a custom without a
+manual. Limits, and which part of the protocol is taken, are MacXT's own (**[compat]**).
 
-Notation: LPD codes are the first byte of a line ending in LF (10). "ack" = send one byte 0;
-"nak" = send one byte 1.
-
----
+The protocol of 3.2 and 3.6 is unchanged from the version this replaces, which its author had
+read; 60,000 random connections (16,435 jobs) gave the same replies, jobs and hanging up on both.
 
 ## Part 1 — File inventory
 
-| File | Lines | Responsibility |
-|---|---|---|
-| `Package.swift` | — | No manifest of its own: target and library product `PostScriptPrinting` and test target `PostScriptPrintingTests` of `Packages/MacXTPlus/Package.swift` (tools 6.0, macOS 14+). Depends on `UserModeNetwork`. |
-| `README.md` | 69 | User documentation: guest printer setup (remote host 10.7.4.1, queue `lp`, LPD/515), host queue requirement. |
-| `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/PostScriptPrinting/PostScriptPrinting.swift` | 299 | `PostScriptJob` (internal), `PostScriptPrintService` (LPD), `RawPostScriptPrintService` (JetDirect), `HostPostScriptPrinter` (internal, runs `lp`). |
-| `Tests/PostScriptPrintingTests/PostScriptPrintingTests.swift` | 207 | Swift Testing, using `@testable` access to the internal submit hook; see Part 4. |
-
-`GuestService` (UserModeNetwork, class-bound protocol): `opened(send:close:)` (send queues bytes
-for the guest, close ends the connection after delivery; both callable from any thread),
-`received(_ data:)` (guest bytes in order), `drained()`, `closed()` (guest closed or gone).
-
----
-
-## Part 2 — Public interface (must match exactly)
-
-| Member | Behaviour |
+| File | Responsibility |
 |---|---|
-| `struct PostScriptJob: Sendable` (internal) | `data: Data`, `title: String`, `copies: Int`. |
-| `public final class PostScriptPrintService: GuestService, @unchecked Sendable` | One LPD connection. |
-| `static let port: UInt16 = 515` | |
-| `static let printer = "HP_Color_Laser_PS"` (internal) | Host queue name. |
-| `static let maximumJobBytes = 33_554_432` (internal) | 32 MiB. |
-| `typealias Submit = @Sendable (PostScriptJob, @escaping @Sendable (Bool) -> Void) -> Void` (internal) | Hands a job on; calls back with accepted or not. |
-| `public convenience init()` | Uses the host submitter (3.4). |
-| `init(submit: Submit)` (internal) | Test hook. |
-| `opened`, `received`, `drained` (no-op), `closed` | 3.1–3.2. |
-| `public final class RawPostScriptPrintService: GuestService, @unchecked Sendable` | One JetDirect connection. `static let port: UInt16 = 9100`; `public convenience init()`; internal `init(submit:)`. 3.3. |
-| `enum HostPostScriptPrinter` (internal) | `static func arguments(file: URL, job:) -> [String]`; `static func submit(_ job:, completion:)`. 3.4. |
+| `PrintJob.swift` | `PrintJob`; `Slots`, a limit that turns away and never waits. |
+| `LineDaemonDialogue.swift` | `LineDaemonDialogue`: the protocol as a value, bytes in and actions out (3.2). |
+| `PrintServices.swift` | `LinePrinterDaemon` (port 515), `RawPrinterPort` (9100), `UserNetwork.attach`. |
+| `GuestPrinter.swift` | `GuestPrinter`: the jobs, one after the other, and what became of them (3.3). |
+| `PrintDestination.swift` | `PrintDestination`; `MacPrinter`, the Mac's printers (3.4). |
+| `PDFMaker.swift` | `PDFMaker` (Ghostscript, if installed), `Tool` (3.5). |
+| `Tests/PostScriptPrintingTests` | Part 4. |
 
-Each service object serialises all its work on its own serial queue.
+## Part 2 — Public interface
 
----
+```
+public enum PrintDestination: Hashable, Sendable, RawRepresentable, Codable {     // "printer:QUEUE", "folder:PATH"
+    case printer(String), folder(URL)
+    public static var usual: PrintDestination
+    public static let traditionalQueue, usualFolder
+}
+public struct MacPrinter: Identifiable, Hashable, Sendable {
+    public let queue: String, name: String, speaksPostScript: Bool
+    public var canPrint: Bool
+    public static func all() -> [MacPrinter]
+}
+public final class GuestPrinter: Sendable {
+    public static let announcement: NetworkPrinter
+    public init(_ destination: PrintDestination, onFailure: @escaping @Sendable (String) -> Void)
+    public var destination: PrintDestination                                       // for the next job
+}
+public extension UserNetwork { func attach(_ printer: GuestPrinter) }              // before the guest starts
+```
 
-## Part 3 — Detailed behaviour
+## Part 3 — Behaviour
 
-### 3.1 LPD service — connection and line handling
+### 3.1 A job
+The document, unchanged; a title, "NeXT PostScript" if none; 1 to 99 copies; at most 32 MiB. It is
+PostScript if it begins with `%!`, Control-Ds in front left aside. Its *name* on the Mac: the title up
+to "  --  " (NeXTSTEP's programs add the folder after that); without a title, `%%Title:` within the
+first 4096 bytes.
 
-State: command → header → body ↔ header → submitting → finished. Also: line buffer, body
-buffer, bytes remaining, which file kind the body is (control or data), filename, received
-control file, received data file and its name, slot ownership.
+### 3.2 The line printer daemon
+"Yes" is one byte 0, "no" one byte 1; "refuse" is no and hanging up. Lines end in LF, hold at most
+1024 bytes and are ASCII after the first byte, else refuse.
+- *First line*: a number and words separated by blanks. The first is the queue: `lp`, `ps`, `Mac` or
+  `HP_Color_Laser_PS`. 1: yes, hang up. 2, no other word, and fewer than 4 jobs coming in over all
+  connections: yes. 3 and 4: the report of 3.3, hang up. Else refuse.
+- *Then*: 1 alone: forget what was sent, yes. 2 (control file) and 3 (data file) with "SIZE NAME",
+  one blank between: size in digits, 1 to 65,536 or 32 MiB; name of 1 to 255 letters, digits, `-._`,
+  not `.` or `..`; not a second file of its kind: yes, and SIZE bytes and a 0 follow. Else refuse.
+- *A file* that is not followed by 0 is refused, as is a document that is not PostScript (here one
+  Control-D may be in front). Yes, unless both files are there now.
+- *Both*: the control file ends in LF; in its lines all bytes are 32 to 126; H and P have text; J is
+  the title, 99 characters of it; f, l and o name the data file, each a copy, 1 to 99; no other small
+  letter. Else refuse. The job is handed on, and the answer comes when it is known what became of it.
+- A guest that has not sent its job 120 s after connecting is refused. After that nothing hurries the
+  Mac: told no while the job is still being printed, a guest would send it again.
 
-- A process-wide pool of 4 job slots (non-blocking semaphore) bounds concurrent receive-jobs.
-  **[compat]**
-- opened(send, close): store them. Schedule a check 120 s later: if the connection is not
-  finished by then, finish with nak (abandoned transfer, including no command at all).
-  **[compat]**
-- received(data): process bytes in order:
-  - submitting or finished: ignore the rest of the data.
-  - command or header: LF ends a line → handle it (3.2). Any other byte: if the line already
-    holds 1,024 bytes → finish with nak; else append.
-  - body with bytes remaining: take as many as available (up to remaining).
-  - body with none remaining: the next byte is the file terminator; ≠ 0 → finish with nak.
-    Control file: store it. Data file: must begin with "%!" or with $04 then "%!", else finish
-    with nak; store it and its filename. Back to header state. If both files are now present
-    → complete the job (3.2.3, no ack yet); else ack.
-- finish(result?): once only. state := finished; if a result was given send ack (success) or
-  nak (failure); call close; clear buffers/files, drop send/close, release the slot if owned.
-- closed(): state := finished; clear (no reply, no close call). A job already handed to the
-  submitter stays submitted; its later callback finds the connection finished and does
-  nothing.
-- Deallocation releases an owned slot.
+### 3.3 The printer
+At most 4 jobs wait; another is answered no. One after the other each is written to a new folder of
+mode 0700 in the Mac's temporary folder, which is removed afterwards, and goes to the destination of
+the moment it came. Yes if that worked, else no, a line in the log, and `onFailure`.
 
-### 3.2 LPD service — commands
+*Report*: where jobs go, then the last 10, the newest first, with what became of them; ASCII.
 
-#### 3.2.1 Command state (first line)
-Line = code byte + text; text must be ASCII, else nak-finish. Fields = text split on spaces
-and tabs (empty fields dropped). The first field must be "lp", "ps" or "HP_Color_Laser_PS",
-else nak-finish.
-- 1 (print waiting jobs): finish with ack.
-- 2 (receive job): exactly one field and a free slot, else nak-finish. Take the slot; state
-  header; ack.
-- 3, 4 (queue state short/long): send the text "MacXT forwards PostScript to
-  HP_Color_Laser_PS. Check the macOS print queue for job status." followed by LF, then finish
-  with no result byte.
-- other: nak-finish.
+*NeXTSTEP finds it by itself.* `attach` has the network's NetInfo domain hold `/printers/Mac`
+(`UserModeNetwork/CLEANROOM_II.md`, 4.12), of type "NeXT Generic Color", a description that NEXTSTEP
+3.3 and OPENSTEP 4.2 bring along.
 
-#### 3.2.2 Header state (receive-job subcommands)
-Text must be ASCII else nak-finish.
-- Code 1 with empty text (abort job): drop any received control/data file; ack.
-- Code 2 (control file) or 3 (data file) with text "COUNT NAME": split on single spaces
-  keeping empty fields — exactly two fields; COUNT non-empty, only digits 0–9, parses as an
-  integer, > 0 and ≤ 65,536 (control) or ≤ 33,554,432 (data); NAME valid (1–255 characters,
-  only 0–9 A–Z a–z '-' '.' '_', not "." or ".."); no file of that kind received yet. Then:
-  remember kind and name, remaining := COUNT, empty body, state body, ack.
-- Anything else: nak-finish.
+### 3.4 Where jobs go
+- *Printer that speaks PostScript* (as macOS says, and `HP_Color_Laser_PS`, which is what MacXT used to
+  ask its users to make): `lp -h localhost -d QUEUE -o raw -o job-sheets=none -n COPIES -t TITLE --
+  FILE`, 30 s at most. No shell: a title is one argument.
+- *Any other printer*: PDF (3.5) by the same command without `-o raw`; without a PDF maker the job
+  fails, for the printer would print the program's text.
+- *Folder*, made if need be: PDF, or the PostScript itself if there is no PDF maker or it fails. The file
+  has the job's name, `/`, `:` and control characters replaced by `-`, no dots in front, at most 80
+  characters; a number is added if it is taken. Copies make no difference. Nothing is overwritten.
+- *Usual* place, when nobody has chosen: the printer `HP_Color_Laser_PS` if the Mac has it, as before;
+  else the folder `Documents/NeXT Prints`. No other printer is used unasked.
 
-#### 3.2.3 Completing a job
-1. The control file must end with LF and be ASCII, else nak-finish.
-2. Defaults: copies 0, title "NeXT PostScript", host and user not seen.
-3. For each non-empty LF-separated line: every byte must be 32–126, else nak-finish. By first
-   character: 'H' → host seen if the rest is non-empty; 'P' → user seen likewise; 'J' → title
-   := first 99 characters of the rest; a lowercase letter → must be 'f', 'l' or 'o' and the
-   rest must equal the data file's name, else nak-finish; each such line adds one copy.
-   Everything else is ignored (never interpreted as paths, options or commands).
-4. Require host, user and 1 ≤ copies ≤ 99, else nak-finish.
-5. state := submitting; drop the stored files; submit PostScriptJob(data file bytes exactly as
-   received — including a leading $04 —, title, copies). When the submitter calls back, on the
-   service's queue: if still submitting, finish with ack (accepted) or nak (refused). The last
-   file's ack is thus delayed until the host accepts the job.
+### 3.5 PDF
+macOS lost its own converter in version 14. Ghostscript is used if it is at `/opt/homebrew/bin/gs`,
+`/usr/local/bin/gs` or `/opt/local/bin/gs`; it is the user's own and no part of MacXT. It runs with
+`-dSAFER`: a document is a program, and must not read or write the Mac's files. 120 s at most.
 
-### 3.3 JetDirect service (port 9100)
+### 3.6 Port 9100
+What comes is the document until a Control-D, which is answered with one if it was PostScript, or until
+the connection ends. Control-Ds around it are dropped. Over 32 MiB: hang up. No title, one copy.
 
-State: job buffer, failed flag, send/close.
-- received(data): ignored once failed. If buffer + data would exceed 33,554,432 bytes: failed,
-  drop the buffer, call close. Else append; if the buffer's last byte is $04 (Control-D) and
-  flush succeeds, send one byte $04.
-- flush: take the buffer (clearing it); strip all leading and trailing $04 bytes; if the rest
-  doesn't start with "%!": log "MacXT JetDirect: discarded N bytes that are not PostScript"
-  when non-empty, return false. Else submit (title "NeXT PostScript", copies 1, result
-  ignored) and return true.
-- closed(): if not failed, flush; then failed := true; drop send/close.
-- opened stores send/close; drained does nothing.
+## Part 4 — Tests and evidence
+`PostScriptPrintingTests` and `LPDLineTests` are those of the version before: the protocol, whole and
+in pieces. `GuestPrinterTests`: destinations, names, failures, the report, limits and patience, and
+Ghostscript itself where it is installed. None prints: what runs `lp` is replaced.
 
-### 3.4 Host submitter
+Tried on 23 December 2026 with untouched disks, `--print-folder`, no window:
+- NEXTSTEP 3.3: `nidump printcap ..` shows the printer; `lpq -PMac` is answered; `lpr` prints. In Edit,
+  Command-P and Return printed `/etc/disktab`: two pages of PDF with its text.
+- A document of 2.3 MB came through: `mx` is 0, no limit; printcap's is 1 MB.
+- OPENSTEP 4.2: `nidump`, `lpr` and `lpq`.
+- For up to a minute after a start NeXTSTEP's own `lpd` does not listen yet, printer or not; a job
+  given to it before then stays in its queue.
 
-- arguments(file, job) = ["-h", "localhost", "-d", "HP_Color_Laser_PS", "-o", "raw", "-o",
-  "job-sheets=none", "-n", copies as decimal, "-t", title, "--", file path]. Title is a
-  single argument; no shell is ever used.
-- submit(job, completion): a second process-wide pool of 4 slots (non-blocking); none free →
-  completion(false). Otherwise on a background utility queue (slot released at the end):
-  1. Create a new directory "MacXT-print-" + UUID in the temporary directory with mode 0700
-     (no intermediate directories); it is removed afterwards.
-  2. Write the data to "job.ps" inside it.
-  3. Run /usr/bin/lp with those arguments, stdin from the null device, stdout/stderr
-     inherited (CUPS job ids reach the app log).
-  4. Wait up to 30 s. On timeout: terminate; wait 2 s more; if still running, SIGKILL and wait
-     for exit; log "MacXT PostScript submission timed out; check the host queue before
-     retrying"; completion(false).
-  5. Exited: accepted = normal exit with status 0; if not, log "MacXT PostScript submission
-     failed: STATUS". completion(accepted).
-  6. Any thrown error: log it; completion(false).
-
----
-
-## Part 4 — Test file
-
-| Test | Behaviour pinned |
-|---|---|
-| `fragmentedAndCoalescedJobs` (control first or data first; byte-by-byte or whole) | Four acks before submission, exact data and title "Color test", copies 1; acceptance sends a fifth ack and closes; further data after finishing submits nothing. |
-| `submissionFailureRejectsFinalFile` | A refused submission ends with nak. |
-| `truncatedJobsNeverSubmit` | Every prefix of a transfer followed by close submits nothing. |
-| `rejectsBadCommandsSizesAndPaths` | Zero, negative, too large, overflowing counts; path-like or extra-field names; unknown subcommand; 1,025-byte line → nak. Unknown queue, unknown command, extra field → single nak. |
-| `rejectsInvalidContentsAndReferences` | Missing H/P, references to other files, unknown format letter, missing final LF, control characters, 100 copies, PDF/text data, non-zero terminator → nak, nothing submitted. |
-| `duplicateFilesAndAbort` | A second data file naks; an abort subcommand discards the data file so the job never completes. |
-| `copiesAndBSDFormats` | 'f', 'l', 'o' lines each count a copy; a leading $04 is kept in the data. |
-| `disconnectDoesNotResubmitOrReply` | Closing during submission: no reply after acceptance, one submission. |
-| `boundsConcurrentTransfersAndReleasesSlots` | Five concurrent receive-jobs: four ack, the fifth naks; closing frees the slots. |
-| `hostArgumentsKeepPSRawAndDoNotInterpretTitle` | Exact `lp` argument list with a hostile title passed verbatim. |
-| `jetDirectRawSubmitsOnControlDAndOnClose` | Ctrl-D-delimited job split over two reads submits once and replies $04; the remainder submits on close; non-PostScript is discarded. |
+Not tried: a job on paper by way of this version.
 
 ## Part 5 — Not modelled
-LPD queue listing, job removal (code 5), banner pages, text/other formats (only PostScript is
-accepted), PDF conversion, NeXT printer hardware (see NeXTPrinterInterface), status read-back
-from the host queue.
+Removing jobs from the guest (code 5); formats other than PostScript; the options of the Mac's
+printers; paper sizes the guest's description does not have.

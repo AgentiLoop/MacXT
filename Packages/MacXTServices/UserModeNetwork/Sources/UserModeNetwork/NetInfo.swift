@@ -4,6 +4,20 @@
 //   manual the project holds; they are specified in 4.12 ([compat]).
 import Foundation
 
+/// A printer of the gateway's that the guest is to find by itself.
+public struct NetworkPrinter: Equatable, Sendable {
+    /// What NeXTSTEP calls it, and a word about it for its print panel.
+    public let name: String, note: String
+    /// The kind of printer, by the NickName of one of NeXTSTEP's printer descriptions.
+    public let type: String
+    /// The line printer daemon's name for it.
+    public let queue: String
+
+    public init(name: String, note: String, type: String, queue: String) {
+        (self.name, self.note, self.type, self.queue) = (name, note, type, queue)
+    }
+}
+
 // MARK: - The server
 
 /// The read-only NetInfo "network" domain of the user-mode network, served over Sun RPC
@@ -51,7 +65,7 @@ struct NetInfoServer {
     private let machine: String
     private let gateway: UInt32
 
-    init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32) {
+    init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32, printer: NetworkPrinter? = nil) {
         func dotted(_ a: UInt32, octets: Int = 4) -> String {
             (0..<octets).map { String(a >> (24 - 8 * $0) & 0xFF) }.joined(separator: ".")
         }
@@ -61,7 +75,7 @@ struct NetInfoServer {
         // the ones NeXTSTEP's lookups were seen to ask this domain for and NeXT's netinfo(5) and
         // ntpd describe (CLEANROOM_SPEC.md, "NetInfo domain: evidence"), by name at each level;
         // of the two machines, the guest comes before the gateway that serves it.
-        let layout: [(Int?, [(String, [String])])] = [
+        var layout: [(Int?, [(String, [String])])] = [
             (nil, [("master", ["\(gatewayName)/network"]), ("trusted_networks", [dotted(address, octets: 3)])]),
             (0, [("name", ["locations"])]),
             (1, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])]),
@@ -71,6 +85,15 @@ struct NetInfoServer {
             (4, [("name", [gatewayName]), ("ip_address", [dotted(gateway)]), ("serves", ["./network"])]),
             (0, [("name", ["mounts"])]),
         ]
+        if let printer {
+            // As NeXTSTEP's PrintManager writes a printer of another machine's: who has it, by which
+            // name there, where jobs wait and what kind it is. "mx" 0: of any size.
+            layout.append((0, [("name", ["printers"])]))
+            layout.append((layout.count - 1, [
+                ("name", [printer.name]), ("note", [printer.note]), ("ty", [printer.type]), ("lp", [""]),
+                ("rm", [gatewayName]), ("rp", [printer.queue]), ("sd", ["/usr/spool/NeXT/\(printer.name)"]), ("mx", ["0"]),
+            ]))
+        }
         directories = layout.indices.map { id in
             Directory(parent: layout[id].0,
                       children: layout.indices.filter { layout[$0].0 == id },
