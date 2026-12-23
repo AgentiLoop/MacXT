@@ -22,12 +22,17 @@ block.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: targets and library products `EmulatorMedia`, `EmulatorMediaHost` and test target `EmulatorMediaTests` of `Packages/MacXTHost/Package.swift` (tools 6.0, macOS 14+). Depends on `EmulatorMedia`. |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/EmulatorMedia/Media.swift` | 110 | `Media`: in-memory, file or raw-device backing with ranged read and in-place write; raw-CD (2352-byte sector) Mode 1 extraction. Foundation (Darwin POSIX calls). |
-| `Sources/EmulatorMedia/DiskImageTools.swift` | 102 | `DiskImageTools`: blank hard-disk image creation; validation and bootable-copy repair of the OPENSTEP 4.2 User CD; exclusive, never-replacing file creation. |
+| `Sources/EmulatorMedia/Media.swift` | 95 | `Media`: range checks, the activity count, in-memory media; the `MediaStore` protocol its bytes come from. |
+| `Sources/EmulatorMedia/FileStore.swift` | 140 | Opening and locking (`OpenedFile`), whole transfers, `FileStore`: a file, read around. |
+| `Sources/EmulatorMedia/DeviceStore.swift` | 117 | `DeviceStore`: a raw device, read by windows that are kept; `RawSector`: Mode 1 extraction. |
+| `Sources/EmulatorMedia/LaidOutStore.swift` | 66 | `LaidOutStore`: a medium made of pieces of another. |
+| `Sources/EmulatorMedia/AppleCDLayout.swift` | 65 | A CD's Apple partition map in blocks instead of sectors. |
+| `Sources/EmulatorMedia/DiskImageTools.swift` | 126 | `DiskImageTools`: blank hard disks; validation and bootable copy of the OPENSTEP 4.2 User CD; exclusive creation. |
 | `Sources/EmulatorMediaHost/HostDisc.swift` | 43 | `HostDisc`: enumerates whole optical media in the host's drives through the I/O Kit registry. |
 | `Sources/EmulatorMediaHost/HostDiscEject.swift` | 63 | `HostDiscEject`: unmount-then-eject of one host disc through Disk Arbitration, as async/await. |
-| `Tests/EmulatorMediaTests/MediaTests.swift` | 20 | Swift Testing; see Part 4. |
-| `Tests/EmulatorMediaTests/DiskImageToolsTests.swift` | 128 | Swift Testing; see Part 4. |
+| `Tests/EmulatorMediaTests/MediaTests.swift` | 77 | Swift Testing; see Part 4. |
+| `Tests/EmulatorMediaTests/StoreTests.swift` | 98 | Windows of a device, bad blocks, raw CDs, files that change, laid out media. |
+| `Tests/EmulatorMediaTests/DiskImageToolsTests.swift` | 151 | Swift Testing; see Part 4. |
 
 ---
 
@@ -155,7 +160,7 @@ The resulting 7,680-byte label is the repaired primary label. **[compat]**
 ### 3.6 createBootableOpenStepCopy(source, destination)
 
 1. Open the source for reading; run 3.5 (throws before anything is created).
-2. Exclusive-create the destination (3.9); copy the whole source in 1 MiB chunks; then
+2. Exclusive-create the destination (3.9); copy the whole source (`CLEANROOM_II.md` 4.9); then
    overwrite the first 7,680 bytes of the destination with the repaired label.
 The source is never modified. Everything past byte 7,680 is identical to the source.
 

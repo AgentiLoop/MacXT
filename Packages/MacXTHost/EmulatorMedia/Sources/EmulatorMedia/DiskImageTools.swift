@@ -31,21 +31,23 @@ public enum DiskImageTools {
     public static func createBootableOpenStepCopy(from source: URL, to destination: URL) throws {
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
-        var repaired = try label(from: input)
-        repaired.replaceSubrange(4..<8, with: [UInt8](repeating: 0, count: 4))
-        repaired.replaceSubrange(0x7C..<0x84, with: [0, 0, 0, 0x30, 255, 255, 255, 255])
-        repaired.replaceSubrange(0x84..<0x94, with: Array("sdmach".utf8) + [UInt8](repeating: 0, count: 10))
-        let sum = checksum(repaired)
-        repaired[0x22E] = UInt8(sum >> 8)
-        repaired[0x22F] = UInt8(sum & 255)
-        try input.seek(toOffset: 0)
-        try create(at: destination) { output in
-            while let bytes = try input.read(upToCount: 1_048_576), !bytes.isEmpty {
-                try output.write(contentsOf: bytes)
-            }
+        let label = repaired(try label(from: input))
+        try create(at: destination, copying: input) { output in
             try output.seek(toOffset: 0)
-            try output.write(contentsOf: repaired)
+            try output.write(contentsOf: label)
         }
+    }
+
+    /// The label for the disc's start: this block's number, the kernel's place and the name of
+    /// the program to boot changed, and the checksum made again.
+    private static func repaired(_ label: Data) -> Data {
+        var label = label
+        label.replaceSubrange(4..<8, with: [0, 0, 0, 0])
+        label.replaceSubrange(0x7C..<0x84, with: [0, 0, 0, 0x30, 255, 255, 255, 255])
+        label.replaceSubrange(0x84..<0x94, with: Array("sdmach".utf8) + [UInt8](repeating: 0, count: 10))
+        let sum = checksum(label)
+        label.replaceSubrange(0x22E..<0x230, with: [UInt8(sum >> 8), UInt8(sum & 255)])
+        return label
     }
 
     private static func label(from input: FileHandle) throws -> Data {
@@ -78,18 +80,47 @@ public enum DiskImageTools {
         return ((sum & 0xFFFF) + (sum >> 16)) & 0xFFFF
     }
 
-    private static func create(at url: URL, fill: (FileHandle) throws -> Void) throws {
-        let fd = Darwin.open(url.path, O_CREAT | O_EXCL | O_WRONLY, mode_t(0o600))
-        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    /// Makes a file that must not exist yet, and takes it away again if it cannot be finished.
+    /// With `original` it begins as a copy of that.
+    private static func create(at url: URL, copying original: FileHandle? = nil, finish: (FileHandle) throws -> Void) throws {
+        // On APFS a copy can share its blocks with the original until one of them is written.
+        let cloned = try original.map { try clone($0, to: url) } ?? false
+        let descriptor = open(url.path, cloned ? O_WRONLY | O_NOFOLLOW : O_CREAT | O_EXCL | O_WRONLY, mode_t(0o600))
+        guard descriptor >= 0 else {
+            let failure = posixError()
+            if cloned { unlink(url.path) }
+            throw failure
+        }
+        let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do {
-            try fill(output)
+            if let original, !cloned {
+                try original.seek(toOffset: 0)
+                while let bytes = try original.read(upToCount: 1 << 20), !bytes.isEmpty { try output.write(contentsOf: bytes) }
+            }
+            try finish(output)
             try output.synchronize()
             try output.close()
         } catch {
             try? output.close()
-            Darwin.unlink(url.path)
+            unlink(url.path)
             throw error
         }
     }
+
+    /// False if the two places cannot share blocks (another volume, another file system).
+    private static func clone(_ original: FileHandle, to url: URL) throws -> Bool {
+        guard fclonefileat(original.fileDescriptor, AT_FDCWD, url.path, 0) == 0 else {
+            if errno == EEXIST { throw posixError() }
+            return false
+        }
+        // The original may be locked in the Finder or for reading only; the copy is neither.
+        guard lchflags(url.path, 0) == 0, chmod(url.path, 0o600) == 0 else {
+            let failure = posixError()
+            unlink(url.path)
+            throw failure
+        }
+        return true
+    }
+
+    private static func posixError() -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
 }

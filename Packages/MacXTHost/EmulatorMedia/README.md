@@ -2,7 +2,7 @@
 
 ## Design
 
-`Sources/EmulatorMedia/Media.swift:279–304` separates positioned raw-sector reads
+`RawSector` (since December 2026 in `Sources/EmulatorMedia/DeviceStore.swift`) separates positioned raw-sector reads
 from payload decoding. Decoding allocates exactly the requested output length and
 copies each intersecting payload run directly into it. It no longer assembles a
 full cooked-sector buffer and then copies a subrange. Sync bytes and Mode 1 are

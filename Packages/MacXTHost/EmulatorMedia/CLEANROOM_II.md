@@ -160,7 +160,7 @@ data).
 
 - Memory: the bytes at those offsets.
 - Regular file: a positioned read of exactly the range.
-- Device with 2,352-byte blocks: user-data offset u lives in raw sector ⌊u / 2048⌋. Read the
+- Device (read by windows, 4.4) with 2,352-byte blocks: user-data offset u lives in raw sector ⌊u / 2048⌋. Read the
   raw sectors from ⌊lower / 2048⌋ to ⌈upper / 2048⌉ (exclusive) in one positioned read and
   extract with `RawSector.userData(in:skip:count:)` (skip = lower − first sector × 2048); a
   sector that is not valid Mode 1 makes the whole read nil.
@@ -177,10 +177,22 @@ including `byteCount` succeeds. Otherwise the bytes are written in place with a 
 write carried through to the last byte (4.5); true only if all were written. There is no
 buffering and no `fsync`. In-memory media always refuse.
 
-### 4.4 (withdrawn)
+### 4.4 Reading ahead
 
-The SSD mode read cache was removed in December 2026: neither the app nor `--windowless`
-ever selected it. The section number is kept so later references stay valid.
+None of this changes what is read, only when it comes.
+
+- Regular file: after the first successful read in each 256 KiB window of the file, the Mac is
+  asked to fetch the whole window (`fcntl` `F_RDADVISE`), which it does in the background.
+  Nothing is kept in the program, so a change to the file is seen by the next read. Measured on
+  boots from an image not in the Mac's memory (about 2,000 reads, mostly of 8 KiB): time spent
+  in reads 170 → 90 ms (NeXTSTEP 3.3) and 190 → 92 ms (OPENSTEP 4.2). 128 KiB waits longer,
+  1 MiB no less; asking before the read makes that read later.
+- Device: macOS keeps nothing of what is read from a raw device. It is read in windows of
+  131,072 bytes of the medium (at least one block; shorter at the end), and the eight used last
+  are kept. If a window cannot be read, or holds a raw sector that is not Mode 1, only the
+  blocks asked for are read, and the answer is theirs. Nothing here writes to a device.
+
+(An earlier "SSD mode" read cache was withdrawn in December 2026.)
 
 ### 4.5 Positioned transfers (`Transfer.complete`)
 
@@ -234,6 +246,11 @@ The rest of the copy, including the backup label at 8,192, equals the source. Th
 never written.
 
 ### 4.9 Exclusive creation
+
+The bootable copy begins as a clone of the original where the file system can do that
+(`fclonefileat`, exclusive too): on APFS both share their blocks until one is written. The copy's
+flags are cleared and its mode set to 0600, as the original may be locked or read-only. Elsewhere
+the bytes are copied. Apart from that:
 
 Used by both creators: the path is created with create + exclusive + write-only and mode 0600.
 If anything already exists there — a file, or a symbolic link even if dangling — creation

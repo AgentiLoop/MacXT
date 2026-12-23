@@ -125,4 +125,27 @@ import EmulatorMedia
             #expect(try expected.read(upToCount: chunk.count) == chunk)
         }
     }
+
+    /// The copy may share the original's blocks on the disk, but nothing else: it can be written
+    /// though the original is locked and for reading only, and writing it leaves that alone.
+    @Test func aCopyOfALockedCDIsAnOrdinaryFile() throws {
+        let dir = try folder()
+        let source = dir.appendingPathComponent("cd.iso"), copy = dir.appendingPathComponent("copy.iso")
+        defer { _ = chflags(source.path, 0); try? FileManager.default.removeItem(at: dir) }
+        try fixture(at: source)
+        #expect(chmod(source.path, 0o444) == 0 && chflags(source.path, UInt32(UF_IMMUTABLE)) == 0)
+        try DiskImageTools.createBootableOpenStepCopy(from: source, to: copy)
+        var info = stat()
+        #expect(stat(copy.path, &info) == 0 && info.st_mode & 0o777 == 0o600 && info.st_flags & UInt32(UF_IMMUTABLE) == 0)
+        let file = try FileHandle(forUpdating: copy)
+        try file.seek(toOffset: 100_000)
+        try file.write(contentsOf: Data([7]))
+        try file.close()
+        let original = try FileHandle(forReadingFrom: source)
+        defer { try? original.close() }
+        #expect(try original.read(upToCount: 4) == Data([0x80, 0, 0, 0]))
+        try original.seek(toOffset: 100_000)
+        #expect(try original.read(upToCount: 1) == Data([0]))
+        #expect(throws: (any Error).self) { try DiskImageTools.createBootableOpenStepCopy(from: source, to: copy) }
+    }
 }
