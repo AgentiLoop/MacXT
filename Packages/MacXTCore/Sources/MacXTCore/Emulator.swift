@@ -14,6 +14,7 @@ final class Emulator: @unchecked Sendable {
         /// A move delivered in full, apart from motion before and after it.
         case moveAlone(dx: Int, dy: Int)
         case button(left: Bool, down: Bool)
+        case powerKey
     }
 
     /// What the rest of the app may know of the machine, copied out under the lock.
@@ -31,6 +32,8 @@ final class Emulator: @unchecked Sendable {
         var programCounter: UInt32 = 0
         var failure: String?
         var shuttingDown = false
+        /// A system runs, not the ROM: it has its disks in use, and hears the Power key.
+        var kernelRunning = false
         /// How many times the guest has ejected the medium of each drive.
         var ejections: [NeXTMachine.Drive: Int] = [:]
         /// The clock chip's RAM (NVRAM) as last published, to keep in a file (NVStore).
@@ -324,6 +327,7 @@ final class Emulator: @unchecked Sendable {
                 case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
                 case let .moveAlone(dx, dy): machine.mouseMoveAlone(dx: dx, dy: dy)
                 case let .button(left, down): machine.mouseButton(left: left, down: down)
+                case .powerKey: machine.pressPowerKey()
                 }
             }
 
@@ -453,6 +457,7 @@ final class Emulator: @unchecked Sendable {
         let instructions = machine.instructions
         let programCounter = machine.programCounter
         let shuttingDown = machine.isShuttingDown
+        let kernelRunning = machine.hearsPowerKey
         let clockRAM = machine.clockRAM
         gate.lock()
         if let video {
@@ -472,6 +477,7 @@ final class Emulator: @unchecked Sendable {
         snapshot.programCounter = programCounter
         snapshot.failure = failure
         snapshot.shuttingDown = shuttingDown
+        if let kernelRunning { snapshot.kernelRunning = kernelRunning }
         snapshot.clockRAM = clockRAM
         gate.unlock()
     }

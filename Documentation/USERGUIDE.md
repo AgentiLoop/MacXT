@@ -84,7 +84,12 @@ disk with `disk -i -l NAME /dev/rod0a` as `root` in a Terminal, and always eject
 before you quit: only then is all of it written. A disk with a whole system on it can start the
 machine: **Boot > Boot Command…**, `od`.
 
-Shut the system down from its Workspace before you quit. While it shuts down, which
+**Switching off.** Quit MacXT or close its window while NeXTSTEP runs, and MacXT offers to shut it down
+first: it presses the NeXT's Power key, you answer NeXTSTEP's question with Return, and MacXT quits by
+itself when the machine is off. Start and Reset ask the same. **Machine > Press Power Key** presses the
+key by itself, and switches the machine on again when it is off. Cutting NeXTSTEP off can damage its disk.
+
+You can also shut the system down from its Workspace. While it shuts down, which
 takes some twenty seconds with nothing on its screen, the right end of the toolbar says
 **Please wait for system shutdown...**, then **Safe to quit MacXT** once it has powered
 itself off; otherwise it says why the machine halted or could not start.

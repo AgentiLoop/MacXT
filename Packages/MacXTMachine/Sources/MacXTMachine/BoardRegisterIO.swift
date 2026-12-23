@@ -317,6 +317,7 @@ private enum SystemControlRegister2Writes {
         case 2:
             board.systemControl2[2] = try clockRealTimeClockSerialLines(value, previousLaneValue: board.systemControl2[2],
                                                                         &board.rtc)
+            board.updateClockInterrupt()
         case 3:
             board.syncDSP()
             board.dspBoard.memoryEnable(scr2Byte3: value)

@@ -467,6 +467,30 @@ writes to `DiagnosticLog` when logsStatus.
 
 ---
 
+### 7.9 Ending a machine (`SwitchingOff.swift`)
+
+Added 23 December 2026. A guest is *at work* when its machine has not halted and a kernel listens for
+the Power key (MacXTMachine `CLEANROOM_SPEC.md`, 3.8.2); the ROM's monitor is not. The Power key is
+MacXT2's idea; what follows from it here is new.
+
+- Quitting (`applicationShouldTerminate`, so also when the Mac shuts down), closing the window
+  (`CloseGuard`, before SwiftUI's own window delegate), the Start and the Reset button first ask
+  `mayEndMachine(for:)`. With a guest at work the user is asked: **Shut Down**, Cancel, or go on anyway.
+- Shut Down presses the Power key, resuming a paused machine first, and keeps the errand. The guest asks
+  whether it was meant; MacXT leaves the answer to its user. When the machine has switched itself off,
+  the errand is done: quit, close, start again, reset. If the guest is shutting down already, the errand
+  just waits for it.
+- An errand is dropped if the machine halts for another reason, or if nothing happens for 120 s: the
+  answer was no. While the guest shuts down it waits as long as that takes.
+- Machine > Press Power Key: the key alone; with the machine off it starts it, as on a NeXT.
+- A session that is let go of (its window was closed) stops its emulation thread, which until then
+  went on without a window and kept its disks locked.
+
+Measured without and with the window: in the Workspace of NEXTSTEP 3.3 and OPENSTEP 4.2 the key brings
+the panel "Do you really want to turn off the computer?", whose default button is "Turn it off". On the
+kernel's console (while starting, or single-user) it asks for `y` or `n`. The four boards switch
+themselves off some 20 s later and the file system is marked clean.
+
 ## Part 8 — Application, menus and the guest view
 
 ### 8.1 Entry point (`MacXTEntry.main`)

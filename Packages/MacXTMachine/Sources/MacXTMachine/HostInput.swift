@@ -98,6 +98,17 @@ extension NeXTMachine {
         desk.append(.press(keycode, modifiers: modifiers, down: down))
     }
 
+    /// The keyboard's Power key. It has a line of its own, past the keyboard's queue.
+    public func pressPowerKey() { bus.pressPowerKey() }
+
+    /// Whether the guest listens for it, nil while that cannot be told: a kernel lets its interrupt
+    /// through, the ROM never does. While a kernel asks on its console whether the key was meant, it
+    /// keeps the interrupt out, but not all others.
+    public var hearsPowerKey: Bool? {
+        let mask = bus.board.irqMask
+        return mask & BoardRegisters.powerIRQ != 0 ? true : mask == 0 ? false : nil
+    }
+
     public func mouseMove(dx: Int, dy: Int) {
         desk.driftX += dx
         desk.driftY += dy

@@ -266,6 +266,7 @@ final class GuestView: MTKView {
     private var carry = MotionCarry()
     private var pointerArea: NSTrackingArea?
     private var keyboardMonitor: Any?
+    let closeGuard = CloseGuard()
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -559,6 +560,7 @@ final class GuestView: MTKView {
         }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            window.map(closeGuard.watch)        // SwiftUI has set its own by now
             window?.styleMask.remove(.fullSizeContentView)
             refit()
         }

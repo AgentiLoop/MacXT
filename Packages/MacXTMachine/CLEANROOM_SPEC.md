@@ -746,6 +746,14 @@ cleared. Counters: `instructions`, `idleInstructions`, `restInstructions`.
   with dx·f ≤ |x|, dy·f ≤ |y| and (dx + dy)·f strictly greater than the current best's
   replaces it. Return signed (dx, dy) and the factor.
 
+*The Power key* has a line of its own, past this queue: `pressPowerKey()` gives it to the clock chip,
+whose interrupt pin is bit 2 of the interrupt status, level 3 (NeXT's `I_POWER`). The bit follows the
+pin after every write to SCR2's byte 2, through which the chip is read. `hearsPowerKey`: true if the
+mask lets the bit through, false if the mask is 0, else nil. Measured on 23 December 2026: neither ROM
+ever lets it through (masks 0 and $08000000); NEXTSTEP 3.3 and OPENSTEP 4.2 do from about 17 s after
+the start; while the kernel asks on its console the mask is $A401908B.
+
+
 #### 3.8.3 Media
 `Drive` = cdROM, floppy. `hasMedia(in:)`: CD → the CD target's media flag (nil without a
 CD drive); floppy → bus floppy state. `insert(media?, in:)`: CD → insert into or eject a

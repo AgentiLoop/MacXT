@@ -199,6 +199,8 @@ public enum MacXTEntry {
 // MARK: - Scene
 
 struct MacXTApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
     var body: some Scene {
         WindowGroup("MacXT") {
             EmulatorView()
@@ -237,6 +239,9 @@ struct MenuCommands: Commands {
     var body: some Commands {
         CommandMenu("Machine") {
             if let session { MachineItems(session: session) }
+            Divider()
+            Button("Press Power Key") { session?.pressPowerKey() }
+                .disabled(session?.romURL == nil)
             Divider()
 
             Menu("Screen Size") {
@@ -500,12 +505,13 @@ struct EmulatorView: View {
             ToolbarItemGroup {
                 Group {
                     Button("Start") {
+                        guard session.mayEndMachine(for: .start) else { return }
                         session.askForROMs()
                         session.start()
                     }
                     Button(session.running ? "Pause" : "Resume", action: session.togglePause)
                         .disabled(!session.hasMachine)
-                    Button("Reset", action: session.reset)
+                    Button("Reset") { if session.mayEndMachine(for: .reset) { session.reset() } }
                         .disabled(!session.hasMachine)
                     Menu("CPU: " + session.model.rawValue) {
                         Text("Applies on Next Start (Not Reset)")

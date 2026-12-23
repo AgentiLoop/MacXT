@@ -160,7 +160,7 @@ shut down inside the guest before quitting or switching disks. SSD startup remai
 
 Click the screen to give it the keyboard and capture the mouse; **Escape releases the
 mouse**. While the mouse is captured every key goes to NeXTSTEP, Command-Q included, and Option is the NeXT
-Alternate key; with the mouse released, Command-Q quits MacXT. Shut the system down from its Workspace before you quit: the right end of the
+Alternate key; with the mouse released, Command-Q quits MacXT. If NeXTSTEP is running, MacXT offers to shut it down before it quits; you can also do that from its Workspace: the right end of the
 toolbar says **Please wait for system shutdown...** while it does, and then **Safe to
 quit MacXT**.
 

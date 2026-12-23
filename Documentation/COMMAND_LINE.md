@@ -479,6 +479,7 @@ follow it with a `wait`.
 | `move DX DY` | Move the mouse by DX, DY screen pixels (positive DY is down). |
 | `down`, `up` | Press or release the left mouse button. |
 | `rdown`, `rup` | Press or release the right mouse button. |
+| `power` | Press the keyboard's Power key. NeXTSTEP then asks whether to turn the computer off; `key 2a` (Return) says yes in the Workspace, `key 47` (y) on the console. |
 | `keydown CODE [MODS]`, `keyup CODE [MODS]` | Press or release a key. |
 | `key CODE [MODS]` | Press and release a key. |
 | `snap PATH` | Write the screen to a PNG file now. |

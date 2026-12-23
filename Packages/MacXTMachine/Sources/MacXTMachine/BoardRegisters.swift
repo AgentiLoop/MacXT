@@ -85,6 +85,7 @@ struct BoardRegisters {
     }
 
     static let retraceIRQ: UInt32 = Bit.colorRetrace
+    static let powerIRQ: UInt32 = Bit.power
 
     init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
          scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false, opticalDrive: Bool = false, ramBanks: RAMBanks? = nil) {
@@ -129,6 +130,8 @@ private enum Bit {
     /// The DSP's interrupt (NeXT's I_DSP, level 4).
     static let dsp: UInt32 = 0x4000
     static let colorRetrace: UInt32 = 0x2000
+    /// NeXT's I_POWER, level 3: the clock chip.
+    static let power: UInt32 = 0x0004
     /// NeXT's I_DISK, on the boards without colour the same line.
     static let disk: UInt32 = 0x2000
     static let remote: UInt32 = 0x0001_0000
@@ -259,6 +262,16 @@ extension BoardRegisters {
 
     mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
         kms.mouse(dx: dx, dy: dy, left: left, right: right, interrupts: &pendingInterruptBits)
+    }
+
+    mutating func pressPowerKey() {
+        rtc.pressPowerKey()
+        updateClockInterrupt()
+    }
+
+    /// After anything that may have changed the clock chip's interrupt pin.
+    mutating func updateClockInterrupt() {
+        if rtc.interrupts { pendingInterruptBits |= Bit.power } else { pendingInterruptBits &= ~Bit.power }
     }
 
     var kmsRecordPending: Bool { kms.recordPending }

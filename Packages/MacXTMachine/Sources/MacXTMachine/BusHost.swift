@@ -77,6 +77,11 @@ extension NeXTBus {
         try board.key(keycode, modifiers: modifiers, down: down)
     }
 
+    mutating func pressPowerKey() {
+        timing.disturb()
+        board.pressPowerKey()
+    }
+
     mutating func mouse(dx: Int, dy: Int, left: Bool, right: Bool) {
         timing.disturb()
         board.mouse(dx: dx, dy: dy, left: left, right: right)

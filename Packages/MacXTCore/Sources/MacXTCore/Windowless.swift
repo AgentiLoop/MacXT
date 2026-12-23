@@ -34,6 +34,7 @@ struct Windowless {
         case move(dx: Int, dy: Int)
         case button(left: Bool, down: Bool)
         case key(UInt8, modifiers: UInt8, down: Bool)
+        case power
         case snap(String)
     }
 
@@ -274,6 +275,7 @@ struct Windowless {
                 guard let modifiers else { throw refusal }
                 if verb != "keyup" { commands.append(.key(code, modifiers: modifiers, down: true)) }
                 if verb != "keydown" { commands.append(.key(code, modifiers: modifiers, down: false)) }
+            case ("power", 1): commands.append(.power)
             case ("snap", 2):
                 commands.append(.snap(words[1]))
             default:
@@ -302,6 +304,7 @@ struct Windowless {
                 case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
                 case let .button(left, down): machine.mouseButton(left: left, down: down)
                 case let .key(code, modifiers, down): machine.key(code, modifiers: modifiers, down: down)
+                case .power: machine.pressPowerKey()
                 case let .snap(path): write(to: path)
                 }
             }

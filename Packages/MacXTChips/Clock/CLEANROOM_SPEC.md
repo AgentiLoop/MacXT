@@ -332,5 +332,5 @@ either block. Addresses used: $00–$1F, $20–$27, $30 (read), $31 and $32 (wri
 ---
 
 ## Part 6 — Not modelled
-Interrupt pin, alarm (writes ignored), periodic interrupt, watchdog, power sense, power-down,
+The interrupt pin but for the Power key (`CLEANROOM_II.md`, 4.2), alarm (writes ignored), periodic interrupt, watchdog, power sense, power-down,
 the clock-out pin, the turbo board's MCCS1850 clock chip.

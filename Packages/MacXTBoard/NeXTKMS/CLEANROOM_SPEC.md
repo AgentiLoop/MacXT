@@ -410,7 +410,7 @@ way to stop; silence without a source.
 
 - The line's timing: its busy flags and clock in byte 2.
 - Bit 3 of byte 0 beyond being kept: the codec runs by its commands alone.
-- The keyboard's lights and its Power key.
+- The keyboard's lights. Its Power key is the clock chip's (MacXTMachine `CLEANROOM_SPEC.md`, 3.8.2).
 - The reset by Command-Alternate-*: refused, not performed.
 - An ADB keyboard and mouse on a turbo board (the ROM's flag at `mg@(997)` and the kernel's
   `adb_` routines): the boards here have the monitor's keyboard.

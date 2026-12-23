@@ -198,7 +198,7 @@ private extension [ScrollHand.Step] {
         case let .moveAlone(dx, dy): place = (max(0, place.x + dx), max(0, place.y + dy))
         case let .move(dx, dy): place = (place.x + dx, place.y + dy)
         case let .button(_, down): held = down; log.append(down ? "down" : "up")
-        case .key: Issue.record("no key is pressed")
+        case .key, .powerKey: Issue.record("no key is pressed")
         }
     }
     func mouse(_ type: NSEvent.EventType, _ x: Int, _ y: Int) throws -> NSEvent {

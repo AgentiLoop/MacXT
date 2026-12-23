@@ -44,6 +44,7 @@ import Testing
             case let .move(dx, dy): machine.mouseMove(dx: dx, dy: dy)
             case let .moveAlone(dx, dy): machine.mouseMoveAlone(dx: dx, dy: dy)
             case let .button(left, down): machine.mouseButton(left: left, down: down)
+            case .powerKey: machine.pressPowerKey()
             }
         }
         try run(Double(env["MACXT_SCROLL_BOOT"] ?? "") ?? 60)

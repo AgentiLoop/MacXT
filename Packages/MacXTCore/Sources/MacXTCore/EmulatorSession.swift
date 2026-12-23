@@ -35,7 +35,7 @@ final class EmulatorSession: ObservableObject {
     static let shutdownNotice = "Please wait for system shutdown"
     static let toolsDisk = SessionDiskActions.toolsDisk
     /// What the machine halts with when the guest switches the power off.
-    private static let poweredDown = String(describing: RTCSerial.Unsupported.powerDown)
+    static let poweredDown = String(describing: RTCSerial.Unsupported.powerDown)
 
     // MARK: - Helpers
 
@@ -242,7 +242,7 @@ final class EmulatorSession: ObservableObject {
     /// Set while a whole setup is being copied in, so that nothing is remembered half-way.
     private var restoring = false
 
-    private var emulator: Emulator?
+    private(set) var emulator: Emulator?
     private var player: SoundPlayer?
     private var microphone: Microphone?
     private var printer: GuestPrinter?
@@ -271,6 +271,15 @@ final class EmulatorSession: ObservableObject {
     private var lightCounts: [DriveLight: Int] = [:]
     private var lightsAt = 0.0
     private var displayWatch = SessionDisplayWatch()
+
+    /// Every session there is: quitting ends them all.
+    static let all = NSHashTable<EmulatorSession>.weakObjects()
+    /// What waits for the guest to switch the machine off (SwitchingOff.swift).
+    var waiting: Waiting?
+    /// Asks the user, and does what an errand was about; replaced in tests.
+    var askBeforeEnding: @MainActor (Errand) -> Answer = EmulatorSession.ask
+    var quit: @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
+    lazy var closeWindow: () -> Void = { [weak self] in self?.view?.window?.close() }
     private var watchTimer: Timer?
 
     // MARK: - Opening
@@ -278,6 +287,7 @@ final class EmulatorSession: ObservableObject {
     init(store: MachineStore? = nil, arguments: [String] = CommandLine.arguments) {
         let options = Options(words: arguments)
         self.store = store
+        defer { Self.all.add(self) }
         remembers = store != nil && !options.scripted
         do {
             guard let device = MTLCreateSystemDefaultDevice() else { throw DisplayError.resource("no Metal device") }
@@ -295,6 +305,9 @@ final class EmulatorSession: ObservableObject {
         }
         open(options)
     }
+
+    /// The emulation thread would go on without its session, with the disks still taken.
+    deinit { emulator?.stop() }
 
     private func open(_ options: Options) {
         if let store {
@@ -485,6 +498,7 @@ final class EmulatorSession: ObservableObject {
         view.onScaleChange = { [weak self] scale in
             DispatchQueue.main.async { self?.windowScale = scale }
         }
+        view.closeGuard.mayClose = { [weak self] in self?.mayEndMachine(for: .close) ?? true }
         view.screen = showing.board ? built.boardScreen : built.screen
         guard watchTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
@@ -838,6 +852,7 @@ final class EmulatorSession: ObservableObject {
         hasCDDrive = false
         hasOpticalDrive = false
         startedVolume = "Not started"
+        waiting = nil
         say(nil)
     }
 
@@ -850,6 +865,12 @@ final class EmulatorSession: ObservableObject {
         } catch {
             DiagnosticLog.shared.write("NVRAM not saved to \(nvramTarget.path): \(error.localizedDescription)")
         }
+    }
+
+    /// A guest that would be cut off.
+    var guestIsAtWork: Bool {
+        guard let latest = emulator?.latest() else { return false }
+        return latest.failure == nil && latest.kernelRunning
     }
 
     func togglePause() {
@@ -866,6 +887,7 @@ final class EmulatorSession: ObservableObject {
         guard let emulator else { return }
         let latest = emulator.latest()
         if latest.failure == Self.poweredDown { saveNVRAM(latest.clockRAM) }
+        seeToErrand(latest)
         show(latest)
         player?.service()
 
@@ -946,7 +968,7 @@ final class EmulatorSession: ObservableObject {
 
     // MARK: - Notices and the status log
 
-    private func say(_ words: String?) {
+    func say(_ words: String?) {
         ownNotice = words
         notice = words
     }

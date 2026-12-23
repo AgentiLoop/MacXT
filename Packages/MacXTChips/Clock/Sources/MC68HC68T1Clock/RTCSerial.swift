@@ -24,7 +24,7 @@ public struct RTCSerial {
     public static let followTicks = TimeSource.followTicks
 
     private enum Address {
-        static let lastOfRAM = 0x1F, time = 0x20, clockControl = 0x31, interruptControl = 0x32
+        static let lastOfRAM = 0x1F, time = 0x20, status = 0x30, clockControl = 0x31, interruptControl = 0x32
     }
 
     private enum Transfer {
@@ -40,6 +40,9 @@ public struct RTCSerial {
     private var face = ClockFace()
     private var clockControl: UInt8 = 0x80
     private var interruptControl: UInt8 = 0
+    /// Only its "interrupt true" bit is ever set.
+    private var status: UInt8 = 0
+    private static let interruptTrue: UInt8 = 0x08
 
     private var source = TimeSource.host
     /// What the guest's time is ahead of the source's.
@@ -65,6 +68,13 @@ public struct RTCSerial {
 
     public mutating func advanceSecond() { source.advanceSecond() }
 
+    /// The keyboard's Power key, which is wired to this chip. NeXT's kernel takes any interrupt of it
+    /// for that.
+    public mutating func pressPowerKey() { status |= Self.interruptTrue }
+
+    /// The interrupt pin: until the status is read.
+    public var interrupts: Bool { status & Self.interruptTrue != 0 }
+
     // MARK: Time
 
     private var isRunning: Bool { clockControl & 0x80 != 0 }
@@ -76,10 +86,13 @@ public struct RTCSerial {
 
     // MARK: Registers
 
-    private func read(_ address: Int) -> UInt8 {
+    private mutating func read(_ address: Int) -> UInt8 {
         switch address {
         case 0...Address.lastOfRAM: return ram.bytes[address]
         case Address.time..<(Address.time + ClockFace.count): return face[address - Address.time]
+        case Address.status:
+            defer { status = 0 }
+            return status
         case Address.clockControl: return clockControl
         case Address.interruptControl: return interruptControl
         default: return 0
@@ -117,6 +130,7 @@ public struct RTCSerial {
     /// The clock runs, at the time it had; the RAM is kept.
     public mutating func reset() {
         clockControl = 0x80
+        status = 0
         latch()
         resetInterface()
     }

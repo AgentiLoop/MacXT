@@ -131,7 +131,11 @@ already being shifted out keeps its old value.
 | $32 | interrupt control | stores the byte; if it has bit 6 (power down), the store happens and then `powerDown` is thrown |
 | anything else ($27–$2F, $33–$7F) | 0 | nothing |
 
-Nothing in the model ever sets a status bit, so $30 always reads 0.
+`pressPowerKey()` sets status bit $08, "interrupt true"; `interrupts`, the chip's interrupt pin, is on
+while it is set. Reading $30 clears it, and so does `reset()`. Nothing else sets a status bit, so $30
+otherwise reads 0. (Added 23 December 2026. The keyboard's Power key is wired to this chip. NEXTSTEP
+3.3's `_rtc_intr`, $0409EB04, reads $30 and, bit 7 clear as on this chip, takes any interrupt for
+the key, whichever bit is set; which one the real chip sets is **[assumed]**.)
 
 ### 4.3 Burst addressing
 
