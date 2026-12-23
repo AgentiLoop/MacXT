@@ -1,217 +1,177 @@
-// One guest TCP connection, ended at the gateway: opening, segments from the guest, sending to it, time and ending.
-// From CLEANROOM_II.md, section 4.13.
-// Manual: none named; the TCP the gateway speaks to the guest is specified in 4.13.
+// One guest TCP connection, ended at the gateway: opening, segments from the guest, sending to
+// it, time and ending. From CLEANROOM_II.md, section 4.13.
+// Manual: RFC 793 (TCP), RFC 1122 4.2.2.17 (probing a closed window), RFC 2001 (fast retransmit).
+//   How far the gateway goes in each is specified in 4.13.
 import Foundation
 
-// MARK: - One connection
-
-/// The guest-facing TCP state of one connection. Sequence arithmetic is modulo 2^32.
+/// The guest-facing state of one connection, joined to a peer.
 final class Flow: @unchecked Sendable {
     enum State { case connecting, opening, established, closed }
-    typealias Flags = UserTCP.Flags
+    typealias Flags = SegmentHeader.Flags
 
     private unowned let owner: UserTCP
     let key: UserTCP.Key
     private let peer: any StreamPeer
-    private let initialSequence = UInt32.random(in: 0...UInt32.max)
     private let segmentSize: Int
     private(set) var state = State.connecting
-    private(set) var deadline: DispatchTime?
 
-    // Guest → host
+    // From the guest
     private var receiveNext: UInt32
     private var guestFinished = false
+    /// Bytes handed to the peer that it has not taken yet: the offered window is less by them.
     private var writesInFlight = 0
     private var windowAdvertised = 65_535
-    // Host → guest
-    private var outgoing: ArraySlice<UInt8> = []
-    private var sendUnacknowledged: UInt32
-    private var sendNext: UInt32
-    private var sendHighest: UInt32
+
+    // To the guest. The number before the outbox's first is the opening's own.
+    private let initialSequence: UInt32
+    private var outbox: Outbox
     private var guestWindow: Int
-    private var hostFinished = false
-    private var finSent = false
-    private var finAcknowledged = false
     private var reading = false
+
     // Recovery
+    private(set) var deadline: DispatchTime? { didSet { deadline.map(owner.wake(at:)) } }
     private var interval = Flow.firstInterval
     private var retransmissions = 0
     private var duplicates = 0
 
     private static let firstInterval = 0.5, longestInterval = 8.0, mostRetransmissions = 40
+    /// No more is read from the peer while so much waits for the guest.
     private static let readLimit = 128 << 10
+    /// The largest segment the guest is told to send.
+    private static let offeredSegmentSize: UInt16 = 1460
 
-    init(owner: UserTCP, key: UserTCP.Key, peer: any StreamPeer, guestSequence: UInt32, segmentSize: Int, window: Int) {
-        self.owner = owner
-        self.key = key
-        self.peer = peer
-        self.segmentSize = segmentSize
-        guestWindow = window
-        receiveNext = guestSequence &+ 1
-        sendUnacknowledged = initialSequence &+ 1
-        sendNext = sendUnacknowledged
-        sendHighest = sendUnacknowledged
+    init(owner: UserTCP, key: UserTCP.Key, peer: any StreamPeer, opening: SegmentHeader, segmentSize: Int,
+         initialSequence: UInt32 = .random(in: 0...UInt32.max)) {
+        (self.owner, self.key, self.peer, self.segmentSize) = (owner, key, peer, segmentSize)
+        self.initialSequence = initialSequence
+        outbox = Outbox(first: initialSequence &+ 1)
+        guestWindow = opening.window
+        receiveNext = opening.sequence &+ 1
     }
+
+    // MARK: Segments to the guest
 
     private var offeredWindow: Int { max(0, 65_535 - writesInFlight) }
-    private var network: UserNetwork { owner.network }
 
-    private func emit(_ sequence: UInt32, _ flags: Flags, options: [UInt8] = [], _ payload: ArraySlice<UInt8> = []) {
+    private func emit(_ sequence: UInt32, _ flags: Flags, segmentSize: UInt16? = nil, _ payload: ArraySlice<UInt8> = []) {
         windowAdvertised = offeredWindow
-        owner.send(key, sequence: sequence, acknowledgement: receiveNext, flags: flags, window: windowAdvertised,
-                   options: options, payload)
+        owner.send(key, SegmentHeader(sequence: sequence, acknowledgement: receiveNext, flags: flags, window: windowAdvertised),
+                   segmentSize: segmentSize, payload)
     }
 
-    private func acknowledgeGuest() { emit(sendNext, .ack) }
-
-    private func offerConnection() {
-        emit(initialSequence, [.syn, .ack], options: [2, 4] + UserNetwork.bytes(UInt16(1460)))
-    }
-
+    private func acknowledgeGuest() { emit(outbox.next, .ack) }
+    private func offerConnection() { emit(initialSequence, [.syn, .ack], segmentSize: Self.offeredSegmentSize) }
     private func armTimer() { deadline = .now() + interval }
 
     // MARK: Opening
 
     func connect() {
-        state = .connecting
-        peer.open(on: network.queue) { [weak self] ready in self?.peerReady(ready) }
+        peer.open(on: owner.queue) { [weak self] ready in self?.peerReady(ready) }
     }
 
     private func peerReady(_ ready: Bool) {
-        guard state != .closed else { return }
-        if ready {
-            guard state == .connecting else { return }
+        switch (state, ready) {
+        case (.connecting, true):
             state = .opening
             offerConnection()
             armTimer()
-        } else if !hostFinished {
-            if guestFinished && state == .established {
-                hostFinished = true
-                pump()
-            } else {
-                close(reset: true)
-            }
+        case (.closed, _), (_, true):
+            break
+        case (_, false) where outbox.ended:
+            break
+        case (.established, false) where guestFinished:
+            outbox.end()
+            pump()
+        case (_, false):
+            close(reset: true)
         }
     }
 
     // MARK: Segments from the guest
 
-    func input(sequence: UInt32, acknowledgement: UInt32, flags: Flags, window: UInt16, _ payload: ArraySlice<UInt8>) {
-        if flags.contains(.rst) { return close(reset: false) }
+    func input(_ header: SegmentHeader, _ payload: ArraySlice<UInt8>) {
+        if header.flags.contains(.rst) { return close(reset: false) }
         switch state {
         case .connecting, .closed:
             return
         case .opening:
-            if flags.contains(.syn) { return offerConnection() }
-            guard flags.contains(.ack), acknowledgement == initialSequence &+ 1 else { return }
+            if header.flags.contains(.syn) { return offerConnection() }
+            guard header.flags.contains(.ack), header.acknowledgement == outbox.acknowledged else { return }
             state = .established
-            (sendUnacknowledged, sendNext, sendHighest) = (acknowledgement, acknowledgement, acknowledgement)
             deadline = nil
             retransmissions = 0
         case .established:
             break
         }
 
-        let fin = flags.contains(.fin)
-        if flags.contains(.ack) {
-            acknowledged(acknowledgement, window: Int(window), plain: payload.isEmpty && !fin)
-        }
-        if state == .established {
-            if sequence == receiveNext {
-                if !payload.isEmpty && !guestFinished {
-                    receiveNext &+= UInt32(payload.count)
-                    forward(Data(payload), final: false)
-                }
-                if fin && !guestFinished {
-                    guestFinished = true
-                    receiveNext &+= 1
-                    forward(nil, final: true)
-                }
-                if !payload.isEmpty || fin { acknowledgeGuest() }
-            } else if !payload.isEmpty || fin {
-                acknowledgeGuest()          // out of order: say where we are
+        let finishes = header.flags.contains(.fin), carries = !payload.isEmpty || finishes
+        if header.flags.contains(.ack) { acknowledged(header, alone: !carries) }
+        if state == .established, carries {
+            // Out of order it is not taken; the acknowledgement says where we are.
+            if header.sequence == receiveNext, !guestFinished {
+                if !payload.isEmpty { hand(Data(payload)) }
+                if finishes { hand(nil) }
             }
+            acknowledgeGuest()
         }
         finishIfDone()
     }
 
-    private func forward(_ data: Data?, final: Bool) {
-        let weight = max(data?.count ?? 0, 1)
+    /// Gives the peer the guest's next bytes, or (nil) the end of them, which counts as one.
+    private func hand(_ data: Data?) {
+        let weight = data?.count ?? 1
+        receiveNext &+= UInt32(weight)
+        guestFinished = data == nil
         writesInFlight += weight
-        peer.write(data, final: final) { [weak self] ok in self?.forwarded(weight, ok) }
+        peer.write(data, final: data == nil) { [weak self] ok in self?.handed(weight, ok) }
     }
 
-    private func forwarded(_ weight: Int, _ ok: Bool) {
+    private func handed(_ weight: Int, _ ok: Bool) {
         guard state != .closed else { return }
         writesInFlight -= weight
-        if !ok && !hostFinished { return close(reset: true) }
+        if !ok && !outbox.ended { return close(reset: true) }
         if windowAdvertised < segmentSize && offeredWindow >= segmentSize { acknowledgeGuest() }
         finishIfDone()
     }
 
-    // MARK: Sending to the guest
+    // MARK: Sending
 
-    private static func ahead(_ a: UInt32, of b: UInt32) -> Int { Int(Int32(bitPattern: a &- b)) }
-
-    private func acknowledged(_ acknowledgement: UInt32, window: Int, plain: Bool) {
-        var newly = Self.ahead(acknowledgement, of: sendUnacknowledged)
-        if newly > 0 && Self.ahead(acknowledgement, of: sendHighest) <= 0 {
-            if hostFinished && newly == outgoing.count + 1 {
-                finSent = true
-                finAcknowledged = true
-                newly -= 1
-            }
-            // Advancing the slice avoids shifting every outstanding byte on each ACK.
-            outgoing.removeFirst(min(newly, outgoing.count))
-            if outgoing.isEmpty {
-                outgoing = []
-            } else if outgoing.startIndex >= Self.readLimit / 2 && outgoing.startIndex >= outgoing.count {
-                outgoing = Array(outgoing)[...]
-            }
-            sendUnacknowledged = acknowledgement
-            if Self.ahead(acknowledgement, of: sendNext) > 0 { sendNext = acknowledgement }
+    private func acknowledged(_ header: SegmentHeader, alone: Bool) {
+        switch outbox.acknowledge(header.acknowledgement) {
+        case .new:
             duplicates = 0
             retransmissions = 0
             interval = Self.firstInterval
             deadline = nil
-            if outgoing.isEmpty && !hostFinished { peer.drained() }
-        } else if newly == 0 && plain && sendNext != sendUnacknowledged && window == guestWindow {
+            if outbox.isEmpty && !outbox.ended { peer.drained() }
+        case .repeated where alone && outbox.hasUnacknowledged && header.window == guestWindow:
             duplicates += 1
-            if duplicates == 3 { resend() }      // fast retransmit
+            if duplicates == 3 { resend() }
+        case .repeated, .meaningless:
+            break
         }
-        guestWindow = window
+        guestWindow = header.window
         pump()
     }
 
+    /// Data waits and the guest takes none.
+    private var windowClosed: Bool { guestWindow == 0 && !outbox.isEmpty }
+
+    /// Sends what the window lets, then asks the peer for more.
     private func pump(probing: Bool = false) {
         guard state == .established else { return }
-        var offset = Self.ahead(sendNext, of: sendUnacknowledged)
-        while offset < outgoing.count {
-            let room = max(guestWindow, probing ? 1 : 0) - offset
-            guard room > 0 else { break }
-            let count = min(segmentSize, outgoing.count - offset, room)
-            let end = offset + count == outgoing.count
-            let start = outgoing.startIndex + offset
-            emit(sendNext, end ? [.ack, .psh] : .ack, outgoing[start..<start + count])
-            sendNext &+= UInt32(count)
-            offset += count
+        while case let sequence = outbox.next,
+              let (bytes, last) = outbox.take(atMost: segmentSize, window: max(guestWindow, probing ? 1 : 0)) {
+            emit(sequence, last ? [.ack, .psh] : .ack, bytes)
         }
-        if offset == outgoing.count && hostFinished && !finSent {
-            emit(sendNext, [.fin, .ack])
-            finSent = true
-            sendNext &+= 1
-        }
-        if Self.ahead(sendNext, of: sendHighest) > 0 { sendHighest = sendNext }
-        if sendNext == sendUnacknowledged && !(guestWindow == 0 && !outgoing.isEmpty) {
+        let sequence = outbox.next
+        if outbox.takeEnd() { emit(sequence, [.fin, .ack]) }
+        if !outbox.hasUnacknowledged && !windowClosed {
             deadline = nil
         } else if deadline == nil {
             armTimer()
         }
-        fill()
-    }
-
-    private func fill() {
-        guard !reading, !hostFinished, state == .established, outgoing.count < Self.readLimit else { return }
+        guard !reading, !outbox.ended, outbox.count < Self.readLimit else { return }
         reading = true
         peer.read { [weak self] data, complete, failed in self?.filled(data, complete, failed) }
     }
@@ -219,16 +179,15 @@ final class Flow: @unchecked Sendable {
     private func filled(_ data: Data?, _ complete: Bool, _ failed: Bool) {
         guard state != .closed else { return }
         reading = false
-        if let data { outgoing += data }
+        if let data { outbox.append(data) }
         if failed && !guestFinished { return close(reset: true) }
-        if complete || failed { hostFinished = true }
+        if complete || failed { outbox.end() }
         pump()
     }
 
     /// Go back to the oldest unacknowledged byte and send again, a byte into a closed window.
     private func resend() {
-        sendNext = sendUnacknowledged
-        if finSent && !finAcknowledged { finSent = false }
+        outbox.goBack()
         deadline = nil
         pump(probing: true)
     }
@@ -239,30 +198,23 @@ final class Flow: @unchecked Sendable {
         retransmissions += 1
         guard retransmissions <= Self.mostRetransmissions else { return close(reset: true) }
         interval = min(2 * interval, Self.longestInterval)
-        if state == .opening {
-            offerConnection()
-            armTimer()
-            return
-        }
-        resend()
-        let waiting = sendNext != sendUnacknowledged || (guestWindow == 0 && !outgoing.isEmpty)
-        if deadline == nil && state == .established && waiting { armTimer() }
+        guard state == .opening else { return resend() }
+        offerConnection()
+        armTimer()
     }
 
     private func finishIfDone() {
-        if guestFinished && finAcknowledged && writesInFlight == 0 { close(reset: false) }
+        if guestFinished && outbox.endAcknowledged && writesInFlight == 0 { close(reset: false) }
     }
 
     func close(reset: Bool) {
         guard state != .closed else { return }
         if reset {
-            owner.send(key, sequence: state == .connecting ? 0 : sendNext, acknowledgement: receiveNext,
-                       flags: [.rst, .ack], window: 0)
+            owner.send(key, SegmentHeader(sequence: state == .connecting ? 0 : outbox.next, acknowledgement: receiveNext,
+                                          flags: [.rst, .ack], window: 0))
         }
-        state = .closed
-        deadline = nil
-        peer.close()
-        if owner.flows[key] === self { owner.flows[key] = nil }
+        abandon()
+        owner.forget(self)
     }
 
     /// The network is stopping: let the peer go without a word to the guest.

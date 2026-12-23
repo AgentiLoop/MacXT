@@ -26,10 +26,23 @@ never verified.
 |---|---|---|
 | `Package.swift` | — | No manifest of its own: target and library product `UserModeNetwork` and test target `UserModeNetworkTests` of `Packages/MacXTServices/Package.swift` (tools 6.0, macOS 14+). Depends on `MB8795Ethernet` (package `MacXTChips`). |
 | `LICENSE`, `NOTICE.md`, `EXTRACTION.json`, `PROVENANCE.json` | — | MIT licence; legacy-extraction notice (not clean-room); hashes. |
-| `Sources/UserModeNetwork/UserNetwork.swift` | 510 | `GuestService` protocol; `UserNetwork`: frame queues, Ethernet/ARP/IP/ICMP/UDP handling, BOOTP/DHCP, RIP, NTP, local DNS, UDP forwarding, timer. |
-| `Sources/UserModeNetwork/UserTCP.swift` | 456 | Internal `UserTCP`: TCP flow table and the guest-facing TCP state machine; host-socket and in-process service peers; NetInfo over TCP. |
-| `Sources/UserModeNetwork/NetInfo.swift` | 250 | Internal `NetInfoServer`: fixed read-only NetInfo "network" domain over Sun RPC (port mapper, bootparams WHOAMI, NetInfo binder, NetInfo reads), UDP and TCP record marking. |
+| `Sources/UserModeNetwork/UserNetwork.swift` | 64 | `UserNetwork`: the handle the machine and the application hold; the network's plan. |
+| `Sources/UserModeNetwork/Gateway.swift` | 230 | Internal `Gateway`: frames from and to the guest, ARP, IP, the alarm (3.11). |
+| `Sources/UserModeNetwork/GatewayICMP.swift` | 70 | ICMP answers; `EchoSocket`, pings through the Mac. |
+| `Sources/UserModeNetwork/GatewayUDP.swift` | 93 | UDP dispatch and forwarding. |
+| `Sources/UserModeNetwork/GatewayServices.swift` | 126 | BOOTP/DHCP, RIP, NTP, local DNS names. |
+| `Sources/UserModeNetwork/FrameLine.swift` | 42 | The frames waiting for the guest, and the counts. |
+| `Sources/UserModeNetwork/WireFormat.swift` | 105 | `Fields` (reading a packet), `FrameWriter` (writing one where it stays), the checksum. |
+| `Sources/UserModeNetwork/UserTCP.swift` | 131 | The table of TCP connections; segment headers; segments nobody takes. |
+| `Sources/UserModeNetwork/TCPFlow.swift` | 226 | `Flow`: one guest connection. |
+| `Sources/UserModeNetwork/Outbox.swift` | 83 | `Outbox`: what a connection has for the guest, sent and acknowledged. |
+| `Sources/UserModeNetwork/StreamPeer.swift` | 131 | Host-socket and in-process peers. |
+| `Sources/UserModeNetwork/GuestService.swift` | 18 | `GuestService`. |
+| `Sources/UserModeNetwork/XDR.swift` | 73 | XDR for the NetInfo server. |
+| `Sources/UserModeNetwork/NetInfo.swift` | 263 | Internal `NetInfoServer`: fixed read-only NetInfo "network" domain over Sun RPC (port mapper, bootparams WHOAMI, NetInfo binder, NetInfo reads), UDP and TCP record marking. |
 | `Tests/UserModeNetworkTests/NetworkTests.swift` | 24 | ARP through the public frame interface. |
+| `Tests/UserModeNetworkTests/OutboxTests.swift` | 57 | `outboxIsAStreamWithAPlaceInIt`: the outbox against a plain model of a stream. |
+| `Tests/UserModeNetworkTests/GatewayLifeTests.swift` | 52 | Letting go of the network at any moment (3.12), the clock after 2036 (3.9), when the route is announced (3.11). |
 | `Tests/UserModeNetworkTests/NetInfoTests.swift` | 159 | RPC/NetInfo exchanges byte for byte. |
 | `Tests/UserModeNetworkTests/ChecksumTests.swift` | 41 | Internet checksum against an RFC 1071 reference; opt-in benchmark. |
 
@@ -165,7 +178,8 @@ route announcement due := now. **[compat]**
 - Route announcement: emitUDP gateway:520 → (default 255.255.255.255:520) with 24 bytes:
   02 01 00 00 (response, version 1), 00 02 00 00, 12 zero bytes (address 0.0.0.0), 00 00 00 01
   (metric 1).
-- NTP (request ≥ 48): now = Unix time + 2,208,988,800; stamp = UInt32 seconds + UInt32
+- NTP (request ≥ 48): now = Unix time + 2,208,988,800, modulo 2^32 (from
+  February 2036 it begins again at 0); stamp = UInt32 seconds + UInt32
   (fraction × 2^32). Reply 48 bytes: byte 0 = (request byte 0 AND $38) | 4; stratum 1; poll
   copied; precision $EC; root delay/dispersion 0; reference id "LOCL"; reference = stamp;
   originate = request bytes 40–47; receive = transmit = stamp. Source = destination if local
@@ -182,15 +196,22 @@ route announcement due := now. **[compat]**
 Keeps a byte buffer; each received chunk is appended and complete records answered (Part 5,
 record marking); non-empty replies are sent. `close` callback unused; closed() drops `send`.
 
-### 3.11 Timer
-Started by the first input frame (not after stop): every 50 ms on the queue: if now ≥ route
-due, due := now + 30 s and announce the route (so the first tick announces); TCP tick (4.6);
-UDP flows unused for more than 120 s are cancelled and removed. **[compat]**
+### 3.11 The alarm
+Set by the first input frame (not after stop). It goes off when the first of these is due, and is
+moved only for something due sooner; things put off meanwhile are found out when it goes off for
+nothing. Then: if now ≥ route due, due := now + 30 s and announce the route (due at the start, so
+the first frame brings an announcement, and again at once after a BOOTP reply); TCP connections
+whose deadline has passed time out (4.6); UDP flows unused for 120 s are cancelled and removed; and
+it is set again. **[compat]** (Until December 2026 these were looked at every 50 ms, 1,200 times a
+minute; a quiet network now wakes the Mac 5 times.)
 
-### 3.12 Stop
-Synchronously: stopped := true; cancel timer; TCP stop (close every peer, clear the table, no
-RST sent); force-cancel and clear UDP flows; cancel the echo read source (closing the socket).
-Later frames are ignored.
+### 3.12 Stop, and letting go
+Stop, synchronously: stopped := true; cancel the alarm; TCP stop (close every peer, clear the
+table, no RST sent); force-cancel and clear UDP flows; close the echo socket. Later frames are
+ignored. The public object is only a handle: work waiting on the queue keeps the gateway alive and
+never the handle, whose deinit puts a stop on the queue and does not wait. So it may be let go from
+any thread and with frames on their way. (Waiting there stopped the program when the queue itself
+held the last reference.)
 
 ---
 
@@ -275,7 +296,7 @@ Resend: send-next := send-unacknowledged; un-send an unacknowledged FIN; clear d
 pump(probing: true) (sends one byte into a zero window).
 
 ### 4.6 Timers, finishing, closing
-- Tick (every 50 ms): each flow whose deadline has passed times out: retransmissions += 1;
+- When the alarm goes off (3.11), each flow whose deadline has passed times out: retransmissions += 1;
   > 40 → close with reset (about five minutes); interval := min(2 × interval, 8 s); opening →
   resend SYN|ACK; else resend, and if no deadline is set while established with data
   outstanding or a zero window with data, set now + interval. **[compat]**

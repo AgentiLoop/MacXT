@@ -135,7 +135,7 @@ on the network's serial queue.
 - `systemNameServer()`: the second word of the first line of `/etc/resolv.conf` (words
   separated by spaces/tabs) whose first word is `nameserver` and that has at least two words;
   nil if none or unreadable.
-- `stop()` (also on deinit): on the queue, before returning: stop the timer, abandon every TCP
+- `stop()` (on deinit the same, without waiting for it): on the queue, before returning: stop the timer, abandon every TCP
   connection (peers closed, nothing sent to the guest), cancel every UDP flow, close the ICMP
   socket, and ignore all later frames. Frames already queued for the guest stay receivable.
 
@@ -162,7 +162,7 @@ $FFFF.
 
 Frames shorter than 14 bytes, or arriving after `stop`, are ignored. Otherwise: if the source
 MAC (bytes 6–11) is unicast (low bit of byte 6 clear) it becomes the guest MAC; the first such
-frame also starts the 50 ms timer (4.11). Type $0806 is ARP, $0800 IPv4, anything else is
+frame also sets the alarm (4.11). Type $0806 is ARP, $0800 IPv4, anything else is
 ignored. Checksums of guest packets are never verified.
 
 **ARP.** Needs at least 28 bytes with hardware type 1, protocol $0800 and operation 1
@@ -246,7 +246,7 @@ by the timer, to the asker when answering a request — whose 24-byte payload is
 ### 4.8 NTP
 
 Requests shorter than 48 bytes are dropped. With T the host's current time as seconds since
-1900 (Unix time + 2,208,988,800) written as 32-bit seconds and 32-bit binary fraction, the
+1900 (Unix time + 2,208,988,800) written as 32-bit seconds (which begin again at 0 in 2036) and 32-bit binary fraction, the
 48-byte reply is: byte 0 = (request byte 0 AND $38) OR 4 (same version, server mode, no leap
 warning), stratum 1, the request's poll byte, precision $EC, root delay and dispersion 0,
 reference id `LOCL`, reference time T, originate time = request bytes 40–47, receive time T,
@@ -285,8 +285,9 @@ cancelled by the timer. **[compat]**
 
 ### 4.11 The timer **[compat]**
 
-Started by the first guest frame, it runs every 50 ms on the queue: if a route announcement is
-due (initially it is, so the first tick sends one), send one to 255.255.255.255:520 and make
+Set by the first guest frame, it goes off on the queue when something is due (`CLEANROOM_SPEC.md`
+3.11; as first written it ran every 50 ms): if a route announcement is
+due (initially it is, so the first frame brings one), send one to 255.255.255.255:520 and make
 the next due in 30 s; give every TCP connection whose retransmission deadline has passed its
 timeout (4.13); drop UDP flows idle for more than 120 s.
 

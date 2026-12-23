@@ -32,7 +32,7 @@ private func expectedIPFrames(_ payload: [UInt8], id: UInt16, proto: UInt8 = 17,
             let payload = (0..<size).map { UInt8(truncatingIfNeeded: $0 * 37 + size) }
             let target: UInt32 = explicit ? 0xC000_0201 : UserNetwork.guest
             let proto: UInt8 = explicit ? 6 : 17
-            network.queue.sync { network.emitIP(proto, from: UserNetwork.gateway, to: explicit ? target : nil, payload) }
+            network.queue.sync { network.engine.emitIP(proto, from: UserNetwork.gateway, to: explicit ? target : nil, payload) }
             id &+= 1
             expected += expectedIPFrames(payload, id: id, proto: proto, target: target)
             while let frame = network.receive() { retained.append(frame) }
@@ -47,13 +47,13 @@ private func expectedIPFrames(_ payload: [UInt8], id: UInt16, proto: UInt8 = 17,
     let network = UserNetwork(nameServer: "127.0.0.1")
     defer { network.stop() }
     network.queue.sync {
-        for _ in 0..<65536 { network.emitIP(17, from: UserNetwork.gateway, []) }
+        for _ in 0..<65536 { network.engine.emitIP(17, from: UserNetwork.gateway, []) }
     }
     for index in 0..<512 {
         #expect(network.receive() == expectedIPFrames([], id: UInt16(index + 2)).first)
     }
     #expect(network.receive() == nil)
-    network.queue.sync { network.emitIP(17, from: UserNetwork.gateway, [9]) }
+    network.queue.sync { network.engine.emitIP(17, from: UserNetwork.gateway, [9]) }
     #expect(network.receive() == expectedIPFrames([9], id: 2).first)
     #expect(network.receive() == nil)
     #expect(network.counts.received == 513)
@@ -73,7 +73,7 @@ func ipEmissionBenchmark() {
             let elapsed = network.queue.sync {
                 let start = ProcessInfo.processInfo.systemUptime
                 for _ in 0..<rounds {
-                    network.emitIP(17, from: UserNetwork.gateway, payload)
+                    network.engine.emitIP(17, from: UserNetwork.gateway, payload)
                     while let frame = network.receive() { output.append(frame) }
                 }
                 return (ProcessInfo.processInfo.systemUptime - start) * 1000

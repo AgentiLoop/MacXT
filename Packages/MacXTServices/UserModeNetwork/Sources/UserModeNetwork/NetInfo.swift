@@ -223,7 +223,7 @@ struct NetInfoServer {
         let output = XDRWriter()
         var used = 0
         while buffer.count - used >= 4 {
-            let word = UserNetwork.long(buffer[used...], 0)
+            let word = Fields(buffer[used...]).long(0)
             let length = Int(word & 0x7FFF_FFFF)
             guard word & 0x8000_0000 != 0, length <= 65_536 else {
                 used = buffer.count
@@ -238,4 +238,26 @@ struct NetInfoServer {
         buffer.removeFirst(used)
         return output.bytes
     }
+}
+
+// MARK: - Over TCP
+
+/// Answers RPC records arriving on the NetInfo ports.
+final class NetInfoConnection: GuestService {
+    private let server: NetInfoServer
+    private var pending: [UInt8] = []
+    private var send: (@Sendable (Data) -> Void)?
+
+    init(_ server: NetInfoServer) { self.server = server }
+
+    func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) { self.send = send }
+
+    func received(_ data: Data) {
+        pending += data
+        let answers = server.replies(in: &pending)
+        if !answers.isEmpty { send?(Data(answers)) }
+    }
+
+    func drained() {}
+    func closed() { send = nil }
 }

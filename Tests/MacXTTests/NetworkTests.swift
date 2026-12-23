@@ -170,7 +170,9 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     }
     // A request from a router asking is answered too.
     network.transmit(udpFrame(port: 520, to: UserNetwork.broadcast, port: 520, [1, 1, 0, 0] + [UInt8](repeating: 0, count: 20)))
-    let asked = try #require(try nextPacket(network, 17, port: 520))
+    // (The routes announced after the two DHCP answers go to everyone and may come before it.)
+    var asked = try #require(try nextPacket(network, 17, port: 520))
+    while asked.destination == 0xFFFF_FFFF { asked = try #require(try nextPacket(network, 17, port: 520)) }
     #expect(asked.destination == UserNetwork.guest && asked.udpPayload.last == 1)
 }
 

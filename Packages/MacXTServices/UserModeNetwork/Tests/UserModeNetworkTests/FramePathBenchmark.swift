@@ -13,7 +13,7 @@ func framePathBenchmark() {
     var bytes = 0
     let start = Date()
     for _ in 0..<frames {
-        network.queue.sync { network.emitIP(6, from: UserNetwork.gateway, payload) }
+        network.queue.sync { network.engine.emitIP(6, from: UserNetwork.gateway, payload) }
         bytes += network.receive()?.count ?? 0
     }
     let seconds = Date().timeIntervalSince(start)

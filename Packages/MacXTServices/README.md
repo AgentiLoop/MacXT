@@ -102,7 +102,7 @@ This amortizes explicit prefix copies while avoiding indefinite retention of a
 large consumed prefix. It does not impose a new limit on service response sizes,
 and no process-memory reduction has been measured.
 
-Implementation: `UserModeNetwork/Sources/UserModeNetwork/UserTCP.swift:274,411–418,441–442`.
+Implementation: `Outbox` (`UserModeNetwork/Sources/UserModeNetwork/Outbox.swift`, since December 2026).
 Root coverage: `Tests/MacXTTests/NetworkTests.swift:446–509`, including refill with
 unacknowledged bytes, drain/refill, and fast retransmit following a partial ACK
 that crosses the compaction threshold. Existing socket timeout, FIN and service
