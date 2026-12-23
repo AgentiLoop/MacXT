@@ -6,6 +6,27 @@ enum WebPageScripts {
     /// A drag of the Mac's would take the mouse away from the guest with its button still down.
     static let noDrags = "addEventListener('dragstart', event => event.preventDefault(), true)"
 
+    /// The Mac's scroll bar is hidden where the guest has its own scroller: on the page, and on a box
+    /// that scrolls in its place, which `macxtScrolls` is told of. A constructed sheet, so that no
+    /// page's security policy stops it. For the main frame alone: the guest's scroller works no other.
+    static let noScrollBar = """
+        (() => {
+          const mark = 'data-macxt-scrolls', places = [':root', ':root > body', `[${mark}]`];
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(`${places.join()} { scrollbar-width: none !important; }
+            ${places.map(p => p + '::-webkit-scrollbar').join()} { display: none !important; }`);
+          let marked = null;
+          globalThis.macxtScrolls = element => {
+            if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+            if (element === marked) return;
+            marked?.removeAttribute(mark);
+            marked = element;
+            marked?.setAttribute(mark, '');
+          };
+          macxtScrolls(null);
+        })();
+        """
+
     /// Pop-up menus (`<select>`) drawn inside the page. WebKit would show a native Mac menu
     /// beside a window that is on no screen, where the guest can neither see nor click it.
     ///

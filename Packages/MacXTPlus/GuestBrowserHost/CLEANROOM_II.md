@@ -365,6 +365,8 @@ else the nearest ancestor of the element at the middle of the view whose `overfl
 `auto` or `scroll` and whose content is taller; else the document's scrolling element.
 
 - `scrollMetrics`: [scrollTop, scrollHeight, clientHeight] of the scroller as integers, or nil.
+  The Mac's scroll bar is hidden on the page and on that scroller (`WebPageScripts.noScrollBar`;
+  added after this specification).
 - `scroll(kind:value:)`: 0 → by value × 40 px; 1 → by value × max(40, clientHeight − 40);
   2 → to (scrollHeight − clientHeight) × value / 65535; instantly; other kinds ignored.
 - `scroll(dx:dy:x:y:)`: a two-axis, pixel-unit scroll-wheel event with vertical delta −dy and

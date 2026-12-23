@@ -55,7 +55,7 @@ extension WebPage {
         """
 
     func scrollMetrics(_ completion: @escaping ((top: Int, height: Int, view: Int)?) -> Void) {
-        view.evaluateJavaScript("(s => [s.scrollTop, s.scrollHeight, s.clientHeight])(\(Self.scroller))") { result, _ in
+        view.evaluateJavaScript("(s => { globalThis.macxtScrolls?.(s); return [s.scrollTop, s.scrollHeight, s.clientHeight]; })(\(Self.scroller))") { result, _ in
             guard let numbers = result as? [NSNumber], numbers.count == 3 else { return completion(nil) }
             completion((numbers[0].intValue, numbers[1].intValue, numbers[2].intValue))
         }
