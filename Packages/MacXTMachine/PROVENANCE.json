@@ -42,7 +42,19 @@
   "Sources/MacXTMachine/NeXTMachine.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/NeXTMachine.swift (MacXT d81a4fd)",
     "sha256": "133bbbcef0f88a6455f2655d53c20582c3551c8c0672462e03b3c843211c8d78",
-    "kind": "moved source"
+    "kind": "moved source; the run loop written again December 2026 in RunLoop.swift, by an author who had read the version replaced"
+  },
+  "Sources/MacXTMachine/RunLoop.swift": {
+    "kind": "written again December 2026; was part of NeXTMachine.swift"
+  },
+  "Sources/MacXTMachine/WaitLoop.swift": {
+    "kind": "written December 2026 for MacXT; its own; replaces the idle loop probe of NeXTMachine.swift"
+  },
+  "Sources/MacXTMachine/HostInput.swift": {
+    "kind": "moved source; was part of NeXTMachine.swift"
+  },
+  "Sources/MacXTMachine/ShutdownWatch.swift": {
+    "kind": "moved source; was part of NeXTMachine.swift"
   },
   "Sources/MacXTMachine/MachineTypes.swift": {
     "source": "Packages/MacXTCore/Sources/MacXTCore/MachineTypes.swift (MacXT d81a4fd)",

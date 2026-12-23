@@ -387,6 +387,30 @@ var verboseBoot: Bool {
         chip = InterfaceChip()
     }
 
+    /// What tells whether memory, or what else the processor can read without a device's
+    /// knowing, may have changed: every count only ever goes up.
+    struct Changes: Equatable {
+        fileprivate let memoryWrites: Int
+        fileprivate let sideEffectFreeDeviceReads: Int
+        fileprivate let ramEpoch: UInt32
+        fileprivate let dmaStores: Int
+        /// The NeXTdimension's: its i860 stores to memory the processor can read.
+        fileprivate let boardActivity: Int
+
+        /// The processor stored nothing and read no device in between. (What a device stored in
+        /// main memory is no doing of the processor's.)
+        func madeNoAccess(since before: Changes) -> Bool {
+            memoryWrites == before.memoryWrites && sideEffectFreeDeviceReads == before.sideEffectFreeDeviceReads
+        }
+    }
+
+    var changes: Changes {
+        mutating get {
+            Changes(memoryWrites: memoryWrites, sideEffectFreeDeviceReads: sideEffectFreeDeviceReads, ramEpoch: ramEpoch,
+                    dmaStores: dmaStoresSeen, boardActivity: dimension?.board.activity ?? 0)
+        }
+    }
+
     /// The CPU, before each instruction of a batch: how many of the batch's are done.
     @inline(__always) mutating func runProgress(_ executed: Int) { batchDone = executed }
 

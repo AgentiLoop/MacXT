@@ -106,7 +106,11 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, the calm between them. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 491 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 297 | Byte read and write decode of the board register space. | 3.5 |
-| `Sources/MacXTMachine/NeXTMachine.swift` | 493 | `NeXTMachine`: processor and bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. | 3.8; its public members in 2.4 |
+| `Sources/MacXTMachine/NeXTMachine.swift` | 139 | `NeXTMachine`: processor and bus, construction and reset, media changes. | 3.8.1, 3.8.3 |
+| `Sources/MacXTMachine/RunLoop.swift` | 239 | The batched run loop, looking at the guest between batches, the NeXTdimension's pace, the stepwise reference. | 3.8.4, 3.8.5 |
+| `Sources/MacXTMachine/WaitLoop.swift` | 108 | Wait loops found and passed over. | 3.8.7 |
+| `Sources/MacXTMachine/HostInput.swift` | 161 | Input queueing and mouse acceleration compensation. | 3.8.2 |
+| `Sources/MacXTMachine/ShutdownWatch.swift` | 65 | Shutdown detection. | 3.8.6 |
 | `Sources/MacXTMachine/MachineAccess.swift` | 127 | The rest of `NeXTMachine`'s public interface: what the app reads and sets without reaching the bus. | 2.4 |
 | `Sources/MacXTMachine/LargerScreen.swift` | 32 | `NeXTBus`'s entry points into GuestPatches' `HDScreen`. Was `ScreenSize.swift`. | 3.9, 3.13 |
 | `Sources/MacXTMachine/ProcessorName.swift` | 62 | `NeXTBus`'s entry point into GuestPatches' `ProcessorName`. | 3.13; GuestPatches `CLEANROOM_SPEC.md`, Part 10 |
@@ -393,7 +397,7 @@ keeps what a device sees the same as if every instruction were followed by its o
   nothing a later instruction of it sees has changed. A word or a long whose
   first and last byte are both such registers brings device time forward once and then reads
   its bytes in order. Every byte so read adds 1 to
-  `sideEffectFreeDeviceReads`; the run loop (3.8.4 steps 5–7) counts a turn or a probe in
+  `sideEffectFreeDeviceReads`; the run loop (3.8.4, 3.8.7) counts a turn or a look in
   which it changed as one that made a device access, so a loop that polls one of these
   registers is never taken for an idle loop. Measured (NeXTSTEP 3.3, 600 million
   instructions, before the rule): 4.68 million event-counter reads (four bytes each, 78% of
@@ -703,7 +707,7 @@ throws`: requires the 68040 (`needs68040`); the CD-ROM drive is the lowest SCSI 
 target is removable; build the bus (3.2.1); device time on the ROM's clock (3.1); fresh
 processor; CPU reset (reads the vectors through the bus).
 `reset()`: fresh processor; instruction count, the three look-ahead points of 3.8.4 step 1
-and the ROM sample count, last interrupt level := 0; device time on the ROM's clock; input
+and the ROM sample count, last interrupt level := 0; no wait loop known; device time on the ROM's clock; input
 queue and pending motion cleared; a new `DimensionPace`; i860 board reset; bus idle flag
 off; device reset (3.2.5); the SSD kernel patch, if set, not installed; shutdown flag and
 system-call handler cleared; CPU reset. `idleInstructions` and `restInstructions` are not
@@ -753,26 +757,18 @@ Loop while remaining > 0:
 2. Deliver input if anything is pending (3.8.2). NeXTdimension: catch up if due (3.8.5).
 3. Interrupt level from the bus; if non-zero and not (7 while the last level was also 7),
    present it to the CPU. Remember the level. Stop if the CPU is stopped.
-4. Batch length: 1 if the last single step made a device access. Else min(remaining, quiet
-   instructions + 1), capped by the NeXTdimension's batch limit (3.8.5), by the
-   instructions until the next mouse record when motion is pending (≥ 1), and with
-   skipping, while the quiet streak is short of what is needed, by what is missing.
-5. Length 1 — a single step: clear needsAttention; step; instructions += 1; shutdown watch
-   (3.8.6); tick; the next is single too if needsAttention is now set; the quiet streak +=
-   1 if it is not set and no memory was written since this turn of the loop began, else := 0.
-6. Else, with skipping and the quiet streak ≥ the streak needed (256 at first): look for an
-   idle loop. Probe up to min(length, 64) instructions, each as a batch of 1: *working* if
-   one did not complete, made a device access, wrote memory or changed the S, M or
-   interrupt-mask bits of SR ($2700); *repeats* when the PC is back where the probe began
-   and the whole processor state equals the state then; else *inconclusive*.
-   - Repeats: streak needed := 256; the rest of the length is passed over: device time
-     advances by it (`advance(instructions:)`), and it is added to `instructions` and
-     `idleInstructions`, and to `restInstructions` — or, with a NeXTdimension, told to its
-     pace (`passedOver`), which decides later whether it was rest (3.8.5).
-   - Inconclusive with a probe shorter than 64: nothing more; the loop goes round.
-   - Otherwise: quiet streak := 0, streak needed := min(2 × needed, 65,536).
-7. Else run a batch (below); the quiet streak += the instructions done if the batch ran its
-   whole length with no device access and no memory write, else := 0.
+4. Batch length: 1 if the last single step made a device access, or a diagnostic hook is set.
+   Else min(remaining, quiet instructions + 1), capped by the NeXTdimension's batch limit
+   (3.8.5) and by the instructions until the next mouse record when motion is pending (≥ 1).
+5. With skipping, no diagnostic hook and the processor known to be in a wait loop: pass over
+   the whole length (3.8.7).
+6. Else, length 1 — a single step: clear needsAttention; step; instructions += 1; shutdown
+   watch (3.8.6); tick; the next is single too if needsAttention is now set.
+7. Else, with skipping and a wait loop likely: look for one (3.8.7).
+8. Else, with `efficient`: the kernel's delay loop. If it passes over nothing, run a batch
+   (below), with skipping no longer than what is missing until a wait loop is likely.
+Steps 6 and 8 tell 3.8.7 how many instructions ran, and whether calmly: the whole length, no
+device access and no memory write.
 After the loop, catch the NeXTdimension up.
 
 Run a batch of n: clear needsAttention; device time not exact (3.2.5); run the core for up
@@ -785,8 +781,8 @@ access inside the batch needs no second run: the bus has brought device time to 
 `runStepwise(instructions:)` (the reference the tests compare with): per instruction: step
 1, deliver input, catch the NeXTdimension up, interrupt as in step 3 (from the bus's
 `interruptLevel`), stop if the CPU is stopped, step, instructions += 1, tick; after the
-loop, catch the NeXTdimension up. It has no shutdown watch and no idle skipping. Both must
-leave the machine in the same state.
+loop, catch the NeXTdimension up. It has no shutdown watch and no skipping. Both must leave
+the machine in the same state, with skipping or without.
 
 #### 3.8.5 NeXTdimension synchronisation
 The arithmetic is the board's module's (`DimensionPace`, NeXTdimension `CLEANROOM_II.md`
@@ -798,7 +794,7 @@ throws `DimensionUnfit`, and the machine halts with `dimensionScreenUnsupported`
 returns the instructions skipped since the last sync if the board did no work (0 if it
 did), which the machine adds to rest time; bus idle := i860 idle. Always bring the slot
 interrupt up to date. Skipped idle-loop instructions are told to it with `passedOver`
-(3.8.4). Due when `isDue` (32 instructions since the last sync). Batch limit: `batchCap` —
+(3.8.7). Due when `isDue` (32 instructions since the last sync). Batch limit: `batchCap` —
 512; while the i860 idles, up to the board's next retrace converted to instructions (not
 below 512). The first host write to the board while it idles ends the batch (3.2.4).
 
@@ -811,6 +807,41 @@ tables: TC bit 15 enables, bit 14 selects 8 KiB pages; root/pointer/page descrip
 resident bits, indirect descriptors followed once); shutting down if (long1 = 1 and long2
 = 18) or (long2 = 1 and long3 = 18) (kill(1, SIGTSTP)). While shutting down, the flag
 clears when the PC is back in ROM in supervisor mode. `isShuttingDown` is read-only.
+
+#### 3.8.7 Wait loops
+**The rule.** With skipping, the machine must be exactly where it would be had every
+instruction run: processor, memory, devices. Only what is looked at between batches (step 1 of
+3.8.4) and a NeXTdimension's catch-ups may fall on other instructions.
+
+A *wait loop* is a run of at most 64 instructions after which the whole processor state is what
+it was before, with no device access and no store in between and the S, M and interrupt-mask
+bits of SR the same throughout. While memory stays as it is the processor can only go round it.
+
+*The face* of a loop is the processor state before each instruction of a lap; the *hand* is where
+on it the processor is. With the loop goes a stamp of the bus's change counts (`changes`): CPU
+writes, reads without side effects, the RAM epoch, DMA's stores and the NeXTdimension's activity.
+
+- **Passing over n instructions**: only if the stamp is still the bus's; otherwise the loop is
+  forgotten and the turn goes on as if there were none. `advance(instructions: n)`; instructions
+  and idleInstructions += n; restInstructions += n, or with a NeXTdimension its pace is told
+  (`passedOver`); hand := (hand + n) mod lap; processor := the face at the hand. A device whose
+  turn comes in the last of the n may change memory; the n had not seen that, and the stamp
+  sends the next turn to run.
+- **Looking**: up to min(length, 64) single-instruction batches, noting the state before each.
+  Back in the first state: that is a loop. An access, a store, a changed mode bit or an
+  instruction not completed: not one. Changed by a device only: stop, no verdict. 64 without
+  coming back: not one. Fewer because the length was short: no verdict.
+- **When a loop is likely**: after 256 calm instructions, or when the processor stands on an
+  instruction of the loop found last (the guest mostly returns there after an interrupt). After
+  "not one": the calm count := 0, and the last loop's place is forgotten, or, if there was none,
+  the calm needed is doubled, up to 65,536. Finding one sets it back to 256.
+- **Forgotten** when the processor runs, takes an interrupt or is reset. An interrupt that is
+  masked does not count.
+
+Tests: `WaitLoopTests.swift` of the application's tests (5.2): seven small loops on both
+processors, with timer interrupts, memory changed behind the processor and keys pressed, the
+processor compared with the stepwise reference after each of 400 uneven pieces; and, opt-in
+(`MACXT_WAIT_HD`), a real boot with and without skipping: processor, memory, picture and disk.
 
 ### 3.9 Larger screens (`NeXTBus` extension) **[compat]**
 

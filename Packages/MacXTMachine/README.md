@@ -27,7 +27,9 @@ NeXTdimension, the guest patches, the PV disk).
 
 | File | What it is |
 | --- | --- |
-| `NeXTMachine.swift` | The machine: processor and bus, input, media, the batched run loop with idle skipping, NeXTdimension sync, shutdown detection |
+| `NeXTMachine.swift` | The machine: processor and bus, reset, media |
+| `RunLoop.swift`, `WaitLoop.swift` | The batched run loop and the NeXTdimension's pace; the guest's wait loops, passed over exactly |
+| `HostInput.swift`, `ShutdownWatch.swift` | Keyboard and mouse on their way to the guest; shutdown detection |
 | `MachineAccess.swift` | What the app reads and sets on a machine (the rest of its public interface) |
 | `NeXTBus.swift`, `BusMemory.swift` | What answers at each address; picture conversion |
 | `BusTiming.swift` | Device time for each instruction, and skipping quiet stretches |

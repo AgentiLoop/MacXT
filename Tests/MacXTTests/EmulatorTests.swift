@@ -95,7 +95,9 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
 
 @Test func aResetMachineIsGivenTheLongDrawingLimitAgain() throws {
     let emulator = Emulator(machine: try NeXTMachine(rom: loopROM(drawing: true), model: .m68040))
-    emulator.longestDrawing = 0.1
+    // Long enough for the host to see the machine before it is over: the status comes 60 times a
+    // second, and 0.1 s of guest time can pass between two of them.
+    emulator.longestDrawing = 2
     emulator.drawingInterval = 0.01
     emulator.start()
     defer { emulator.stop() }
@@ -103,7 +105,7 @@ private func run(_ emulator: Emulator, frames: Int) throws -> (first: Emulator.S
     let deadline = Date().addingTimeInterval(120)
     while emulator.latest().frame < 5, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
     let before = emulator.latest()
-    let long = Int(0.1 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000)))
+    let long = Int(2 * 0.9 * Double(NeXTBus.instructions(forMicroseconds: 1_000_000)))
     try #require(before.frame >= 5 && before.instructions > long)
 
     // Reset: the count of instructions starts again. What the machine draws now is new, and
