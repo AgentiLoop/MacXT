@@ -501,8 +501,10 @@ MacXT2's idea; what follows from it here is new.
 - An errand is dropped if the machine halts for another reason, or if nothing happens for 120 s: the
   answer was no. While the guest shuts down it waits as long as that takes.
 - Machine > Press Power Key: the key alone; with the machine off it starts it, as on a NeXT.
-- A session that is let go of (its window was closed) stops its emulation thread, which until then
-  went on without a window and kept its disks locked.
+- When the window closes (`CloseGuard.windowWillClose`) its machine is switched off, and a start whose
+  disk is still being checked comes to nothing. This does not wait for the session to be let go of:
+  SwiftUI keeps the session of a closed window, whose machine then went on unseen and kept the disks
+  locked, so that Start in the next window failed ("in use by another machine").
 
 Measured without and with the window: in the Workspace of NEXTSTEP 3.3 and OPENSTEP 4.2 the key brings
 the panel "Do you really want to turn off the computer?", whose default button is "Turn it off". On the

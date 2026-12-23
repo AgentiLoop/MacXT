@@ -135,6 +135,7 @@ extension EmulatorSession {
     /// Set and asked on the main thread; the two overrides below are not marked as belonging to it.
     private nonisolated(unsafe) weak var original: (any NSWindowDelegate)?
     var mayClose: () -> Bool = { true }
+    var closes: () -> Void = {}
 
     func watch(_ newWindow: NSWindow) {
         guard newWindow.delegate !== self else { return }
@@ -144,6 +145,11 @@ extension EmulatorSession {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         mayClose() && original?.windowShouldClose?(sender) ?? true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        closes()
+        original?.windowWillClose?(notification)
     }
 
     override func responds(to selector: Selector!) -> Bool {

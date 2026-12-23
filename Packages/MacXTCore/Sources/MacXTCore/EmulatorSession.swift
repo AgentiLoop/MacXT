@@ -297,6 +297,7 @@ final class EmulatorSession: ObservableObject {
     var quit: @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
     lazy var closeWindow: () -> Void = { [weak self] in self?.view?.window?.close() }
     private var watchTimer: Timer?
+    private var isClosed = false
 
     // MARK: - Opening
 
@@ -322,7 +323,8 @@ final class EmulatorSession: ObservableObject {
         open(options)
     }
 
-    /// The emulation thread would go on without its session, with the disks still taken.
+    /// The emulation thread would go on without its session, with the disks still taken. A closed
+    /// window has seen to that before (`windowClosed`): SwiftUI may keep its session for long.
     deinit { emulator?.stop() }
 
     private func open(_ options: Options) {
@@ -524,6 +526,8 @@ final class EmulatorSession: ObservableObject {
             DispatchQueue.main.async { self?.windowScale = scale }
         }
         view.closeGuard.mayClose = { [weak self] in self?.mayEndMachine(for: .close) ?? true }
+        view.closeGuard.closes = { [weak self] in self?.windowClosed() }
+        isClosed = false
         view.screen = showing.board ? built.boardScreen : built.screen
         view.showsBoard = showing.board
         guard watchTimer == nil else { return }
@@ -735,6 +739,7 @@ final class EmulatorSession: ObservableObject {
                 }.value
                 guard let self else { return }
                 self.checkingDisk = false
+                guard !self.isClosed else { return }
                 guard self.setup == requestedSetup else {
                     return self.say("First aid finished, but the machine setup changed. Press Start again.")
                 }
@@ -877,6 +882,12 @@ final class EmulatorSession: ObservableObject {
     }
 
     /// Ends the running machine, if there is one, and everything that served it.
+    /// Its machine goes with the window, or it would run on unseen and keep the disks from the next one.
+    func windowClosed() {
+        isClosed = true
+        switchOff()
+    }
+
     private func switchOff() {
         if let bytes = emulator?.latest().clockRAM { saveNVRAM(bytes) }
         nvramTarget = nil

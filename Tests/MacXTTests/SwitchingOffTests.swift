@@ -135,6 +135,7 @@ private func kernel(deaf: Bool = false) throws -> URL {
         var log: [String] = [], closes = true
         func windowShouldClose(_ sender: NSWindow) -> Bool { log.append("close"); return closes }
         func windowDidResize(_ notification: Notification) { log.append("resize") }
+        func windowWillClose(_ notification: Notification) { log.append("closed") }
     }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
@@ -151,4 +152,44 @@ private func kernel(deaf: Bool = false) throws -> URL {
     #expect(!guardian.windowShouldClose(window))
     window.setContentSize(NSSize(width: 200, height: 200))
     #expect(own.log.last == "resize" && !guardian.responds(to: #selector(NSWindowDelegate.windowDidMove(_:))))
+    guardian.closes = { own.log.append("told") }
+    window.close()
+    #expect(own.log.suffix(2) == ["told", "closed"])
+}
+
+/// SwiftUI keeps the session of a closed window: its machine must not keep the disks from the next window.
+@MainActor @Test func aClosedWindowGivesItsDisksToTheNextOne() async throws {
+    let url = try kernel(), disk = FileManager.default.temporaryDirectory.appending(path: "closed-\(UUID().uuidString).img")
+    try Data(count: 1 << 20).write(to: disk)
+    defer { for file in [url, disk] { try? FileManager.default.removeItem(at: file) } }
+    func open() -> (EmulatorSession, GuestView) {
+        let session = EmulatorSession(arguments: ["MacXT"]), view = GuestView(frame: .zero, device: session.renderer?.device)
+        session.attach(view)
+        (session.soundOn, session.microphoneOn, session.networkOn) = (false, false, false)
+        (session.romURL, session.hardDiskURL) = (url, disk)
+        return (session, view)
+    }
+    let (first, firstView) = open()
+    first.start()
+    try await wait(for: { first.hasMachine }, first)
+    let (second, _) = open()
+    second.start()
+    try await wait(for: { !second.checkingDisk }, second)
+    #expect(!second.hasMachine && second.notice?.contains("in use") == true)
+    firstView.closeGuard.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+    #expect(!first.hasMachine && first.emulator == nil)
+    for _ in 0..<200 where !second.hasMachine {       // the emulation thread lets go of the disk in its own time
+        second.start()
+        try await wait(for: { !second.checkingDisk }, second)
+    }
+    #expect(second.hasMachine && second.notice == nil)
+    second.windowClosed()
+
+    // Closed while its disk is checked: nothing starts afterwards.
+    let (third, thirdView) = open()
+    third.start()
+    #expect(third.checkingDisk)
+    thirdView.closeGuard.closes()
+    try await wait(for: { !third.checkingDisk }, third)
+    #expect(!third.hasMachine)
 }
