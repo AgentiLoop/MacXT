@@ -37,7 +37,7 @@ extension NeXTBus {
     /// System control register 2: stored bytes (the clock chip's serial data line in byte 2
     /// is stored when written).
     static let systemControl2Base: UInt32 = 0x0200_D000
-    /// The optical disk controller's 23 registers, each a stored byte its reading leaves alone.
+    /// The optical disk controller's 23 registers, which reading leaves alone.
     static let opticalControllerBase: UInt32 = 0x0201_2000
     /// The hardclock timer's two count bytes: its control byte at $02016004 is not here, since
     /// reading it takes back the timer's interrupt.

@@ -112,6 +112,12 @@ extension NeXTBus {
     }
 
     var floppyHasMedia: Bool? { board.floppyHasMedia }
+    var opticalHasMedia: Bool? { board.optical.hasDisk }
+
+    mutating func insertOptical(_ media: Media?) {
+        timing.disturb()
+        board.insertOptical(media)
+    }
 
     mutating func insertFloppy(_ media: Media?) throws {
         timing.disturb()

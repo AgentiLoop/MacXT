@@ -1,11 +1,13 @@
 # NeXTOpticalController — Behavioural Specification (re-derived December 2026)
 
 Subject: the module `NeXTOpticalController` of `Packages/MacXTBoard`: the optical storage
-processor of a NeXT CPU board, with no optical drive attached.
+processor of a NeXT CPU board, and the optical disk drive of a NeXTcube, which the machine has
+if its user wants it. Sections 3.5, 3.6 and 4.4 are about the drive and came later (22 December
+2026); all else holds with and without it.
 
 This document replaces the specification that was taken from the earlier code. Nothing in it
-comes from that code or from another emulator: every rule below is tied to something a guest
-was seen to do, in "Evidence" (Part 4). No NeXT or Canon manual for the chip is held. A rule
+comes from that code or from another emulator, but for the drive (4.4): every rule below is tied
+to something a guest was seen to do, in "Evidence" (Part 4). No NeXT or Canon manual for the chip is held. A rule
 that no measurement settles is marked **[assumed]** and says what was assumed.
 
 Notation: bit 0 is the least significant. `$` marks hexadecimal.
@@ -17,9 +19,12 @@ Notation: bit 0 is the least significant. `$` marks hexadecimal.
 | File | Responsibility |
 |---|---|
 | `Sources/NeXTOpticalController/Optical.swift` | The protocol `OpticalDMA` and the value type `OpticalController`: 23 byte registers and a store for one block. |
-| `Tests/NeXTOpticalControllerTests/OpticalTests.swift` | Part 5. |
+| `Sources/NeXTOpticalController/OpticalDrive.swift` | `OpticalDrive`: orders, status, where the head is, the disk (3.5). |
+| `Sources/NeXTOpticalController/DiskPass.swift` | `DiskPass`: blocks between the disk and memory (3.6). |
+| `Tests/NeXTOpticalControllerTests/OpticalTests.swift`, `OpticalDriveTests.swift` | Part 5. |
 
-It depends on `OpticalECC` (MacXTChips) for a block's check bytes.
+It depends on `OpticalECC` (MacXTChips) for a block's check bytes and on `EmulatorMedia`
+(MacXTHost) for the disk.
 
 ## Part 2 — Public interface
 
@@ -32,13 +37,17 @@ public protocol OpticalDMA {
 public struct OpticalController {
     public static let registerCount = 23
     public private(set) var wantsService: Bool
-    public init()
+    public private(set) var deadline: UInt64?          // microseconds; nil: nothing is due
+    public init(drive hasDrive: Bool = false)
+    public var hasDisk: Bool?                          // nil without a drive
+    public var interrupts: Bool?                       // nil without a drive
+    public mutating func insert(_ disk: Media?, now: UInt64)
     public static func register(_ address: UInt32) -> Int?
     public mutating func reset()
     public func readByte(_ register: Int) -> UInt8
-    public mutating func writeByte(_ value: UInt8, register: Int)
-    public mutating func channelChanged()
-    public mutating func service<DMA: OpticalDMA>(dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32)
+    public mutating func writeByte(_ value: UInt8, register: Int, now: UInt64 = 0)
+    public mutating func channelChanged(now: UInt64 = 0)
+    public mutating func service<DMA: OpticalDMA>(now: UInt64 = 0, dma: inout DMA, ram: inout [UInt8], interrupts: inout UInt32)
 }
 ```
 
@@ -96,12 +105,65 @@ When the block is complete:
 
 The store's block is 1024 zero bytes until the first fill **[assumed]**.
 
-### 3.4 What the machine does with it
+### 3.5 The drive
+
+*Registers with a drive.* 4: bit 0, the drive takes orders; bit 1, its attention; bits 2, 4, 5 and
+7, how a pass ended (3.6); bit 3 also at the end of a pass that reads or verifies. Writing 1 to
+bit 0 resets the drive and drops a pass. 5: which bits of 4 interrupt; the interrupt is a level.
+6, bits 0-1: which drive; there is only drive 0, and with another chosen bits 0 and 1 of register
+4 are 0. 7, bit 5: fetches the drive's answer into 8 and 9. 8 and 9: a word for the drive, sent by
+writing 9; read, the last answer.
+
+*Orders* are taken while the drive has none under way and no answer to be fetched:
+
+| Order | What it does | Takes |
+|---|---|---|
+| $0nnn | head to track nnn, with bits 12-15 as last set | 5 ms and 16 us a track |
+| $A00n | bits 12-15 of the track | 20 us |
+| $1000 | head to track 0 | 100 ms |
+| $2000 | answer: the status | 20 us, as all below but where noted |
+| $2200, $2800 and $2A00, $3F00 | answers: the track; 0; the versions, $0110 | |
+| $4100, $4200 / $4300, $4400 | head ready to read, verify / write, erase | 1 ms |
+| $5000 | status and attention forgotten | |
+| $5200, $5300 | the disk stops, turns | 2 s to start; one still on its way up is waited for |
+| $5600 | the disk is ejected | 1 s |
+| $5900, $5A00 | the head follows the spiral, or keeps to its track | |
+| any other | status bit 5, attention | |
+
+Status: bit 2 a disk was loaded, 5 unknown order, 9 the disk does not turn, 13 write-protected
+(set, with the attention, by $4300 and $4400), 14 no disk. An order that needs a disk raises the
+attention when there is none: so the kernel learns it.
+
+*The disk*, by `/etc/disktab`'s "Canon OMD-1": 1029 x 15 tracks of 16 blocks of 1024 bytes, 3000
+turns a minute. The image has these 246,960 blocks in order, the first in track 4149; the tracks
+before and after read as blank and keep nothing. A disk put in turns by itself and is loaded, with
+the attention, after 2 s. Through `reset()` it stays, at rest.
+
+*The head* is, when it follows the spiral, a track further on after each turn, wherever it was sent
+and whenever it was told to follow: the kernel tells it first, and sends it to the track before the
+one it wants.
+
+### 3.6 A pass over the disk
+
+The lower half of register 7: 1 write, 2 read, 4 erase (zeros), 8 verify (nothing is compared).
+Registers 0 and 1: the track, 2: the first block in it and, above, the step from one to the next; 3:
+how many, 0 for 256, counted down. If the drive is at work, the pass begins when that ends. Each
+block is waited for until it has gone by; one that does not come within 4 turns ends the pass with
+bit 4. A block read or written then moves through the channel. When a buffer of the channel ends
+inside it, the rest waits for as long as the first part takes under the head, in which the kernel
+answers the channel's interrupt with another buffer; with no buffer at all it waits for
+`channelChanged`. If the next block has gone by first, the pass ends with bit 7, and register 10 is
+$08. What the disk does not give or take ends it with bit 5. At the end bit 2 is set, for a read or
+verify bit 3 too, and register 7 is 0.
+
+### 3.7 What the machine does with it
 
 Reads and writes of $02012000–$02012016 go to `readByte` and `writeByte` on every board. After
 a write to a register of the optical DMA channel the machine calls `channelChanged()`.
 While `wantsService` is true the machine calls `service` with the DMA controller and main
-memory at the next instruction's device tick. A board reset calls `reset()`.
+memory at the next instruction's device tick. A board reset calls `reset()`. `service` is also called
+when `deadline` is reached. Only the NeXTcube that is not a Turbo can have the drive; its interrupt
+is bit 13 of the interrupt status (NeXT's I_DISK).
 
 ---
 
@@ -195,6 +257,32 @@ bounds the time from above).
 
 ---
 
+### 4.4 The drive
+
+What the registers, the orders and the status bits mean was worked out in MacXT2, a project of the
+same owner, from the code of the ROM (Rev 2.5 v66, $0100BB44-$0100CAEE) and of NEXTSTEP 3.3's
+kernel (`_od_issue_cmd`, `_od_drive_cmd`, `_od_fsm`, `_odintr`, `_od_reset`) and from
+`/etc/disktab`; its `Documentation/Provenance.md` says so. This module is written anew from that,
+not from its code. Chosen there or here, not known: how long orders take, the versions, the
+patience of a pass, that a disk turns by itself.
+
+Checked here on 22 December 2026 (NEXTSTEP 3.3, NeXTcube, no window):
+
+- A trace of the kernel's first read: $5900, $4100, $A001, $0034 and then the pass for track
+  $1035. So the head must go on following the spiral when it is sent to a track.
+- `disk -i` on a blank disk, an 836,568 and a 2,486,813 byte file copied to it, ejected, put in again
+  and compared the same, also write-protected; then nothing could be written to it.
+- The whole system copied to a disk with `dump | restore` (155 MB, 9,831 files), which then started
+  the machine by the boot command `od` with no hard disk, single-user and up to the Workspace.
+- A disk that the ROM is asked to start from after a reset. The interpreter and the JIT give the
+  same screens and the same disk, byte for byte.
+- Images made by MacXT and by MacXT2 are read by both.
+- The kernel keeps a map on the disk of the blocks that were ever written and answers the others
+  itself, with zeros. It is brought up to date when the disk is ejected: a machine switched off
+  without that leaves files that read as zeros.
+- `fsck` now and then says SUMMARY INFORMATION BAD of a disk that is not. It depends on the time of
+  day alone, and it says so of floppy disks at the same times.
+
 ## Part 5 — Tests
 
 | Test | What it fixes |
@@ -204,9 +292,11 @@ bounds the time from above).
 | `opticalPassesTheROMsBlockTest` | 4.2 with the ROM's values, damage included: the command that waits for the channel, 1296 bytes out, count 36, the block back. |
 | `opticalBlockMovesInAsManyPiecesAsTheChannelGives` | A block moved in two pieces each way; `channelChanged`. |
 | `opticalCommandsDoNothingWithoutTheStoreOnlyBit` | Mode bit 6; a command of 0 drops a waiting one. |
+| `aDiskPutInAsksToBeLookedAfter`, `ejectingAndAnEmptyDrive`, `turningIsWaitedForWhileADiskLoads` | 3.5; nothing of it without a drive. |
+| `blocksAreReadAcrossTracksAndBuffers`, `blocksAreErasedWrittenAndVerified`, `aProtectedDiskIsNotWritten`, `aPassThatCannotEnd` | 3.6 on a file. |
 
 ## Part 6 — Not modelled
 
-A drive and everything a drive does (the kernel finds none because status stays 0); an
-interrupt of the controller's own; any effect of registers other than 4, 6, 7 and 11; time
-taken by a block; errors other than a count.
+A second drive; a disk with faults, and so the correction of what is read; what registers 12-14 and
+16-22 are for; the time the block store takes; the tracks outside the image. Without a drive: an
+interrupt of the processor's own, and any effect of registers other than 4, 6, 7 and 11.

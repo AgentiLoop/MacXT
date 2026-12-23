@@ -122,6 +122,12 @@ final class EmulatorSession: ObservableObject {
     @Published var cdDrive = true { didSet { remember() } }
     @Published private(set) var floppyURL: URL? { didSet { remember() } }
     @Published private(set) var floppyLocked = false { didSet { remember() } }
+    @Published private(set) var opticalURL: URL? { didSet { remember() } }
+    @Published private(set) var opticalLocked = false { didSet { remember() } }
+    /// The NeXTcube has its optical disk drive, also without a disk in it.
+    @Published var opticalDrive = false { didSet { remember() } }
+    /// Whether the next Start builds the drive in.
+    var fitsOpticalDrive: Bool { machine == .cube && (opticalDrive || opticalURL != nil) }
     @Published var networkOn = true { didSet { remember() } }
     /// Megabits a second.
     @Published var networkSpeed = 10 { didSet { remember() } }
@@ -201,6 +207,7 @@ final class EmulatorSession: ObservableObject {
     }
 
     @Published private(set) var hasCDDrive = false
+    @Published private(set) var hasOpticalDrive = false
     @Published private(set) var hasMachine = false
     @Published private(set) var notice: String?
     @Published private(set) var mouseCaptured = false
@@ -239,7 +246,7 @@ final class EmulatorSession: ObservableObject {
     private var statusAt = 0.0
 
     /// Drive lights: a drive is lit while its medium has been read or written since the last look.
-    enum DriveLight: String, CaseIterable { case hd = "HD", cd = "CD", floppy = "FD" }
+    enum DriveLight: String, CaseIterable { case hd = "HD", cd = "CD", floppy = "FD", optical = "OD" }
     @Published private(set) var litDrives: Set<DriveLight> = []
     private var lightMedia: [DriveLight: Media] = [:]
     private var lightCounts: [DriveLight: Int] = [:]
@@ -320,6 +327,9 @@ final class EmulatorSession: ObservableObject {
         }
         if let disc = options.file("--cd") { cdURL = disc }
         if let disk = options.file("--floppy") { floppyURL = disk }
+        if let disk = options.file("--optical") { opticalURL = disk }
+        opticalLocked = options.has("--optical-locked")
+        opticalDrive = options.has("--optical-drive")
         cdDrive = !options.has("--no-cd-drive")
         floppyLocked = options.has("--floppy-locked")
         soundOn = !options.has("--no-sound")
@@ -368,7 +378,9 @@ final class EmulatorSession: ObservableObject {
                          bootCommand: bootCommand.isEmpty ? nil : bootCommand,
                          jit: compiledCode ? true : nil,
                          efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue,
-                         forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "))
+                         forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "),
+                         optical: opticalURL?.path, opticalLocked: opticalLocked ? true : nil,
+                         opticalDrive: opticalDrive ? true : nil)
         }
         set {
             let file = { (path: String?) in path.map { URL(fileURLWithPath: $0) } }
@@ -386,6 +398,9 @@ final class EmulatorSession: ObservableObject {
             cdURL = file(newValue.cd)
             floppyURL = file(newValue.floppy)
             floppyLocked = newValue.floppyLocked && floppyURL != nil
+            opticalURL = file(newValue.optical)
+            opticalLocked = newValue.opticalLocked == true && opticalURL != nil
+            opticalDrive = newValue.opticalDrive == true
             cdDrive = newValue.cdDrive
             networkOn = newValue.network
             soundOn = newValue.sound
@@ -435,6 +450,7 @@ final class EmulatorSession: ObservableObject {
         switch drive {
         case .cdROM: cdURL
         case .floppy: floppyURL
+        case .optical: opticalURL
         }
     }
 
@@ -544,6 +560,8 @@ final class EmulatorSession: ObservableObject {
         SessionDiskActions.createBootableOpenStepCD(session: self) { [weak self] busy in self?.creatingDiskImage = busy }
     }
 
+    func insertBlankOptical() { SessionDiskActions.insertBlankOptical(session: self) { say($0) } }
+
     func insertBlankFloppy(bytes: Int, hfs: Bool = false) {
         SessionDiskActions.insertBlankFloppy(bytes: bytes, hfs: hfs, session: self) { say($0) }
     }
@@ -559,6 +577,12 @@ final class EmulatorSession: ObservableObject {
                            + "MacXT will keep the disc attached until the guest ejects it.")
             }
         }
+        if drive == .optical {
+            refresh()
+            if opticalURL != nil, hasMachine, hasOpticalDrive, emulator?.latest().failure != Self.poweredDown {
+                return say("Eject the optical disk inside the guest first (Workspace: Disk > Eject).")
+            }
+        }
         do {
             let medium = try url.map { try SessionDiskActions.media(at: $0, for: drive, locked: locked) }
             switch drive {
@@ -567,13 +591,28 @@ final class EmulatorSession: ObservableObject {
             case .floppy:
                 floppyURL = url
                 floppyLocked = locked && url != nil
+            case .optical:
+                opticalURL = url
+                opticalLocked = locked && url != nil
             }
             emulator?.insert(medium, in: drive)
-            lightMedia[drive == .cdROM ? .cd : .floppy] = medium
+            lightMedia[Self.light(of: drive)] = medium
+            if drive == .optical, url != nil {
+                return say(machine != .cube ? "Only the NeXTcube (not Turbo) has an optical disk drive"
+                           : hasMachine && !hasOpticalDrive ? "The disk will be in the optical drive after the next Start: this machine was started without the drive" : nil)
+            }
             let waits = drive == .cdROM && url != nil && hasMachine && !hasCDDrive
             say(waits ? "The disc will be in the CD-ROM drive after the next Start: this machine was started without the drive" : nil)
         } catch {
             say("Could not insert \(url?.lastPathComponent ?? ""): \(error)")
+        }
+    }
+
+    private static func light(of drive: NeXTMachine.Drive) -> DriveLight {
+        switch drive {
+        case .cdROM: .cd
+        case .floppy: .floppy
+        case .optical: .optical
         }
     }
 
@@ -600,7 +639,7 @@ final class EmulatorSession: ObservableObject {
         }
         switchOff()
 
-        let needed = [romURL, startupDiskURL, ssdURL, cdURL, floppyURL, dimensionURL].compactMap { $0 }
+        let needed = [romURL, startupDiskURL, ssdURL, cdURL, floppyURL, fitsOpticalDrive ? opticalURL : nil, dimensionURL].compactMap { $0 }
         if let gone = needed.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
             return say("Could not start: \(gone.path) is missing")
         }
@@ -648,7 +687,7 @@ final class EmulatorSession: ObservableObject {
             heardEjections = [:]
 
             // From `start` on the machine belongs to the emulation thread.
-            let withDrive = machine.hasMedia(in: .cdROM) != nil
+            let withDrive = machine.hasMedia(in: .cdROM) != nil, withOptical = machine.hasMedia(in: .optical) != nil
             let emulator = Emulator(machine: machine)
             emulator.sound.isMuted = !soundOn
             emulator.start()
@@ -656,6 +695,7 @@ final class EmulatorSession: ObservableObject {
             activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
                                                              reason: "A NeXT machine is running")
             hasCDDrive = withDrive
+            hasOpticalDrive = withOptical
             player = SoundPlayer(buffer: emulator.sound)
             running = true
             hasMachine = true
@@ -694,7 +734,7 @@ final class EmulatorSession: ObservableObject {
         let machine = try NeXTMachine(rom: Data(contentsOf: rom), model: model, machine: self.machine,
                                       screen: board == nil ? screenSizeAtStart : .standard,
                                       scsiTargets: targets, dimensionROM: board,
-                                      dimensionScreen: screenSizeAtStart, floppyDrive: true)
+                                      dimensionScreen: screenSizeAtStart, floppyDrive: true, opticalDrive: fitsOpticalDrive)
         machine.pvBlock = try ssdURL.map { try PVBlockDevice(url: $0, writable: !ssdReadOnly) }
         // A kept NVRAM comes first; the Boot menu still decides verbose or graphical, and the
         // Startup menu the boot drive only when it asks for the floppy or a CD-ROM (otherwise a
@@ -714,6 +754,11 @@ final class EmulatorSession: ObservableObject {
             let disk = try SessionDiskActions.media(at: floppyURL, for: .floppy, locked: floppyLocked)
             try machine.insert(disk, in: .floppy)
             lightMedia[.floppy] = disk
+        }
+        if fitsOpticalDrive, let opticalURL {
+            let disk = try SessionDiskActions.media(at: opticalURL, for: .optical, locked: opticalLocked)
+            try machine.insert(disk, in: .optical)
+            lightMedia[.optical] = disk
         }
         machine.atcFrameCountsEnabled = atcSoundFix
         if compiledCode, Self.compiledCodeAvailable { machine.blocks = MC68040BlockCache() }
@@ -765,6 +810,7 @@ final class EmulatorSession: ObservableObject {
         running = false
         hasMachine = false
         hasCDDrive = false
+        hasOpticalDrive = false
         startedVolume = "Not started"
         say(nil)
     }
@@ -808,6 +854,10 @@ final class EmulatorSession: ObservableObject {
                 floppyURL = nil
                 floppyLocked = false
                 lightMedia[.floppy] = nil
+            case .optical:
+                opticalURL = nil
+                opticalLocked = false
+                lightMedia[.optical] = nil
             }
         }
         watchDrives()

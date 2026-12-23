@@ -253,6 +253,7 @@ struct MenuCommands: Commands {
             }
             .disabled(session?.dimensionURL == nil)
             switchItem("CD-ROM Drive", \.cdDrive)
+            switchItem("Optical Disk Drive", \.opticalDrive)
             switchItem("Network", \.networkOn)
             Picker("Network Speed", selection: setting(\.networkSpeed, idle: 10)) {
                 ForEach(Ethernet.speeds, id: \.self) { speed in
@@ -322,6 +323,8 @@ struct MenuCommands: Commands {
                 DriveItems(session: session, drive: .cdROM)
                 Divider()
                 DriveItems(session: session, drive: .floppy)
+                Divider()
+                DriveItems(session: session, drive: .optical)
             }
             .disabled(session.checkingDisk)
             }
@@ -390,7 +393,22 @@ struct DriveItems: View {
             .disabled(EmulatorSession.toolsDisk == nil)
             Button("Eject Floppy Disk") { session.insert(nil, in: .floppy) }
                 .disabled(session.floppyURL == nil)
+        case .optical:
+            Group {
+                Button("Insert Optical Disk Image…") { chooseOptical(writeProtected: false) }
+                Button("Insert Optical Disk Image Write-Protected…") { chooseOptical(writeProtected: true) }
+                Button("New Blank Optical Disk…") { session.insertBlankOptical() }
+            }
+            .disabled(session.machine != .cube)
+            Button("Eject Optical Disk") { session.insert(nil, in: .optical) }
+                .disabled(session.opticalURL == nil)
         }
+    }
+
+    private func chooseOptical(writeProtected: Bool) {
+        guard let image = session.choose("Choose the image of a 256 MB optical disk" + (writeProtected ? " (read only)" : " (it will be written to)"),
+                                         in: "Documents") else { return }
+        session.insert(image, in: .optical, locked: writeProtected)
     }
 
     private func chooseFloppy(writeProtected: Bool) {
@@ -432,7 +450,7 @@ struct EmulatorView: View {
         .toolbar {
             ToolbarItem {
                 HStack(spacing: 6) {
-                    ForEach(EmulatorSession.DriveLight.allCases, id: \.self) { light in
+                    ForEach(EmulatorSession.DriveLight.allCases.filter { $0 != .optical || session.fitsOpticalDrive }, id: \.self) { light in
                         HStack(spacing: 2) {
                             Circle()
                                 .fill(session.litDrives.contains(light) ? Color.green : Color.secondary.opacity(0.3))
@@ -442,7 +460,7 @@ struct EmulatorView: View {
                     }
                 }
                 .padding(.trailing, 14)
-                .help("Drive activity: hard disk, CD-ROM and floppy disk")
+                .help("Drive activity: hard disk, CD-ROM, floppy disk and optical disk")
             }
             ToolbarItemGroup {
                 Group {
@@ -501,6 +519,10 @@ struct EmulatorView: View {
                         .help("CD-ROM drive: an image file or a disc in one of this Mac's drives")
                     Menu(session.name(of: session.floppyURL) ?? "Floppy…") { DriveItems(session: session, drive: .floppy) }
                         .help("Floppy disk drive: an image file of 720 KB, 1.44 MB or 2.88 MB")
+                    if session.fitsOpticalDrive {
+                        Menu(session.name(of: session.opticalURL) ?? "Optical…") { DriveItems(session: session, drive: .optical) }
+                            .help("The NeXTcube's optical disk drive: the image of a 256 MB disk")
+                    }
                 }
                 .disabled(session.checkingDisk)
             }

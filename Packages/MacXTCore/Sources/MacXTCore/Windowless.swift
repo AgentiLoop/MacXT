@@ -143,12 +143,16 @@ struct Windowless {
         let now = clock ?? Int(Date().timeIntervalSince1970)
         for id in targets.keys { targets[id]?.clockTime = now }
 
+        let optical = has("--optical") || has("--optical-drive")
+        guard !optical || !has("--color") && !has("--turbo") else {
+            throw Refusal(words: "Only the NeXTcube (no --color, no --turbo) has an optical disk drive")
+        }
         let board = try file("--dimension").map { try Data(contentsOf: $0) }
         do {
             machine = try NeXTMachine(rom: Data(contentsOf: rom), model: value("--cpu").flatMap(CPUModel.init(rawValue:)) ?? .m68040,
                                       machine: MachineType(color: has("--color"), turbo: has("--turbo")),
                                       screen: board == nil ? screen : .standard, scsiTargets: targets,
-                                      dimensionROM: board, dimensionScreen: screen, floppyDrive: true)
+                                      dimensionROM: board, dimensionScreen: screen, floppyDrive: true, opticalDrive: optical)
             if let disk = try file("--pv-disk") {
                 machine.pvBlock = try PVBlockDevice(url: disk, writable: !has("--pv-read-only"))
             }
@@ -157,6 +161,9 @@ struct Windowless {
             }
             if let floppy = try file("--floppy") {
                 try machine.insert(SessionDiskActions.media(at: floppy, for: .floppy, locked: has("--floppy-locked")), in: .floppy)
+            }
+            if let disk = try file("--optical") {
+                try machine.insert(SessionDiskActions.media(at: disk, for: .optical, locked: has("--optical-locked")), in: .optical)
             }
         } catch let refusal as Refusal {
             throw refusal

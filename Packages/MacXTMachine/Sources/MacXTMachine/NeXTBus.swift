@@ -140,7 +140,7 @@ struct NeXTBus: M68KBus {
 
     init(rom: Data, model: CPUModel = .m68040, machine: MachineType = .cube, turbo requested: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, ramBankMegabytes: [Int]? = nil) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, opticalDrive: Bool = false, ramBankMegabytes: [Int]? = nil) throws {
         // What this board has and where: the board's own module says (NeXTcube, NeXTstation).
         let facts = MachineType(color: machine.isColor, turbo: requested || machine.isTurbo).facts
         let (color, turbo) = (facts.color, facts.turbo)
@@ -196,7 +196,7 @@ struct NeXTBus: M68KBus {
         timing = BusTiming(baseCPUFrequencyMHz: Self.cpuFrequencyMHz(turbo: turbo, model: model),
                            clocksPerInstruction: Self.clocksPerInstruction(model: model))
         board = BoardRegisters(color: color, turbo: turbo, screen: screen,
-                               scsiTargets: targets, floppyDrive: floppyDrive, ramBanks: ramBanks)
+                               scsiTargets: targets, floppyDrive: floppyDrive, opticalDrive: opticalDrive, ramBanks: ramBanks)
     }
 
     /// What tells whether memory, or what else the processor can read without a device's

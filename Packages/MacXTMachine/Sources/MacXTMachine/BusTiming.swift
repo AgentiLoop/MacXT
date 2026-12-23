@@ -108,6 +108,7 @@ struct BusTiming {
         if board.dspActive { try board.dspMicrosecond(ram: &ram) } else if board.dspDue { board.syncDSP() }
         if board.sccDMAActive { board.sccMicrosecond(ram: ram) }
         if board.floppyEventDue { try board.floppyEvent(ram: &ram) }
+        if board.opticalEventDue { board.opticalEvent(ram: &ram) }
     }
 
     private mutating func passEthernetIfDue(board: inout BoardRegisters, ram: inout [UInt8]) throws {

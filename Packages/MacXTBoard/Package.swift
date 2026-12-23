@@ -31,8 +31,8 @@ let package = Package(
         .package(name: "DSP", path: "../../../DSP56003")
     ],
     targets: [
-        .target(name: "NeXTOpticalController", dependencies: [.product(name: "OpticalECC", package: "MacXTChips")], path: "NeXTOpticalController/Sources/NeXTOpticalController"),
-        .testTarget(name: "NeXTOpticalControllerTests", dependencies: ["NeXTOpticalController"], path: "NeXTOpticalController/Tests/NeXTOpticalControllerTests"),
+        .target(name: "NeXTOpticalController", dependencies: [.product(name: "EmulatorMedia", package: "MacXTHost"), .product(name: "OpticalECC", package: "MacXTChips")], path: "NeXTOpticalController/Sources/NeXTOpticalController"),
+        .testTarget(name: "NeXTOpticalControllerTests", dependencies: ["NeXTOpticalController", .product(name: "EmulatorMedia", package: "MacXTHost")], path: "NeXTOpticalController/Tests/NeXTOpticalControllerTests"),
         .target(name: "NeXTDMA", dependencies: [.product(name: "Intel82077", package: "MacXTChips"), .product(name: "MB8795Ethernet", package: "MacXTChips"), "NeXTKMS", "NeXTOpticalController"], path: "NeXTDMA/Sources/NeXTDMA"),
         .testTarget(name: "NeXTDMATests", dependencies: ["NeXTDMA"], path: "NeXTDMA/Tests/NeXTDMATests"),
         .target(name: "NeXTKMS", dependencies: [.product(name: "EmulatorAudio", package: "MacXTHost")], path: "NeXTKMS/Sources/NeXTKMS"),

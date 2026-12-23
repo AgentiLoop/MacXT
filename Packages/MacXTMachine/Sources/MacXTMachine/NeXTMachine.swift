@@ -15,7 +15,7 @@ import SCSITargetKit
 // MARK: - The machine
 
 public final class NeXTMachine {
-    public enum Drive: Sendable, Hashable, CaseIterable { case cdROM, floppy }
+    public enum Drive: Sendable, Hashable, CaseIterable { case cdROM, floppy, optical }
 
     public let model: CPUModel
     /// The processor core actually running, as the core reports itself.
@@ -81,13 +81,13 @@ public final class NeXTMachine {
 
     public init(rom: Data, model: CPUModel, machine: MachineType = .cube, turbo: Bool = false,
          screen: ScreenSize = .standard, scsiTargets: [Int: SCSITarget] = [:], dimensionROM: Data? = nil,
-         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, ramBankMegabytes: [Int]? = nil) throws {
+         dimensionScreen: ScreenSize = .standard, floppyDrive: Bool = false, opticalDrive: Bool = false, ramBankMegabytes: [Int]? = nil) throws {
         if !model.fits68040Board { throw MachineError.needs68040 }
         self.model = model
         cdROMID = scsiTargets.filter { $0.value.isRemovable }.keys.min()
         bus = try NeXTBus(rom: rom, model: model, machine: machine, turbo: turbo, screen: screen,
                           scsiTargets: scsiTargets, dimensionROM: dimensionROM, dimensionScreen: dimensionScreen,
-                          floppyDrive: floppyDrive, ramBankMegabytes: ramBankMegabytes)
+                          floppyDrive: floppyDrive, opticalDrive: opticalDrive, ramBankMegabytes: ramBankMegabytes)
         withBoard = bus.dimension != nil
         bus.useCPUClock(inROM: true)
         cpu = Processor(model)
@@ -123,11 +123,13 @@ public final class NeXTMachine {
 extension NeXTMachine {
     public func hasMedia(in drive: Drive) -> Bool? {
         if drive == .floppy { return bus.floppyHasMedia }
+        if drive == .optical { return bus.opticalHasMedia }
         guard let id = cdROMID else { return nil }
         return bus[scsiTarget: id]?.hasMedia
     }
 
     public func insert(_ media: Media?, in drive: Drive) throws {
+        if drive == .optical { return bus.insertOptical(media) }
         guard drive == .cdROM else { return try bus.insertFloppy(media) }
         guard let id = cdROMID, var unit = bus[scsiTarget: id] else { return }
         switch media {

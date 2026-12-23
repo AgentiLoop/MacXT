@@ -1439,6 +1439,9 @@ is the next blocker. NeXTSTEP still does not boot.
 > and `OpticalECC` modules and the DMA optical data path are gone; the controller's addresses
 > read 0 and ignore writes. NeXTSTEP 3.3 and OPENSTEP 4.2 boot to the same Workspace screen.
 > The history below is kept for reference.
+>
+> The controller came back on 2026-12-18, and on 2026-12-22 the NeXTcube got its drive, if it is
+> asked for: `Packages/MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`.
 
 Cycle 26 (`abddb3f`, `5fad291`) completes the **optical storage processor**
 registers at `$02012000`–`$02012016` (`Optical.swift`). They repeat every `$20` bytes,

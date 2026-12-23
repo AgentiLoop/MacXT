@@ -49,7 +49,7 @@ struct BoardRegisters {
 
     // Interrupt registers
     var pendingInterruptBits: UInt32 = 0
-    /// SCSI DMA services so far: the emulator does not sleep through a disk wait.
+    /// SCSI DMA services so far, and the optical drive's: the emulator does not sleep through a disk wait.
     private(set) var scsiServices = 0
     var irqMask: UInt32 = 0
 
@@ -58,7 +58,7 @@ struct BoardRegisters {
     private var nextRetrace: UInt64 = Timing.retracePeriod
 
     // Devices
-    var optical = OpticalController()
+    var optical: OpticalController
     var hardclock = Hardclock()
     var rtc: RTCSerial
     var kms = KMS()
@@ -87,11 +87,13 @@ struct BoardRegisters {
     static let retraceIRQ: UInt32 = Bit.colorRetrace
 
     init(color: Bool = false, turbo: Bool = false, screen: ScreenSize = .standard,
-         scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false, ramBanks: RAMBanks? = nil) {
+         scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false, opticalDrive: Bool = false, ramBanks: RAMBanks? = nil) {
         (self.color, self.turbo) = (color, turbo)
         facts = MachineType(color: color, turbo: turbo).facts
         dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.dspClockMHz(turbo: turbo))
         floppy = Floppy(drive: floppyDrive)
+        // Only the NeXTcube has room for one and a kernel that looks for it.
+        optical = OpticalController(drive: opticalDrive && !color && !turbo)
         dma.turbo = turbo
         ethernet.turbo = turbo
         kms.revision = facts.kmsRevision
@@ -127,6 +129,8 @@ private enum Bit {
     /// The DSP's interrupt (NeXT's I_DSP, level 4).
     static let dsp: UInt32 = 0x4000
     static let colorRetrace: UInt32 = 0x2000
+    /// NeXT's I_DISK, on the boards without colour the same line.
+    static let disk: UInt32 = 0x2000
     static let remote: UInt32 = 0x0001_0000
 }
 
@@ -241,7 +245,7 @@ extension BoardRegisters {
     mutating func writeDMALong(_ value: UInt32, at address: UInt32) throws -> Bool {
         guard let slot = DMAController.register(at: address) else { return false }
         try dma.writeLong(value, channel: slot.channel, register: slot.register, interrupts: &pendingInterruptBits)
-        if slot.channel == .disk { optical.channelChanged() }
+        if slot.channel == .disk { optical.channelChanged(now: microseconds) }
         return true
     }
 }
@@ -358,7 +362,30 @@ extension BoardRegisters {
     var opticalWaiting: Bool { optical.wantsService }
 
     mutating func opticalService(ram: inout [UInt8]) {
-        optical.service(dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
+        optical.service(now: microseconds, dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
+        updateOpticalInterrupt()
+    }
+
+    var opticalEventDue: Bool { optical.deadline.map { microseconds >= $0 } ?? false }
+
+    mutating func opticalEvent(ram: inout [UInt8]) {
+        scsiServices &+= 1
+        opticalService(ram: &ram)
+    }
+
+    mutating func writeOptical(_ value: UInt8, register: Int) {
+        optical.writeByte(value, register: register, now: microseconds)
+        updateOpticalInterrupt()
+    }
+
+    mutating func insertOptical(_ disk: Media?) {
+        optical.insert(disk, now: microseconds)
+        updateOpticalInterrupt()
+    }
+
+    private mutating func updateOpticalInterrupt() {
+        guard let on = optical.interrupts else { return }
+        if on { pendingInterruptBits |= Bit.disk } else { pendingInterruptBits &= ~Bit.disk }
     }
 
     var floppyHasMedia: Bool? { floppy.hasDrive ? floppy.hasMedia : nil }
@@ -426,6 +453,7 @@ extension BoardRegisters {
             if dspActive || sccDMAActive { soonest = min(soonest, now + 1) }
             if dspRunsAlone { soonest = min(soonest, max(now + 1, dspSyncedAt + UInt64(dspHorizon))) }
             if let due = floppy.deadline { soonest = min(soonest, due) }
+            if let due = optical.deadline { soonest = min(soonest, due) }
             if let due = hardclock.deadline { soonest = min(soonest, due) }
             if esp.selectionRemaining > 0 { soonest = min(soonest, now + UInt64(esp.selectionRemaining)) }
             return soonest > now ? Int(soonest - now) : 1

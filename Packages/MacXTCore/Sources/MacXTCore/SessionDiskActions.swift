@@ -5,6 +5,7 @@ import AppKit
 import EmulatorMedia
 import Intel82077
 import MacXTMachine
+import NeXTOpticalController
 import SCSITargetKit
 
 /// Small AppKit helpers for alerts and panels.
@@ -105,13 +106,20 @@ enum SessionDiskActions {
         }
     }
 
+    struct NotAnOpticalDisk: Error, CustomStringConvertible {
+        let description = "the image of an optical disk has \(OpticalDrive.imageBytes) bytes. New Blank Optical Disk makes one."
+    }
+
     static func media(at url: URL, for drive: NeXTMachine.Drive, locked: Bool = false) throws -> Media {
-        let opened = try Media(url: url, writable: !locked && drive == .floppy)
-        if drive == .cdROM {
+        let opened = try Media(url: url, writable: !locked && drive != .cdROM)
+        switch drive {
+        case .cdROM:
             _ = try SCSITarget(cdROMDrive: opened)
-        } else {
+        case .floppy:
             var scratch = Floppy()
             try scratch.insert(opened)
+        case .optical:
+            guard opened.byteCount == OpticalDrive.imageBytes else { throw NotAnOpticalDisk() }
         }
         return opened
     }
@@ -123,6 +131,24 @@ enum SessionDiskActions {
             .map { $0.appendingPathComponent("Guest/MacXTTools.img") }
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }()
+
+    /// A blank disk takes up room on the Mac only as it fills.
+    static func createBlankOptical(at url: URL) throws {
+        try Data().write(to: url)
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        try file.truncate(atOffset: UInt64(OpticalDrive.imageBytes))
+    }
+
+    static func insertBlankOptical(session: EmulatorSession, failed: (String) -> Void) {
+        guard let target = Dialog.saveLocation("Save the new optical disk image (256 MB)", suggesting: "Optical.img", in: Dialog.home("Documents")) else { return }
+        do {
+            try createBlankOptical(at: target)
+        } catch {
+            return failed("Could not create \(target.lastPathComponent): \(error.localizedDescription)")
+        }
+        session.insert(target, in: .optical)
+    }
 
     /// `hfs` formats it as an empty Macintosh (HFS) volume; otherwise it is all zeros.
     static func insertBlankFloppy(bytes: Int, hfs: Bool = false, session: EmulatorSession, failed: (String) -> Void) {

@@ -11,6 +11,7 @@ let package = Package(
     dependencies: [
         .package(path: "../MacXTMachine"),
         .package(path: "../MacXTHost"),
+        .package(path: "../MacXTBoard"),
         .package(path: "../MacXTChips"),
         .package(path: "../MacXTDimension"),
         .package(path: "../MacXTServices"),
@@ -29,6 +30,7 @@ let package = Package(
             .product(name: "EmulatorMediaHost", package: "MacXTHost"),
             .product(name: "GuestScreen", package: "MacXTHost"),
             .product(name: "Intel82077", package: "MacXTChips"),
+            .product(name: "NeXTOpticalController", package: "MacXTBoard"),
             .product(name: "MB8795Ethernet", package: "MacXTChips"),
             .product(name: "MC68HC68T1Clock", package: "MacXTChips"),
             .product(name: "SCSITargetKit", package: "MacXTChips"),

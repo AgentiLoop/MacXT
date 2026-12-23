@@ -4,5 +4,14 @@
   },
   "Tests/NeXTOpticalControllerTests/OpticalTests.swift": {
     "kind": "new tests: the ROM's block test replayed"
+  },
+  "Sources/NeXTOpticalController/OpticalDrive.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md 3.5 and 3.6; the meaning of the orders and registers is MacXT2's finding (4.4), whose code was read but not copied"
+  },
+  "Sources/NeXTOpticalController/DiskPass.swift": {
+    "kind": "new December 2026, from CLEANROOM_SPEC.md 3.5 and 3.6; the meaning of the orders and registers is MacXT2's finding (4.4), whose code was read but not copied"
+  },
+  "Tests/NeXTOpticalControllerTests/OpticalDriveTests.swift": {
+    "kind": "new tests"
   }
 }

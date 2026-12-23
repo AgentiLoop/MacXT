@@ -257,7 +257,7 @@ private extension DeviceRegisterSelection {
         case .hardclockTimer(let registerIndex):
             board.hardclock.writeByte(value, register: registerIndex, now: board.microseconds)
         case .opticalController(let registerIndex):
-            board.optical.writeByte(value, register: registerIndex)
+            board.writeOptical(value, register: registerIndex)
         case .appleDesktopBus(let registerOffset):
             throw ADB.Unsupported.byteWrite(registerOffset)
         case .turboMemoryController(let registerOffset):

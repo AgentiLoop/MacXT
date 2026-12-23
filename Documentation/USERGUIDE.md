@@ -66,6 +66,14 @@ down and sideways. NeXTSTEP knows no wheel, so MacXT works the scroller beside i
 pointer go there, and come back when you stop. Where there is no scroller with arrows, nothing
 scrolls.
 
+**Optical disks.** The NeXTcube (not the Turbo) can have its 256 MB optical disk drive. **Disk > New
+Blank Optical Disk…** makes a disk, which takes up room on the Mac only as it fills, and **Insert
+Optical Disk Image…** puts one in; with **Machine > Optical Disk Drive** the drive is there without
+one. All this is for the next Start, unless the machine was started with the drive. Initialize a new
+disk with `disk -i -l NAME /dev/rod0a` as `root` in a Terminal, and always eject a disk in NeXTSTEP
+before you quit: only then is all of it written. A disk with a whole system on it can start the
+machine: **Boot > Boot Command…**, `od`.
+
 Shut the system down from its Workspace before you quit. While it shuts down, which
 takes some twenty seconds with nothing on its screen, the right end of the toolbar says
 **Please wait for system shutdown...**, then **Safe to quit MacXT** once it has powered
