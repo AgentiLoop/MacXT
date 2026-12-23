@@ -69,6 +69,12 @@ extension NSPasteboard {
         }
     }
 
+    /// The display's refreshes drive it from here on, as in the app.
+    func drawAsInTheApp() {
+        drawing.cancel()
+        (view.preferredFramesPerSecond, view.enableSetNeedsDisplay, view.isPaused) = (120, false, false)
+    }
+
     func end() {
         drawing.cancel()
         session.windowClosed()

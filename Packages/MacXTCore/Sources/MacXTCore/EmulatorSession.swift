@@ -561,6 +561,13 @@ final class EmulatorSession: ObservableObject {
         }
         RunLoop.main.add(timer, forMode: .common)
         watchTimer = timer
+        // While the display rests: the drive lights, the sound, the status and what else can wait a moment.
+        let look = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated { if self.renderer?.isResting.withLock({ $0 }) == true { self.refresh() } }
+        }
+        look.tolerance = 0.05
+        RunLoop.main.add(look, forMode: .common)
     }
 
     func setWindowScale(_ percent: Int) { view?.setScale(percent) }
@@ -794,6 +801,12 @@ final class EmulatorSession: ObservableObject {
             self.microphone = microphone
             let emulator = Emulator(machine: machine)
             emulator.sound.isMuted = !soundOn
+            if let renderer {
+                emulator.onNews = { [weak self, resting = renderer.isResting] in
+                    guard resting.withLock({ $0 }) else { return }
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self?.news() } }
+                }
+            }
             emulator.start()
             self.emulator = emulator
             activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
@@ -973,6 +986,13 @@ final class EmulatorSession: ObservableObject {
     }
 
     // MARK: - Every display refresh
+
+    /// The guest has something new and the display rests: it is drawn now, not at the display's next refresh.
+    private func news() {
+        guard renderer?.isResting.withLock({ $0 }) == true else { return }
+        renderer?.wake()
+        view?.draw()
+    }
 
     func refresh() {
         guard let emulator else { return }

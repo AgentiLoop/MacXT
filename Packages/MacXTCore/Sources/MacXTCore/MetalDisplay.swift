@@ -741,6 +741,7 @@ struct MetalScreen: NSViewRepresentable {
         view.preferredFramesPerSecond = 120
         view.enableSetNeedsDisplay = false
         view.isPaused = false
+        renderer?.restingView = view
         session.attach(view)
         return view
     }

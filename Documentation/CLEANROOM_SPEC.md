@@ -511,6 +511,17 @@ the panel "Do you really want to turn off the computer?", whose default button i
 kernel's console (while starting, or single-user) it asks for `y` or `n`. The four boards switch
 themselves off some 20 s later and the file system is marked clean.
 
+### 7.10 The display rests
+
+Added 23 December 2026. While the picture stands still the view's display link is stopped (`MetalDisplay.restingView`,
+`wake`): 0.05 s after the last change, three of the guest's frames. The emulation thread calls `Emulator.onNews` for a new picture,
+the begin or end of sound, an ejection, a halt or a shutdown; if the display rests, the main thread draws at once. A picture given to the
+display wakes it, too, so nothing depends on that call. Meanwhile the session looks ten times a second at the drive lights, the
+sound player and the status. The idea, drawing only what changed, is MacXT2's (7acbcf9), which has no display link.
+
+Measured with NeXTSTEP 3.3 idle (`ZZIdleDisplayTests`), always drawing and resting: 138 and 85 wakeups a second, 60
+and 8 looks at the display; a movement of the pointer to its frame 13 ms and 0.7 ms (median of 30).
+
 ## Part 8 — Application, menus and the guest view
 
 ### 8.1 Entry point (`MacXTEntry.main`)

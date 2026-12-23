@@ -113,6 +113,11 @@ final class Emulator: @unchecked Sendable {
     var longestDrawing = 1.0
     var drawingInterval = 0.1
 
+    /// Called on the emulation thread when there is a new picture, or something else that is not to wait:
+    /// sound begins, a medium is ejected, the machine halts or shuts down. Set before `start`.
+    var onNews: (@Sendable () -> Void)?
+    private var soundRan = false
+
     /// The machine's sound output ends up here.
     let sound = SoundBuffer()
 
@@ -239,7 +244,10 @@ final class Emulator: @unchecked Sendable {
             // A medium that went without the host taking it: the guest ejected it.
             for drive in NeXTMachine.Drive.allCases {
                 let holds = holdsMedium(drive)
-                if loaded[drive] == true, !holds { gate.withLock { snapshot.ejections[drive, default: 0] += 1 } }
+                if loaded[drive] == true, !holds {
+                    gate.withLock { snapshot.ejections[drive, default: 0] += 1 }
+                    onNews?()
+                }
                 loaded[drive] = holds
             }
 
@@ -312,6 +320,9 @@ final class Emulator: @unchecked Sendable {
             if newVideo != nil || newBoard != nil { pace.showed() }
         }
         let instructions = machine.instructions, programCounter = machine.programCounter
+        let soundRuns = machine.soundOutputRunning
+        var isNews = newVideo != nil || newBoard != nil || boardSwitched || soundRuns != soundRan
+        soundRan = soundRuns
         let shuttingDown = machine.isShuttingDown, kernelRunning = machine.hearsPowerKey, clockRAM = machine.clockRAM
         gate.withLock {
             if let newVideo {
@@ -328,8 +339,10 @@ final class Emulator: @unchecked Sendable {
                 snapshot.frame += 1
             }
             (snapshot.instructions, snapshot.programCounter) = (instructions, programCounter)
+            isNews = isNews || snapshot.failure != failure || snapshot.shuttingDown != shuttingDown
             (snapshot.failure, snapshot.shuttingDown, snapshot.clockRAM) = (failure, shuttingDown, clockRAM)
             if let kernelRunning { snapshot.kernelRunning = kernelRunning }
         }
+        if isNews { onNews?() }
     }
 }

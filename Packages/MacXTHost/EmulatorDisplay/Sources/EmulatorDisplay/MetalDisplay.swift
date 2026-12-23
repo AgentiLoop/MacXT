@@ -3,6 +3,7 @@
 // Manual: none; Mac-side drawing through Metal, no hardware modelled.
 import AppKit
 import MetalKit
+import os
 
 public enum DisplayError: Error { case resource(String) }
 
@@ -11,7 +12,7 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     public let device: any MTLDevice
     public var onRefresh: (() -> Void)?
     public private(set) var failure: String?
-    public private(set) var hasUnshownPicture = true
+    public private(set) var hasUnshownPicture = true { didSet { if hasUnshownPicture { wake() } } }
     public var stages: DrawingStages { gate.adding(to: counters) }
 
     private let queue: any MTLCommandQueue
@@ -19,6 +20,15 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
     private let picture: PictureMemory
     private let gate = FrameGate()
     private var counters = DrawingStages()
+
+    /// The view whose drawing rests while the picture stands still; nil: it draws at every refresh.
+    public weak var restingView: MTKView? { didSet { wake() } }
+    /// So long after the last change the display is looked at no more: three of the guest's frames, so that
+    /// it draws on while something moves.
+    static let restAfter = 0.05
+    private var stillSince: Double?
+    /// Whether drawing rests, for whoever has something new to tell on another thread.
+    public nonisolated let isResting = OSAllocatedUnfairLock(initialState: false)
 
     /// The guest's formats are taken apart here, so that the processor never converts a pixel. Each
     /// has one load for a pixel. (`uchar4` is a load of four bytes; every rgba row begins on one.)
@@ -92,6 +102,27 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         hasUnshownPicture = true
     }
 
+    // MARK: Rest
+
+    /// Something is new, or may be. The next frame is drawn at the display's next refresh.
+    public func wake() {
+        stillSince = nil
+        guard isResting.withLock({ let was = $0; $0 = false; return was }) else { return }
+        restingView?.isPaused = false
+    }
+
+    /// Nothing was new at this refresh.
+    private func rest(_ view: MTKView, now: Double) {
+        guard view === restingView else { return }
+        let since = stillSince ?? now
+        stillSince = since
+        guard now - since >= Self.restAfter else { return }
+        isResting.withLock { $0 = true }
+        view.isPaused = true
+        // What came in just before that was not told of.
+        onRefresh?()
+    }
+
     // MARK: Drawing
 
     /// A frame of the picture as it is now, in the middle of a target of this size, as large as
@@ -119,8 +150,9 @@ open class MetalDisplay: NSObject, MTKViewDelegate {
         counters.draws += 1
         guard gate.isOpen(now: ProcessInfo.processInfo.systemUptime) else { counters.gateClosed += 1; return }
         onRefresh?()
-        guard hasUnshownPicture else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        guard hasUnshownPicture else { return rest(view, now: now) }
+        stillSince = nil
         guard let drawable = view.currentDrawable else {
             counters.noDrawable += 1
             let after = ProcessInfo.processInfo.systemUptime
