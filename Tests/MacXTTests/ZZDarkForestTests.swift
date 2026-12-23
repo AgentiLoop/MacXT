@@ -7,6 +7,7 @@ import CoreGraphics
 import Foundation
 import Testing
 import Vision
+@testable import DSP
 @testable import MacXTCore
 @testable import MacXTMachine
 
@@ -69,6 +70,7 @@ func exploreDarkForest() throws {
         while machine.instructions < end, failure == nil {
             let before = machine.instructions
             do { try machine.run(instructions: 6250, skippingIdle: true) } catch { failure = "\(error)" }
+            if let fault = machine.bus.dspBoard.fault { failure = "DSP: \(fault)" }
             if machine.instructions == before && failure == nil { failure = "CPU stopped" }
             drain()
         }
@@ -195,12 +197,23 @@ func exploreDarkForest() throws {
             emulator.stop()
             Thread.sleep(forTimeInterval: 0.2)
             print("EMU failure=\(snapshot.failure ?? "none") equalsPowerDown=\(snapshot.failure == String(describing: RTCSerial.Unsupported.powerDown)) at \(snapshot.instructions / 1_000_000)M")
+        case "audioreset":
+            drain()
+            audio.removeAll(keepingCapacity: true)
+        case "dsp":
+            let dsp = machine.bus.dspBoard.dsp
+            print("DSP running=\(dsp.isRunning) pc=\(dsp.programCounter) compiled=\(dsp.compiledWords)")
         case "audio":
             drain()
             let nonzero = audio.filter { $0 != 0 }.count
             let peak = audio.map { abs(Int($0)) }.max() ?? 0
             print("AUDIO \(machine.instructions / 1_000_000)M samples \(audio.count) nonzero \(nonzero) peak \(peak)")
             audio.withUnsafeBufferPointer { _ = FileManager.default.createFile(atPath: "\(out)/audio.raw", contents: Data(buffer: $0)) }
+            #expect(nonzero > 0)
+            if let reference = env["MACXT_DF_AUDIO_REFERENCE"] {
+                let expected = try Data(contentsOf: URL(fileURLWithPath: reference))
+                #expect(audio.withUnsafeBufferPointer { Data(buffer: $0) } == expected)
+            }
         case "reset":
             do { try machine.reset() } catch { failure = "reset: \(error)" }
         case "type":
@@ -219,7 +232,8 @@ func exploreDarkForest() throws {
                 click(x: found.x, y: found.y, twice: false)
             } else { print("CLICK: no \(fields[0]) in the zoomed part") }
         case "click", "dclick":
-            if let found = try screenTexts(machine).first(where: { $0.text.contains(argument) }) {
+            let texts = try screenTexts(machine)
+            if let found = texts.last(where: { $0.text == argument }) ?? texts.first(where: { $0.text.contains(argument) }) {
                 print("CLICK \(argument) at \(found.x),\(found.y)")
                 click(x: found.x, y: found.y, twice: parts[0] == "dclick")
             } else { print("CLICK: no \(argument) on screen") }
@@ -236,6 +250,7 @@ func exploreDarkForest() throws {
         default: print("UNKNOWN step \(step)")
         }
     }
+    #expect(failure == nil)
     print(String(format: "END %dM PC=$%08X failure=%@", machine.instructions / 1_000_000, machine.cpu.programCounter, failure ?? "none"))
     if failure != nil {
         let texts = try screenTexts(machine, savingTo: "\(out)/failure.png")
