@@ -148,7 +148,9 @@ the table.
 | `NeXTMachine.swift` | 449 | A | `NeXTMachine`: CPU + bus, input queueing and mouse acceleration compensation, media changes, batched run loop with idle-loop skipping, NeXTdimension sync, shutdown detection. |
 | `ScreenSize.swift` | 314 | A | `NeXTBus` extension: larger-screen video memory size, ROM display-description patch with CRC fix, early-globals move, kernel patches. |
 | `SystemInfo.swift` | 187 | A | Guest services on gateway ports 3334/3335: system report, clipboard copy, uptime. |
-| `Emulator.swift` | 316 | B | `Emulator`: the emulation thread; pacing (held to the budget while sound plays), input and media queues, "finished drawing" picture publication, guest-ejection counting. |
+| `Emulator.swift` | 331 | B | `Emulator`: the emulation thread; input and media queues, what the app may know, guest-ejection counting. |
+| `GuestPace.swift` | 88 | B | `GuestPace`: when that thread runs and when it sleeps. |
+| `PictureWatch.swift` | 98 | B | `DrawingWatch`, `StartupPicture`, `ShownPicture`: "finished drawing" picture publication. |
 | `EmulatorSession.swift` | 512 | B | `EmulatorSession`: the window's observable model: setup, command-line options, start/pause/reset, media insertion rules, network services, refresh (picture, notices, status log). |
 | `SessionDiskActions.swift` | 120 | B | Open/save panels and alerts: new blank hard disk, bootable OPENSTEP CD copy, blank floppy, media validation, Tools disk lookup. |
 | `SessionDisplayWatch.swift` | 92 | B | `SessionScreen` (Show Display) and the once-a-second display watch that logs lost frames and a frozen picture. |
@@ -232,31 +234,43 @@ machine after `start`).
   writes. Picture writes = bus videoWrites + board vramWrites.
 
 ### 5.2 Run loop
-Before the loop record which drives hold media. Each iteration:
-1. Under the lock: return if stopped; take pending inputs, media changes, the reset request,
-   paused; limited = realTime OR sound output active.
-2. Apply media changes (errors ignored) and refresh the drive's loaded flag.
-3. Reset requested: machine reset (failure := nil, or the error's description); clear the
-   drawing state; drawingLimit := longestDrawing. (A pause leaves drawingLimit alone: a
-   guest that was drawing without pause still is when it resumes.)
-4. Paused or failed: publish with picture, not drawing, sleep 20 ms, restart the pacing
-   origins, continue.
-5. Deliver inputs to the machine (key / mouseMove / mouseButton).
-6. If drawing and (instructions − drawingSince)/rate ≥ drawingLimit: publish a picture,
-   stop drawing, drawingLimit := drawingInterval. Else every 1/60 host s publish status only.
-7. Pacing: if reset, unpaced, or earlier unpaced: origins := now/current position;
-   wasUnpaced := not limited. Target = guestOrigin + (now − hostOrigin) × rate, capped at
-   position + 30 ms worth (cap also moves the origins). If limited and position + slice >
-   target: sleep min(2 ms, shortfall/rate), continue.
-8. Run one slice: repeatedly `run(instructions: piece, skippingIdle: true)` where piece =
-   1,000 while drawing else the rest of the slice. A run that executes nothing → failure "CPU
-   stopped". New picture writes → lastWrite := now-count, start drawing (drawingSince =
-   instruction count before the piece). No new writes while drawing for ≥ 10,000
-   instructions → publish a picture, stop drawing, drawingLimit := longestDrawing.
-9. A drive that was loaded and now has no media (and was not changed by the host) →
-   ejections[drive] += 1 in the snapshot.
-10. Unpaced: idleUntil := max(idleUntil, now − 5 ms) + (rest instructions added this slice)
-   / rate; sleep if more than 1 ms remains (idle guest time passes in real time).
+Written again in December 2026. Three parts, of which the first two are values without a clock:
+`GuestPace` (when the thread runs and when it sleeps), `DrawingWatch` and `ShownPicture` (what is
+a new picture), and `Emulator` (the thread, its lock, the machine).
+
+Each turn:
+1. Under the lock take what was asked: media, reset, inputs, and whether the thread was *called*.
+   Every request calls, and so does a frame from the network that finds its line empty
+   (`NetworkAttachment.whenFramesArrive`).
+2. Stopped: end. Media changes (errors ignored); reset (failure := nil or its description; the
+   drawing state and its long limit start again; the pace starts again).
+3. Paused or failed: publish with picture, then sleep until called. A paused machine takes no turns.
+   Inputs stay queued until it goes on, movement added up; presses are dropped, but releases are
+   kept, or a key let go of meanwhile would stay down in the guest.
+4. Deliver inputs. A drawing that is overdue (5.1, `longestDrawing`, then `drawingInterval`) is
+   published; else the status, every 1/60 host s.
+5. Run a slice of 1,000 us, in pieces of 1,000 instructions while something is drawn; 10,000
+   without a picture write end a drawing, which is then published. A run that executes nothing is
+   the failure "CPU stopped". A medium that went without the host taking it is an ejection.
+6. Tell the pace what passed, and sleep if it says so.
+
+**The pace.** `due` is the host time at which the guest's present is due.
+- *Free:* `due` moves by the host time the work took plus the guest's rest. Work is never waited
+  for. What it gained on the real machine (at most 1 s) is given back by resting 1/8 longer, what
+  it lost (at most 0.1 s) made up by resting 1/8 shorter; so at rest guest time is host time.
+- *Exact* (sound played or recorded): `due` moves by guest time. No call wakes the thread.
+- *Disk* (a SCSI command was served): `due` is no later than now; the disk is as fast as the host.
+- `due` never falls more than 30 ms behind: that much oversleeping costs no guest time.
+- The thread sleeps once the guest is ahead by 12 ms; by 4 ms while the picture moves (two
+  pictures within 0.1 guest s; for 0.25 s), under one frame of 68 a second; by 4 ms when exact.
+  It sleeps until `due`.
+- *Called*, it wakes at once and may go on for one frame and 3 ms, the guest's next look at the
+  mouse and the drawing after it, as long as it is under 34 ms ahead. So being ahead costs no delay.
+
+Measured, NeXTSTEP 3.3 idle at its desktop (M-series Mac, network on), before and after: 490 and
+about 65 wakeups a second; guest time 1.03 and 1.00 of real; a mouse movement to the finished
+picture 8-10 ms and 0.3 ms (median), 15-19 ms and 0.8 ms (worst of 60); a TCP echo through a forwarded
+port 2 ms and 0.5 ms; paused, 98 % and 0 % of a processor.
 
 ### 5.3 Publish(failure, picture)
 With picture and new bus video writes since the last publish: compare the first

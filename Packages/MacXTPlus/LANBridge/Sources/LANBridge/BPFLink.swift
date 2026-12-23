@@ -84,6 +84,8 @@ public final class BPFLink: NetworkAttachment, Sendable {
 
     public func receive() -> [UInt8]? { line.take() }
 
+    public func whenFramesArrive(_ call: @escaping @Sendable () -> Void) { line.whenFramesArrive(call) }
+
     /// Ends reading and closes the device. Nothing is written once this has returned.
     public func stop() {
         descriptor.withLock { $0 = nil }

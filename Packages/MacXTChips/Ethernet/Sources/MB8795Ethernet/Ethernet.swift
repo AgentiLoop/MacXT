@@ -37,6 +37,13 @@ public extension EthernetDMA {
 public protocol NetworkAttachment: AnyObject, Sendable {
     func transmit(_ frame: [UInt8])
     func receive() -> [UInt8]?
+    /// Has `call` called, on any thread, when there is a frame to receive. Whoever runs the machine need
+    /// not go and look then.
+    func whenFramesArrive(_ call: @escaping @Sendable () -> Void)
+}
+
+public extension NetworkAttachment {
+    func whenFramesArrive(_ call: @escaping @Sendable () -> Void) {}
 }
 
 public struct Ethernet {

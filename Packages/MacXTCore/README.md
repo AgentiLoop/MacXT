@@ -17,7 +17,9 @@ in MacXTChips; the NeXTdimension's slot rules in MacXTDimension).
 
 | File | What it is |
 | --- | --- |
-| `Emulator.swift` | The emulation thread: runs the machine a guest millisecond at a time against the host's clock, takes input and media changes from other threads, publishes a picture once the guest has finished drawing it |
+| `Emulator.swift` | The emulation thread: runs the machine a guest millisecond at a time, takes input and media changes from other threads, publishes what the app may know |
+| `GuestPace.swift` | When that thread runs and when it sleeps: the guest's time kept to the Mac's with few wakeups, and none while paused |
+| `PictureWatch.swift` | What of the guest's screen is shown: a picture once it is finished, and only if it is another |
 | `EmulatorSession.swift` | The window's model: the setup, command-line options, Start / Pause / Reset, which disks and network a machine gets, what the toolbar and the menus show |
 | `SessionDiskActions.swift`, `SessionDisplayWatch.swift` | The session's panels and alerts for disk images; the once-a-second watch that logs a picture that stands still |
 | `MachineSetup.swift` | Saved setups, presets, the ROM files, and their place in the user defaults |

@@ -16,6 +16,10 @@ public final class FrameLine: Sendable {
         var sent = 0, received = 0
     }
     private let line = OSAllocatedUnfairLock(initialState: Line())
+    private let arrival = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+
+    /// Called after each frame that finds the line empty.
+    public func whenFramesArrive(_ call: @escaping @Sendable () -> Void) { arrival.withLock { $0 = call } }
 
     public init() {}
 
@@ -25,11 +29,13 @@ public final class FrameLine: Sendable {
     public func countSent() { line.withLock { $0.sent += 1 } }
 
     public func append(_ frame: [UInt8]) {
-        line.withLock { line in
-            guard line.count < Self.capacity else { return }
+        let isFirst = line.withLock { line in
+            guard line.count < Self.capacity else { return false }
             line.frames[(line.head + line.count) % Self.capacity] = frame
             line.count += 1
+            return line.count == 1
         }
+        if isFirst { arrival.withLock { $0 }?() }
     }
 
     public func take() -> [UInt8]? {

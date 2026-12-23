@@ -60,6 +60,8 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     public func receive() -> [UInt8]? { line.take() }
 
+    public func whenFramesArrive(_ call: @escaping @Sendable () -> Void) { line.whenFramesArrive(call) }
+
     /// Returns when every frame transmitted so far has been handled.
     public func settle() { queue.sync {} }
 
