@@ -41,7 +41,8 @@ gateway services (WebBrowser, System Info, printing) are not there. Wi-Fi access
 normally drop frames from an address that has not joined them, so bridge a wired
 interface. Checked as root on this Mac's Wi-Fi (`en1`, the only active interface): 30
 ARP frames went out and 9 broadcast frames came in through the filter, but the router's
-unicast reply did not arrive, as expected on Wi-Fi. A wired LAN and a guest boot on a
+unicast reply did not arrive, as expected on Wi-Fi. On a pair of the Mac's virtual interfaces (`feth`), frames of all lengths went both
+ways unchanged. A wired LAN and a guest boot on a
 bridged link have not been tried: no wired link was up. The opt-in check is
 `MACXT_BRIDGE_IF=en0 MACXT_BRIDGE_ROUTER=192.168.1.1 MACXT_BRIDGE_ADDRESS=0.0.0.0 swift test --filter bridgedARP`
 (needs `/dev/bpf*` access).

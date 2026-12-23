@@ -3,6 +3,7 @@
 // Manual: RFC 826 (ARP), RFC 791 (IP). What the gateway answers and when is MacXT's own
 //   ([compat]).
 import Foundation
+import MB8795Ethernet
 import Network
 
 /// Everything on the private network that is not the guest. All of it runs on `queue`.

@@ -4,7 +4,7 @@ import Testing
 @testable import LANBridge
 
 @Test func filterAcceptsTheGuestAndGroupsOnly() {
-    let filter = BPFLink.filterProgram(for: [0x00, 0x00, 0x0F, 0x00, 0xF3, 0x02])
+    let filter = Filter(for: [0x00, 0x00, 0x0F, 0x00, 0xF3, 0x02])
     #expect(filter.instructions.count == 8)
     #expect(filter.instructions[3].k == 0x0000)
     #expect(filter.instructions[5].k == 0x0F00_F302)

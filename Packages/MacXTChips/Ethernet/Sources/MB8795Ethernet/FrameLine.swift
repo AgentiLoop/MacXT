@@ -1,12 +1,13 @@
-// The frames waiting for the guest. From CLEANROOM_II.md, section 4.1.
+// The frames waiting for the guest, for whatever is at the other end of its wire (a
+// `NetworkAttachment`): the built-in network and the bridge.
 // Manual: none; MacXT's own.
 import os
 
 /// Frames for the guest in the order they were made, at most 512 of them: what comes when it
-/// is full is lost, as on a wire nobody listens to. Filled on the network's queue and emptied by
+/// is full is lost, as on a wire nobody listens to. Filled on the attachment's queue and emptied by
 /// the machine's thread, which asks far more often than there is anything.
-final class FrameLine: Sendable {
-    static let capacity = 512
+public final class FrameLine: Sendable {
+    public static let capacity = 512
 
     private struct Line {
         /// A ring: `count` frames from `head` on.
@@ -16,11 +17,14 @@ final class FrameLine: Sendable {
     }
     private let line = OSAllocatedUnfairLock(initialState: Line())
 
-    var counts: (sent: Int, received: Int) { line.withLock { ($0.sent, $0.received) } }
+    public init() {}
 
-    func countSent() { line.withLock { $0.sent += 1 } }
+    /// Frames the guest sent, and frames it took.
+    public var counts: (sent: Int, received: Int) { line.withLock { ($0.sent, $0.received) } }
 
-    func append(_ frame: [UInt8]) {
+    public func countSent() { line.withLock { $0.sent += 1 } }
+
+    public func append(_ frame: [UInt8]) {
         line.withLock { line in
             guard line.count < Self.capacity else { return }
             line.frames[(line.head + line.count) % Self.capacity] = frame
@@ -28,7 +32,7 @@ final class FrameLine: Sendable {
         }
     }
 
-    func take() -> [UInt8]? {
+    public func take() -> [UInt8]? {
         line.withLock { line in
             guard line.count > 0 else { return nil }
             var frame: [UInt8] = []

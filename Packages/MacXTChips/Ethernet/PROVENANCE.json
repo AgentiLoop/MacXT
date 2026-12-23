@@ -19,5 +19,8 @@
   },
   "Tests/MB8795EthernetTests/EthernetPartsTests.swift": {
     "kind": "new"
+  },
+  "Sources/MB8795Ethernet/FrameLine.swift": {
+    "kind": "moved from UserModeNetwork; written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
   }
 }

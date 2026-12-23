@@ -25,9 +25,6 @@
   "Sources/UserModeNetwork/GatewayServices.swift": {
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
   },
-  "Sources/UserModeNetwork/FrameLine.swift": {
-    "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
-  },
   "Sources/UserModeNetwork/WireFormat.swift": {
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
   },

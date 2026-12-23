@@ -31,7 +31,6 @@ never verified.
 | `Sources/UserModeNetwork/GatewayICMP.swift` | 70 | ICMP answers; `EchoSocket`, pings through the Mac. |
 | `Sources/UserModeNetwork/GatewayUDP.swift` | 93 | UDP dispatch and forwarding. |
 | `Sources/UserModeNetwork/GatewayServices.swift` | 126 | BOOTP/DHCP, RIP, NTP, local DNS names. |
-| `Sources/UserModeNetwork/FrameLine.swift` | 42 | The frames waiting for the guest, and the counts. |
 | `Sources/UserModeNetwork/WireFormat.swift` | 105 | `Fields` (reading a packet), `FrameWriter` (writing one where it stays), the checksum. |
 | `Sources/UserModeNetwork/UserTCP.swift` | 131 | The table of TCP connections; segment headers; segments nobody takes. |
 | `Sources/UserModeNetwork/TCPFlow.swift` | 226 | `Flow`: one guest connection. |

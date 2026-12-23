@@ -32,6 +32,7 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal; times are micro
 | `Sources/MB8795Ethernet/AddressMatch.swift` | `AddressMatch`: the receive mode, the node address and 3.5. |
 | `Sources/MB8795Ethernet/FrameCheck.swift` | `FrameCheck`: padding and the CRC (3.6). |
 | `Sources/MB8795Ethernet/Pacing.swift` | `Pacing`: the time between passes (3.8). |
+| `Sources/MB8795Ethernet/FrameLine.swift` | `FrameLine`: the frames waiting for the guest (at most 512) and the counts, for whatever is a `NetworkAttachment`: the built-in network and the bridge. |
 | `Tests/MB8795EthernetTests` | Part 5. |
 
 It depends on nothing. The machine gives it the DMA channels, the host's network, the board's
@@ -50,6 +51,14 @@ public protocol EthernetDMA {
 public protocol NetworkAttachment: AnyObject, Sendable {
     func transmit(_ frame: [UInt8])
     func receive() -> [UInt8]?
+}
+public final class FrameLine: Sendable {
+    public static let capacity = 512
+    public init()
+    public var counts: (sent: Int, received: Int) { get }
+    public func countSent()
+    public func append(_ frame: [UInt8])          // lost when 512 wait
+    public func take() -> [UInt8]?                // the oldest; counts it as received
 }
 public struct Ethernet {
     public enum Link { case disconnected, loopback, twistedPair }
