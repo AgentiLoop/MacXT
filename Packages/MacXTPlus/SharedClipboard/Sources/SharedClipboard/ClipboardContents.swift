@@ -43,7 +43,7 @@ public struct ClipboardContents: Equatable, Sendable {
 
 /// Puts what the guest sends together, however it comes in pieces.
 struct GuestMessages {
-    enum Message: Equatable { case hello, nothingNew, copied(ClipboardContents) }
+    enum Message: Equatable { case hello, taken, nothingNew, copied(ClipboardContents) }
     /// What was said is no message; whoever says it is not to be listened to.
     struct Nonsense: Error {}
 
@@ -75,6 +75,7 @@ struct GuestMessages {
                     guard left >= 2 else { return messages }
                     messages.append(.hello)
                     at += 2                         // and its version
+                case UInt8(ascii: "K"): messages.append(.taken); at += 1
                 case UInt8(ascii: "N"): messages.append(.nothingNew); at += 1
                 case UInt8(ascii: "C"): contents = ClipboardContents(); at += 1
                 default: throw Nonsense()

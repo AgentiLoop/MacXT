@@ -47,6 +47,10 @@ private final class Program {
     #expect(quiet.heard() == GuestClipboard.greeting)
     let first = Program(clipboard)
     #expect(first.heard() == GuestClipboard.greeting + Data("PT\0\0\0\u{1}aE".utf8))
+    // It never said that it has it, so the next one is told again; and none after that.
+    let next = Program(clipboard)
+    #expect(next.heard() == GuestClipboard.greeting + Data("PT\0\0\0\u{1}aE".utf8))
+    next.say(Array("K".utf8))
     let second = Program(clipboard)
     #expect(first.heard() == Data("Q".utf8) && first.isClosed.withLock { $0 } && second.heard() == GuestClipboard.greeting)
     first.service.closed()

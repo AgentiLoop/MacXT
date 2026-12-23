@@ -14,8 +14,10 @@ public final class GuestClipboard: Sendable {
     private struct State {
         /// The program that said hello last. One from an earlier login has to end.
         var link: Link?
-        /// What the guest is to have, until it has a program to take it.
+        /// What the guest is to have, until its program says that it has it: one from before the guest was
+        /// started again never will. And how many are under way to the program.
         var offered: ClipboardContents?
+        var underWay = 0
         var isAsked = false
         var receive: (@Sendable (ClipboardContents) -> Void)?
     }
@@ -29,7 +31,9 @@ public final class GuestClipboard: Sendable {
     /// Puts something on the guest's pasteboard, now or when its program comes.
     func offer(_ contents: ClipboardContents) {
         state.withLockUnchecked { state in
-            guard let link = state.link else { state.offered = contents; return }
+            state.offered = contents
+            guard let link = state.link else { return }
+            state.underWay += 1
             link.send(Data("P".utf8) + contents.items)
         }
     }
@@ -51,14 +55,23 @@ public final class GuestClipboard: Sendable {
         state.withLockUnchecked { state in
             state.link?.send(Data("Q".utf8))
             state.link?.close()
-            (state.link, state.isAsked) = (link, false)
-            if let offered = state.offered { link.send(Data("P".utf8) + offered.items) }
-            state.offered = nil
+            (state.link, state.isAsked, state.underWay) = (link, false, 0)
+            guard let offered = state.offered else { return }
+            state.underWay = 1
+            link.send(Data("P".utf8) + offered.items)
         }
     }
 
     fileprivate func closed(_ link: Link) {
         state.withLockUnchecked { if $0.link === link { ($0.link, $0.isAsked) = (nil, false) } }
+    }
+
+    fileprivate func taken(_ link: Link) {
+        state.withLockUnchecked { state in
+            guard state.link === link else { return }
+            state.underWay -= 1
+            if state.underWay <= 0 { state.offered = nil }
+        }
     }
 
     fileprivate func answered(_ contents: ClipboardContents?, _ link: Link) {
@@ -91,6 +104,7 @@ public final class GuestClipboard: Sendable {
             for message in said {
                 switch message {
                 case .hello: clipboard.opened(self)
+                case .taken: clipboard.taken(self)
                 case .nothingNew: clipboard.answered(nil, self)
                 case let .copied(contents): clipboard.answered(contents, self)
                 }

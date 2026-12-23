@@ -4,7 +4,7 @@
 # Compiles a guest tool from the Mac with NeXT's own compiler, no window and no typing:
 #   1. clones boot/macxt-dev/hd-dev.img (NeXTSTEP 3.3 with the Developer links) to a work folder,
 #   2. writes SOURCE_DIR into the clone as /ws with the nextufs helper, plus a one-shot
-#      /etc/rc.local hook and a fixed network setting (windowless runs have no network),
+#      /etc/rc.local hook,
 #   3. boots it windowless with the NEXTSTEP 3.3 Developer CD; the hook mounts the CD at
 #      /NEXTSTEP_Dev_3.3, runs COMMANDS in /ws and tars /ws up,
 #   4. copies the tar out of the disk image and unpacks it in OUTPUT_DIR.
@@ -32,9 +32,6 @@ $nextufs fsck -y $disk >> $work/fsck.log 2>&1 || true
 
 # The hook runs once: it puts the original rc.local back before doing anything else.
 python3 $ufs $disk cat /private/etc/rc.local > $work/rc.local.orig
-python3 $ufs $disk cat /private/etc/hostconfig | sed -e 's/^HOSTNAME=.*/HOSTNAME=guestbuild/' \
-    -e 's/^INETADDR=.*/INETADDR=10.7.4.20/' -e 's/^ROUTER=.*/ROUTER=-NO-/' \
-    -e 's/^IPNETMASK=.*/IPNETMASK=255.255.255.0/' -e 's/^TIME=.*/TIME=-NO-/' > $work/hostconfig
 cat > $work/build.sh <<EOF
 #!/bin/sh
 cp /ws.rc.local /etc/rc.local
@@ -59,12 +56,11 @@ for f in $source_dir/*(.); do $nextufs mkfile --from-file $disk /ws/${f:t} $f; d
 $nextufs mkfile --from-file $disk /ws.build.sh $work/build.sh
 $nextufs mkfile --from-file $disk /ws.rc.local $work/rc.local.orig
 $nextufs mkfile --overwrite $disk /private/etc/rc.local "$(cat $work/rc.local.hook)"
-$nextufs mkfile --overwrite $disk /private/etc/hostconfig "$(cat $work/hostconfig)"
 
-# 'c' skips the wait for a parent NetInfo server; harmless if there is no wait.
-print 'wait 120000\nkey 33\nwait 20000\nkey 33\nwait 20000\nkey 33' > $work/keys.script
+# The forwarded port is there for the network that comes with it: it answers the guest's search for its
+# address and for NetInfo, without which the start may wait for ever.
 $macxt --windowless --rom $rom --turbo --color --hd $disk --cd $cd_image \
-    --script $work/keys.script --instructions 40000000000 --screenshot $work/end.png > $work/run.log 2>&1 &
+    --forward-port $((20000 + RANDOM % 20000)):23 --instructions 40000000000 --screenshot $work/end.png > $work/run.log 2>&1 &
 emulator=$!
 trap 'kill $emulator 2>/dev/null || true' EXIT
 print "building in the guest (work folder $work)..."

@@ -10,7 +10,7 @@
  * With -serve it connects to MacXT and does nothing until it is told to:
  *	the Mac says	"MacXTclp" first; then 'P' and items: put them on the pasteboard;
  *			'G': say what was copied; 'Q': end, another one has taken over
- *	it answers	'H' 1 first; to 'G': 'C' and items, or 'N': nothing new
+ *	it answers	'H' 1 first; to 'P': 'K', it has them; to 'G': 'C' and items, or 'N': nothing new
  * An item is a letter (T text, R Rich Text, I a TIFF picture), its length in 4 bytes, and itself;
  * the letter E ends them.
  *
@@ -130,7 +130,8 @@ static int takeItems(int s)
         lengths[total] = head[0] << 24 | head[1] << 16 | head[2] << 8 | head[3];
         if (lengths[total] <= 0 || lengths[total] > LARGEST || !(data[total] = malloc(lengths[total]))) break;
         found[total] = kinds[kind];
-        if (!readAll(s, data[total], lengths[total++])) break;
+        total++;
+        if (!readAll(s, data[total - 1], lengths[total - 1])) break;
     }
     if (ok && total && board) {
         [board declareTypes:found num:total owner:nil];
@@ -165,7 +166,7 @@ static void serve(void)
                 ok = 0;
                 NX_DURING
                     if (letter == 'G') ok = sendCopied(s);
-                    else if (letter == 'P') ok = takeItems(s);
+                    else if (letter == 'P') ok = takeItems(s) && sendAll(s, "K", 1);
                 NX_HANDLER
                     ok = 0;
                 NX_ENDHANDLER
