@@ -38,8 +38,7 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
 
 @MainActor @Test func pageGoesIntoTheGlassAndBack() throws {
     guard !NSScreen.screens.isEmpty else { return }
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 2260, height: 1664), styleMask: .borderless, backing: .buffered, defer: true)
-    window.isReleasedWhenClosed = false
+    let window = UnseenWindow(width: 2260, height: 1664)
     let glass = Glass(frame: NSRect(x: 0, y: 0, width: 2260, height: 1664))
     window.contentView = glass
     let page = WebPage(width: 400, height: 300)
@@ -69,8 +68,7 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
 }
 
 @MainActor private func inGlass(_ body: (Glass, NSWindow) async throws -> Void) async rethrows {
-    let window = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: 2260, height: 1664), styleMask: .borderless, backing: .buffered, defer: true)
-    window.isReleasedWhenClosed = false
+    let window = UnseenWindow(width: 2260, height: 1664)
     let glass = Glass(frame: NSRect(x: 0, y: 0, width: 2260, height: 1664))
     window.contentView = glass
     try await body(glass, window)

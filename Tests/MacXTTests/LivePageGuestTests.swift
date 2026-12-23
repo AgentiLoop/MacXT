@@ -7,7 +7,7 @@ import WebKit
 
 /// The guest's WebBrowser in a running NeXTSTEP, and the page itself above the guest's
 /// picture. Needs a hard disk image with the application in the home folder of the user who is
-/// logged in by itself (it is copied, not written), a ROM, and a Mac with a display:
+/// logged in by itself (it is copied, not written) and a ROM. Nothing is seen of it on the Mac.
 /// The application's icon in the File Viewer is at MACXT_LIVE_ICON (x,y).
 ///     MACXT_LIVE_HD=... MACXT_LIVE_ROM=... swift test -c release -Xswiftc -enable-testing --filter pageIsLiveInTheGuest
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_LIVE_HD"] != nil))
@@ -17,19 +17,10 @@ func pageIsLiveInTheGuest() async throws {
     try FileManager.default.copyItem(at: URL(fileURLWithPath: try #require(environment["MACXT_LIVE_HD"])), to: disk)
     defer { try? FileManager.default.removeItem(at: disk) }
     let options = (environment["MACXT_LIVE_OPTIONS"] ?? "--turbo --color").split(separator: " ").map(String.init)
-    let session = EmulatorSession(arguments: ["MacXT", "--rom", try #require(environment["MACXT_LIVE_ROM"]), "--hd", disk.path, "--no-sound", "--jit"] + options)
+    let session = EmulatorSession(arguments: ["MacXT", "--rom", try #require(environment["MACXT_LIVE_ROM"]), "--hd", disk.path, "--no-sound", "--no-microphone", "--jit"] + options)
     let renderer = try #require(session.renderer)
-    let size = session.screenSizeChoice
-    let window = OffScreenWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    let view = GuestView(frame: .zero, device: renderer.device)
-    view.delegate = renderer
-    renderer.onPictureAvailabilityChange = { [weak view] in view?.hasGuestPicture = $0 }
-    view.colorPixelFormat = .bgra8Unorm
-    session.attach(view)
-    window.contentView = view
-    window.orderFrontRegardless()
-    defer { window.orderOut(nil); window.contentView = nil }
+    let unseen = try #require(UnseenSession(session)), (view, window) = (unseen.view, unseen.window)
+    defer { unseen.end() }
 
     func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
     func until(_ seconds: Double, _ isTrue: () -> Bool) async -> Bool {
@@ -199,11 +190,9 @@ func pageIsLiveInTheGuest() async throws {
         await pause(0.5)
         #expect(place() == after)
         #expect(abs(web.pageZoom - 0.75) < 0.001)
-        if let seen = seenOnTheMac(window) { print("LIVE on the Mac at 75%", seen) }
         session.setWindowScale(100)
         await pause(0.5)
     }
-    if let seen = seenOnTheMac(window) { print("LIVE on the Mac", seen) }
 
     // Another application's window in front: what it covers is cut out of the page.
     let other = (environment["MACXT_LIVE_OTHER"] ?? "700,12").split(separator: ",").compactMap { Double($0) }
@@ -225,12 +214,7 @@ func pageIsLiveInTheGuest() async throws {
     }
 
     // What a page copies is on the guest's pasteboard: pasted as an address there, it is gone to.
-    let board = NSPasteboard.general        // WebKit writes to the Mac's too; it is put back as it was
-    let kept = (board.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
-    defer {
-        board.clearContents()
-        board.writeObjects(kept.map { pairs in let item = NSPasteboardItem(); pairs.forEach { item.setData($1, forType: $0) }; return item })
-    }
+    let board = NSPasteboard.general        // this process's own
     let title2 = (Double(after.minX) + 60, Double(after.minY) - 40)     // the window to the front again
     await drag(title2, title2)
     for (way, act) in [("button", "navigator.clipboard.writeText(document.title + 'button')"),
@@ -254,31 +238,4 @@ func pageIsLiveInTheGuest() async throws {
     }
     session.reset()
     #expect(pane() == nil)
-}
-
-/// Stays off every screen, where `GuestView.setScale` would bring it back, so that the test
-/// does not get in the way of whoever is using the Mac.
-private final class OffScreenWindow: NSWindow {
-    override var occlusionState: NSWindow.OcclusionState { .visible }
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        super.setFrame(NSRect(origin: NSPoint(x: -30_000, y: -30_000), size: frameRect.size), display: flag)
-    }
-}
-
-/// The part of a window that shows the test page's magenta, as the Mac's window server has it, in points
-/// from the content's top left; nil where a program may not look.
-@MainActor private func seenOnTheMac(_ window: NSWindow) -> CGRect? {
-    typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-          let image = unsafeBitCast(symbol, to: Take.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue() else { return nil }
-    let bitmap = NSBitmapImageRep(cgImage: image), scale = Double(bitmap.pixelsWide) / window.frame.width
-    var found = CGRect.null
-    for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
-        for x in stride(from: 0, to: min(bitmap.pixelsWide, Int(1000 * scale)), by: 2) {
-            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.redComponent > 0.8, color.greenComponent < 0.35, color.blueComponent > 0.8 else { continue }
-            found = found.union(CGRect(x: Double(x) / scale, y: Double(y) / scale - (window.frame.height - window.contentLayoutRect.height), width: 1, height: 1))
-        }
-    }
-    return found
 }

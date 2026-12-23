@@ -75,6 +75,8 @@ struct MachineSetup: Codable, Equatable {
     var printing: String? = nil
     /// The folder the guest finds as /Net/mac/Shared (SharedFolder), and whether it may only read there; nil: none.
     var shared: String? = nil, sharedReadOnly: Bool? = nil
+    /// false: what is copied stays where it is (SharedClipboard).
+    var clipboard: Bool? = nil
     /// Whether the guest may record from the Mac's microphone; nil: yes, once macOS has asked the user.
     var microphone: Bool? = nil
     /// The NeXTcube's optical disk drive: the disk in it, whether that is write-protected, and
@@ -89,7 +91,7 @@ struct MachineSetup: Codable, Equatable {
         case atcSoundFix, networkSpeed
         case n11 = "i860Xp"
         case solidStateDisk, ssd, ssdReadOnly, startupSSD, verboseBoot, startup, nvram, bridge, bootCommand, jit, efficiency, forwardedPorts
-        case optical, opticalLocked, opticalDrive, microphone, printing, shared, sharedReadOnly
+        case optical, opticalLocked, opticalDrive, microphone, printing, shared, sharedReadOnly, clipboard
     }
 }
 

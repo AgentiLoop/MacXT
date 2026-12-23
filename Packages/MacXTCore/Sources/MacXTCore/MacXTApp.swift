@@ -192,6 +192,7 @@ public enum MacXTEntry {
             exit(1)
         }
         NSApplication.shared.setActivationPolicy(.regular)
+        GuestView.ownsHostCursor = true
         MainThreadWatch.shared.start()
         MacXTApp.main()
     }
@@ -278,6 +279,8 @@ struct MenuCommands: Commands {
             Button("Forwarded Ports…") { session?.chooseForwardedPorts() }
                 .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
             Menu("Print To") { PrintItems(session: session) }
+                .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
+            Toggle("Shared Clipboard", isOn: setting(\.clipboardOn, idle: true))
                 .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)
             Menu("Shared Folder") { SharedFolderItems(session: session) }
                 .disabled(session == nil || !(session?.networkOn ?? true) || session?.bridgeInterface != nil)

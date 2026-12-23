@@ -1,6 +1,7 @@
 // swift-tools-version: 6.0
 // MacXTPlus: MacXT's own additions — guest PostScript printing, a folder
-// of the Mac's the guest finds by itself (SharedFolder), the guest
+// of the Mac's the guest finds by itself (SharedFolder), one clipboard for both
+// (SharedClipboard), the guest
 // WebBrowser's Mac side, System Info, the guest patches (1920 x 1080 ROM and kernel, the
 // graphical-boot string table fix, the PV SSD kernel, the board speed the kernel reports), the
 // PV disk itself (PVBlock), the i860 XP clock (N11Clock) and
@@ -16,6 +17,7 @@ let package = Package(
     products: [
         .library(name: "GuestBrowserHost", targets: ["GuestBrowserHost"]),
         .library(name: "PostScriptPrinting", targets: ["PostScriptPrinting"]),
+        .library(name: "SharedClipboard", targets: ["SharedClipboard"]),
         .library(name: "SharedFolder", targets: ["SharedFolder"]),
         .library(name: "SystemInfoHost", targets: ["SystemInfoHost"]),
         .library(name: "GuestPatches", targets: ["GuestPatches"]),
@@ -36,6 +38,8 @@ let package = Package(
         .testTarget(name: "GuestBrowserHostTests", dependencies: ["GuestBrowserHost"], path: "GuestBrowserHost/Tests/GuestBrowserHostTests"),
         .target(name: "PostScriptPrinting", dependencies: [.product(name: "UserModeNetwork", package: "MacXTServices")], path: "PostScriptPrinting/Sources/PostScriptPrinting"),
         .testTarget(name: "PostScriptPrintingTests", dependencies: ["PostScriptPrinting"], path: "PostScriptPrinting/Tests/PostScriptPrintingTests"),
+        .target(name: "SharedClipboard", dependencies: [.product(name: "UserModeNetwork", package: "MacXTServices")], path: "SharedClipboard/Sources/SharedClipboard"),
+        .testTarget(name: "SharedClipboardTests", dependencies: ["SharedClipboard", .product(name: "UserModeNetwork", package: "MacXTServices")], path: "SharedClipboard/Tests/SharedClipboardTests"),
         .target(name: "SharedFolder", dependencies: [.product(name: "UserModeNetwork", package: "MacXTServices")], path: "SharedFolder/Sources/SharedFolder"),
         .testTarget(name: "SharedFolderTests", dependencies: ["SharedFolder", .product(name: "UserModeNetwork", package: "MacXTServices")], path: "SharedFolder/Tests/SharedFolderTests"),
         .target(name: "SystemInfoHost", dependencies: [.product(name: "UserModeNetwork", package: "MacXTServices")], path: "SystemInfoHost/Sources/SystemInfoHost"),

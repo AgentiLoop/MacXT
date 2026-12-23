@@ -291,6 +291,7 @@ final class GuestView: MTKView {
     private func pass(_ event: NSEvent, down: Bool) {
         guard let code = KeyLayout.nextCode(for: event.keyCode) else { return }
         emit(ledger.record(code, down: down, modifiers: KeyLayout.modifierByte(event.modifierFlags)))
+        if down { noticeCopy(event) }
     }
 
     override func flagsChanged(with event: NSEvent) {
@@ -304,7 +305,13 @@ final class GuestView: MTKView {
               let code = KeyLayout.nextCode(for: event.keyCode) else { return false }
         let byte = KeyLayout.modifierByte(event.modifierFlags)
         emit(.key(code, modifiers: byte, down: true), .key(code, modifiers: byte, down: false))
+        noticeCopy(event)
         return true
+    }
+
+    /// Command-C and Command-X, by the places of these keys: the guest's keyboard is a US one.
+    private func noticeCopy(_ event: NSEvent) {
+        if event.modifierFlags.contains(.command), [7, 8].contains(event.keyCode) { onClipboard?(.copyPressed) }
     }
 
     private func dropHeldKeys() { ledger.letGo().forEach { onInput?($0) } }
@@ -334,6 +341,9 @@ final class GuestView: MTKView {
     }
     /// Where the button that is held was pressed, if that was not on a web page.
     private var pressedOutsidePages: NSPoint?
+    /// Moments at which what is copied may have to go to the guest or come from it.
+    enum ClipboardMoment { case cameToFront, left, copyPressed }
+    var onClipboard: ((ClipboardMoment) -> Void)?
     private(set) var hostCursorHidden = false
     private var wasOverPage = false
     /// The picture is the NeXTdimension's, not the CPU board's.
@@ -356,10 +366,23 @@ final class GuestView: MTKView {
         return heldButtons > 0 || screenRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
+    /// Whether the Mac's pointer may be hidden and held: for the app alone, not for tests, which run
+    /// while somebody uses the Mac.
+    static var ownsHostCursor = false
+
+    private static func showHostCursor(_ shown: Bool) {
+        guard ownsHostCursor else { return }
+        if shown { NSCursor.unhide() } else { NSCursor.hide() }
+    }
+
+    private static func tieHostCursor(_ tied: Bool) -> Bool {
+        !ownsHostCursor || CGAssociateMouseAndMouseCursorPosition(tied ? 1 : 0) == .success
+    }
+
     private func setHostCursorHidden(_ hidden: Bool) {
         guard hidden != hostCursorHidden else { return }
         hostCursorHidden = hidden
-        if hidden { NSCursor.hide() } else { NSCursor.unhide() }
+        Self.showHostCursor(!hidden)
     }
 
     /// Moves the guest's pointer to the guest pixel under the Mac's, kept on the screen.
@@ -503,10 +526,10 @@ final class GuestView: MTKView {
 
     private func grabPointer(_ event: NSEvent) {
         guard hasGuestPicture, window?.isKeyWindow == true,
-              CGAssociateMouseAndMouseCursorPosition(0) == .success else { return }
+              Self.tieHostCursor(false) else { return }
         captured = true
         carry.reset()
-        NSCursor.hide()
+        Self.showHostCursor(false)
         flagsChanged(with: event)
         onCaptureChange?(true)
     }
@@ -523,8 +546,8 @@ final class GuestView: MTKView {
         }
         guard captured else { return }
         captured = false
-        CGAssociateMouseAndMouseCursorPosition(1)
-        NSCursor.unhide()
+        _ = Self.tieHostCursor(true)
+        Self.showHostCursor(true)
         emit(.button(left: true, down: false), .button(left: false, down: false))
         dropHeldKeys()
         onCaptureChange?(false)
@@ -550,6 +573,7 @@ final class GuestView: MTKView {
         super.viewDidMoveToWindow()
         let hub = NotificationCenter.default
         hub.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        hub.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
         Self.keyboardThieves.forEach { hub.removeObserver(self, name: $0, object: nil) }
         if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
         keyboardMonitor = nil
@@ -577,6 +601,8 @@ final class GuestView: MTKView {
         layer?.isOpaque = true
         hub.addObserver(self, selector: #selector(hostWindowResignedKey(_:)),
                         name: NSWindow.didResignKeyNotification, object: host)
+        hub.addObserver(self, selector: #selector(hostWindowBecameKey(_:)),
+                        name: NSWindow.didBecomeKeyNotification, object: host)
         for name in Self.keyboardThieves {
             hub.addObserver(self, selector: #selector(keyboardWentElsewhere(_:)), name: name, object: nil)
         }
@@ -588,7 +614,10 @@ final class GuestView: MTKView {
         }
     }
 
+    @objc private func hostWindowBecameKey(_ note: Notification) { onClipboard?(.cameToFront) }
+
     @objc private func hostWindowResignedKey(_ note: Notification) {
+        onClipboard?(.left)
         releaseInput()
         dropHeldKeys()
     }

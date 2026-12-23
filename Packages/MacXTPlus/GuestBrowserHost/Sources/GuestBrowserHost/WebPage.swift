@@ -38,13 +38,14 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     // MARK: The window nobody sees
 
-    /// Borderless, off every screen, never key or main yet claiming to be both, so WebKit
+    /// Never put on the screen, nor key or main, yet claiming to be all of it, so WebKit
     /// keeps drawing, animating and handling keys as if the user were looking at it.
     final class Hideaway: NSWindow {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
         override var isKeyWindow: Bool { true }
         override var isMainWindow: Bool { true }
+        override var isVisible: Bool { true }
         /// The guest's pixels are what is drawn: a Retina picture made smaller would smooth again what
         /// NeXT's fonts are to have unsmoothed.
         override var backingScaleFactor: CGFloat { 1 }
@@ -73,7 +74,6 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         _ = Self.keyGuard
         window.isReleasedWhenClosed = false
         window.contentView = view
-        window.orderFrontRegardless()
         window.makeFirstResponder(view)
         Self.pageWindows.insert(window.windowNumber)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)

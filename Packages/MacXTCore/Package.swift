@@ -43,6 +43,7 @@ let package = Package(
             .product(name: "NVStore", package: "MacXTPlus"),
             .product(name: "PVBlock", package: "MacXTPlus"),
             .product(name: "PostScriptPrinting", package: "MacXTPlus"),
+            .product(name: "SharedClipboard", package: "MacXTPlus"),
             .product(name: "SharedFolder", package: "MacXTPlus"),
             .product(name: "StartupDisk", package: "MacXTPlus"),
             .product(name: "SystemInfoHost", package: "MacXTPlus")

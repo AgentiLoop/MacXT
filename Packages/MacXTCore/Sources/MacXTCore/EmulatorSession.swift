@@ -21,6 +21,7 @@ import N11Clock
 import NVStore
 import NeXTdimension
 import PostScriptPrinting
+import SharedClipboard
 import SharedFolder
 import PVBlock
 import SCSITargetKit
@@ -175,6 +176,15 @@ final class EmulatorSession: ObservableObject {
             remember()
         }
     }
+    /// What is copied on the Mac and in the guest, if its SharedClipboard program runs, is one and the same.
+    @Published var clipboardOn = true {
+        didSet {
+            clipboard?.isOn = clipboardOn
+            remember()
+        }
+    }
+    /// Another than the user's, for tests.
+    var macClipboard = NSPasteboard.general
     @Published var sharedReadOnly = false {
         didSet {
             shared?.isReadOnly = sharedReadOnly
@@ -262,6 +272,7 @@ final class EmulatorSession: ObservableObject {
     private var microphone: Microphone?
     private var printer: GuestPrinter?
     private var shared: SharedFolder?
+    private var clipboard: ClipboardExchange?
     private var network: UserNetwork?
     private var bridge: BPFLink?
     /// Why one of the forwarded ports is not there, although the machine runs.
@@ -392,6 +403,7 @@ final class EmulatorSession: ObservableObject {
             }
         }
         sharedReadOnly = options.has("--share-read-only")
+        clipboardOn = !options.has("--no-clipboard")
         atcSoundFix = !options.has("--no-atc-fix")
         compiledCode = options.has("--jit")
         if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
@@ -438,7 +450,8 @@ final class EmulatorSession: ObservableObject {
                          jit: compiledCode ? true : nil,
                          efficiency: efficiency == .mc68060 ? nil : efficiency.rawValue,
                          forwardedPorts: forwardedPorts.isEmpty ? nil : forwardedPorts.map(\.description).joined(separator: " "),
-                         printing: printing?.rawValue, shared: sharedFolder?.path, sharedReadOnly: sharedReadOnly ? true : nil, microphone: microphoneOn ? nil : false,
+                         printing: printing?.rawValue, shared: sharedFolder?.path, sharedReadOnly: sharedReadOnly ? true : nil,
+                         clipboard: clipboardOn ? nil : false, microphone: microphoneOn ? nil : false,
                          optical: opticalURL?.path, opticalLocked: opticalLocked ? true : nil,
                          opticalDrive: opticalDrive ? true : nil)
         }
@@ -467,6 +480,7 @@ final class EmulatorSession: ObservableObject {
             printing = newValue.printing.flatMap(PrintDestination.init(rawValue:))
             sharedFolder = file(newValue.shared)
             sharedReadOnly = newValue.sharedReadOnly == true
+            clipboardOn = newValue.clipboard ?? true
             screen = newValue.display
             atcSoundFix = newValue.atcSoundFix ?? true
             networkSpeed = newValue.networkSpeed.flatMap { Ethernet.speeds.contains($0) ? $0 : nil } ?? 10
@@ -526,6 +540,13 @@ final class EmulatorSession: ObservableObject {
             DispatchQueue.main.async { self?.windowScale = scale }
         }
         view.closeGuard.mayClose = { [weak self] in self?.mayEndMachine(for: .close) ?? true }
+        view.onClipboard = { [weak self] in
+            switch $0 {
+            case .cameToFront: self?.clipboard?.cameToFront()
+            case .left: self?.clipboard?.left()
+            case .copyPressed: self?.clipboard?.copyPressed()
+            }
+        }
         view.closeGuard.closes = { [weak self] in self?.windowClosed() }
         isClosed = false
         view.screen = showing.board ? built.boardScreen : built.screen
@@ -872,6 +893,11 @@ final class EmulatorSession: ObservableObject {
             let shared = SharedFolder(sharedFolder, isReadOnly: sharedReadOnly)
             gateway.attach(shared)
             self.shared = shared
+            let guestClipboard = GuestClipboard()
+            gateway.attach(guestClipboard)
+            let clipboard = ClipboardExchange(guestClipboard, isOn: clipboardOn, board: macClipboard)
+            if view?.window?.isKeyWindow == true { clipboard.cameToFront() }
+            self.clipboard = clipboard
             network = gateway
             portProblem = nil
             for port in forwardedPorts {
@@ -906,6 +932,7 @@ final class EmulatorSession: ObservableObject {
         network = nil
         printer = nil
         shared = nil
+        clipboard = nil
         bridge?.stop()
         bridge = nil
         running = false

@@ -9,15 +9,10 @@ import Testing
     #expect(!WebPage.pasteboardBytes("中").contains(0))
 }
 
-/// What the ways a page has of copying bring the guest. WebKit writes to the Mac's clipboard too, which is
-/// put back as it was.
+/// What the ways a page has of copying bring the guest.
 @MainActor @Test func whatAPageCopiesGoesToTheGuest() async throws {
-    let board = NSPasteboard.general
-    let kept = (board.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
-    defer {
-        board.clearContents()
-        board.writeObjects(kept.map { pairs in let item = NSPasteboardItem(); pairs.forEach { item.setData($1, forType: $0) }; return item })
-    }
+    PrivateClipboard.use()
+    let real = PrivateClipboard.realChangeCount
     // A button on each row of 40 pixels.
     let rows = ["navigator.clipboard.writeText('api')",
                 "navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob(['item'], {type: 'text/plain'})})])",
@@ -58,4 +53,6 @@ import Testing
     let none = try await copied { click(4) }
     let selected = try await copied { say("K", [1, 0, 0, 0x63, 0, 8]) }
     #expect(none == nil && selected == "selected")
+    // WebKit writes to the clipboard too: to this process's own.
+    #expect(NSPasteboard.general.string(forType: .string) == "selected" && PrivateClipboard.realChangeCount == real)
 }
