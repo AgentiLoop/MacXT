@@ -255,20 +255,21 @@ no privileges: NeXTSTEP 3.3 with its factory settings configures itself when it 
 | `10.7.4.53` | The name server, which passes queries on to the Mac's. |
 
 TCP connections, UDP and `ping` work from the machine outward. Nothing outside can
-connect to the machine, except this Mac through a forwarded port (below), and other machines on the Mac's own network do not see it.
+connect to the machine, except this Mac through a forwarded port (below), and other machines
+on the Mac's own network do not see it.
 
 #### From the Mac to the NeXT
 
-With **Machine > Forwarded Ports…** or `--forward-port
-8023:23,8021:21`, programs on this Mac, and on no other computer, reach the NeXT once NeXTSTEP
+With **Machine > Forwarded Ports…** or `--forward-port 8023:23,8021:21`, programs on this Mac, and on no other computer, reach the NeXT once NeXTSTEP
 is up:
 
 ```
-curl -N telnet://127.0.0.1:8023                            # log in; or any telnet program
+nc -t 127.0.0.1 8023                                       # log in; or any telnet program
 curl -T picture.tiff ftp://me:PASSWORD@127.0.0.1:8021/     # copy a file to the NeXT
 curl -O ftp://me:PASSWORD@127.0.0.1:8021/picture.tiff      # and back
 ```
 
+`nc` shows a few odd characters before the login prompt: they are telnet's own.
 NeXTSTEP refuses `root` over the network, and files for a user without a password: set one with
 `passwd`. FTP programs must use passive mode, as most do. Without a window the option brings the
 network with it, and the NeXT then runs no faster than its own clock.

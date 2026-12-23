@@ -37,6 +37,8 @@ final class Gateway: @unchecked Sendable {
     var echo: EchoSocket?
     /// The Mac's ports that lead to the guest (ForwardedPorts.swift).
     var listeners: [ObjectIdentifier: NWListener] = [:]
+    /// Those the system has not closed yet.
+    let openPorts = DispatchGroup()
     private(set) var stopped = false
 
     private var alarm: DispatchSourceTimer?

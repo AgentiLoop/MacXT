@@ -149,7 +149,6 @@ private func forward(_ guest: Guest, _ port: UInt16) throws -> UInt16 {
     let guest = Guest(), port = try forward(guest, 23), other = Guest()
     #expect(throws: ForwardedPort.Unavailable.self) { try other.network.forward(#require(ForwardedPort("\(port):23"))) }
     guest.network.stop()
-    usleep(100_000)
     #expect(Client(port) == nil)
     try other.network.forward(#require(ForwardedPort("\(port):23")))
     #expect(throws: ForwardedPort.Unavailable.self) { try guest.network.forward(#require(ForwardedPort("\(port + 1):23"))) }
@@ -204,4 +203,17 @@ private func forward(_ guest: Guest, _ port: UInt16) throws -> UInt16 {
     let next = Guest()
     try next.network.forward(#require(ForwardedPort("\(port):23")))
     #expect(Client(port) != nil)
+}
+
+@Test func aPortIsFreeWhenStopReturns() throws {
+    var port: UInt16?
+    for _ in 0..<100 {
+        let network = UserNetwork(nameServer: "127.0.0.1")
+        if let port {
+            try network.forward(#require(ForwardedPort("\(port):23")))
+        } else {
+            port = (20_000...40_000).first { (try? network.forward(#require(ForwardedPort("\($0):23")))) != nil }
+        }
+        network.stop()
+    }
 }

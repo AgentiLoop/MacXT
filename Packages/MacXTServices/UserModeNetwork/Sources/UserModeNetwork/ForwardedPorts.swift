@@ -72,7 +72,8 @@ extension Gateway {
             if asked { ready(result) }
             asked = false
         }
-        listener.stateUpdateHandler = { [weak self, weak listener] state in
+        openPorts.enter()
+        listener.stateUpdateHandler = { [weak self, weak listener, openPorts] state in
             switch state {
             case .ready:
                 answer(.success(listener?.port?.rawValue ?? port))
@@ -80,6 +81,7 @@ extension Gateway {
                 self?.stopListening(id)
                 answer(.failure(error))
             case .cancelled:
+                openPorts.leave()
                 answer(.failure(.posix(.ECANCELED)))
             default:
                 break

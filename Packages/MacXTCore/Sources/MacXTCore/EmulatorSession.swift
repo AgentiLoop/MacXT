@@ -513,7 +513,7 @@ final class EmulatorSession: ObservableObject {
     func chooseForwardedPorts() {
         let alert = NSAlert()
         alert.messageText = "Forwarded Ports"
-        alert.informativeText = "Ports of this Mac that lead to the NeXT, each as Mac port:NeXT port. With 8023:23, curl -N telnet://127.0.0.1:8023 in Terminal logs in to the NeXT; 8021:21 is for files, with ftp://127.0.0.1:8021. Other computers cannot use them. Leave it empty for none. Applies on the next Start."
+        alert.informativeText = "Ports of this Mac that lead to the NeXT, each as Mac port:NeXT port. With 8023:23, nc -t 127.0.0.1 8023 in Terminal logs in to the NeXT; 8021:21 is for files, with ftp://127.0.0.1:8021. Other computers cannot use them. Leave it empty for none. Applies on the next Start."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.stringValue = forwardedPorts.map(\.description).joined(separator: " ")
         field.placeholderString = "8023:23 8021:21"

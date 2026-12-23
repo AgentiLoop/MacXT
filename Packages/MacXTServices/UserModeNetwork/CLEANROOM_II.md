@@ -473,7 +473,8 @@ cannot be read or a port of the Mac's comes twice. `help` says so in words.
 `forward(port)` listens on the Mac's TCP port `port.mac`, on 127.0.0.1 only, so that nobody
 else on the Mac's network can reach the guest; it returns when that is so, or throws
 `ForwardedPort.Unavailable`, whose description names the port and the system's reason. The port
-is given back by `stop()`; it can be had again at once, also just after a session.
+is given back by `stop()`, which waits for the system to close it (a second at most); it can be
+had again at once, also just after a session.
 
 **A connection to the port** is accepted, and the gateway then calls the guest: a connection of
 4.13 whose far end is 10.7.4.1 and a port of the gateway's own, from 49152 to 65535, the next one

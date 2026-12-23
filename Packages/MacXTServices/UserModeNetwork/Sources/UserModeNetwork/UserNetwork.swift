@@ -60,5 +60,9 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
     /// Returns when every frame transmitted so far has been handled.
     public func settle() { queue.sync {} }
 
-    public func stop() { queue.sync { engine.stop() } }
+    /// The forwarded ports can be had again when this returns.
+    public func stop() {
+        queue.sync { engine.stop() }
+        _ = engine.openPorts.wait(timeout: .now() + 1)
+    }
 }
