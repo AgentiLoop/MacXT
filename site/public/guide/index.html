@@ -25,16 +25,17 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.19</div>
+<div class="eyebrow">For MacXT 0.1.22</div>
 <h1>MacXT user guide</h1>
 <p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
-<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP, System Info and Window Shade. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a>, <a href="#sysinfo">System Info</a> and <a href="#windowshade">Window Shade</a> below have each.</p>
+<p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP, System Info, Window Shade and Shared Clipboard. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a>, <a href="#sysinfo">System Info</a> and <a href="#windowshade">Window Shade</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
 <li><a href="#systems">Supported systems</a></li>
 <li><a href="#need">What you need</a></li>
 <li><a href="#get">Get MacXT</a></li>
 <li><a href="#start">Start a machine</a></li>
+<li><a href="#off">Switching off</a></li>
 <li><a href="#pointer">Mouse and keyboard</a></li>
 <li><a href="#machines">The machines</a></li>
 <li><a href="#cpu">68060 accelerator CPUs</a></li>
@@ -43,9 +44,11 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li><a href="#screen">A 1920 by 1080 screen</a></li>
 <li><a href="#dimension">The NeXTdimension board</a></li>
 <li><a href="#disks">Disks while the machine runs</a></li>
+<li><a href="#optical">Optical disks</a></li>
 <li><a href="#sound">Sound</a></li>
 <li><a href="#network">Network</a></li>
-<li><a href="#print">Printing to an HP Color LaserJet</a></li>
+<li><a href="#share">Shared folder and clipboard</a></li>
+<li><a href="#print">Printing</a></li>
 <li><a href="#browser">The web browser</a></li>
 <li><a href="#sysinfo">System Info</a></li>
 <li><a href="#windowshade">Window Shade</a></li>
@@ -88,13 +91,16 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <li>Press <strong>Start</strong>. <strong>Pause</strong> and <strong>Reset</strong> are beside it.</li>
 </ol>
 <p>Move into the guest screen to use its pointer and click to focus the keyboard. Move outside to return to macOS; no capture or Escape is needed by default. <a href="#pointer">Mouse and keyboard details →</a></p>
-<p>Shut the system down from its Workspace before you quit. While it shuts down, which takes some twenty seconds with nothing on its screen, the right end of the toolbar says <strong>Please wait for system shutdown...</strong>, then <strong>Safe to quit MacXT</strong> once it has powered itself off; otherwise it says why the machine halted or could not start.</p>
+<h2 id="off">Switching off</h2>
+<p>Quit MacXT or close its window while NeXTSTEP runs, and MacXT offers to shut it down first: it presses the NeXT's Power key, you answer NeXTSTEP's question with Return, and MacXT quits by itself when the machine is off. <strong>Start</strong> and <strong>Reset</strong> ask the same. <strong>Machine &gt; Press Power Key</strong> presses the key by itself, and switches the machine on again when it is off. Closing a window switches its machine off. Cutting NeXTSTEP off can damage its disk.</p>
+<p>You can also shut the system down from its Workspace. While it shuts down, which takes some twenty seconds with nothing on its screen, the right end of the toolbar says <strong>Please wait for system shutdown...</strong>, then <strong>Safe to quit MacXT</strong> once it has powered itself off; otherwise it says why the machine halted or could not start.</p>
 
 <h2 id="pointer">Mouse and keyboard</h2>
 <p><strong>Pointer following is the default in 0.1.18 and later.</strong> Move over the guest screen and the NeXT pointer follows your Mac's. The Mac cursor hides while it is over the guest, and reappears when it leaves. MacXT accounts for the displayed screen size and resynchronizes the pointer when it re-enters.</p>
 <p><strong>Click to focus the keyboard.</strong> With the guest focused and the pointer over its screen (or during a drag), Command shortcuts go to the NeXT system, including Command-Q. Move outside the guest screen and finish any drag before using Mac shortcuts. Option is the NeXT Alternate key.</p>
 <p><strong>Movement stays ahead of clicks.</strong> Queued movement reaches the guest before the button event that follows it. Version 0.1.19 also corrects acceleration compensation for diagonal motion, with regression tests for measured movement distances and steps that do not overshoot.</p>
 <p>Pointer following sends relative mouse movement with acceleration compensation; it does not set the guest cursor's position directly. The distance tests do not promise the same responsiveness as a native Mac app. If legacy pointer capture is enabled, click to capture and press <strong>Escape</strong> to release it.</p>
+<p><strong>Scrolling.</strong> The wheel, or two fingers on a trackpad, scroll what is under the pointer, up and down and sideways. NeXTSTEP knows no wheel, so MacXT works the scroller beside it: you see the pointer go there, and come back when you stop. Where there is no scroller with arrows, nothing scrolls.</p>
 
 <h2 id="machines">The machines</h2>
 <div class="tablewrap"><table>
@@ -171,43 +177,60 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p><strong>Limits.</strong> This is read-only data-disc support, not disc burning or USB passthrough. The emulated CD-ROM has no audio-CD playback. Physical-drive support does not apply the OPENSTEP boot patch: <strong>Create Bootable OPENSTEP CD Copy…</strong> still uses an image file.</p>
 <p>Other macOS optical drives work the same way.</p>
 
+<h2 id="optical">Optical disks</h2>
+<p>The NeXTcube (not the Turbo) can have its 256 MB optical disk drive.</p>
+<ul>
+<li><strong>Disk &gt; New Blank Optical Disk…</strong> makes a disk, which takes up room on the Mac only as it fills. <strong>Insert Optical Disk Image…</strong> puts one in. With <strong>Machine &gt; Optical Disk Drive</strong> the drive is there without a disk. All this is for the next Start, unless the machine was started with the drive.</li>
+<li>Initialize a new disk with <code>disk -i -l NAME /dev/rod0a</code> as <code>root</code> in a Terminal.</li>
+<li><strong>Always eject a disk in NeXTSTEP before you quit:</strong> only then is all of it written.</li>
+<li>A disk with a whole system on it can start the machine: <strong>Boot &gt; Boot Command…</strong>, <code>od</code>.</li>
+</ul>
+
 <h2 id="sound">Sound</h2>
-<p><strong>Sound output works:</strong> what the system plays is heard on the Mac, and <strong>Machine &gt; Sound</strong> turns it off. Only sound input, for recording, is missing.</p>
+<p><strong>Sound output works:</strong> what the system plays is heard on the Mac, and <strong>Machine &gt; Sound</strong> turns it off.</p>
+<p><strong>Recording.</strong> When a program in the NeXT system records, MacXT opens the Mac's microphone, and closes it when the recording ends; the first time, macOS asks whether MacXT may. <strong>Machine &gt; Microphone</strong> turns it off: the program then records silence. The right end of the toolbar says so if the microphone cannot be used.</p>
 <p><strong>Machine &gt; ATC Sound Fix</strong> is on unless you turn it off. Some sounds that NeXT shipped, those of the DarkForest demo among them, are silent on NeXT's own decoder, and with the fix they play. </p>
 
 <h2 id="network">Network</h2>
-<p>The machine is on a private network whose gateway is the Mac, and through it reaches whatever the Mac reaches. NeXTSTEP 3.3 with its factory settings configures itself on it. Nothing outside can connect to the machine.</p>
+<p>The machine is on a private network whose gateway is the Mac, and through it reaches whatever the Mac reaches. NeXTSTEP 3.3 with its factory settings configures itself on it. Nothing outside can connect to the machine, except this Mac through a forwarded port (below).</p>
 <ul>
 <li><strong>Machine &gt; Network</strong> leaves the Ethernet connector empty when it is off.</li>
 <li><strong>Machine &gt; Network Speed</strong> makes the link 100 Mb, 1 Gb or 2.5 Gb instead of the 10 Mb of the real boards, for the next machine started.</li>
 </ul>
 
-<h2 id="print">Printing to an HP Color LaserJet</h2>
-<p>MacXT forwards PostScript print jobs from the machine to a queue on the Mac. The printer is not emulated: the job is printed by the Mac, not by the machine, so the network must be on.</p>
-<p><strong>On the Mac.</strong> Add a printer in the Mac's settings, and name its queue <code>HP_Color_Laser_PS</code>. It must be enabled and point at a printer that takes PostScript. MacXT sends jobs to that one queue and changes no settings on the Mac.</p>
-<p><strong>In the machine.</strong> Add a remote Unix printer in NeXTSTEP's print manager, with these settings:</p>
-<div class="tablewrap"><table>
-<tr><th>Setting</th><th>Value</th></tr>
-<tr><td>Display name</td><td>HP Color LaserJet</td></tr>
-<tr><td>Print manager entry type</td><td>Remote Unix printer</td></tr>
-<tr><td>Remote host</td><td><code>10.7.4.1</code></td></tr>
-<tr><td>Remote queue</td><td><code>lp</code></td></tr>
-<tr><td>Printer description</td><td>A compatible color PostScript PPD</td></tr>
-</table></div>
-<p>The aliases <code>ps</code> and <code>HP_Color_Laser_PS</code> are also accepted as remote queues.</p>
-<p><strong>Then print.</strong> Choose the printer in the print panel and print. The job is sent to the Mac as PostScript, and the Mac prints it on the printer of its <code>HP_Color_Laser_PS</code> queue.</p>
-<p>When the Mac has taken the job, it is in the Mac's print queue window. Check that queue window for jobs that do not arrive; jobs in it can be canceled from there, but not from NeXTSTEP.</p>
-<p>The job arrives as PostScript, so the colors, page layout and fonts of the page are set in NeXTSTEP, in the document and its print settings. Use a printer description that suits the HP Color LaserJet: what the document sends is what prints.</p>
-<p>The queue window on the Mac shows each job's title and copies as set in NeXTSTEP.</p>
+<p><strong>From the Mac to the NeXT.</strong> With <strong>Machine &gt; Forwarded Ports…</strong>, ports of this Mac lead to the NeXT: programs on this Mac, and on no other computer, reach it once NeXTSTEP is up. It is for the next Start. With port 8023 leading to the NeXT's <code>telnet</code> (23) and 8021 to its <code>ftp</code> (21):</p>
+<pre><code>nc -t 127.0.0.1 8023                                       # log in; or any telnet program
+curl -T picture.tiff ftp://me:PASSWORD@127.0.0.1:8021/     # copy a file to the NeXT
+curl -O ftp://me:PASSWORD@127.0.0.1:8021/picture.tiff      # and back</code></pre>
+<p><code>nc</code> shows a few odd characters before the login prompt: they are telnet's own. NeXTSTEP refuses <code>root</code> over the network, and files for a user without a password: set one with <code>passwd</code>. FTP programs must use passive mode, as most do.</p>
+
+<h2 id="share">Shared folder and clipboard</h2>
+<p><strong>A shared folder.</strong> Choose a folder of this Mac in <strong>Machine &gt; Shared Folder</strong>, and NeXTSTEP finds it by itself as <code>/Net/mac/Shared</code>, with nothing to set up there. It is there at once, without a new Start. Whoever uses the NeXT may change and delete what is in the folder, so share one you can afford to have changed; on the command line <code>--share-read-only</code> protects it.</p>
+<p><strong>One clipboard.</strong> <strong>SharedClipboard.app</strong> is on the MacXT Tools disk. Open it once in NeXTSTEP and choose <strong>Turn On</strong>: from then on you can paste there what you copied on the Mac, and on the Mac what you copied there: text, styled text and pictures. The Mac's goes over when you click MacXT's window, and the NeXT's comes back after Command-C or Command-X and when you leave the window. Open it again to turn it off, or use <strong>Machine &gt; Shared Clipboard</strong>. It was tested with NeXTSTEP 3.3.</p>
+<p>Both need the network to be on, and to be the private network.</p>
+
+<h2 id="print">Printing</h2>
+<p>NeXTSTEP and OPENSTEP find a printer called <strong>Mac</strong> by themselves when the network is on: choose Print in any program. Nothing has to be set up in the guest; if it has other printers, choose "Mac" in the print panel. In the first minute after a start NeXTSTEP's printer daemon is not ready yet. The printer is not emulated: the job is printed by the Mac, not by the machine.</p>
+<p><strong>Machine &gt; Print To</strong> says where it goes, at once and for the next job:</p>
+<ul>
+<li><strong>One of the Mac's printers.</strong> A PostScript printer gets the document as it is; any other needs PDF.</li>
+<li><strong>Files in a folder:</strong> <code>Documents/NeXT Prints</code>, or one you choose. They are PDF, or PostScript (<code>.ps</code>).</li>
+</ul>
+<p>PDF needs <a href="https://www.ghostscript.com">Ghostscript</a> (<code>brew install ghostscript</code>), because macOS can no longer read PostScript. Without it files are <code>.ps</code>, and printers without PostScript cannot be chosen.</p>
+<p>A job is "printed" for NeXTSTEP when the Mac's print queue or the folder has it. If it could not be done, the right end of MacXT's toolbar says why. In a Terminal in NeXTSTEP, <code>lpr -PMac FILE</code> prints a PostScript file and <code>lpq -PMac</code> says what became of it.</p>
+<p>The job arrives as PostScript, so the colors, page layout and fonts of the page are set in NeXTSTEP, in the document and its print settings.</p>
+<p><strong>Coming from an earlier version?</strong> If nothing was chosen and the Mac has a print queue called <code>HP_Color_Laser_PS</code>, that is used, as before. A remote printer set up by hand in NeXTSTEP goes on working: remote host <code>10.7.4.1</code>, queue <code>lp</code>, <code>ps</code> or <code>HP_Color_Laser_PS</code>.</p>
 
 <h2 id="browser">The web browser</h2>
-<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a write-protected floppy disk in the drive that holds <strong>WebBrowser.app</strong> and <strong>SystemInfo.app</strong> for NeXTSTEP, with their source, plus <a href="#windowshade"><strong>WindowShade.app</strong></a>. Start WebBrowser from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
+<p><strong>Disk &gt; Insert MacXT Tools Disk</strong> puts a write-protected floppy disk in the drive that holds <strong>WebBrowser.app</strong> and <strong>SystemInfo.app</strong> for NeXTSTEP, with their source, plus <a href="#windowshade"><strong>WindowShade.app</strong></a> and <a href="#share"><strong>SharedClipboard.app</strong></a>. Start WebBrowser from the disk or copy it to your Apps folder. Its pages are rendered by WebKit on the Mac, so today's web works in it; the network must be on.</p>
 <p>Type an address, or words to search for, and press Return. <strong>Back</strong>, <strong>Forward</strong> and <strong>Reload</strong> are buttons and menu commands. Click, drag and type in the page as in any window. A file that a page downloads is saved in <code>Downloads</code> in your home folder on the NeXT side.</p>
-<p>Three of WebBrowser's menus set how the page looks:</p>
+<p>A page's own Copy buttons, and <strong>Edit &gt; Copy</strong> (Command-c) for what is selected in the page, put the text on the NeXTSTEP pasteboard, for any application there.</p>
+<p><strong>Live Page</strong> in the menu (Command-l) is on at first: the Mac shows the page itself in WebBrowser's window, at the Mac's own speed, detail and colors, also on a monochrome machine. The Mac's wheel or trackpad scrolls it, the Mac's pointer is seen over it, and windows and menus in front of it stay in front. Turn it off to have NeXTSTEP draw the page in its own colors. Copying and Live Page need the WebBrowser of the current MacXT Tools disk: copy the new one from the disk.</p>
+<p>While a window is dragged, and with any of the choices below that looks other than on the Mac, NeXTSTEP draws the page. For the page itself again choose Mac fonts, 100% and the last of the colors. Three of WebBrowser's menus set how the page looks:</p>
 <ul>
 <li><strong>Fonts</strong> switches between <strong>NeXT</strong> and <strong>Mac</strong> text styling. Mac is the default.</li>
 <li><strong>Text Smoothing</strong> keeps 100%, 75%, 50% or 25% of the Mac's smoothing of text, or none of it (<strong>Off</strong>).</li>
-<li><strong>Color</strong>, on a color machine, sets how many colors the Mac sends: <strong>256 Colors</strong> or <strong>4096 Colors</strong>, which is what it starts with, and on a NeXTdimension screen also <strong>Thousands</strong> and <strong>Millions</strong>. Fewer colors are less to send, and more colors are closer to the page as the Mac draws it. The Mac sends the page again in the colors chosen.</li>
+<li><strong>Color</strong>, on a color machine, sets how many colors the Mac sends: <strong>256 Colors</strong> or <strong>4096 Colors</strong>, and on a NeXTdimension screen also <strong>Thousands</strong> and <strong>Millions</strong>. It starts with the most there are. Fewer colors are less to send, and more colors are closer to the page as the Mac draws it. The Mac sends the page again in the colors chosen.</li>
 </ul>
 
 <h2 id="sysinfo">System Info</h2>
@@ -235,7 +258,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <p>The toolbar's <strong>Startup</strong> menu says what the next Start starts from:</p>
 <ul>
 <li><strong>HD</strong> (the default): the hard disk image in the HD menu.</li>
-<li><strong>SSD (PV root)</strong>: the SSD made by the SSD converter, through its patched bootstrap. Experimental.</li>
+<li><strong>SSD (PV root)</strong>: the SSD made by <strong>Disk &gt; Convert HD to SSD…</strong> (its <code>ssd.img</code>; a <code>bootstrap.img</code> of an earlier version is no longer needed). Experimental.</li>
 <li><strong>CD-ROM (.iso)</strong>: the disc in the CD-ROM drive. MacXT puts the drive at SCSI ID 0, ahead of the hard disk. A turbo machine with the Rev 3.3 v74 ROM starts the OPENSTEP 4.2 installer from the bootable CD copy with nothing typed. The Rev 2.5 v66 ROM does not start from a CD-ROM: on the non-turbo machines start from the boot floppy disk instead.</li>
 <li><strong>Floppy</strong>: the disk in the floppy drive. MacXT sets the ROM's boot command in NVRAM to <code>fd</code>, so the NeXTSTEP 3.3 boot floppy disk loads without typing <code>bfd</code>.</li>
 </ul>
@@ -253,14 +276,14 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <div class="tablewrap"><table>
 <tr><th>Menu</th><th>What is in it</th></tr>
 <tr><td><strong>Toolbar</strong></td><td>The machine, the <strong>Startup</strong> menu (above), the hard disk image, the SSD, the CD-ROM and Floppy menus, <strong>Start</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and <strong>Reset</strong>. Its right end says what is worth knowing: how to release the mouse when legacy capture is enabled, that the system is shutting down, that it is safe to quit, or why a machine halted or could not start.</td></tr>
-<tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Network Connection</strong> (the private network, or bridged to a Mac interface), <strong>NVRAM File</strong>, <strong>Sound</strong> and <strong>ATC Sound Fix</strong>.</td></tr>
+<tr><td><strong>Machine</strong></td><td>The machines ready made, <strong>My Machines</strong>, <strong>ROM Files</strong> and <strong>Custom</strong>, which sets the processor, the board and the NeXTdimension board one by one. Then <strong>Screen Size</strong>, <strong>Show Display</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Network Connection</strong> (the private network, or bridged to a Mac interface), <strong>Forwarded Ports…</strong>, <strong>Shared Folder</strong>, <strong>Shared Clipboard</strong>, <strong>Print To</strong>, <strong>NVRAM File</strong>, <strong>Sound</strong>, <strong>Microphone</strong>, <strong>ATC Sound Fix</strong>, <strong>Optical Disk Drive</strong> and <strong>Press Power Key</strong>.</td></tr>
 <tr><td><strong>CPU</strong></td><td>Choose the <a href="#cpu">68040 or 68060 accelerator</a> for the next Start, not Reset. The toolbar's CPU picker offers the same choices. <strong>Boot &gt; Efficiency</strong> selects Off, 68060 Only (default), or 68040 and 68060, also for the next Start.</td></tr>
 <tr><td><strong>Boot</strong></td><td><strong>Verbose</strong> or <strong>Graphical</strong>: how the system shows its startup (above). <strong>Boot Command…</strong>: what the ROM boots, with kernel arguments, like Mac OS X's boot-args: <code>sd -s</code> starts NeXTSTEP single-user. At most 11 characters; empty boots the Startup menu's disk.</td></tr>
-<tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
+<tr><td><strong>Disk</strong></td><td><strong>New Blank Hard Disk Image…</strong>, <strong>Create Bootable OPENSTEP CD Copy…</strong>, <strong>Convert HD to SSD…</strong>, <strong>New Blank Optical Disk…</strong>, <strong>Insert Optical Disk Image…</strong>, what the CD-ROM drive and the floppy disk drive can do, and <strong>Insert MacXT Tools Disk</strong>.</td></tr>
 <tr><td><strong>Window</strong></td><td>The window's size: 50%, 75%, 100%, 125%, 150% or 200% of the NeXT screen. A size the Mac's display has no room for is off.</td></tr>
 <tr><td><strong>Debug</strong></td><td><strong>Log Status</strong> writes the machine's state, and the reason if it halts, to <code>~/Library/Logs/MacXT/</code>.</td></tr>
 </table></div>
-<p><strong>Sound</strong> and <strong>Show Display</strong> act on the machine that runs. <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>ATC Sound Fix</strong>, <strong>Boot &gt; Verbose</strong> or <strong>Graphical</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
+<p><strong>Sound</strong>, <strong>Microphone</strong>, <strong>Shared Folder</strong>, <strong>Shared Clipboard</strong> and <strong>Show Display</strong> act on the machine that runs, and <strong>Print To</strong> on the next print job. <strong>Screen Size</strong>, <strong>CD-ROM Drive</strong>, <strong>Network</strong>, <strong>Network Speed</strong>, <strong>Forwarded Ports</strong>, <strong>ATC Sound Fix</strong>, <strong>Boot &gt; Verbose</strong> or <strong>Graphical</strong> are for the next machine started: press Start again for them, Reset is not enough.</p>
 
 <h2 id="cli">The command line</h2>
 <p>The program inside the app takes options, and with a ROM named it starts the machine at once:</p>
@@ -287,6 +310,13 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--no-network</code></td><td>Leave the Ethernet connector empty.</td></tr>
 <tr><td><code>--no-sound</code></td><td>Do not play the guest's sound.</td></tr>
 <tr><td><code>--no-atc-fix</code></td><td>Turn off <strong>Machine &gt; ATC Sound Fix</strong>, so ATC sounds with a zero frame count play silence, as NeXT's own decoder plays them.</td></tr>
+<tr><td><code>--no-microphone</code></td><td>A NeXT program that records gets silence instead of what the Mac's microphone hears.</td></tr>
+<tr><td><code>--pv-disk FILE</code></td><td>The SSD. With <code>--startup ssd</code> the machine starts from it. <code>--pv-read-only</code> protects it.</td></tr>
+<tr><td><code>--optical FILE</code></td><td>A 256 MB optical disk in the NeXTcube's drive (not the Turbo's; it has none). <code>--optical-locked</code> write-protects it, <code>--optical-drive</code> builds the drive in without a disk.</td></tr>
+<tr><td><code>--share FOLDER</code>, <code>--share-read-only</code></td><td><strong>Machine &gt; Shared Folder</strong>: a folder of this Mac that NeXTSTEP finds by itself as <code>/Net/mac/Shared</code>. Needs the private network.</td></tr>
+<tr><td><code>--no-clipboard</code></td><td>What is copied stays where it is: on the Mac or in the NeXT. Otherwise SharedClipboard.app, turned on in the NeXT, makes one of both.</td></tr>
+<tr><td><code>--printer QUEUE</code>, <code>--print-folder FOLDER</code></td><td><strong>Machine &gt; Print To</strong>: where NeXTSTEP's printer "Mac" prints to: a print queue of this Mac (<code>lpstat -e</code> lists them) or files in a folder.</td></tr>
+<tr><td><code>--forward-port MAC:NEXT</code></td><td><strong>Machine &gt; Forwarded Ports…</strong>: a port of this Mac that leads to one of the NeXT, on the private network; several in one list: <code>--forward-port 8023:23,8021:21</code>.</td></tr>
 </table></div>
 <h3 id="cli-open">Starting the app with options</h3>
 <p>The same options open the app from Terminal with <code>open</code>:</p>
@@ -301,7 +331,9 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>--instructions N</code></td><td>Stop after N guest instructions.</td></tr>
 <tr><td><code>--script PATH</code></td><td>Run the commands in this file (below), then stop, or go on to <code>--instructions</code> if it is given. At least one of the two is required.</td></tr>
 <tr><td><code>--screenshot PATH</code></td><td>Write the screen to this PNG file when the run ends.</td></tr>
-<tr><td><code>--hd</code>, <code>--cd</code>, <code>--no-cd-drive</code>, <code>--floppy</code>, <code>--floppy-locked</code>, <code>--startup</code> (not <code>ssd</code>), <code>--color</code>, <code>--turbo</code>, <code>--screen</code>, <code>--dimension</code>, <code>--i860</code>, <code>--no-atc-fix</code></td><td>As for the window. The hard disk is written in place: use a copy. There is no network and no sound.</td></tr>
+<tr><td><code>--sound-input FILE</code></td><td>What the guest records: a sound file (WAV, AIFF and others), once, and then silence. Without it a windowless guest records silence; the Mac's microphone is never used.</td></tr>
+<tr><td><code>--sound-output FILE</code></td><td>Write what the guest plays to this WAV file (44.1 kHz, 16-bit stereo) when the run ends. Time in which the guest plays nothing is left out.</td></tr>
+<tr><td><code>--hd</code>, <code>--cd</code>, <code>--no-cd-drive</code>, <code>--floppy</code>, <code>--floppy-locked</code>, <code>--startup</code>, <code>--pv-disk</code>, <code>--optical</code>, <code>--color</code>, <code>--turbo</code>, <code>--screen</code>, <code>--dimension</code>, <code>--i860</code>, <code>--no-atc-fix</code></td><td>As for the window. The hard disk is written in place: use a copy. There is no network, and no sound is played.</td></tr>
 </table></div>
 <p>With a NeXTdimension board each picture is two files: the CPU board's screen under the name given, and the board's screen with <code>-dimension</code> before the extension.</p>
 <h3 id="cli-script">A script of input</h3>
@@ -314,6 +346,7 @@ and Return. That starts OPENSTEP from the patched CD; install onto the hard disk
 <tr><td><code>rdown</code>, <code>rup</code></td><td>Press or release the right mouse button.</td></tr>
 <tr><td><code>keydown CODE [MODS]</code>, <code>keyup CODE [MODS]</code></td><td>Press or release a key.</td></tr>
 <tr><td><code>key CODE [MODS]</code></td><td>Press and release a key.</td></tr>
+<tr><td><code>power</code></td><td>Press the keyboard's Power key. NeXTSTEP then asks whether to turn the computer off; <code>key 2a</code> (Return) says yes in the Workspace.</td></tr>
 <tr><td><code>snap PATH</code></td><td>Write the screen to a PNG file now.</td></tr>
 </table></div>
 <pre><code>wait 120000           # two guest minutes: NeXTSTEP 3.3 is at the Workspace
@@ -327,7 +360,7 @@ snap before.png</code></pre>
 
 <h2 id="open">Not there yet</h2>
 <ul>
-<li>Sound input, for recording. Sound output works.</li>
+<li>The NeXTdimension's separate video chips, its JPEG path and its video DMA are not modelled, and one board is connected, in slot 2. Its color display works.</li>
 </ul>
 <p>A new blank hard disk has no installed operating system. Follow the installation steps above to install one.</p>
 
