@@ -118,10 +118,21 @@ Writing register 4 or 5 sets `modeWritten`.
 
 `init()` is the chip held in reset. `reset`, and a write of bit 7 to register 6, give up the
 frame being sent and the frame being received, set the transmit status to ready alone and the
-receive status to 0, and hold the chip: `io` does nothing and answers nil until register 6 is
-written with bit 7 clear. Masks, modes and the node address are left as they are: "after power
-up the software should first initialize all the modes and masks, and then clear the reset"
-[manual].
+receive status to 0, and hold the chip: `io` moves nothing and answers nil until register 6 is
+written with bit 7 clear. A write to register 6 leaves masks, modes and the node address as
+they are: "after power up the software should first initialize all the modes and masks, and
+then clear the reset" [manual].
+
+`reset` is the board's reset, and the app's Reset of a running machine: it also sets both
+masks, both modes and the node address to 0, as `init()` has them **[MacXT]**. The data sheet
+does not say what they hold after power up; what is needed is that nothing of the system that
+ran before is left. The turbo boards' software lets the chip go at once and writes masks and
+modes after (4.1): with the masks and modes of the system before, a frame was taken and the
+interrupt came while NeXTSTEP 3.3 was fitting `en0`, which ended in "unexpected kernel page
+fault" at `$44` [measured: 84 of 239 starts after a reset on a NeXTcube Turbo with a network,
+none of 190 without one; none of 217 with this and 3.8's unheard frames].
+
+While the chip is held, each `io` takes what the network has and drops it (3.8).
 
 What the turbo boards' controller shows in its transmit status after a reset is **[assumed]**
 the same: their ROM and kernels write `$FF` to it before they read it.
@@ -223,6 +234,10 @@ frames arrive than a wire of the chosen speed could carry.
 - A pass, when the chip is not held: (1) if the receiver is free and the link is
   `.twistedPair` and `rxFault` is false, frames are taken from the network until one passes the match, at most 256;
   (2) receive, 3.6; (3) transmit, 3.7; (4) interrupts, 3.3.
+- Frames nobody hears: a pass while the chip is held, or with a link other than
+  `.twistedPair`, takes what the network has, at most 256 frames, and drops it. A receiver
+  that is held or has no link hears nothing; the frames are not kept for the moment it is
+  let go.
 - Above 10 Mb, while `rxArmed` is false, step 1 is left out until 500 have passed since the
   first pass that found it so: a fast link is not emptied into a channel with no buffer.
 - The answer: wire(64) while a frame stays at the receiver. Otherwise `pace` if this pass took
@@ -333,6 +348,7 @@ which differs from run to run with either module).
 ### 4.6 Assumed
 
 - The turbo controller's transmit status after a reset (3.2).
+- Masks, modes and node address of 0 after a board reset (3.2).
 - What the turbo controller does with receive mode bits 6–2 (the kernels set bit 5).
 - That a turbo board's receive status is answered whenever bit 1 or bit 2 of the transmit mode
   is set; the ROM shows only that it is not with both clear and no cable.
@@ -340,7 +356,8 @@ which differs from run to run with either module).
 ## Part 5 — Tests
 
 `EthernetTests.swift`: the MB8795B's registers by the data sheet; nothing moves while the
-reset latch is set; where frames go, on both kinds of board; the turbo receive status not
+reset latch is set; a board reset leaves no mask, mode or address and frames that come
+meanwhile are not kept; where frames go, on both kinds of board; the turbo receive status not
 answered on the other connector; the Rev 2.5 ROM's loopback frame through a channel that takes
 40 bytes a pass; a frame in two buffers; 16 collisions and underflow; overflow; the Rev 3.3
 ROM's loopback sequence on a turbo board; padding and the four bytes; the time between passes

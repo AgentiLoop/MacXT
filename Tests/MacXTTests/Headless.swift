@@ -2,6 +2,7 @@
 // pointer, or changes what its user has copied.
 import AppKit
 import ObjectiveC
+import Testing
 @testable import MacXTCore
 
 /// Has a view in it as any window has, and is never put on the screen.
@@ -80,4 +81,44 @@ extension NSPasteboard {
         session.windowClosed()
         window.contentView = nil
     }
+}
+
+/// A telnet login as "me" that runs one command and stays open.
+final class TelnetLine: @unchecked Sendable {
+    private let socket: Int32
+    init(port: UInt16, runs command: String) throws {
+        socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in(sin_len: 16, sin_family: sa_family_t(AF_INET), sin_port: port.bigEndian, sin_addr: in_addr(s_addr: UInt32(0x7F00_0001).bigEndian), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+        var on: Int32 = 1
+        setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
+        let result = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, 16) } }
+        try #require(result == 0)
+        Thread { [socket] in
+            var left = [("login: ", "me"), ("> ", command)][...], heard = "", input = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let count = recv(socket, &input, input.count, 0)
+                guard count > 0 else { return }
+                var at = 0
+                while at < count {
+                    if input[at] == 255, at + 2 < count {
+                        let (asks, option) = (input[at + 1], input[at + 2])
+                        // It may echo and go on without waiting (1 and 3); all else is refused, as is all it wants of this side.
+                        if asks == 251 { _ = send(socket, [255, option == 1 || option == 3 ? 253 : 254, option] as [UInt8], 3, 0) }
+                        if asks == 253 { _ = send(socket, [255, 252, option] as [UInt8], 3, 0) }
+                        at += 3
+                    } else {
+                        if input[at] != 0 { heard.unicodeScalars.append(Unicode.Scalar(input[at])) }
+                        at += 1
+                    }
+                }
+                if let (prompt, line) = left.first, heard.contains(prompt) {
+                    left.removeFirst()
+                    heard = ""
+                    let bytes = Array((line + "\r\0").utf8)
+                    _ = send(socket, bytes, bytes.count, 0)
+                }
+            }
+        }.start()
+    }
+    func hangUp() { shutdown(socket, SHUT_RDWR) }
 }

@@ -91,6 +91,42 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     #expect(chip.readByte(at: base + 2) == 0)
 }
 
+// A board reset while its system runs: the turbo boards' software lets the chip go before it writes
+// masks and modes, so nothing of the system before may be left to take a frame or interrupt.
+@Test func aBoardResetLeavesNothingOfTheSystemBefore() throws {
+    var chip = Ethernet(), interrupts: UInt32 = 0, ram: [UInt8] = []
+    var dma = WireDMA()
+    let wire = Wire()
+    (chip.turbo, chip.network) = (true, wire)
+    chip.writeByte(0, at: base + 6, interrupts: &interrupts)
+    chip.writeByte(0x04, at: base + 4, interrupts: &interrupts)
+    chip.writeByte(0x82, at: base + 5, interrupts: &interrupts)
+    chip.writeByte(0x41, at: base + 3, interrupts: &interrupts)
+    chip.writeByte(0x8E, at: base + 1, interrupts: &interrupts)
+    for register: UInt32 in 8...13 { chip.writeByte(0x12, at: base + register, interrupts: &interrupts) }
+    #expect(interrupts == Ethernet.txIRQ)
+
+    chip.reset(interrupts: &interrupts)
+    #expect(interrupts == 0)
+    #expect([1, 3, 4, 5].map { chip.readByte(at: base + $0) } == [0, 0, 0, 0])
+    #expect((8...13).map { chip.readByte(at: base + $0) } == [0, 0, 0, 0, 0, 0])
+
+    // A frame that comes while the chip is held, or before it is on the twisted pair, is not kept.
+    wire.arriving = [broadcast + [UInt8](repeating: 1, count: 54)]
+    #expect(try chip.io(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == nil)
+    #expect(wire.arriving.isEmpty)
+    chip.writeByte(0, at: base + 6, interrupts: &interrupts)
+    wire.arriving = [broadcast + [UInt8](repeating: 1, count: 54)]
+    _ = try chip.io(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(wire.arriving.isEmpty)
+    chip.writeByte(0x04, at: base + 4, interrupts: &interrupts)
+    chip.writeByte(0x82, at: base + 5, interrupts: &interrupts)
+    chip.writeByte(0x41, at: base + 3, interrupts: &interrupts)
+    _ = try chip.io(link: chip.link(twistedPair: false), now: 5000, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.taken.isEmpty)
+    #expect(interrupts == 0)
+}
+
 @Test func whereFramesGo() {
     var chip = Ethernet(), interrupts: UInt32 = 0
     // No network: the twisted pair has nothing on it; the other connector loops back with

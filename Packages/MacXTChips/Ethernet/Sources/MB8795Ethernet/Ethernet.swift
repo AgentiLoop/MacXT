@@ -159,8 +159,16 @@ public struct Ethernet {
         if receiver.isAsserted { interrupts |= Self.rxIRQ }
     }
 
+    /// The board's reset, as at power up: the chip is as `init()` leaves it, held, with no mask, mode
+    /// or node address. (Register 6 alone leaves those three as they are.) Without this a board
+    /// reset while its system runs keeps that system's masks and modes, and a turbo board, whose
+    /// software lets the chip go before it writes them, takes a frame and interrupts too early.
     public mutating func reset(interrupts: inout UInt32) {
         hold()
+        transmitter.setMask(0, turbo: turbo)
+        receiver.setMask(0, turbo: turbo)
+        transmitMode = 0
+        match = AddressMatch()
         drivePins(&interrupts)
     }
 
@@ -201,12 +209,18 @@ public struct Ethernet {
 
     /// Takes a frame from the network if the receiver is free, moves the frame at the receiver
     /// on through the DMA channel, and sends what the transmit channel holds. Answers the
-    /// microseconds until the next pass, or nil while the chip is held in reset.
+    /// microseconds until the next pass, or nil while the chip is held in reset. Frames that come
+    /// while the chip is held, or is not on the twisted pair, go by unheard: none waits for it.
     public mutating func io<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA,
                                               ram: inout [UInt8], interrupts: inout UInt32) throws -> Int? {
-        guard !isHeld else { return nil }
+        guard !isHeld else {
+            missFrames()
+            return nil
+        }
         var moved = false
-        if link == .twistedPair, incoming == nil, !dma.rxFault, pacing.mayLook(now: now, buffersReady: dma.rxArmed) {
+        if link != .twistedPair {
+            missFrames()
+        } else if incoming == nil, !dma.rxFault, pacing.mayLook(now: now, buffersReady: dma.rxArmed) {
             moved = lookAtNetwork()
         }
         if try deliver(link, &dma, &ram, &interrupts) { moved = true }
@@ -214,6 +228,10 @@ public struct Ethernet {
         drivePins(&interrupts)
         // A frame still at the receiver is come back to after the time of the shortest.
         return incoming != nil ? pacing.wireTime(64) : pacing.rest(after: moved, now: now)
+    }
+
+    private func missFrames() {
+        for _ in 0..<256 where network?.receive() == nil { return }
     }
 
     /// Takes frames until one is for this node. True if there were any.
