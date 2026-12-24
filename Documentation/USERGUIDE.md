@@ -276,8 +276,8 @@ in its own colors. Copies of WebBrowser from before Live Page still draw it that
 copy the new one from the MacXT Tools disk.
 
 While a window is dragged, and with any of the choices below that looks other than on the
-Mac, NeXTSTEP draws the page. For the page itself again choose Mac fonts, 100% and the last
-of the colors. The menus:
+Mac, NeXTSTEP draws the page. The Mac's wheel or trackpad scrolls it then as well. For the
+page itself again choose Mac fonts, 100% and the last of the colors. The menus:
 
 - **Fonts** shows the page in NeXT's Helvetica, Times and Courier without smoothing
   (**NeXT**), or in its own (**Mac**).

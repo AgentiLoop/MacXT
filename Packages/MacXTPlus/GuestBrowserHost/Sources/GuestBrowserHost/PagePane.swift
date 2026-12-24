@@ -74,10 +74,17 @@ final class PageView: WKWebView {
 }
 
 /// A page in the glass, exactly where the guest's window has it, and only where nothing of
-/// the guest's is in front of it there.
+/// the guest's is in front of it there. Or only the place of one that the guest draws itself, from
+/// pictures: nothing is seen of the pane then, and it is there for the wheel alone.
 public final class PagePane: NSView {
     let web: WKWebView
+    /// The page itself is in the pane. If not, the guest draws it.
+    let showsPage: Bool
     private let pageSize: () -> (width: Int, height: Int)
+    /// The wheel, for a page that is not in the pane: by so many guest pixels, down and to the right, at a place in the page.
+    private let wheel: (_ dx: Int, _ dy: Int, _ x: Int, _ y: Int) -> Void
+    /// Parts of a pixel the wheel has still to go.
+    private var wheelRest = CGSize.zero
     private var place: PagePlace
     private(set) var inSight: [CGRect] = []          // in the page, in guest pixels
     private(set) var lastScroll = -Double.infinity
@@ -90,12 +97,13 @@ public final class PagePane: NSView {
     /// The window's title bar and tool bar, above the page.
     private static let handle = 60.0
 
-    init(_ web: WKWebView, at place: PagePlace, pageSize: @escaping () -> (width: Int, height: Int)) {
-        (self.web, self.place, self.pageSize) = (web, place, pageSize)
+    init(_ web: WKWebView, at place: PagePlace, showsPage: Bool = true, pageSize: @escaping () -> (width: Int, height: Int),
+         wheel: @escaping (_ dx: Int, _ dy: Int, _ x: Int, _ y: Int) -> Void = { _, _, _, _ in }) {
+        (self.web, self.place, self.showsPage, self.pageSize, self.wheel) = (web, place, showsPage, pageSize, wheel)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        addSubview(web)
+        if showsPage { addSubview(web) }
     }
     required init?(coder: NSCoder) { fatalError("PagePane is made in code") }
 
@@ -148,8 +156,10 @@ public final class PagePane: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frame = NSRect(x: area.minX + place.origin.x * zoom, y: area.maxY - place.origin.y * zoom - size.height, width: size.width, height: size.height)
-        if abs(web.pageZoom - zoom) > 0.0005 { web.pageZoom = zoom }
-        if web.frame != bounds { web.frame = bounds }
+        if showsPage {
+            if abs(web.pageZoom - zoom) > 0.0005 { web.pageZoom = zoom }
+            if web.frame != bounds { web.frame = bounds }
+        }
         if inSight == [whole] {
             layer?.mask = nil
         } else {
@@ -166,19 +176,38 @@ public final class PagePane: NSView {
     }
 
     /// Whether the page itself is what is seen at a place in the glass.
-    public func isSeen(at point: NSPoint) -> Bool {
+    public func isSeen(at point: NSPoint) -> Bool { showsPage && isThere(at: point) }
+
+    /// Whether the page is what is at a place in the glass, shown by the Mac or drawn by the guest.
+    public func isThere(at point: NSPoint) -> Bool {
         guard !isHiddenOrHasHiddenAncestor else { return false }
-        let inPage = CGPoint(x: (point.x - frame.minX) / zoom, y: (frame.maxY - point.y) / zoom)
-        return inSight.contains { $0.contains(inPage) }
+        return inSight.contains { $0.contains(inPage(point)) }
     }
+
+    /// A place in the glass as one in the page, in guest pixels from its top left.
+    private func inPage(_ point: NSPoint) -> CGPoint { CGPoint(x: (point.x - frame.minX) / zoom, y: (frame.maxY - point.y) / zoom) }
 
     /// Straight from the wheel or trackpad: NeXTSTEP has no event for them.
     public func scroll(_ event: NSEvent) {
         lastScroll = ProcessInfo.processInfo.systemUptime
-        web.scrollWheel(with: event)
+        guard !showsPage else { return web.scrollWheel(with: event) }
+        // The page is in a window of its own, a point of the Mac's to each guest pixel. A trackpad says how many
+        // points, a wheel how many lines.
+        guard let glass else { return }
+        let unit = (event.hasPreciseScrollingDeltas ? 1 : Self.wheelLine) / zoom
+        wheelRest.width -= event.scrollingDeltaX * unit
+        wheelRest.height -= event.scrollingDeltaY * unit
+        let (dx, dy) = (Int(wheelRest.width), Int(wheelRest.height)), at = inPage(glass.convert(event.locationInWindow, from: nil))
+        guard dx != 0 || dy != 0 else { return }
+        wheelRest.width -= Double(dx)
+        wheelRest.height -= Double(dy)
+        wheel(dx, dy, Int(at.x), Int(at.y))
     }
 
-    public var hasKeys: Bool { window != nil && window?.firstResponder === web }
+    /// What WebKit scrolls by for a line of the wheel.
+    static let wheelLine = 40.0
+
+    public var hasKeys: Bool { showsPage && window != nil && window?.firstResponder === web }
 
     /// Whether this key was handed to a page, which had no use for it: nobody else's then.
     public static func isPages(_ event: NSEvent) -> Bool { PageView.hasPassed(event) }

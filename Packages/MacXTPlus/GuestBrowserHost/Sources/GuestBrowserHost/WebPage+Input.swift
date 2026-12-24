@@ -78,7 +78,10 @@ extension WebPage {
         guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                                   wheel1: Int32(clamping: -dy), wheel2: Int32(clamping: -dx), wheel3: 0) else { return }
         guard let window = view.window else { return }
-        let place = window.convertPoint(toScreen: inWindow(x: x, y: y)), screenTop = NSScreen.screens.first?.frame.maxY ?? 0
+        // An event made like this is of no window, and what it gives for its place in one is its place on the screen.
+        // The page's own window is on no screen: there the event says the place in the window, so that what is under it scrolls.
+        let inside = inWindow(x: x, y: y), place = pane == nil ? inside : window.convertPoint(toScreen: inside)
+        let screenTop = NSScreen.screens.first?.frame.maxY ?? 0
         wheel.location = CGPoint(x: place.x, y: screenTop - place.y)
         if let event = NSEvent(cgEvent: wheel) { view.scrollWheel(with: event) }
     }

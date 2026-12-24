@@ -100,15 +100,35 @@ struct NeXTScroller: Equatable {
         var from = along, to = along + 1
         while from > 0, isRim(left, from - 1, level) { from -= 1 }
         while to < length, isRim(left, to, level) { to += 1 }
+        guard to - from > 50 else { return nil }
         // Two arrows of 17 each and a light line, at the bottom or at the left.
-        let arrows = axis == .vertical ? to - 35 : from
-        guard to - from > 50, isArrow(left, arrows + 4, false, level), isArrow(left, arrows + 21, true, level) else { return nil }
+        func hasArrows(_ at: Int) -> Bool { isArrow(left, at + 4, false, level) && isArrow(left, at + 21, true, level) }
+        var arrows = axis == .vertical ? to - 35 : from
+        if !hasArrows(arrows) {
+            // An upright scroller put straight at a window's edge, as WebBrowser's is, has that edge for its rim, and the
+            // edge goes on past both its ends. Its arrows are somewhere along it, not above where the pointer is, and it
+            // reaches up from them as far as it looks like the inside of one.
+            guard axis == .vertical, let found = stride(from: to - 36, through: max(from, along - 34), by: -1).first(where: hasArrows) else { return nil }
+            (arrows, from, to) = (found, found, found + 35)
+            while from > 0, isInside(left, from - 1, level) { from -= 1 }
+            guard along >= from else { return nil }
+        }
         let trough = axis == .vertical ? from..<arrows : arrows + 35..<to
         // Only the knob has a white edge there.
         guard let start = trough.first(where: { level(left - 3, $0) == 3 }), let last = trough.last(where: { level(left - 3, $0) == 3 }) else { return nil }
         return NeXTScroller(axis: axis, span: from..<to, breadth: left - 4..<left + 14, trough: trough, knob: start..<last + 1,
                             back: arrows + 8, forward: arrows + 25)
     }
+
+    /// A line across the part the knob moves in: of the knob, which is white at its first edge and black
+    /// at its last, or of what it moves on, which is light and dark dots in turn.
+    private static func isInside(_ left: Int, _ along: Int, _ level: Level) -> Bool {
+        switch (level(left - 3, along), level(left - 2, along)) {
+        case (3, _), (0, 0), (2, 1), (1, 2): true
+        default: false
+        }
+    }
+
 
     /// The arrow, nine by nine, from its tip: half as wide as it is far from there, dark where a
     /// dot is half covered.

@@ -144,7 +144,7 @@ From the guest (length includes the letter):
 | `P` | 7 + n + size | n 16, name, size 32, data; size $FFFFFFFF means "no file" and carries no data | answer to a file request |
 | `T` | 2 | percent 8 | how much text smoothing to keep (100 = all) |
 | `N` | 2 | 0 or 1 | page fonts / NeXT fonts |
-| `L` | 12 + 8n | shown 8, NeXTdimension's screen 8, screen width 16, height 16, page's left 16, top 16 (signed, from the screen's top left), n 8, then n times x 16, y 16, width 16, height 16 (signed, from the page's top left) | Live Page: show the page itself there, except in the n rectangles, which other windows cover; with shown 0, pictures only (`PagePane.swift`; added after this specification) |
+| `L` | 12 + 8n | shown 8, NeXTdimension's screen 8, screen width 16, height 16, page's left 16, top 16 (signed, from the screen's top left), n 8, then n times x 16, y 16, width 16, height 16 (signed, from the page's top left) | Live Page: show the page itself there, except in the n rectangles, which other windows cover; with shown 0, pictures only. With shown 1 and a look chosen that is not the Mac's (`T` below 100, `N` 1, or a `D` that is not the most colors the screen has) pictures too, and the glass takes the Mac's wheel for the page there: points of a trackpad, or 40 for a line of a wheel, divided by the Mac's points to a guest pixel, the parts of a pixel kept for the next time, as `scroll(dx:dy:x:y:)` at the pointer's place in the page (`PagePane.swift`; added after this specification) |
 | `C` | 1 | — | the guest understands `k` (`WebPage+Copy.swift`; added after this specification) |
 
 To the guest:
@@ -371,7 +371,10 @@ else the nearest ancestor of the element at the middle of the view whose `overfl
   2 → to (scrollHeight − clientHeight) × value / 65535; instantly; other kinds ignored.
 - `scroll(dx:dy:x:y:)`: a two-axis, pixel-unit scroll-wheel event with vertical delta −dy and
   horizontal −dx, located at window origin + (x, y) measured from the top of the first screen,
-  delivered to the view.
+  delivered to the view. In the page's own window, which is on no screen, the event is located at
+  (x, y) in the window instead, measured the same way: an event made like this belongs to no window,
+  and WebKit takes its place on the screen for its place in the window, so only there does what is
+  under (x, y) scroll, a box in the page as well as the page (added after this specification).
 - `mouse(kind:x:y:clicks:)`: kinds 0–3 make a moved / left-down / left-up / left-dragged event
   at (x, height − y) in the window, click count max(1, clicks), pressure 0 for up and 1
   otherwise, increasing event numbers. Down goes to the view as mouse-down, up as mouse-up, and

@@ -182,11 +182,13 @@ final class Session: @unchecked Sendable {
     }
 
     /// The page itself is in the glass if it looks as asked for: with the Mac's fonts and smoothing, and
-    /// all the colors the guest's screen has. Anything less is for pictures to show.
+    /// all the colors the guest's screen has. Anything less is for pictures to show, where the glass still
+    /// takes the wheel for the page.
     @MainActor private func showPage() {
         guard let page else { return }
         let allColors = chosenDepth.map { $0 == (place?.deep == true ? .trueColor : .color) } ?? true
-        page.show(at: allColors && smoothing == 100 && !page.nextFonts ? place : nil, in: glass())
+        let asOnTheMac = allColors && smoothing == 100 && !page.nextFonts
+        page.show(at: asOnTheMac ? place : nil, drawn: asOnTheMac ? nil : place, in: glass())
     }
 
     /// From here on the guest shows nothing, and a picture being made is not wanted any more.
@@ -219,6 +221,8 @@ final class Session: @unchecked Sendable {
     @MainActor private func frame() {
         guard let page, !inFlight, !taking else { return }
         if let pane = page.pane { return look(at: page, in: pane) }
+        // The wheel turned in the glass is input as the guest's own is.
+        if let turned = page.wheelPane?.lastScroll, turned > lastInput { (lastInput, quietFrames) = (turned, 0) }
         if now < notBefore && now - lastKnob < 0.3 { return }
         if quietFrames > 60 && quietFrames % 6 != 0 {       // idle: about ten a second
             quietFrames += 1

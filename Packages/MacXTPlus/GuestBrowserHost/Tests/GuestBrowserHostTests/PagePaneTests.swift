@@ -67,6 +67,57 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
     #expect(page.view.pageZoom == 1 && page.view.frame.size == NSSize(width: 200, height: 100))
 }
 
+/// The guest draws the page from pictures, with NeXT's fonts or fewer colors: the wheel is still the page's, which is in
+/// its own window, a point to each guest pixel.
+@MainActor @Test func theWheelGoesToAPageTheGuestDraws() async throws {
+    guard !NSScreen.screens.isEmpty else { return }
+    try await inGlass { glass, _ in
+        let page = WebPage(width: 400, height: 300)
+        defer { page.close() }
+        page.view.loadHTMLString("<body style='margin:0'><div id=box style='position:absolute;left:200px;top:0;width:200px;height:300px;overflow-y:scroll'><p style='height:2000px'></div><p style='height:3000px'>", baseURL: nil)
+        try await Task.sleep(for: .milliseconds(700))
+        page.show(at: nil, drawn: try #require(place(x: 100, y: 50, [[0, 0, 100, 300]])), in: glass)
+        let pane = try #require(page.wheelPane)
+        #expect(page.pane == nil && pane.superview === glass && page.view.window === page.window && page.view.pageZoom == 1)
+        #expect(pane.frame == NSRect(x: 210, y: 1664 - 100 - 600, width: 800, height: 600))
+        // Nothing of the Mac's is seen there, so the pointer and the keys stay the guest's.
+        #expect(!pane.isSeen(at: NSPoint(x: 420, y: 1200)) && pane.isThere(at: NSPoint(x: 420, y: 1200)) && !pane.isThere(at: NSPoint(x: 300, y: 1200)) && !pane.hasKeys)
+
+        /// Two fingers at a place in the page, so many of the Mac's points up.
+        func turn(_ points: Int32, x: Double, y: Double) throws {
+            // An event without a window says where it is on the Mac's screen; the pane takes that for a place in its window.
+            let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -points, wheel2: 0, wheel3: 0))
+            wheel.location = CGPoint(x: pane.frame.minX + x * 2, y: (NSScreen.screens.first?.frame.maxY ?? 0) - (pane.frame.maxY - y * 2))
+            pane.scroll(try #require(NSEvent(cgEvent: wheel)))
+        }
+        @MainActor func tops() async throws -> [Int] {
+            let result = try await page.view.evaluateJavaScript("[scrollY, document.getElementById('box').scrollTop]")
+            return try #require(result as? [Int])
+        }
+        // Two points of the Mac's are a pixel of the guest's here. Odd ones are not lost.
+        try turn(121, x: 150, y: 100)
+        try turn(119, x: 150, y: 100)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await tops() == [120, 0])
+        #expect(pane.lastScroll > 0)
+        // What scrolls under the pointer.
+        try turn(80, x: 300, y: 100)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await tops() == [120, 40])
+        try turn(-400, x: 150, y: 100)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await tops() == [0, 40])
+
+        // As on the Mac again: the page itself, and the pane for the wheel alone is gone.
+        page.show(at: place(x: 100, y: 50), in: glass)
+        #expect(page.wheelPane == nil && page.pane?.showsPage == true && glass.subviews.count == 1)
+        page.show(at: nil, drawn: place(x: 100, y: 50), in: glass)
+        #expect(page.pane == nil && page.wheelPane != nil && glass.subviews.count == 1 && page.view.window === page.window)
+        page.show(at: nil, in: glass)
+        #expect(page.wheelPane == nil && glass.subviews.isEmpty)
+    }
+}
+
 @MainActor private func inGlass(_ body: (Glass, NSWindow) async throws -> Void) async rethrows {
     let window = UnseenWindow(width: 2260, height: 1664)
     let glass = Glass(frame: NSRect(x: 0, y: 0, width: 2260, height: 1664))
@@ -126,8 +177,10 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
             @MainActor func check(_ letter: String, _ bytes: [UInt8], _ isShown: Bool) async throws {
                 service.received(Data(Array(letter.utf8) + bytes))
                 try await Task.sleep(for: .milliseconds(60))
-                let shown = !glass.subviews.isEmpty
+                let panes = glass.subviews.compactMap { $0 as? PagePane }, shown = panes.contains(where: \.showsPage)
                 #expect(shown == isShown, "\(letter) \(bytes), deep: \(deep)")
+                // Drawn by the guest where it says the page is, it still has the wheel there.
+                #expect(panes.count == (letter == "H" ? 0 : 1), "\(letter) \(bytes), deep: \(deep)")
             }
             try await check("H", [1, 144, 1, 44, 12], false)
             try await check("L", [1, deep ? 1 : 0] + word(1120) + word(832) + word(100) + word(50) + [0], true)

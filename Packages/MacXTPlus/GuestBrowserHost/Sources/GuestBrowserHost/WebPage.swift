@@ -29,6 +29,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     let window: Hideaway
     /// Around `view` while it is in the glass.
     private(set) var pane: PagePane?
+    /// In the glass where the guest draws the page from pictures, while `view` is in its own window: the wheel is taken there.
+    private(set) var wheelPane: PagePane?
     var size: (width: Int, height: Int)
     var observations: [NSKeyValueObservation] = []
     var taking = false
@@ -100,6 +102,8 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         view.configuration.userContentController.removeScriptMessageHandler(forName: Self.copyMessage)
         pane?.close()
         pane = nil
+        wheelPane?.close()
+        wheelPane = nil
         Self.pageWindows.remove(window.windowNumber)
         window.orderOut(nil)
         window.contentView = nil
@@ -110,10 +114,26 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         window.setContentSize(NSSize(width: width, height: height))
         if let pane { return pane.arrange() }
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        wheelPane?.arrange()
     }
 
-    /// Shows the page itself in the glass, or with no place takes it back to its own window.
-    func show(at place: PagePlace?, in glass: (any PageGlass)?) {
+    /// Shows the page itself in the glass, or with no place takes it back to its own window. There the guest
+    /// has pictures of it to draw; where it draws them (`drawn`) the glass takes the wheel for the page.
+    func show(at place: PagePlace?, drawn: PagePlace? = nil, in glass: (any PageGlass)?) {
+        if let drawn, place == nil, let glass {
+            if let wheelPane {
+                wheelPane.move(to: drawn)
+            } else {
+                let pane = PagePane(view, at: drawn, showsPage: false, pageSize: { [weak self] in self?.size ?? (0, 0) },
+                                    wheel: { [weak self] in self?.scroll(dx: $0, dy: $1, x: $2, y: $3) })
+                wheelPane = pane
+                glass.addSubview(pane)
+                pane.arrange()
+            }
+        } else {
+            wheelPane?.close()
+            wheelPane = nil
+        }
         guard let place, let glass else {
             guard let pane else { return }
             pane.close()

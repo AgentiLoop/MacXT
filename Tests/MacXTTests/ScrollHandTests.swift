@@ -22,13 +22,22 @@ private struct Canvas {
         scroller(across: x.lowerBound, along: y, knob: knob, level: false)
     }
 
-    private mutating func scroller(across: Int, along: Range<Int>, knob: Range<Int>?, level: Bool) {
+    /// A window as the guest's WebBrowser has it: gray bars above and below, and between them the page with a
+    /// scroller at the window's very edge, which has no frame of its own.
+    mutating func browser(_ x: Range<Int>, _ y: Range<Int>, knob: Range<Int>) {
+        fill(x, y, 0)
+        fill(x.lowerBound + 1..<x.upperBound - 1, y.lowerBound + 1..<y.upperBound - 1, 2)
+        fill(x.lowerBound + 20..<x.upperBound - 1, y.lowerBound + 31..<y.upperBound - 21, 3)
+        scroller(across: x.lowerBound, along: y.lowerBound + 30..<y.upperBound - 20, knob: knob, level: false, framed: false)
+    }
+
+    private mutating func scroller(across: Int, along: Range<Int>, knob: Range<Int>?, level: Bool, framed: Bool = true) {
         func set(_ a: Int, _ b: Int, _ value: UInt8) { levels[level ? a * Self.width + b : b * Self.width + a] = value }
         let inside = along.lowerBound + 1..<along.upperBound - 1
         for b in along {
             for a in 0..<20 {
                 let edge = a == 0 || a == 19 || !inside.contains(b), rim = a == 1 || a == 18
-                set(across + a, b, edge ? 0 : rim || (a + b) % 2 == 0 ? 2 : 1)
+                set(across + a, b, edge ? (framed || a == 0 ? 0 : 2) : rim || (a + b) % 2 == 0 ? 2 : 1)
             }
         }
         guard let knob else { return }
@@ -90,6 +99,30 @@ private struct Canvas {
         for (x, y) in [(120, 30), (120, 245), (20, 100), (260, 100), (0, 0), (399, 299)] { #expect(NeXTScroller.find(.vertical, at: x, y, in: picture) == nil) }
         #expect(NeXTScroller.find(.horizontal, at: 120, 100, in: picture) == nil)
     }
+}
+
+/// WebBrowser's scroller is at the very edge of its window, between two gray bars: the window's edge is its rim,
+/// and goes on past both its ends.
+@Test func aScrollerAtAWindowsEdgeIsFound() throws {
+    var canvas = Canvas()
+    canvas.browser(40..<360, 20..<280, knob: 90..<130)
+    for format in [PictureFormat.gray2, .rgb444, .rgbx] {
+        let picture = canvas.picture(format)
+        let found = try #require(NeXTScroller.find(.vertical, at: 200, 150, in: picture))
+        #expect(found.span == 51..<259 && found.breadth == 41..<59 && found.trough == 51..<224 && found.knob == 90..<129)
+        #expect(found.back == 232 && found.forward == 249)
+        // At every height of the page, and with the guest's pointer on the knob or an arrow; not beside the bars.
+        for y in 51..<259 { #expect(NeXTScroller.find(.vertical, at: 200, y, in: picture) == found) }
+        for along in [found.back, found.forward, 100] {
+            var covered = canvas
+            covered.pointer(50, along)
+            #expect(NeXTScroller.find(.vertical, at: 50, along, in: covered.picture(format)) == found)
+        }
+        for y in [30, 45, 262, 275] { #expect(NeXTScroller.find(.vertical, at: 200, y, in: picture) == nil) }
+    }
+    // The hand works it as any other.
+    var hand = ScrollHand()
+    #expect(hand.scroll(dx: 0, dy: -400, from: (200, 150), in: canvas.picture(), now: 0).prefix(2) == [.go(x: 50, y: 109), .button(down: true)])
 }
 
 @Test func theNearestScrollerCountsAndAnEmptyOneNone() throws {

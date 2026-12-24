@@ -420,8 +420,8 @@ final class GuestView: MTKView {
     // The wheel
     //
     // NeXTSTEP knows none. Its scrollers do what one would, so the wheel works them, as ScrollHand
-    // describes: the guest's pointer goes there and comes back when the wheel rests. A web page shown
-    // in the glass is the Mac's own, and gets the wheel itself.
+    // describes: the guest's pointer goes there and comes back when the wheel rests. A web page is the
+    // Mac's own, shown in the glass or drawn by the guest from pictures, and gets the wheel itself.
 
     private var hand = ScrollHand()
     private var handRests: DispatchWorkItem?
@@ -429,7 +429,7 @@ final class GuestView: MTKView {
 
     override func scrollWheel(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let page = pages.first(where: { $0.isSeen(at: point) }) { return page.scroll(event) }
+        if let page = pages.first(where: { $0.isThere(at: point) }) { return page.scroll(event) }
         let area = screenRect
         guard followsHostPointer, hasGuestPicture, heldButtons == 0, area.width > 0 else { return }
         // A trackpad moves by points, a wheel by lines.

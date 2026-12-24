@@ -646,6 +646,15 @@ third dot across; it is as long as from the first to the last of these. Without 
 scroll there are neither arrows nor knob, and so no scroller. The guest's pointer may hide one of
 the two light lines and one half of an arrow.
 
+An upright scroller may stand at the very edge of a window, without a frame of its own and with more
+of the window above and below it; the guest's WebBrowser has its scroller so, between its tool bar and
+its status line (added 24 December 2026). The light line beside the window's edge then goes on past
+both ends of the scroller. Where the arrows are not at the end of that line they are looked for along
+it, from its end up to 34 above the pointer's height; the scroller ends 35 below where they begin, and
+begins where, going up from them, the second and third dot across stop being a knob's (the second
+white, or both black: its last line) or the trough's (one light and one dark). The pointer has to be
+at its height. Measured: before this the wheel did nothing over a page that WebBrowser draws itself.
+
 *Which one*: the nearest to the left of the pointer that reaches to its height, or the nearest
 below it that reaches to its place; the pointer may be on it. None if a black line along the
 scroller's direction, 40 or longer where the pointer's own line meets it, is in between: another
@@ -666,6 +675,10 @@ beginning counts for the whole time.
   dots, a button is pressed, the pointer enters the view or the input is released.
 - Nothing is done while a button is held, or with the pointer captured (`CaptureGuestPointer`):
   where the guest has it is not known then.
+
+A page of the guest's WebBrowser is the Mac's own, and the wheel over it goes to the page and not to
+the hand, wherever the Mac has been told the page is: shown in the glass, or drawn by the guest from
+pictures (`GuestBrowserHost`, `PagePane`).
 
 ## Part 9 — Test-suite survey (`Tests/MacXTTests`, Swift Testing)
 The survey below is the baseline's. The folder now holds 80 files. `Cube030Tests` and
