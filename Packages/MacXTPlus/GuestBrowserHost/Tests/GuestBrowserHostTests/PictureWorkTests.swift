@@ -80,11 +80,10 @@ private typealias Photograph = WebFrameEncoder.Photograph
         while at < received.count {
             switch received[at] {
             case UInt8(ascii: "r"):
-                // Red, packed or not; never of another window's size.
+                // Never of another window's size. Red, packed or not, once the page is there: white before.
                 #expect(word(1) + word(5) <= 120 && word(3) + word(7) <= 90)
                 let data = received[at + 14..<at + 14 + (word(10) << 16 | word(12))]
-                #expect(data.contains(0xF0))
-                pixels += word(5) * word(7)
+                if data.contains(0xF0) { pixels += word(5) * word(7) }
                 at += 14 + (word(10) << 16 | word(12))
             case UInt8(ascii: "t"), UInt8(ascii: "u"), UInt8(ascii: "s"): at += 3 + word(1)
             case UInt8(ascii: "v"): at += 13

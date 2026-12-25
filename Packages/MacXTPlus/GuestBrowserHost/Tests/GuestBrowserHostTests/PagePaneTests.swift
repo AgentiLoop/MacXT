@@ -75,7 +75,13 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
         let page = WebPage(width: 400, height: 300)
         defer { page.close() }
         page.view.loadHTMLString("<body style='margin:0'><div id=box style='position:absolute;left:200px;top:0;width:200px;height:300px;overflow-y:scroll'><p style='height:2000px'></div><p style='height:3000px'>", baseURL: nil)
-        try await Task.sleep(for: .milliseconds(700))
+        // The page is there, and has been drawn: a wheel turned before that is lost.
+        for _ in 0..<500 {
+            if (try? await page.view.evaluateJavaScript("document.readyState == 'complete' && !!document.getElementById('box')")) as? Bool == true { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        _ = try await page.view.callAsyncJavaScript("await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); return true", contentWorld: .page)
+        _ = try await page.view.takeSnapshot(configuration: nil)
         page.show(at: nil, drawn: try #require(place(x: 100, y: 50, [[0, 0, 100, 300]])), in: glass)
         let pane = try #require(page.wheelPane)
         #expect(page.pane == nil && pane.superview === glass && page.view.window === page.window && page.view.pageZoom == 1)
@@ -94,19 +100,21 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
             let result = try await page.view.evaluateJavaScript("[scrollY, document.getElementById('box').scrollTop]")
             return try #require(result as? [Int])
         }
+        /// Where they are once they have come to `expected`, or after five seconds.
+        @MainActor func tops(_ expected: [Int]) async throws -> [Int] {
+            for _ in 0..<250 where try await tops() != expected { try await Task.sleep(for: .milliseconds(20)) }
+            return try await tops()
+        }
         // Two points of the Mac's are a pixel of the guest's here. Odd ones are not lost.
         try turn(121, x: 150, y: 100)
         try turn(119, x: 150, y: 100)
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(try await tops() == [120, 0])
+        #expect(try await tops([120, 0]) == [120, 0])
         #expect(pane.lastScroll > 0)
         // What scrolls under the pointer.
         try turn(80, x: 300, y: 100)
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(try await tops() == [120, 40])
+        #expect(try await tops([120, 40]) == [120, 40])
         try turn(-400, x: 150, y: 100)
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(try await tops() == [0, 40])
+        #expect(try await tops([0, 40]) == [0, 40])
 
         // As on the Mac again: the page itself, and the pane for the wheel alone is gone.
         page.show(at: place(x: 100, y: 50), in: glass)
