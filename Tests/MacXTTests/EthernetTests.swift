@@ -67,7 +67,8 @@ private func ethernetROM() -> Data {
     #expect(try bus.longRead(at: 0x0200_7000) & 0x1800_0000 == 0x1800_0000) // both DMA interrupts
 }
 
-@Test func ethernetTransmitWithoutLoopbackCollides() throws {
+// With nothing on the connector the frame is gone all the same, and the chip reports nothing.
+@Test func ethernetTransmitWithNothingAttachedReportsNothing() throws {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68040)
     try bus.writeByte(0x02, at: 0x0200_6004)                 // disable loopback
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
@@ -75,7 +76,8 @@ private func ethernetROM() -> Data {
     try bus.writeLong(0x0001_0000, at: 0x0200_0110)
     try bus.writeByte(0x00, at: 0x0200_6006)
     for _ in 0..<5_000 { try bus.tick() }
-    #expect(try bus.readByte(at: 0x0200_6000) & 0x02 != 0)  // 16 collisions
+    #expect(try bus.readByte(at: 0x0200_6000) == 0x80)      // ready; no collisions
+    #expect(try bus.longRead(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
 }
 
 @Test(arguments: MachineType.allCases)
@@ -92,13 +94,13 @@ func ethernetResetDiscardsPendingLoopback(board: MachineType) throws {
     try dma.writeLong(0x0400_0000, channel: .ethernetTransmit, register: .current(.next), interrupts: &interrupts)
     try dma.writeLong(0x8400_0000 + (board.isTurbo ? 60 : 75), channel: .ethernetTransmit, register: .current(.limit), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: .ethernetTransmit, register: .csr, interrupts: &interrupts)
-    _ = try ethernet.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try ethernet.attend(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     ethernet.writeByte(0x80, at: 0x0200_6006, interrupts: &interrupts)
     ethernet.writeByte(0, at: 0x0200_6006, interrupts: &interrupts)
     try dma.writeLong(0x0400_0100, channel: .ethernetReceive, register: .current(.next), interrupts: &interrupts)
     try dma.writeLong(0x0400_0200, channel: .ethernetReceive, register: .current(.limit), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: .ethernetReceive, register: .csr, interrupts: &interrupts)
-    _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try ethernet.attend(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.longRead(channel: .ethernetReceive, register: .current(.next)) == 0x0400_0100)
     #expect(ethernet.readByte(at: 0x0200_6002)! & 0x80 == 0)
 }
@@ -144,12 +146,12 @@ func ethernetPartialTransmitFaultDiscardsFrame(board: MachineType) throws {
     try dma.writeLong(0x0400_00C0, channel: .ethernetTransmit, register: .current(.next), interrupts: &interrupts)
     try dma.writeLong(0x8400_0120, channel: .ethernetTransmit, register: .current(.limit), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: .ethernetTransmit, register: .csr, interrupts: &interrupts)
-    _ = try ethernet.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try ethernet.attend(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(ethernet.readByte(at: 0x0200_6000)! & 8 != 0)
     try dma.writeLong(0x0400_0000, channel: .ethernetReceive, register: .current(.next), interrupts: &interrupts)
     try dma.writeLong(0x0400_0080, channel: .ethernetReceive, register: .current(.limit), interrupts: &interrupts)
     try dma.writeLong(0x0001_0000, channel: .ethernetReceive, register: .csr, interrupts: &interrupts)
-    _ = try ethernet.io(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try ethernet.attend(link: .loopback, now: 500, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.longRead(channel: .ethernetReceive, register: .current(.next)) == 0x0400_0000)
     #expect(ethernet.readByte(at: 0x0200_6002)! & 0x80 == 0)
 }

@@ -440,16 +440,17 @@ extension BoardRegisters {
         set { ethernet.megabitsPerSecond = newValue }
     }
 
-    mutating func ethernetPassWanted() -> Int? {
-        let kicked = dma.ethernetStarted || ethernet.modeWritten
-        guard kicked else { return nil }
-        (dma.ethernetStarted, ethernet.modeWritten) = (false, false)
-        return ethernet.megabitsPerSecond > 10 ? ethernet.pace : nil
+    /// Whether the guest wrote a CSR of an Ethernet channel or a mode register of the chip since
+    /// this was last asked: it may have started a transfer.
+    mutating func takeEthernetStart() -> Bool {
+        defer { (dma.ethernetStarted, ethernet.modeWritten) = (false, false) }
+        return dma.ethernetStarted || ethernet.modeWritten
     }
 
-    mutating func ethernetIO(ram: inout [UInt8]) throws -> Int? {
+    /// Answers the microseconds until the chip is to be attended to again.
+    mutating func attendEthernet(ram: inout [UInt8]) throws -> Int {
         let link = ethernet.link(twistedPair: twistedPair)
-        return try ethernet.io(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
+        return try ethernet.attend(link: link, now: microseconds, dma: &dma, ram: &ram, interrupts: &pendingInterruptBits)
     }
 }
 

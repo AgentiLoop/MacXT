@@ -1,10 +1,10 @@
 // The Ethernet controller of a NeXT board: Fujitsu's MB8795B on the NeXTcube and NeXTstation
 // Color, and the controller of the turbo boards, which answers at the same registers.
 //
-// This file is the chip: its registers, where its frames go, and one pass of its receiver and
-// transmitter. StatusPin.swift is a status register with its mask and interrupt,
-// AddressMatch.swift which frames are taken, FrameCheck.swift the bytes that end one, and
-// Pacing.swift the time between passes.
+// This file is the chip: its registers, where its frames go, and what it does when the guest starts
+// a transfer or a frame's time on the wire is over. StatusPin.swift is a status register with its
+// mask and interrupt, AddressMatch.swift which frames are taken, FrameCheck.swift the bytes that
+// end one, and WireTime.swift how long a frame is on the wire.
 //
 // Manual: Fujitsu MB8795B Ethernet Data Link Controller data sheet (in Fujitsu's 1987 data
 //   book of 8/16-bit microprocessors and peripherals, from page 5-22): the sixteen
@@ -19,11 +19,17 @@
 //   The network start code of the Rev 3.3 v74 ROM (from $01008E5E), which has one branch
 //   for the boards that are not turbo and one for the others: where the two controllers
 //   differ, it shows how.
+// When things happen is MacXT2's way (its EthernetController and NeXTMotherboard+DMA): a frame
+//   is sent the moment the guest starts it, a frame from the network reaches the receiver when
+//   the wire has carried it, and the wire waits for a driver that has not answered for the frame
+//   before. There is no round the chip makes by the clock.
 // The rest is what the ROMs and the kernels were measured to need: this module's
 //   CLEANROOM_SPEC.md, Part 4.
 
 public protocol EthernetDMA {
-    var rxArmed: Bool { get }
+    /// The receive channel went on into its next buffer and its driver has not answered the
+    /// interrupt for the buffer before: where that frame ended is still for it to read.
+    var receiveChannelAwaitsItsDriver: Bool { get }
     var txFault: Bool { get }
     var rxFault: Bool { get }
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
@@ -47,8 +53,9 @@ public extension NetworkAttachment {
 }
 
 public struct Ethernet {
-    /// Where a frame the transmitter sends goes.
-    public enum Link { case disconnected, loopback, twistedPair }
+    /// Where a frame the transmitter sends goes: nowhere, back to the chip's own receiver, or to
+    /// the network that is attached.
+    public enum Link { case nothingAttached, loopback, network }
     public static let speeds = [10, 100, 1000, 2500]
     public static let rxIRQ: UInt32 = 0x0000_0200
     public static let txIRQ: UInt32 = 0x0000_0400
@@ -57,16 +64,16 @@ public struct Ethernet {
     public private(set) var framesSent = 0
     public var turbo = false
     public var megabitsPerSecond: Int {
-        get { pacing.megabitsPerSecond }
-        set { pacing.megabitsPerSecond = newValue }
+        get { wire.megabitsPerSecond }
+        set { wire.megabitsPerSecond = newValue }
     }
-    /// A mode register was written: the machine may want the next pass sooner.
+    /// A mode register was written: the guest may have started a transmission, or let frames in.
     public var modeWritten = false
 
     /// Bits of the transmit status register (data sheet, address 00H).
     private enum Transmit {
         static let ready: UInt8 = 0x80, netBusy: UInt8 = 0x40, received: UInt8 = 0x20, shorted: UInt8 = 0x10
-        static let underflow: UInt8 = 0x08, sixteenCollisions: UInt8 = 0x02
+        static let underflow: UInt8 = 0x08
     }
     /// Bits of the receive status register (address 02H).
     private enum Receive {
@@ -89,7 +96,11 @@ public struct Ethernet {
     private var outgoing: [UInt8] = []
     /// The frame at the receiver, and how much of it the DMA channel has taken.
     private var incoming: (frame: [UInt8], taken: Int)?
-    private var pacing = Pacing()
+    /// The network's next frame, and the microsecond at which the wire has carried it here.
+    private var onTheWire: (frame: [UInt8], arrives: UInt64)?
+    /// When the frame before it got here; nil if none ever did.
+    private var lastArrival: UInt64?
+    private var wire = WireTime()
 
     public init() {}
 
@@ -180,7 +191,7 @@ public struct Ethernet {
         isHeld = true
         outgoing.removeAll(keepingCapacity: true)
         incoming = nil
-        pacing.reset()
+        onTheWire = nil
         transmitter.status = Transmit.ready
         receiver.status = 0
     }
@@ -196,52 +207,70 @@ public struct Ethernet {
         // loopback. That pin does nothing for the twisted pair: the ROM and the kernels send
         // there with the bit clear.
         if turbo ? loopbackBit : !twistedPair && !loopbackBit { return .loopback }
-        // The turbo boards' ROM sets the twisted pair's bit and then waits. Nothing is attached
-        // to the other connector.
-        let selected = turbo ? transmitMode & Mode.twistedPair != 0 : twistedPair
-        return selected && network != nil ? .twistedPair : .disconnected
+        // An MB8795B board's network is on whichever connector its software uses, as MacXT2's
+        // is. The turbo boards' ROM sets the twisted pair's bit and then waits; nothing is
+        // attached to their other connector (the ROM's probe of it, at register 2, shows how
+        // the board says so).
+        let hasConnector = turbo ? transmitMode & Mode.twistedPair != 0 : true
+        return hasConnector && network != nil ? .network : .nothingAttached
     }
 
-    // MARK: One pass
+    // MARK: What is due
 
-    /// From one look at the network to the next while frames come.
-    public var pace: Int { pacing.pace }
+    /// From one frame's arrival to the next while the longest frames come.
+    public var pace: Int { wire.time(ofFrameBytes: 1518) }
 
-    /// Takes a frame from the network if the receiver is free, moves the frame at the receiver
-    /// on through the DMA channel, and sends what the transmit channel holds. Answers the
-    /// microseconds until the next pass, or nil while the chip is held in reset. Frames that come
-    /// while the chip is held, or is not on the twisted pair, go by unheard: none waits for it.
-    public mutating func io<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA,
-                                              ram: inout [UInt8], interrupts: inout UInt32) throws -> Int? {
+    /// How long the host's network goes unlooked at while nothing is known to be coming, in
+    /// microseconds: MacXT2 looks at its network once in a millisecond of the machine's time.
+    public static let hostNetworkLookInterval = 1000
+
+    /// Does what is due now: sends what the transmit channel holds, takes the frame the wire has
+    /// carried here, and moves the frame at the receiver on through the DMA channel. The machine
+    /// asks when the guest has started something (a CSR of an Ethernet channel or a mode register
+    /// written) and when the time this answers is over: the microseconds until something can be
+    /// due without the guest's doing. Frames that come while the chip is held in reset, or has no
+    /// network on its connector, go by unheard: none waits for it.
+    public mutating func attend<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA,
+                                                  ram: inout [UInt8], interrupts: inout UInt32) throws -> Int {
         guard !isHeld else {
-            missFrames()
-            return nil
+            hearNothing()
+            return Self.hostNetworkLookInterval
         }
-        var moved = false
-        if link != .twistedPair {
-            missFrames()
-        } else if incoming == nil, !dma.rxFault, pacing.mayLook(now: now, buffersReady: dma.rxArmed) {
-            moved = lookAtNetwork()
-        }
-        if try deliver(link, &dma, &ram, &interrupts) { moved = true }
-        if send(link, &dma, ram, &interrupts) { moved = true }
+        send(link, &dma, ram, &interrupts)
+        if link == .network { takeFromTheWire(now: now, dma) } else { hearNothing() }
+        try store(link, &dma, &ram, &interrupts)
         drivePins(&interrupts)
-        // A frame still at the receiver is come back to after the time of the shortest.
-        return incoming != nil ? pacing.wireTime(64) : pacing.rest(after: moved, now: now)
+        // A frame that waits for the channel, at the receiver or on the wire, is come back to
+        // after the time of the shortest, should the guest not start anything before.
+        if incoming != nil { return wire.time(ofFrameBytes: 64) }
+        guard let arrives = onTheWire?.arrives else { return Self.hostNetworkLookInterval }
+        return arrives > now ? Int(arrives - now) : wire.time(ofFrameBytes: 64)
     }
 
-    private func missFrames() {
+    private mutating func hearNothing() {
+        onTheWire = nil
         for _ in 0..<256 where network?.receive() == nil { return }
     }
 
-    /// Takes frames until one is for this node. True if there were any.
-    private mutating func lookAtNetwork() -> Bool {
-        for looked in 0..<256 {
-            guard let frame = network?.receive() else { return looked > 0 }
-            arrive(frame)
-            if incoming != nil { break }
-        }
-        return true
+    /// A frame of the network's is at the receiver when the wire has carried it: its own time
+    /// on the wire after the frame before it, or at once if the wire was silent for longer. The
+    /// wire then waits, as no real one does, until the receiver is free and the driver has
+    /// answered for the frame before (MacXT2: "its buffer's end is known only from the channel's
+    /// saved limit, which a second frame would replace").
+    private mutating func takeFromTheWire<DMA: EthernetDMA>(now: UInt64, _ dma: DMA) {
+        startOnTheWire(now: now)
+        guard let (frame, arrives) = onTheWire, arrives <= now,
+              incoming == nil, !dma.rxFault, !dma.receiveChannelAwaitsItsDriver else { return }
+        onTheWire = nil
+        lastArrival = now
+        arrive(frame)
+        startOnTheWire(now: now)
+    }
+
+    private mutating func startOnTheWire(now: UInt64) {
+        guard onTheWire == nil, let frame = network?.receive() else { return }
+        let afterTheFrameBefore = lastArrival.map { $0 + UInt64(wire.time(ofFrameBytes: frame.count)) } ?? now
+        onTheWire = (frame, max(now, afterTheFrameBefore))
     }
 
     /// A frame arrives, from the network or from the chip's own transmitter.
@@ -249,10 +278,10 @@ public struct Ethernet {
         if incoming == nil, match.takes(frame) { incoming = (FrameCheck.complete(frame), 0) }
     }
 
-    /// Hands the frame at the receiver to the DMA channel. True if bytes moved.
-    private mutating func deliver<DMA: EthernetDMA>(_ link: Link, _ dma: inout DMA, _ ram: inout [UInt8],
-                                                    _ interrupts: inout UInt32) throws -> Bool {
-        guard let (frame, before) = incoming else { return false }
+    /// Hands the frame at the receiver to the DMA channel.
+    private mutating func store<DMA: EthernetDMA>(_ link: Link, _ dma: inout DMA, _ ram: inout [UInt8],
+                                                  _ interrupts: inout UInt32) throws {
+        guard let (frame, before) = incoming else { return }
         var taken = before
         defer { if taken < frame.count, taken > before { incoming?.taken = taken } }
         try dma.ethernetReceive(frame, position: &taken, ram: &ram, interrupts: &interrupts)
@@ -266,46 +295,43 @@ public struct Ethernet {
             if link == .loopback { transmitter.status |= Transmit.received }
             incoming = nil
         }
-        return taken != before
     }
 
-    /// Sends what the transmit channel has. True if it had anything.
+    /// Sends what the transmit channel has.
     private mutating func send<DMA: EthernetDMA>(_ link: Link, _ dma: inout DMA, _ ram: [UInt8],
-                                                 _ interrupts: inout UInt32) -> Bool {
+                                                 _ interrupts: inout UInt32) {
         // The transmitter defers to a frame coming in. The MB8795B sends whenever its
         // channel has bytes; the turbo boards' controller when its start bit is set.
-        guard incoming == nil, turbo ? transmitMode & Mode.start != 0 : transmitter.status & Transmit.ready != 0 else { return false }
+        guard incoming == nil, turbo ? transmitMode & Mode.start != 0 : transmitter.status & Transmit.ready != 0 else { return }
         let held = outgoing.count
         let last = dma.ethernetTransmit(into: &outgoing, ram: ram, interrupts: &interrupts)
         guard let last, !dma.txFault else {
             // The channel stopped with a frame begun, or faulted: the bytes ran out.
             if held > 0 || dma.txFault { transmitter.status |= Transmit.underflow }
             outgoing.removeAll(keepingCapacity: true)
-            return false
+            return
         }
-        guard outgoing.count > held else { return false }
+        guard outgoing.count > held else { return }
         if !turbo {
             // A transmission begins: these two are cleared.
             transmitter.status &= ~(Transmit.received | Transmit.shorted)
             // The channel's limit lies 15 bytes behind the data on these boards.
             outgoing.removeLast(min(outgoing.count - held, 15))
+            // The channel's limit carries a flag at the frame's end, and without it more is to
+            // come. The turbo boards send every buffer as a frame.
+            guard last || outgoing.count == held else { return }
         }
-        if link == .disconnected {
-            // Nothing on the connector: the frame is given up after sixteen tries.
-            transmitter.status |= Transmit.sixteenCollisions
-        } else if outgoing.count > held {
-            // The turbo boards send every buffer as a frame; on the others the channel's limit
-            // carries a flag at the frame's end, and without it more is to come.
-            guard turbo || last else { return true }
-            if link == .twistedPair {
+        if outgoing.count > held {
+            switch link {
+            case .network:
                 framesSent &+= 1
                 network?.transmit(outgoing)
-            } else {
-                arrive(outgoing)
+            case .loopback: arrive(outgoing)
+            // The frame has gone, to nobody, and the chip knows no better (MacXT2).
+            case .nothingAttached: break
             }
         }
         outgoing.removeAll(keepingCapacity: true)
         if turbo { transmitter.status |= Transmit.ready }
-        return true
     }
 }

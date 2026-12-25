@@ -15,7 +15,7 @@ private final class FilterNetwork: NetworkAttachment, @unchecked Sendable {
 }
 
 private struct FilterDMA: EthernetDMA {
-    var rxArmed: Bool { true }
+    var receiveChannelAwaitsItsDriver: Bool { false }
     var txFault: Bool { false }
     var frames = 0
     var bytes = 0
@@ -75,11 +75,11 @@ private func accepted(_ frame: [UInt8], node: [UInt8], mode: UInt8) -> Bool {
                     let network = FilterNetwork(frame)
                     var chip = configured(turbo: turbo, mode: mode, node: node, network: network)
                     var dma = FilterDMA(), ram: [UInt8] = [], interrupts: UInt32 = 0x40000000
-                    let delay = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+                    let delay = try chip.attend(link: .network, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
                     let wanted = accepted(frame, node: node, mode: mode)
                     #expect(dma.frames == (wanted ? 1 : 0))
                     #expect(interrupts == 0x40000000 | (wanted ? Ethernet.rxIRQ : 0))
-                    #expect(delay == 12)
+                    #expect(delay == Ethernet.hostNetworkLookInterval)
                     #expect(network.remaining == 0)
                     if wanted {
                         // Exact CRC vectors are checked in EthernetTests; retain the filter's
@@ -106,8 +106,9 @@ func receiveFilterBenchmark() throws {
                 var chip = configured(turbo: turbo, mode: mode, node: node, network: network)
                 var dma = FilterDMA(), ram: [UInt8] = [], interrupts: UInt32 = 0
                 let start = ProcessInfo.processInfo.systemUptime
-                while network.remaining > 0 {
-                    _ = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+                var now: UInt64 = 0
+                while network.remaining > 0 || dma.frames < (mode == 0 ? 0 : 100_000) && now < 1_000_000_000 {
+                    now += UInt64(try chip.attend(link: .network, now: now, dma: &dma, ram: &ram, interrupts: &interrupts))
                 }
                 samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
                 #expect(dma.frames == (mode == 0 ? 0 : 100_000))

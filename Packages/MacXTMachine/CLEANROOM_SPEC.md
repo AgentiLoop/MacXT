@@ -107,7 +107,7 @@ host-side `MachineError` that stops the emulation.
 | `Sources/MacXTMachine/BusTime.swift` | 119 | Clocks, device time following a batch, reset of the devices. | 3.1, 3.2.5 |
 | `Sources/MacXTMachine/BusHost.swift` | 153 | The host's side of the devices; the picture. | 3.2.6, 3.2.7 |
 | `Sources/MacXTMachine/BusMemory.swift` | 123 | Static helpers: undecoded window, BMAP mirror fold, absent-space rule, memory-write-function aliases and truth tables, and the way to the boards' video → RGBA conversions (NeXTcube, NeXTstation). | 3.2.2 |
-| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet passes, the calm between them. | 3.3 |
+| `Sources/MacXTMachine/BusTiming.swift` | 130 | Device time per instruction: SCSI bursts, microsecond ticks, the optical block store, Ethernet's turns, the calm between them. | 3.3 |
 | `Sources/MacXTMachine/BoardRegisters.swift` | 491 | Board state: every on-board device, interrupt status and mask and the level encoder, SCR1 and SCR2, BMAP, event counter, retrace, device-time hooks, reset. | 3.4 |
 | `Sources/MacXTMachine/BoardRegisterIO.swift` | 297 | Byte read and write decode of the board register space. | 3.5 |
 | `Sources/MacXTMachine/NeXTMachine.swift` | 139 | `NeXTMachine`: processor and bus, construction and reset, media changes. | 3.8.1, 3.8.3 |
@@ -449,7 +449,8 @@ monochrome ceil(last / 4); never more than the video memory. `rgba` reads no byt
   255 − level × 85 (0 = white).
 
 ### 3.3 BusTiming (one `tick` per instruction)
-State: clocks now, when the next microsecond and the next Ethernet pass are owed (both 0), and
+State: clocks now, when the next microsecond is owed and the Ethernet chip is next to be
+attended to without the guest's doing (both 0), and
 the *calm*: instructions known to need nothing but the clock, 0 when that is not known;
 `baseCPUFrequencyMHz` (3.1), which may be changed while it runs.
 Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
@@ -464,9 +465,9 @@ Per tick (k = clocksPerInstruction = 4, base = baseCPUFrequencyMHz):
    channel was written since it was last served): `OpticalController.service` with the DMA
    controller and main memory. There is no time of its own: a block moves at the first tick
    after the channel allows it.
-4. Ethernet: if the board wants an early pass in s µs: Ethernet due := min(due, now + s ×
-   base). If now ≥ Ethernet due: run an Ethernet pass; due := now + (returned µs, or 500 if
-   nil) × base.
+4. Ethernet: if the guest has started a transfer (`takeEthernetStart()`) or now ≥ Ethernet due:
+   the chip is attended to (`attendEthernet`); due := now + returned µs × base. There is no
+   round by the clock: MB8795Ethernet 3.8.
 
 `instructionsUntilNextDeviceDeadline(outlook)`: how many instructions may pass with nothing
 owed but whole microseconds. 0 with SCSI busy or the optical controller wanting service. Else
@@ -589,11 +590,11 @@ and DMA SCC data ready; one byte per µs moved from memory to the transmitter), 
 due (the controller's deadline ≤ now), optical controller wanting service (`OpticalController.wantsService`).
 
 #### 3.4.9 Ethernet
-`ethernetPassWanted()`: if the DMA reports an Ethernet start or the chip a mode write,
-clear both and return the chip's pace when its speed > 10 Mb/s, else nil.
-`ethernetIO`: the link is the chip's own answer for the twisted-pair selection
-(`Ethernet.link(twistedPair:)`, MB8795Ethernet) → one I/O pass at the current microsecond;
-returns µs to the next pass or nil.
+`takeEthernetStart()`: whether the DMA reports an Ethernet start or the chip a mode write;
+clears both.
+`attendEthernet`: the link is the chip's own answer for the twisted-pair selection
+(`Ethernet.link(twistedPair:)`, MB8795Ethernet) → `Ethernet.attend` at the current
+microsecond; returns the µs after which it is wanted again.
 
 #### 3.4.10 Reset
 Floppy controller reset; BMAP, memory timing, brightness zeroed;

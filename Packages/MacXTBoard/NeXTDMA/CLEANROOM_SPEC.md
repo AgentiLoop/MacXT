@@ -67,7 +67,7 @@ The module depends on `Intel82077`, `MB8795Ethernet` (MacXTChips), `NeXTKMS` and
 | `ethernetStarted` | Set by every CSR write to an Ethernet channel; the machine clears it when it looks. |
 | `register(at:)`, `longRead`, `writeLong`, `reset()` | 3.1–3.3. |
 | `scsiReceive`, `scsiSend`, `scsiFlush`, `scsiIdle`, `floppyToMemory`, `floppyFromMemory` | 3.5. |
-| `ethernetTransmit`, `ethernetReceive`, `txFault`, `rxArmed`, `rxLimit` | 3.6. |
+| `ethernetTransmit`, `ethernetReceive`, `txFault`, `receiveChannelAwaitsItsDriver`, `rxLimit` | 3.6. |
 | `soundOut`, `dspReady`, `dspByte`, `sccTransmitReady`, `sccTransmitByte`, `videoRetrace`, `opticalBytes`, `opticalStore` | 3.7. |
 | `ramBanks`, `soundBytes(in:ram:)` | MacXT's own: the banks fitted, nil for flat memory; the bytes of a range `soundOut` gave (3.8). |
 | `memoryStores`, `takeStoredSpan()` | MacXT's own: how often and where the channels wrote main memory, for the CPU's caches of it. |
@@ -167,7 +167,7 @@ memory: bus exception, false **[assumed]**. `txFault` is the channel's BUSEXC.
 
 `ethernetReceive` (channel enabled): as many of the frame's remaining bytes as fit before
 the limit go into memory at next; when the frame is all in, the saved limit holds the address
-after its last byte; next := the end; the buffer is done (3.3). `rxArmed`: ENABLE and SUPDATE.
+after its last byte; next := the end; the buffer is done (3.3). `receiveChannelAwaitsItsDriver`: ENABLE and COMPLETE.
 `rxLimit`: the saved limit (the turbo kernels read it at $02004050; the machine answers
 there). The evidence for this channel is in the earlier measurement kept below
 ("Ethernet receive: evidence").

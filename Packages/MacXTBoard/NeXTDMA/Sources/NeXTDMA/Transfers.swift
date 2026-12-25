@@ -188,8 +188,10 @@ extension DMAController: EthernetDMA {
 
     public var txFault: Bool { self[.ethernetTransmit].status.contains(.busFault) }
     public var rxFault: Bool { self[.ethernetReceive].status.contains(.busFault) }
-    /// The receive channel is enabled with a buffer to go on with.
-    public var rxArmed: Bool { self[.ethernetReceive].status.isSuperset(of: [.enabled, .chained]) }
+    /// The receive channel finished a buffer, went on with the one it was chained to, and has not
+    /// been answered: its interrupt stands, and where the frame ended is in the saved limit, which
+    /// the next frame replaces.
+    public var receiveChannelAwaitsItsDriver: Bool { self[.ethernetReceive].status.isSuperset(of: [.enabled, .complete]) }
     /// Where the last whole frame received ended.
     public var rxLimit: UInt32 { self[.ethernetReceive].savedLeg.limit }
 

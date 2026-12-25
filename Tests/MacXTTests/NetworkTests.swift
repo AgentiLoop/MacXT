@@ -724,25 +724,27 @@ private func ethernetROM() -> Data {
     incoming += [0x4E, 0x8F, 0xD0, 0x31]                                    // Python zlib.crc32 fixture, little-endian
     for (index, byte) in incoming.enumerated() { #expect(try bus.readByte(at: 0x0400_2000 + UInt32(index)) == byte) }
     #expect(bus.ram[0x2000 + incoming.count] == 0)
-    // Unplugged again, a transmission collides as before.
+    // Unplugged again, a transmission goes to nobody, and the chip reports nothing.
     bus.network = nil
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
     try bus.writeLong(0x8400_1040, at: 0x0200_4114)
     try bus.writeLong(0x0009_0000, at: 0x0200_0110)
     for _ in 0..<bus.instructions(forMicroseconds: 2500) { try bus.tick() }
-    #expect(try bus.readByte(at: 0x0200_6000) & 0x02 != 0)
+    #expect(try bus.readByte(at: 0x0200_6000) & 0x02 == 0)
+    #expect(try bus.longRead(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
     #expect(network.sent.count == 1)
 }
 
 
 
-/// Above 10 Mb the next frame comes as soon as the guest has made the receive channel
-/// ready for it, and no sooner unless the guest leaves it for 500 µs.
-@Test func ethernetAboveTenMegabitsBringsAFrameWhenTheGuestIsReadyForIt() throws {
+/// The next frame comes when the driver has answered for the one before it, and no sooner: until
+/// then it waits on the wire (MacXT2's rule).
+@Test(arguments: [10, 100, 2500])
+func ethernetBringsTheNextFrameWhenTheDriverHasAnsweredForTheLast(speed: Int) throws {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68040, turbo: true)
     let network = RecordingNetwork()
     bus.network = network
-    bus.networkSpeed = 100
+    bus.networkSpeed = speed
     func advance(_ bus: inout NeXTBus, microseconds: Int) throws {
         for _ in 0..<bus.instructions(forMicroseconds: microseconds) { try bus.tick() }
     }
@@ -761,25 +763,24 @@ private func ethernetROM() -> Data {
     try bus.writeLong(0x0003_0000, at: 0x0200_0150)          // RX enable, with the buffer after
     let frames = (1...3).map { guestMAC + UserNetwork.gatewayMAC + [UInt8](repeating: UInt8($0), count: 80) }
     network.waiting = frames
-    try advance(&bus, microseconds: 60)
-    #expect(network.waiting.count == 2)
+    // The wire was silent: the first frame is in at once.
+    try advance(&bus, microseconds: 10)
     #expect(try holds(&bus, frames[0], at: 0x0400_2000))
-    // The channel has gone on to its second buffer and has none after it: the next frame
-    // waits on the network.
-    try advance(&bus, microseconds: 300)
-    #expect(network.waiting.count == 2)
-    // The guest gives the channel another buffer and has the frame within the time one of
-    // the longest takes at 100 Mb (123 µs).
+    // The channel has gone on to its second buffer, and its interrupt for the first stands:
+    // the next frame waits, however long.
+    try advance(&bus, microseconds: 5000)
+    #expect(try !holds(&bus, frames[1], at: 0x0400_3000))
+    #expect(try bus.longRead(at: 0x0200_4050) == 0x0400_2000 + UInt32(frames[0].count + 4))
+    // The driver answers, with another buffer, and has the frame the moment it has done so.
     try bus.writeLong(0x0400_4000, at: 0x0200_4158)
     try bus.writeLong(0x0400_4800, at: 0x0200_415C)
-    try bus.writeLong(0x000A_0000, at: 0x0200_0150)          // clear complete, with the buffer after
-    try advance(&bus, microseconds: 130)
-    #expect(network.waiting.count == 1)
+    try bus.writeLong(0x000E_0000, at: 0x0200_0150)          // clear complete, with the buffer after
+    try advance(&bus, microseconds: 2)
     #expect(try holds(&bus, frames[1], at: 0x0400_3000))
-    // Left as it is, the channel gets the third frame once it has been left for 500 µs.
-    try advance(&bus, microseconds: 400)
-    #expect(network.waiting.count == 1)
-    try advance(&bus, microseconds: 300)
+    try advance(&bus, microseconds: 5000)
+    #expect(try !holds(&bus, frames[2], at: 0x0400_4000))
+    try bus.writeLong(0x000C_0000, at: 0x0200_0150)          // clear complete
+    try advance(&bus, microseconds: 2)
     #expect(network.waiting.isEmpty)
     #expect(try holds(&bus, frames[2], at: 0x0400_4000))
     #expect(try bus.readByte(at: 0x0200_6002) & 0x01 == 0)                  // no overflow

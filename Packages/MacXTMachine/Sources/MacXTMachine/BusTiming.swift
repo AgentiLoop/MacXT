@@ -1,5 +1,5 @@
 // Per-instruction device timing: SCSI bursts, microsecond ticks, the optical block store,
-// Ethernet passes and the calm between them, written from CLEANROOM_SPEC.md (3.3) only.
+// Ethernet's turns and the calm between them, written from CLEANROOM_SPEC.md (3.3) only.
 // Manual: none. A fixed number of clocks for every instruction and the order in which the
 //   devices are brought up to date are MacXT's own policy; each device's own timing is in its
 //   module's manual or specification (MacXTChips, MacXTBoard).
@@ -18,16 +18,13 @@ struct BusTiming {
     /// Board clocks one instruction is worth (`NeXTBus.clocksPerInstruction(model:)`).
     var clocksPerInstruction: Int { didSet { disturb() } }
 
-    /// Clocks since the machine was built, and the clocks at which the next microsecond and
-    /// the next Ethernet pass are owed.
+    /// Clocks since the machine was built, and the clocks at which the next microsecond is owed
+    /// and the Ethernet chip is to be attended to without the guest's doing.
     private var now = 0
     private var nextMicrosecond = 0
-    private var nextEthernetPass = 0
+    private var nextEthernetAttention = 0
     /// Instructions known to need nothing but the clock; 0 when that is not known.
     private var calm = 0
-
-    /// Ethernet's pace when the chip names none, in microseconds.
-    private static let ethernetIdlePace = 500
 
     init(baseCPUFrequencyMHz: Int, clocksPerInstruction: Int = NeXTBus.clocksPerInstruction) {
         self.baseCPUFrequencyMHz = baseCPUFrequencyMHz
@@ -51,7 +48,7 @@ struct BusTiming {
     /// by, not handed the board: a board passed by value is copied whole.
     func instructionsUntilNextDeviceDeadline(_ outlook: BoardRegisters.Outlook) -> Int {
         guard outlook.scsiQuiet, !outlook.opticalWaiting else { return 0 }
-        let deadline = min(nextEthernetPass, nextMicrosecond + (outlook.quietMicroseconds - 1) * baseCPUFrequencyMHz)
+        let deadline = min(nextEthernetAttention, nextMicrosecond + (outlook.quietMicroseconds - 1) * baseCPUFrequencyMHz)
         return max(1, (deadline - now + clocksPerInstruction - 1) / clocksPerInstruction) - 1
     }
 
@@ -98,7 +95,7 @@ struct BusTiming {
             try microsecond(board: &board, ram: &ram)
         }
         if board.opticalWaiting { board.opticalService(ram: &ram) }
-        try passEthernetIfDue(board: &board, ram: &ram)
+        try attendEthernetIfDue(board: &board, ram: &ram)
     }
 
     /// Everything that happens once a microsecond.
@@ -112,12 +109,9 @@ struct BusTiming {
         if board.opticalEventDue { board.opticalEvent(ram: &ram) }
     }
 
-    private mutating func passEthernetIfDue(board: inout BoardRegisters, ram: inout [UInt8]) throws {
-        if let soon = board.ethernetPassWanted() {
-            nextEthernetPass = min(nextEthernetPass, now + soon * baseCPUFrequencyMHz)
-        }
-        guard now >= nextEthernetPass else { return }
-        let pace = try board.ethernetIO(ram: &ram) ?? Self.ethernetIdlePace
-        nextEthernetPass = now + pace * baseCPUFrequencyMHz
+    /// At once when the guest has started a transfer, and when the time the chip named is over.
+    private mutating func attendEthernetIfDue(board: inout BoardRegisters, ram: inout [UInt8]) throws {
+        guard board.takeEthernetStart() || now >= nextEthernetAttention else { return }
+        nextEthernetAttention = now + (try board.attendEthernet(ram: &ram)) * baseCPUFrequencyMHz
     }
 }

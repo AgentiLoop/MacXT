@@ -6,7 +6,7 @@ import MB8795Ethernet
 
 /// A DMA pair that hands over what a test queued and keeps what it is given.
 private struct WireDMA: EthernetDMA {
-    var rxArmed = true
+    var receiveChannelAwaitsItsDriver = false
     var txFault = false
     /// How many bytes of a received frame one call takes.
     var room = Int.max
@@ -77,14 +77,14 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     var dma = WireDMA()
     dma.queued = [(broadcast + [UInt8](repeating: 1, count: 54 + 15), true)]
     chip.writeByte(0x02, at: base + 5, interrupts: &interrupts)
-    #expect(try chip.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == nil)
+    _ = try chip.attend(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.queued.count == 1)
     chip.writeByte(0, at: base + 6, interrupts: &interrupts)
-    #expect(try chip.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) != nil)
-    #expect(dma.queued.isEmpty)
-    // Setting the latch again gives up what was under way.
+    // Let go, it sends the frame and has it back at its receiver, ten bytes of it taken.
     dma.room = 10
-    _ = try chip.io(link: .loopback, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.queued.isEmpty && dma.taken.count == 10)
+    // Setting the latch again gives up what was under way.
     #expect(chip.readByte(at: base) == 0xC0)
     chip.writeByte(0x80, at: base + 6, interrupts: &interrupts)
     #expect(chip.readByte(at: base) == 0x80)
@@ -113,42 +113,45 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
 
     // A frame that comes while the chip is held, or before it is on the twisted pair, is not kept.
     wire.arriving = [broadcast + [UInt8](repeating: 1, count: 54)]
-    #expect(try chip.io(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == nil)
+    _ = try chip.attend(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(wire.arriving.isEmpty)
     chip.writeByte(0, at: base + 6, interrupts: &interrupts)
     wire.arriving = [broadcast + [UInt8](repeating: 1, count: 54)]
-    _ = try chip.io(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(wire.arriving.isEmpty)
     chip.writeByte(0x04, at: base + 4, interrupts: &interrupts)
     chip.writeByte(0x82, at: base + 5, interrupts: &interrupts)
     chip.writeByte(0x41, at: base + 3, interrupts: &interrupts)
-    _ = try chip.io(link: chip.link(twistedPair: false), now: 5000, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: chip.link(twistedPair: false), now: 5000, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.taken.isEmpty)
     #expect(interrupts == 0)
 }
 
 @Test func whereFramesGo() {
     var chip = Ethernet(), interrupts: UInt32 = 0
-    // No network: the twisted pair has nothing on it; the other connector loops back with
-    // the LBC bit clear and has nothing on it either.
-    #expect(chip.link(twistedPair: true) == .disconnected)
+    // No network: neither connector has anything on it; the one that is not the twisted pair
+    // loops back while the LBC bit is clear.
+    #expect(chip.link(twistedPair: true) == .nothingAttached)
     #expect(chip.link(twistedPair: false) == .loopback)
     chip.writeByte(0x02, at: base + 4, interrupts: &interrupts)
-    #expect(chip.link(twistedPair: false) == .disconnected)
+    #expect(chip.link(twistedPair: false) == .nothingAttached)
+    // A network is on whichever connector the software uses.
     chip.network = Wire()
-    #expect(chip.link(twistedPair: true) == .twistedPair)
+    #expect(chip.link(twistedPair: false) == .network)
+    #expect(chip.link(twistedPair: true) == .network)
     chip.writeByte(0x00, at: base + 4, interrupts: &interrupts)
-    #expect(chip.link(twistedPair: true) == .twistedPair)
+    #expect(chip.link(twistedPair: true) == .network)
+    #expect(chip.link(twistedPair: false) == .loopback)
 
     // The turbo boards' controller chooses by itself: bit 1 loops back, bit 2 is the twisted pair.
     var turbo = Ethernet()
     turbo.turbo = true
-    #expect(turbo.link(twistedPair: false) == .disconnected)
+    #expect(turbo.link(twistedPair: false) == .nothingAttached)
     turbo.writeByte(0x04, at: base + 4, interrupts: &interrupts)
-    #expect(turbo.link(twistedPair: false) == .disconnected)
+    #expect(turbo.link(twistedPair: false) == .nothingAttached)
     #expect(turbo.readByte(at: base + 6) == 0x40)       // no link on the twisted pair
     turbo.network = Wire()
-    #expect(turbo.link(twistedPair: false) == .twistedPair)
+    #expect(turbo.link(twistedPair: false) == .network)
     #expect(turbo.readByte(at: base + 6) == 0)
     turbo.writeByte(0x06, at: base + 4, interrupts: &interrupts)
     #expect(turbo.link(twistedPair: false) == .loopback)
@@ -184,14 +187,14 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     chip.writeByte(0, at: base + 6, interrupts: &interrupts)
     dma.queued = [(frame + [UInt8](repeating: 0xEE, count: 15), true)]
     dma.room = 40
-    // The frame goes out and is at the receiver; the channel takes 40 bytes of it a pass,
-    // and until it is in, the next pass comes after the time of the shortest frame.
-    #expect(try chip.io(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == 67)
-    #expect(try chip.io(link: .loopback, now: 67, dma: &dma, ram: &ram, interrupts: &interrupts) == 67)
+    // The frame goes out and is at the receiver at once; the channel takes 40 bytes of it a
+    // time, and until it is in, the chip is come back to after the time of the shortest frame.
+    #expect(try chip.attend(link: .loopback, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == 67)
+    #expect(dma.taken.count == 40)
     #expect(chip.readByte(at: base) == 0xC0)             // ready, net busy
     #expect(chip.readByte(at: base + 2) == 0)
     #expect(interrupts == 0)
-    #expect(try chip.io(link: .loopback, now: 134, dma: &dma, ram: &ram, interrupts: &interrupts) == 1230)
+    #expect(try chip.attend(link: .loopback, now: 67, dma: &dma, ram: &ram, interrupts: &interrupts) == Ethernet.hostNetworkLookInterval)
     #expect(dma.taken == frame + [0xE8, 0x27, 0x2A, 0x55]) // Python zlib.crc32 fixture
     #expect(chip.readByte(at: base + 2) == 0x80)         // packet OK
     #expect(chip.readByte(at: base) == 0xA0)             // ready, transmitted packet was received
@@ -201,7 +204,7 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     #expect(interrupts == 0)
     // The next transmission clears "transmitted packet was received".
     dma.queued = [([0, 0, 0x0F, 0, 0xF3, 9] + [UInt8](repeating: 0, count: 54 + 15), true)]
-    _ = try chip.io(link: .loopback, now: 2000, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .loopback, now: 2000, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(chip.readByte(at: base) == 0x80)
 }
 
@@ -213,9 +216,9 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     var dma = WireDMA()
     let first = [UInt8](repeating: 1, count: 100), second = [UInt8](repeating: 2, count: 50)
     dma.queued = [(first + [UInt8](repeating: 0, count: 15), false), (second + [UInt8](repeating: 0, count: 15), true)]
-    _ = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .network, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(wire.sent.isEmpty)
-    _ = try chip.io(link: .twistedPair, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .network, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(wire.sent == [first + second])
 }
 
@@ -224,19 +227,17 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     chip.writeByte(0x0A, at: base + 1, interrupts: &interrupts)
     chip.writeByte(0, at: base + 6, interrupts: &interrupts)
     var dma = WireDMA()
-    // Nothing on the connector: sixteen collisions, and the frame is dropped.
+    // Nothing on the connector: the frame is gone, and the chip reports nothing.
     dma.queued = [([UInt8](repeating: 1, count: 75), true)]
-    _ = try chip.io(link: .disconnected, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(chip.readByte(at: base) == 0x82)
-    #expect(interrupts == Ethernet.txIRQ)
-    chip.writeByte(0x02, at: base, interrupts: &interrupts)
+    _ = try chip.attend(link: .nothingAttached, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.queued.isEmpty)
     #expect(chip.readByte(at: base) == 0x80)
     #expect(interrupts == 0)
     // The channel stops with a frame begun: underflow.
     dma.queued = [([UInt8](repeating: 1, count: 75), false)]
-    _ = try chip.io(link: .loopback, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .loopback, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(chip.readByte(at: base) == 0x80)
-    _ = try chip.io(link: .loopback, now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .loopback, now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(chip.readByte(at: base) == 0x88)
     #expect(interrupts == Ethernet.txIRQ)
 }
@@ -251,7 +252,7 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     var dma = WireDMA()
     dma.room = 0
     wire.arriving = [[UInt8](repeating: 7, count: 100)]
-    _ = try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: .network, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(chip.readByte(at: base + 2) == 0x01)         // overflow
     #expect(chip.readByte(at: base) == 0x80)             // and the net is not busy
     #expect(interrupts == Ethernet.rxIRQ)
@@ -272,14 +273,13 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     chip.writeByte(0x02, at: base + 4, interrupts: &interrupts)
     dma.queued = [(frame, false)]
     // Without the start bit the channel is left alone.
-    _ = try chip.io(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+    _ = try chip.attend(link: chip.link(twistedPair: false), now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.queued.count == 1)
     chip.writeByte(0x82, at: base + 4, interrupts: &interrupts)
     #expect(chip.readByte(at: base + 4) == 0x82)
-    // The channel's bytes are the frame, whole, with or without the flag; ready shows again.
-    _ = try chip.io(link: chip.link(twistedPair: false), now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(chip.readByte(at: base) == 0xC0)
-    _ = try chip.io(link: chip.link(twistedPair: false), now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
+    // The channel's bytes are the frame, whole, with or without the flag; ready shows again,
+    // and the frame is back.
+    _ = try chip.attend(link: chip.link(twistedPair: false), now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
     #expect(dma.taken == frame + [0xE8, 0x27, 0x2A, 0x55]) // Python zlib.crc32 fixture
     #expect(chip.readByte(at: base) == 0xA0)
     #expect(chip.readByte(at: base + 2) == 0x80)
@@ -321,15 +321,14 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
                 let link = chip.link(twistedPair: !loopback)
                 if loopback {
                     dma.queued = [(frame + [UInt8](repeating: 0xEE, count: turbo ? 0 : 15), true)]
-                    _ = try chip.io(link: link, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
                 } else {
                     wire.arriving = [frame]
                 }
-                _ = try chip.io(link: link, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
+                _ = try chip.attend(link: link, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)
                 #expect(dma.taken == Array(expected.prefix(padded.count + 2)))
                 #expect(chip.readByte(at: base + 2) == 0)
                 #expect(interrupts == 0)
-                _ = try chip.io(link: link, now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
+                _ = try chip.attend(link: link, now: 200, dma: &dma, ram: &ram, interrupts: &interrupts)
                 #expect(dma.taken == expected)
                 #expect(chip.readByte(at: base + 2) == 0x80)
                 #expect(interrupts == Ethernet.rxIRQ)
@@ -340,31 +339,31 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     }
 }
 
-// MacXT's own: a pass no sooner than the longest frame lasts on a wire of the speed chosen,
-// a quiet link looked at less and less often.
-@Test func timeBetweenPasses() throws {
-    for (speed, ticksPerFrame) in [(10, 1230), (100, 123), (1000, 12), (2500, 4)] {
+// MacXT's own: a frame of the network's is at the receiver no sooner after the one before it than
+// a wire of the speed chosen carries it, and a silent network is looked at once a millisecond.
+@Test func framesComeNoFasterThanTheWireCarriesThem() throws {
+    for (speed, longest, hundredBytes) in [(10, 1230, 96), (100, 123, 9), (1000, 12, 1), (2500, 4, 1)] {
         var chip = Ethernet(), interrupts: UInt32 = 0, ram: [UInt8] = []
         let wire = Wire()
         chip.network = wire
         chip.megabitsPerSecond = speed
-        #expect(chip.pace == ticksPerFrame)
+        #expect(chip.pace == longest)
         chip.writeByte(0x03, at: base + 5, interrupts: &interrupts)
         chip.writeByte(0, at: base + 6, interrupts: &interrupts)
         var dma = WireDMA()
-        wire.arriving = [[UInt8](repeating: 7, count: 100)]
-        #expect(try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) == ticksPerFrame)
-        var waits: [Int] = []
-        for _ in 0..<9 {
-            waits.append(try chip.io(link: .twistedPair, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts) ?? -1)
-        }
-        let limit = max(ticksPerFrame, 500)
-        #expect(waits == (1...9).map { min(limit, ticksPerFrame << $0) })
+        #expect(try chip.attend(link: .network, now: 5000, dma: &dma, ram: &ram, interrupts: &interrupts) == Ethernet.hostNetworkLookInterval)
+        // The first of two is here at once: the wire was silent. The second is still on it.
+        wire.arriving = [[UInt8](repeating: 7, count: 100), [UInt8](repeating: 8, count: 100)]
+        #expect(try chip.attend(link: .network, now: 6000, dma: &dma, ram: &ram, interrupts: &interrupts) == hundredBytes)
+        #expect(dma.taken.count == 104 && wire.arriving.isEmpty)
+        #expect(try chip.attend(link: .network, now: 6000 + UInt64(hundredBytes), dma: &dma, ram: &ram, interrupts: &interrupts)
+                == Ethernet.hostNetworkLookInterval)
+        #expect(dma.taken.count == 208)
     }
 }
 
-// A fast link is not asked for frames while the receive channel has no buffer ready.
-@Test func aFastLinkWaitsForReceiveBuffers() throws {
+// MacXT2's rule: the next frame is held back until the driver has dealt with the last.
+@Test func theWireWaitsForADriverThatHasNotAnswered() throws {
     var chip = Ethernet(), interrupts: UInt32 = 0, ram: [UInt8] = []
     let wire = Wire()
     chip.network = wire
@@ -372,12 +371,14 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     chip.writeByte(0x03, at: base + 5, interrupts: &interrupts)
     chip.writeByte(0, at: base + 6, interrupts: &interrupts)
     var dma = WireDMA()
-    dma.rxArmed = false
+    dma.receiveChannelAwaitsItsDriver = true
     wire.arriving = [[UInt8](repeating: 7, count: 100)]
-    for now: UInt64 in [1000, 1100, 1499] {
-        _ = try chip.io(link: .twistedPair, now: now, dma: &dma, ram: &ram, interrupts: &interrupts)
-        #expect(wire.arriving.count == 1)
+    for now: UInt64 in [1000, 1100, 9000] {
+        // Come back to after the time of the shortest frame, should the driver start nothing.
+        #expect(try chip.attend(link: .network, now: now, dma: &dma, ram: &ram, interrupts: &interrupts) == 6)
+        #expect(dma.taken.isEmpty)
     }
-    _ = try chip.io(link: .twistedPair, now: 1500, dma: &dma, ram: &ram, interrupts: &interrupts)
-    #expect(wire.arriving.isEmpty)
+    dma.receiveChannelAwaitsItsDriver = false
+    _ = try chip.attend(link: .network, now: 9001, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.taken.count == 104)
 }

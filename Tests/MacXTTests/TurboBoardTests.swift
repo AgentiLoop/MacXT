@@ -229,14 +229,14 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try bus.longRead(at: 0x0200_4050) == 0x0400_2040 && bus.readByte(at: 0x0200_6007) == 0)
     #expect(try bus.longRead(at: 0x0200_7000) & 0x0400 != 0) // transmit interrupt
 
-    // Without loopback nothing is on the wire: 16 collisions.
+    // Without loopback and without a network the frame goes to nobody: ready again, no error.
     try bus.writeByte(0xFF, at: 0x0200_6000)
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
     try bus.writeLong(0x8400_1040, at: 0x0200_4114)
     try bus.writeLong(0x0001_0000, at: 0x0200_0110)
     try bus.writeByte(0x84, at: 0x0200_6004)                 // transmitter on, twisted pair
     for _ in 0..<bus.instructions(forMicroseconds: 1500) { try bus.tick() }
-    #expect(try bus.readByte(at: 0x0200_6000) & 0x82 == 0x82)
+    #expect(try bus.readByte(at: 0x0200_6000) & 0x82 == 0x80)
 }
 
 // The turbo boards' monitor: their kernel asks for its revision (command $C5, word $F0000000)

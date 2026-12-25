@@ -31,16 +31,11 @@ import Testing
     #expect(match.takes(node[..<5] + [0x56]) && !match.takes(node[..<4] + [0x45, 0x55]))
 }
 
-/// A fast link waits for buffers from when it was first found without them; having looked once
-/// it waits anew, and a slow link does not wait at all.
-@Test func aLinkWaitsForBuffersOnlyWhenItIsFast() {
-    var pacing = Pacing()
-    let slow = pacing.mayLook(now: 0, buffersReady: false)
-    pacing.megabitsPerSecond = 1000
-    let looks = [100, 599, 600, 601, 1100, 1101].map { pacing.mayLook(now: $0, buffersReady: false) }
-    #expect(slow && looks == [false, false, true, false, false, true])
-    let waiting = pacing.mayLook(now: 2000, buffersReady: false), rest = pacing.rest(after: true, now: 2100)
-    #expect(!waiting && rest == 400)            // what is left of the 500
-    let ready = pacing.mayLook(now: 2100, buffersReady: true), next = pacing.rest(after: true, now: 2100)
-    #expect(ready && next == pacing.pace)
+/// A frame's time on the wire: its bytes, the eight before them and the twelve of silence after,
+/// at the speed chosen; never less than a microsecond.
+@Test func aFramesTimeOnTheWire() {
+    var wire = WireTime()
+    #expect(wire.time(ofFrameBytes: 64) == 67 && wire.time(ofFrameBytes: 1518) == 1230)
+    wire.megabitsPerSecond = 2500
+    #expect(wire.time(ofFrameBytes: 64) == 1 && wire.time(ofFrameBytes: 1518) == 4)
 }

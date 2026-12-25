@@ -16,6 +16,8 @@ from these places, and each rule says which:
   Rev 3.3 v74 from `$01008E5E`, and of Rev 2.5 v66 from `$01007C60`. Addresses are the ROM's.
 - **[measured]** what the ROMs and the kernels were seen to do: Part 4.
 - **[MacXT]** MacXT's own choice, where the hardware leaves one open (time, above all).
+- **[MacXT2]** as MacXT2 has it (`EthernetController.swift`, `NeXTMotherboard+DMA.swift`), a
+  separate project written from the data sheet and NeXT's ROMs and kernel: when the chip acts (3.8).
 
 A rule none of them settles is **[assumed]** and says what was assumed.
 
@@ -27,11 +29,11 @@ Notation: bit 0 is the least significant; `$` marks hexadecimal; times are micro
 
 | File | Responsibility |
 |---|---|
-| `Sources/MB8795Ethernet/Ethernet.swift` | The protocols `EthernetDMA` and `NetworkAttachment` and the value type `Ethernet`: registers, link, one pass. |
+| `Sources/MB8795Ethernet/Ethernet.swift` | The protocols `EthernetDMA` and `NetworkAttachment` and the value type `Ethernet`: registers, link, and what it does when the guest starts a transfer or a frame's time on the wire is over. |
 | `Sources/MB8795Ethernet/StatusPin.swift` | `StatusPin`: a status register, its mask and its interrupt (3.1, 3.3). |
 | `Sources/MB8795Ethernet/AddressMatch.swift` | `AddressMatch`: the receive mode, the node address and 3.5. |
 | `Sources/MB8795Ethernet/FrameCheck.swift` | `FrameCheck`: padding and the CRC (3.6). |
-| `Sources/MB8795Ethernet/Pacing.swift` | `Pacing`: the time between passes (3.8). |
+| `Sources/MB8795Ethernet/WireTime.swift` | `WireTime`: how long a frame is on the wire (3.8). |
 | `Sources/MB8795Ethernet/FrameLine.swift` | `FrameLine`: the frames waiting for the guest (at most 512) and the counts, for whatever is a `NetworkAttachment`: the built-in network and the bridge. |
 | `Tests/MB8795EthernetTests` | Part 5. |
 
@@ -42,7 +44,7 @@ kind and the speed of the link.
 
 ```
 public protocol EthernetDMA {
-    var rxArmed: Bool { get }
+    var receiveChannelAwaitsItsDriver: Bool { get }
     var txFault: Bool { get }
     var rxFault: Bool { get }                      // false by default
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
@@ -61,7 +63,7 @@ public final class FrameLine: Sendable {
     public func take() -> [UInt8]?                // the oldest; counts it as received
 }
 public struct Ethernet {
-    public enum Link { case disconnected, loopback, twistedPair }
+    public enum Link { case nothingAttached, loopback, network }
     public static let speeds = [10, 100, 1000, 2500]
     public static let rxIRQ: UInt32 = 0x0000_0200
     public static let txIRQ: UInt32 = 0x0000_0400
@@ -76,18 +78,20 @@ public struct Ethernet {
     public mutating func writeByte(_ value: UInt8, at address: UInt32, interrupts: inout UInt32)
     public func link(twistedPair: Bool) -> Link
     public var pace: Int { get }
-    public mutating func io<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA,
-                                              ram: inout [UInt8], interrupts: inout UInt32) throws -> Int?
+    public static let hostNetworkLookInterval = 1000
+    public mutating func attend<DMA: EthernetDMA>(link: Link, now: UInt64, dma: inout DMA,
+                                                  ram: inout [UInt8], interrupts: inout UInt32) throws -> Int
 }
 ```
 
-- `EthernetDMA`: `rxArmed` — the receive channel has a buffer ready and one after it;
+- `EthernetDMA`: `receiveChannelAwaitsItsDriver` — the receive channel finished a buffer, went on
+  with the next and has not been answered (complete and enabled);
   `txFault`, `rxFault` — the transmit or the receive channel stopped on a bus error. `ethernetReceive` stores what it has
   room for of `bytes` from `position` on and moves `position` by that much. `ethernetTransmit`
   appends the bytes of the channel's current buffer: nil if the channel is not enabled, true
   if the buffer was flagged as the end of a packet, false otherwise.
 - `NetworkAttachment`: frames without their CRC. `receive` gives the next frame waiting, or nil.
-- `network` nil means nothing is attached to the twisted pair connector.
+- `network` nil means nothing is attached to any connector.
 - `interrupts` is the board's interrupt status word; the module owns bits `rxIRQ` and `txIRQ`.
 - `readByte` answers nil where the controller does not answer: a bus error to the processor.
 - `readByte` and `writeByte` take an address `register(_:)` answered for.
@@ -139,7 +143,7 @@ the same: their ROM and kernels write `$FF` to it before they read it.
 
 ### 3.3 Interrupts
 
-After every write and every pass: `txIRQ` is set if a bit of the transmit status as kept
+After every write and every `attend`: `txIRQ` is set if a bit of the transmit status as kept
 (without net busy) is set together with its mask bit, else cleared; `rxIRQ` likewise for the
 receive status and its mask [manual: the masks "define the signal at TINT" and "RINT"].
 
@@ -148,14 +152,15 @@ receive status and its mask [manual: the masks "define the signal at TINT" and "
 `link(twistedPair:)`:
 
 - MB8795B. `twistedPair` is the connector the board has selected outside the chip [NetBSD
-  `BMAP_DATA_UTPENABLE`]. With it selected: `.twistedPair` if a network is attached, else
-  `.disconnected`, whatever bit 1 of the transmit mode says [ROM: the non-turbo branch selects
-  the twisted pair and clears bit 1, `$01008F66`–`$01008F90`; measured: the kernels send with it
-  clear]. With the other connector: `.loopback` while bit 1 is clear — its complement is the
-  LBC pin, "intended to control the loopback function of the encoder/decoder" [manual] — else
-  `.disconnected`: nothing is attached to that connector [MacXT].
+  `BMAP_DATA_UTPENABLE`]. With the other connector and bit 1 of the transmit mode clear:
+  `.loopback` — the bit's complement is the LBC pin, "intended to control the loopback
+  function of the encoder/decoder" [manual]. Otherwise `.network` if a network is attached and
+  `.nothingAttached` if not: the network is on whichever connector the software uses
+  [MacXT2, which sends every frame that is not looped back to its network]. On the twisted
+  pair bit 1 does nothing [ROM: the non-turbo branch selects the twisted pair and clears bit
+  1, `$01008F66`–`$01008F90`; measured: the kernels send with it clear].
 - Turbo: `.loopback` if bit 1 of the transmit mode is set; else, if bit 2 is set,
-  `.twistedPair` with a network attached and `.disconnected` without; else `.disconnected`.
+  `.network` with a network attached and `.nothingAttached` without; else `.nothingAttached`.
 
 With neither bit set a turbo board is on its other connector, and a read of the receive status
 is not answered. The ROM uses exactly that: finding no link on the twisted pair (register 6
@@ -194,7 +199,7 @@ frame [NetBSD `mb8795.c`: "CRC is included with the packet; trim it"; measured 4
 IEEE 802.3's (3.2.8) over the padded frame, least significant byte first. No guest was seen to
 look at it [measured].
 
-On each pass the frame is offered to `ethernetReceive` from where the last pass left off.
+At each `attend` the frame is offered to `ethernetReceive` from where the last left off.
 
 - No byte taken: overflow (receive status bit 0); the frame is dropped.
 - All taken: packet OK (bit 7); if the link is `.loopback`, also "transmitted packet was
@@ -204,8 +209,8 @@ On each pass the frame is offered to `ethernetReceive` from where the last pass 
 ### 3.7 Transmitting
 
 Nothing is sent while a frame is at the receiver. The MB8795B sends while its ready bit is
-set; the turbo boards' controller while bit 7 of its transmit mode is set. Then, on each pass,
-`ethernetTransmit` is asked for the channel's buffer.
+set; the turbo boards' controller while bit 7 of its transmit mode is set. Then, at each
+`attend`, `ethernetTransmit` is asked for the channel's buffer.
 
 - It answers nil, or the channel has faulted: if bytes of a frame were already taken, or on a
   fault, underflow (transmit status bit 3) [manual]. What was taken is dropped.
@@ -214,36 +219,41 @@ set; the turbo boards' controller while bit 7 of its transmit mode is set. Then,
   transmission begins" [manual]) and the last 15 bytes of the buffer are taken off: on these
   boards the channel's limit is written 15 bytes behind the data, with bit 31 as the end of
   the packet [ROM `$010093F6`–`$010093FE`, Rev 2.5 `$01007FC2`; NetBSD `nextdma.c`]. Then:
-  - link `.disconnected`: 16 collisions (bit 1) [manual]; the frame is dropped;
-  - else, on the MB8795B, a buffer not flagged as the end stays for the next to follow it;
-  - else the frame goes: to the network on `.twistedPair`, to the chip's own receiver on
-    `.loopback`. On the turbo boards every buffer is a whole frame [measured: their channel's
+  - on the MB8795B, a buffer not flagged as the end stays for the next to follow it;
+  - else the frame goes: to the network on `.network`, to the chip's own receiver on
+    `.loopback`, and to nobody on `.nothingAttached`, which the chip does not report
+    [MacXT2; measured, 4.4: no start without a network needs the 16 collisions the earlier
+    module reported there]. On the turbo boards every buffer is a whole frame [measured: their channel's
     limit carries no flag; ROM `$010093EC`].
   On the turbo boards ready is then set, whatever became of the frame [ROM: it waits for
   bit 7 and then looks at bit 1, `$0100945C`–`$01009476`].
 
-### 3.8 Time [MacXT]
+### 3.8 Time [MacXT2, MacXT]
 
-The chip is driven in passes; `io` is one, and answers how long until the next. A real frame
-takes its length on the wire; here it moves at once, and the passes are spaced so that no more
-frames arrive than a wire of the chosen speed could carry.
+The chip makes no rounds by the clock [MacXT2]. `attend` does what is due, in this order —
+transmit (3.7), take the frame the wire has carried here, receive (3.6), interrupts (3.3) —
+and the machine calls it at two kinds of moment: at once when the guest has started something
+(a CSR of one of the two DMA channels written, or one of the two mode registers), and when the
+time `attend` last answered is over.
 
 - wire(n) = max(1, (n + 20) × 8 ÷ `megabitsPerSecond`), the 20 being the eight bytes before a
-  frame and the twelve byte times of silence after it. `pace` = wire(1518): 1230, 123, 12, 4
-  for 10, 100, 1000 and 2500.
-- A pass, when the chip is not held: (1) if the receiver is free and the link is
-  `.twistedPair` and `rxFault` is false, frames are taken from the network until one passes the match, at most 256;
-  (2) receive, 3.6; (3) transmit, 3.7; (4) interrupts, 3.3.
-- Frames nobody hears: a pass while the chip is held, or with a link other than
-  `.twistedPair`, takes what the network has, at most 256 frames, and drops it. A receiver
-  that is held or has no link hears nothing; the frames are not kept for the moment it is
-  let go.
-- Above 10 Mb, while `rxArmed` is false, step 1 is left out until 500 have passed since the
-  first pass that found it so: a fast link is not emptied into a channel with no buffer.
-- The answer: wire(64) while a frame stays at the receiver. Otherwise `pace` if this pass took
-  a frame from the network, moved bytes of one, or sent a buffer; else twice the last answer
-  of this kind, up to the larger of `pace` and 500 (the first after a reset counts from 500).
-  While step 1 is being left out, not less than what remains of the 500.
+  frame and the twelve byte times of silence after it [IEEE 802.3]. `pace` = wire(1518): 1230,
+  123, 12, 4 for 10, 100, 1000 and 2500 [MacXT: the speeds above 10].
+- A frame taken from the network is on the wire until wire(its length) after the frame before
+  it reached the receiver, or is there at once if the wire was silent for longer. One frame is
+  on the wire at a time; the next is taken from the network when that one has reached the
+  receiver.
+- A frame on the wire whose time is over reaches the receiver when the receiver is free, the
+  receive channel has not faulted, and `receiveChannelAwaitsItsDriver` is false: the wire
+  waits, as no real one does, for a driver that has not answered for the frame before
+  [MacXT2: "its buffer's end is known only from the channel's saved limit, which a second
+  frame would replace"]. There the match (3.5) takes it or lets it go by.
+- Frames nobody hears: while the chip is held, or with a link other than `.network`, `attend`
+  takes what the network has, at most 256 frames, and drops it with the frame on the wire. The
+  frames are not kept for the moment the chip is let go.
+- The answer: wire(64) while a frame stays at the receiver or waits on the wire with its time
+  over; the time left to a frame on the wire; else `hostNetworkLookInterval`, 1000 [MacXT2:
+  its machine looks at its network once in a millisecond of its own time].
 
 ## Part 4 — Evidence
 
@@ -309,7 +319,7 @@ Each rule of the earlier module was taken out or changed by itself and the runs 
 |---|---|
 | no four bytes after a received frame | NeXTSTEP with a network stops at "No response from network configuration server", on both kinds of board |
 | the 15 bytes not taken off (MB8795B) | "System test failed. Error code 74." |
-| no 16 collisions | the Rev 2.5 ROM's start from the network stays at "Requesting BOOTP information." (3 frames out where there were 10). No difference seen on the turbo boards |
+| no 16 collisions on a connector with nothing on it | with the network only on the twisted pair, as the earlier module had it: the Rev 2.5 ROM's start from the network stays at "Requesting BOOTP information." (3 frames out where there were 10); no difference seen on the turbo boards. With the network on whichever connector is used (25 December 2026, 3.4): the eight starts without a network end with the same picture as before but for the text cursor, and with a network NeXTSTEP on the NeXTcube and the NeXTcube Turbo mounts the shared folder and answers telnet and ping |
 | MB8795B not ready after a reset; or its ready cleared by a written 1 | no frame is ever sent |
 | turbo: ready not cleared by a written 1 | "System test failed. Error code 76."; NeXTSTEP sends 2 frames where it sent 208 |
 | turbo: ready not set when a frame has gone | the ROM's test had not ended after 300 million instructions |
@@ -321,7 +331,7 @@ Each rule of the earlier module was taken out or changed by itself and the runs 
 | turbo: its own match (bit 0 every frame, bit 1 the node address, broadcast always) | same with the MB8795B's modes |
 | the block repeated every 32 bytes (16 on turbo) | same with the sixteen registers once |
 | net busy; "transmitted packet was received" | same without; kept, they are the data sheet's |
-| a pass every 500 µs, 40 µs while a frame comes in | same with other values (3.8) |
+| a pass every 500 µs, 40 µs while a frame comes in | same with other values, and with no passes at all (3.8) |
 
 "Same" is the same picture at the end of the run, but for the clock and a blinking cursor, and
 the same number of frames out and in where the run has a network (within the few that differ
@@ -332,7 +342,10 @@ from one run to the next with a network).
 Gone: the repeats of the block; bit 7 in a turbo read of register 6; the turbo transmit status
 of 0 after a reset; the masks `$BE` and `$DF` on turbo writes; the turbo boards' own address
 match and the clearing of receive mode bit 7; the stored bytes at 6, 7, 14 and the stored
-upper half of the MB8795B's transmit mode; the pass every 500 µs and 40 µs.
+upper half of the MB8795B's transmit mode; the pass every 500 µs and 40 µs, and since 25
+December 2026 every pass by the clock, the 500 µs a fast link waited for buffers, and the 16
+collisions of a connector with nothing on it (a review had found the three to be Previous's;
+3.4, 3.7 and 3.8 are MacXT2's way).
 
 Kept with its reason found: the receive status not answered on a turbo board's other
 connector — it changed no picture, but the ROM's code shows it is what the board does, and a
@@ -359,15 +372,16 @@ which differs from run to run with either module).
 reset latch is set; a board reset leaves no mask, mode or address and frames that come
 meanwhile are not kept; where frames go, on both kinds of board; the turbo receive status not
 answered on the other connector; the Rev 2.5 ROM's loopback frame through a channel that takes
-40 bytes a pass; a frame in two buffers; 16 collisions and underflow; overflow; the Rev 3.3
-ROM's loopback sequence on a turbo board; padding and the four bytes; the time between passes
-at the four speeds; a fast link waiting for receive buffers.
+40 bytes at a time; a frame in two buffers; a frame sent to nobody, and underflow; overflow; the
+Rev 3.3 ROM's loopback sequence on a turbo board; padding and the four bytes; frames coming no
+faster than the wire carries them at the four speeds; the wire waiting for a driver that has
+not answered.
 
 `ReceiveFilterTests.swift`: every receive mode byte against sixteen destination addresses and
 two node addresses, on both kinds of board, checked against 3.5 written out a second time.
 
 `EthernetPartsTests.swift`: the CRC by its definition against the tables at every length from 0
-to 140 and the longest; the node address and the two address sizes; the wait for buffers.
+to 140 and the longest; the node address and the two address sizes; a frame's time on the wire.
 
 Machine-level tests of the registers on the bus, of loopback through the real DMA channels and
 of frames to and from a network are in the root `Tests/MacXTTests` (`EthernetTests.swift`,
@@ -375,11 +389,12 @@ of frames to and from a network are in the root `Tests/MacXTTests` (`EthernetTes
 
 ## Part 6 — Not modelled
 
-- The time a frame takes on the wire: ready is not cleared while the MB8795B sends, and the
-  count of transmitted bits reads 0.
-- Collisions other than the sixteen of a connector with nothing on it; shorted; parity.
+- The time a frame the chip sends takes on the wire: ready is not cleared while the MB8795B
+  sends, and the count of transmitted bits reads 0.
+- Collisions, the sixteen of a connector with nothing on it among them; shorted; parity.
 - The CRC is not checked: frames from the host's network come without one; no short packet,
   alignment or CRC error; the receive mode's test, short packet and reset packet bits do nothing.
-- The other connector (thin wire) with a network on it.
+- A network on one connector of an MB8795B board and not on the other; the other connector
+  (thin wire) of a turbo board with a network on it.
 - The byte the turbo ROM allows for ahead of a received frame (it looks for the address at the
   buffer's second byte and moves the frame down, `$010091D2`–`$0100921C`).
