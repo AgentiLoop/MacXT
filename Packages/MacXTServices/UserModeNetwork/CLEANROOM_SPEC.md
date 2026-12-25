@@ -2,7 +2,7 @@
 
 Subject: the Swift package at `Packages/MacXTServices/UserModeNetwork/` (library product `UserModeNetwork`):
 an unprivileged user-space "NAT" network attached to the emulated Ethernet controller. It
-answers ARP, ICMP, BOOTP/DHCP, RIP, NTP, local DNS names and NetInfo itself, and carries the
+answers ARP, ICMP, BOOTP, RIP, NTP, local DNS names and NetInfo itself, and carries the
 guest's TCP connections and UDP datagrams over ordinary host sockets (Network.framework),
 plus in-process services on gateway TCP ports.
 Audience: an implementation team that must NOT read the existing source. This document
@@ -10,7 +10,7 @@ describes observable behaviour, state and interfaces only. It contains no source
 
 Scope of evidence: derived by reading every source and test file of the package (MacXT HEAD
 08dac6f) and the `NetworkAttachment` protocol of MB8795Ethernet. Protocol references named by
-the source: BOOTP RFC 951/1497, DHCP option encoding RFC 2132, ICMP mask reply RFC 950, RIP
+the source: BOOTP RFC 951/1048, ICMP mask reply RFC 950, RIP
 RFC 1058, NTP RFC 1305, Sun RPC/XDR RFC 1057/1014. Addresses, names, timers and the NetInfo
 domain contents are guest-compatibility policy and marked **[compat]**.
 
@@ -30,7 +30,7 @@ never verified.
 | `Sources/UserModeNetwork/Gateway.swift` | 242 | Internal `Gateway`: frames from and to the guest, ARP, IP, the alarm (3.11). |
 | `Sources/UserModeNetwork/GatewayICMP.swift` | 70 | ICMP answers; `EchoSocket`, pings through the Mac. |
 | `Sources/UserModeNetwork/GatewayUDP.swift` | 93 | UDP dispatch and forwarding. |
-| `Sources/UserModeNetwork/GatewayServices.swift` | 126 | BOOTP/DHCP, RIP, NTP, local DNS names. |
+| `Sources/UserModeNetwork/GatewayServices.swift` | 126 | BOOTP, RIP, NTP, local DNS names. |
 | `Sources/UserModeNetwork/WireFormat.swift` | 105 | `Fields` (reading a packet), `FrameWriter` (writing one where it stays), the checksum. |
 | `Sources/UserModeNetwork/UserTCP.swift` | 146 | The table of TCP connections; segment headers; segments nobody takes. |
 | `Sources/UserModeNetwork/TCPFlow.swift` | 253 | `Flow`: one guest connection. |
@@ -160,19 +160,8 @@ destination port, first match wins:
    last-used and is emitted from (destination address, destination port) to (guest address,
    guest port); receiving continues until an error.
 
-### 3.8 BOOTP / DHCP
-Require ≥ 236 bytes starting 01 01 06. cookie = bytes 236–239.
-- "NeXT": vendor = "NeXT" + $01 (version 1, no interactive question).
-- 99.130.83.99 (DHCP): parse options from 240: 0 = pad, 255 = end; length overrunning → drop
-  the request; option 53 must have length 1 (else drop) and gives the message type. vendor =
-  cookie; type 1 (DISCOVER) → 53,1,2 (OFFER); type 3 (REQUEST) → 53,1,5 (ACK); other types add
-  no 53. Then 54 (server id) gateway, 1 mask, 3 router gateway, 6 DNS name server, 51 lease
-  86,400 s, 12 host name "next" (each tag, length, value), then 255.
-- Other cookie: vendor empty.
-Reply length max(300, 236 + vendor): 02 01 06, hops 0, xid (4–7) copied, secs/flags/ciaddr
-zero, yiaddr 10.7.4.20, siaddr gateway, giaddr gateway, chaddr (28–43) copied, sname "mac"
-(zero padded), file (108–235) copied, vendor at 236. emitUDP gateway:67 → 10.7.4.20:68. Then
-route announcement due := now. **[compat]**
+### 3.8 BOOTP
+`CLEANROOM_II.md`, 4.6 (written again 25 December 2026 after MacXT2; DHCP is not served).
 
 ### 3.9 RIP, NTP, local DNS
 - Route announcement: emitUDP gateway:520 → (default 255.255.255.255:520) with 24 bytes:
@@ -324,20 +313,8 @@ pump(probing: true) (sends one byte into a zero window).
 
 ## Part 5 — Detailed behaviour: NetInfoServer
 
-### 5.1 Domain **[compat]**
-Constructed from machine m, address a, gateway name g, gateway G, name server N. Directory IDs
-are indices; instance is always 1; children listed in index order.
-
-| ID | Parent | Properties (key: values, in order) |
-|---|---|---|
-| 0 | — | master: "g/network"; trusted_networks: first three dotted octets of a |
-| 1 | 0 | name: locations |
-| 2 | 1 | name: ntp; server: g; host: g |
-| 3 | 1 | name: resolver; nameserver: N |
-| 4 | 0 | name: machines |
-| 5 | 4 | name: m; ip_address: a; serves: "m/local" |
-| 6 | 4 | name: g; ip_address: G; serves: "./network" |
-| 7 | 0 | name: mounts |
+### 5.1 Domain
+`CLEANROOM_II.md`, 4.12: the directories and their order are MacXT2's since 25 December 2026.
 
 #### NetInfo domain: evidence
 
@@ -382,22 +359,8 @@ perform(program, procedure):
 - Binder 8 (BIND): long, string, string tag (else garbage); "network" → long 0; else nil.
 - Binder other → no procedure. NetInfo → 5.4. Any other program → nil.
 
-### 5.4 NetInfo procedures (status codes: 0 ok, 1 bad id, 5 no directory, 6 no property,
-11 network root)
-- 1 STATISTICS: properties [("checksum", [decimal Σ(ID + 1)])] with no status (36 for this
-  domain). 2 ROOT: 0 + id(0). 22 RPARENT: 11.
-- Others first read a directory ID (number, instance ignored; missing → garbage); out of range
-  → result 1.
-- 3 SELF: 0 + id. 4 PARENT: none → 11; else 0 + long parent + id(self).
-- 7 READ: 0 + id + properties. 9 CHILDREN: 0 + count + child numbers + id.
-- 10 LOOKUP key value (garbage if missing): children having that value under that key; none →
-  5; else 0 + count + numbers + id.
-- 11 LIST key: 0 + child count + per child: number + (1 + names(values) if it has the key, else
-  0) + id.
-- 14 READPROP index: out of range → 6; else 0 + names(values) + id.
-- 17 LISTPROPS: 0 + names(keys) + id.
-- 28 LOOKUPREAD key value: first matching child → 0 + id(child) + properties; none → 5.
-- Anything else (all writes) → no procedure.
+### 5.4 NetInfo procedures
+`CLEANROOM_II.md`, 4.12, by NeXT's `ni_prot.x`; as MacXT2 answers them.
 
 ### 5.5 Record marking (TCP)
 replies(in buffer): while ≥ 4 bytes remain: mark = long; length = mark AND $7FFFFFFF; if the
@@ -413,7 +376,7 @@ $80000000) + reply) and consume it. Consumed bytes are removed; a partial record
 |---|---|
 | `arpThroughPublicFrameInterface` | ARP request for 10.7.4.1 from 10.7.4.20 gets an ARP reply (op 2) with sender IP 10.7.4.1, target MAC/IP the requester; sent count 1. |
 | `netInfoIsFoundTheWayNeXTSTEPLooksForIt` | CALLIT WHOAMI reply bytes; CALLIT BIND "network" answered, other tag and unknown program silent; GETPORT 986 and 0; GETREGISTER; non-calls nil; program unavailable, no procedure, garbage codes. |
-| `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS checksum "36", independent of names. |
+| `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS, independent of names. |
 | `netInfoDomainRelationshipsAndConfiguration` | Eight directories, child lists, parent links, values for a custom configuration. |
 | `netInfoAnswersCallsOverAConnection` | Record marking with a partial second call; a non-final record discards the input. |
 | `internetChecksumMatchesTheReference` | Lengths 0–65,535 (odd and even), initial sums 0, $1234, $3FFFC, arrays and slices at an odd start: equal to an RFC 1071 reference; the RFC's example gives $220D. |
@@ -423,5 +386,4 @@ $80000000) + reply) and consume it. Consumed bytes are removed; a partial record
 ## Part 7 — Not modelled
 Reassembly of guest IP fragments; protocols other than ICMP echo/mask, UDP and TCP; inbound
 connections from outside; TCP urgent data, window scaling, SACK, keep-alive; IPv6; NetInfo
-writes and any domain beyond the fixed one; DHCP lease state (every request gets the same
-answer); ICMP errors to the guest for unreachable UDP destinations.
+writes and any domain beyond the fixed one; DHCP; ICMP errors to the guest for unreachable UDP destinations.

@@ -1,70 +1,40 @@
-// What the gateway answers over UDP: BOOTP and DHCP, RIP, NTP and the two local DNS names.
+// What the gateway answers over UDP: BOOTP, RIP, NTP and the two local DNS names.
 // From CLEANROOM_II.md, sections 4.6–4.9.
-// Manual: RFC 951 (BOOTP), RFC 2131/2132 (DHCP), RFC 1058 (RIP version 1), RFC 1305 (NTP),
-//   RFC 1035 (DNS). NeXT's vendor form of BOOTP and the names served are [compat].
+// Manual: RFC 951 (BOOTP) and RFC 1048 (its vendor area), RFC 1058 (RIP version 1), RFC 1305
+//   (NTP), RFC 1035 (DNS). The BOOTP answer is MacXT2's (its VirtualNetwork), whose source for
+//   NeXT's vendor area is the NEXTSTEP 3.3 kernel's _in_bootp_buildpacket and
+//   _in_bootp_sendrequest. The names served are [compat].
 import Foundation
 
 extension Gateway {
     // MARK: Gateway services over UDP
 
-    /// BOOTP for NeXTSTEP (the "NeXT" vendor area) and the DHCP that later systems speak.
+    /// BOOTP: the request comes back as the reply (RFC 951), with the guest's address and the
+    /// gateway as the server to go on with. The vendor area begins as the request's does. With
+    /// RFC 1048's magic number the mask, the gateway, the name server and the guest's name follow,
+    /// in the order of their numbers. With NeXT's the rest is zeros: the kernel takes the
+    /// seventh byte for the code of a question to put to the user, and zero ends the exchange.
     func bootp(_ request: Fields) {
         guard request.count >= 236, request[0..<3].elementsEqual([1, 1, 6]) else { return }
-        var vendor: [UInt8] = []
+        var reply = Array(request[0..<236])
+        reply[0] = 2
+        reply.replaceSubrange(16..<20, with: UserNetwork.bytes(UserNetwork.guest))      // your address
+        reply.replaceSubrange(20..<24, with: UserNetwork.bytes(UserNetwork.gateway))    // the server's
         if request.count >= 240 {
-            let cookie = request[236..<240]
-            if cookie.elementsEqual("NeXT".utf8) {
-                vendor = cookie + [1]
-            } else if cookie.elementsEqual([99, 130, 83, 99]) {
-                guard let type = Self.dhcpMessageType(Fields(request.from(240))) else { return }
-                vendor = cookie + Self.dhcpOptions(answering: type)
+            let magic = request[236..<240]
+            reply += magic
+            if magic.elementsEqual([99, 130, 83, 99]) {
+                let fields: [(UInt8, [UInt8])] = [
+                    (1, UserNetwork.bytes(UserNetwork.mask)), (3, UserNetwork.bytes(UserNetwork.gateway)),
+                    (6, UserNetwork.bytes(UserNetwork.nameServer)), (12, Array(UserNetwork.guestName.utf8)),
+                ]
+                reply += fields.flatMap { [$0.0, UInt8($0.1.count)] + $0.1 } + [255]
             }
         }
-        // The fixed part by its fields; what is not named is 0.
-        var reply = [UInt8](repeating: 0, count: 236)
-        func put<Bytes: Collection>(_ bytes: Bytes, at offset: Int) where Bytes.Element == UInt8 {
-            reply.replaceSubrange(offset..<offset + bytes.count, with: bytes)
-        }
-        put([2, 1, 6], at: 0)
-        put(request[4..<8], at: 4)                              // the transaction
-        put(UserNetwork.bytes(UserNetwork.guest), at: 16)       // your address
-        put(UserNetwork.bytes(UserNetwork.gateway), at: 20)     // the server's
-        put(UserNetwork.bytes(UserNetwork.gateway), at: 24)     // the relay's
-        put(request[28..<44], at: 28)                           // the hardware address
-        put(UserNetwork.gatewayName.utf8, at: 44)               // the server's name
-        put(request[108..<236], at: 108)                        // the boot file
-        reply += vendor
         reply += repeatElement(0, count: max(0, 300 - reply.count))
-        emitUDP(from: (UserNetwork.gateway, 67), to: (UserNetwork.guest, 68), reply)
+        // The guest does not know its address yet, so the answer goes to everyone.
+        emitUDP(from: (UserNetwork.gateway, 67), to: (0xFFFF_FFFF, 68), reply)
         announceRouteSoon()
-    }
-
-    /// In the order of RFC 2132's option numbers, behind the message type; a client may not
-    /// depend on any order.
-    private static func dhcpOptions(answering type: UInt8) -> [UInt8] {
-        let answers: [UInt8: UInt8] = [1: 2, 3: 5]              // DISCOVER: OFFER; REQUEST: ACK
-        let options: [(UInt8, [UInt8])] = [
-            (1, UserNetwork.bytes(UserNetwork.mask)), (3, UserNetwork.bytes(UserNetwork.gateway)),
-            (6, UserNetwork.bytes(UserNetwork.nameServer)), (12, Array(UserNetwork.guestName.utf8)),
-            (51, UserNetwork.bytes(UInt32(86_400))), (54, UserNetwork.bytes(UserNetwork.gateway)),
-        ]
-        return ((answers[type].map { [(53, [$0])] } ?? []) + options)
-            .flatMap { [$0.0, UInt8($0.1.count)] + $0.1 } + [255]
-    }
-
-    /// The DHCP message type option, 0 when there is none, nil for malformed options.
-    private static func dhcpMessageType(_ options: Fields) -> UInt8? {
-        var at = 0, type: UInt8 = 0
-        while at < options.count, options.byte(at) != 255 {
-            guard options.byte(at) != 0 else { at += 1; continue }
-            guard at + 1 < options.count, case let length = Int(options.byte(at + 1)), at + 2 + length <= options.count else { return nil }
-            if options.byte(at) == 53 {
-                guard length == 1 else { return nil }
-                type = options.byte(at + 2)
-            }
-            at += 2 + length
-        }
-        return type
     }
 
     /// RIP: "I am the default route."

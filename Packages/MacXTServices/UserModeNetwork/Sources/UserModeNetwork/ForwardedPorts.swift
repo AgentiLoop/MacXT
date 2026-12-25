@@ -57,14 +57,18 @@ public extension UserNetwork {
 extension Gateway {
     /// Joins connections made to `port` of this Mac's loopback address (0: any free one) to the
     /// guest's `guestPort`. `ready` is told once which port it is, or why there is none. With
-    /// `once`, the port is for one connection, made within a minute.
+    /// `once`, the port is for one connection. Answers what `stopListening` gives the port back by.
+    @discardableResult
     func listen(on port: UInt16, for guestPort: UInt16, once: Bool = false,
-                _ ready: @escaping @Sendable (Result<UInt16, NWError>) -> Void) {
+                _ ready: @escaping @Sendable (Result<UInt16, NWError>) -> Void) -> ObjectIdentifier? {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? .any)
-        guard !stopped, let listener = try? NWListener(using: parameters) else { return ready(.failure(.posix(.ECANCELED))) }
+        guard !stopped, let listener = try? NWListener(using: parameters) else {
+            ready(.failure(.posix(.ECANCELED)))
+            return nil
+        }
         let id = ObjectIdentifier(listener)
         listeners[id] = listener
         nonisolated(unsafe) var asked = true
@@ -94,15 +98,18 @@ extension Gateway {
             self.call(guestPort, guestPort == FTPPeer.port ? FTPPeer(socket, gateway: self) : socket)
         }
         listener.start(queue: queue)
-        if once { queue.asyncAfter(deadline: .now() + 60) { [weak self] in self?.stopListening(id) } }
+        return id
     }
 
-    private func stopListening(_ id: ObjectIdentifier) { listeners.removeValue(forKey: id)?.cancel() }
+    func stopListening(_ id: ObjectIdentifier) { listeners.removeValue(forKey: id)?.cancel() }
 }
 
 /// The Mac's side of an FTP session with the guest. For each file the guest's server opens a port
 /// of its own and names it in an answer, with an address nobody but the guest and the gateway
-/// can reach. So a port of the Mac's is opened for that one, and is what the answer names.
+/// can reach. So a port of the Mac's is opened for that one, and is what the answer names. The
+/// port is the session's: it is there for one connection, until the server names another or the
+/// session ends (RFC 959, 3.2 and 3.3: a transfer's connection belongs to the control connection
+/// that asked for it).
 final class FTPPeer: StreamPeer, @unchecked Sendable {
     static let port: UInt16 = 21
     private static let sign = Array("227 ".utf8), longestLine = 512
@@ -114,6 +121,8 @@ final class FTPPeer: StreamPeer, @unchecked Sendable {
 
     /// The start of a line that may become such an answer.
     private var line: [UInt8] = []
+    /// The port of the Mac's that stands for the one the guest's server named last.
+    private var transferPort: ObjectIdentifier?
     /// What came while a port was being opened, to be sent after the answer that names it.
     private var opening = false
     private var waiting: [(data: Data?, final: Bool, done: Done)] = []
@@ -126,7 +135,13 @@ final class FTPPeer: StreamPeer, @unchecked Sendable {
 
     func close() {
         waiting = []
+        giveTransferPortBack()
         socket.close()
+    }
+
+    private func giveTransferPortBack() {
+        if let transferPort { gateway.stopListening(transferPort) }
+        transferPort = nil
     }
 
     func write(_ data: Data?, final: Bool, _ done: @escaping @Sendable (Bool) -> Void) {
@@ -155,7 +170,8 @@ final class FTPPeer: StreamPeer, @unchecked Sendable {
 
     private func open(_ port: UInt16, before: ArraySlice<UInt8>, after: Data, _ final: Bool, _ done: @escaping Done) {
         (opening, line) = (true, [])
-        gateway.listen(on: 0, for: port, once: true) { [weak self] result in
+        giveTransferPortBack()
+        transferPort = gateway.listen(on: 0, for: port, once: true) { [weak self] result in
             guard let self else { return }
             let answer: String
             if case .success(let own) = result {

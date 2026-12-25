@@ -535,7 +535,7 @@ browser are served.
 
 Not done: connections from outside to the machine, IP fragments from the machine (NFS
 over UDP with large blocks would need them), other IP protocols, and a way to see the
-machine from other computers. DHCP is answered too, but no guest that uses it was tried.
+machine from other computers. DHCP is not answered: NeXT's systems use BOOTP.
 With the network attached NeXTSTEP is called `next` instead of `localhost`, and gets its
 time of day from the Mac while it runs. Machine > Network (`--no-network`) leaves the
 connector empty, as before.

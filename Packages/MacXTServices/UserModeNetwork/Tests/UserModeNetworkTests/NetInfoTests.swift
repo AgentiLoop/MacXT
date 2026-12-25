@@ -20,7 +20,8 @@ private let success = accepted + long(0)
 private func netInfo(_ procedure: UInt32, _ arguments: [UInt8] = []) -> [UInt8]? {
     server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: procedure, arguments)).map { Array($0.dropFirst(success.count)) }
 }
-private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
+/// A directory by its number; the instance is 0 for all of them.
+private func id(_ index: UInt32) -> [UInt8] { long(index) + long(0) }
 
 @Test func netInfoIsFoundTheWayNeXTSTEPLooksForIt() {
     // "Who am I?", by broadcast through the port mapper's indirect call.
@@ -32,7 +33,7 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
         rpcCall(program: 100_000, version: 2, procedure: 5,
                 long(200_100_001) + long(1) + long(8) + long(UInt32(4 + 12 + 4 + (tag.utf8.count + 3) / 4 * 4)) + long(0x0A07_0414) + string("local") + string(tag))
     }
-    #expect(server.reply(to: bind("network")) == success + long(986) + long(4) + long(0))
+    #expect(server.reply(to: bind("network")) == success + long(986) + long(0))
     #expect(server.reply(to: bind("elsewhere")) == nil)
     // An indirect call to a program that is not here goes unanswered, as a broadcast must.
     #expect(server.reply(to: rpcCall(program: 100_000, version: 2, procedure: 5, long(100_005) + long(1) + long(1) + long(0))) == nil)
@@ -45,7 +46,10 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     #expect(server.reply(to: [1, 2, 3]) == nil)
     #expect(server.reply(to: long(1) + long(1) + long(0)) == nil)
     #expect(server.reply(to: rpcCall(program: 100_003, procedure: 1)) == accepted + long(1))
-    #expect(server.reply(to: rpcCall(program: 200_100_001, procedure: 5)) == accepted + long(3))
+    #expect(server.reply(to: rpcCall(program: 200_100_001, procedure: 9)) == accepted + long(3))
+    // The binder's list of domains, and its answer to making or unmaking one: nothing is written here.
+    #expect(server.reply(to: rpcCall(program: 200_100_001, procedure: 4)) == success + long(0) + long(1) + string("network") + long(987) + long(987))
+    for procedure: UInt32 in [1, 2, 5, 6, 7] { #expect(server.reply(to: rpcCall(program: 200_100_001, procedure: procedure, string("x"))) == success + long(13)) }
     #expect(server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 7, [0, 0])) == accepted + long(4))
 }
 
@@ -53,35 +57,48 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
     #expect(netInfo(0) == [])
     #expect(netInfo(2) == long(0) + id(0)) // the root
     #expect(netInfo(22) == long(11))        // which has no parent domain
-    #expect(netInfo(4, id(0)) == long(11))
+    #expect(netInfo(4, id(0)) == long(0) + long(0) + id(0)) // and is its own parent
     // The root's properties and children.
-    #expect(netInfo(7, id(0)) == long(0) + id(0) + long(2) + string("master") + long(1) + string("mac/network")
-            + string("trusted_networks") + long(1) + string("10.7.4"))
-    #expect(netInfo(9, id(0)) == long(0) + long(3) + long(1) + long(4) + long(7) + id(0))
-    #expect(netInfo(17, id(0)) == long(0) + long(2) + string("master") + string("trusted_networks") + id(0))
+    #expect(netInfo(7, id(0)) == long(0) + id(0) + long(1) + string("master") + long(1) + string("mac/network"))
+    #expect(netInfo(9, id(0)) == long(0) + long(2) + long(1) + long(4) + id(0))
+    #expect(netInfo(17, id(0)) == long(0) + long(1) + string("master") + id(0))
     // /machines, by name; the machine in it, by name and by address.
-    #expect(netInfo(10, id(0) + string("name") + string("machines")) == long(0) + long(1) + long(4) + id(0))
-    #expect(netInfo(10, id(4) + string("ip_address") + string("10.7.4.20")) == long(0) + long(1) + long(5) + id(4))
-    #expect(netInfo(4, id(5)) == long(0) + long(4) + id(5))
-    #expect(netInfo(28, id(4) + string("name") + string("next")) == long(0) + id(5) + long(3) + string("name") + long(1) + string("next")
-            + string("ip_address") + long(1) + string("10.7.4.20") + string("serves") + long(1) + string("next/local"))
-    #expect(netInfo(14, id(5) + long(2)) == long(0) + long(1) + string("next/local") + id(5))
-    #expect(netInfo(14, id(5) + long(3)) == long(6))
-    // Every machine with what it serves.
-    #expect(netInfo(11, id(4) + string("serves")) == long(0) + long(2) + long(5) + long(1) + long(1) + string("next/local")
-            + long(6) + long(1) + long(1) + string("./network") + id(4))
-    // The name server NeXTSTEP is to ask.
-    #expect(netInfo(28, id(1) + string("name") + string("resolver")) == long(0) + id(3) + long(2) + string("name") + long(1) + string("resolver")
+    #expect(netInfo(10, id(0) + string("name") + string("machines")) == long(0) + long(1) + long(1) + id(0))
+    #expect(netInfo(10, id(1) + string("ip_address") + string("10.7.4.20")) == long(0) + long(1) + long(3) + id(1))
+    #expect(netInfo(4, id(3)) == long(0) + long(1) + id(3))
+    let machine = long(3) + string("name") + long(1) + string("next") + string("ip_address") + long(1) + string("10.7.4.20")
+        + string("serves") + long(1) + string("next/local")
+    let gateway = long(3) + string("name") + long(1) + string("mac") + string("ip_address") + long(1) + string("10.7.4.1")
+        + string("serves") + long(1) + string("./network")
+    #expect(netInfo(28, id(1) + string("name") + string("next")) == long(0) + id(3) + machine)
+    #expect(netInfo(14, id(3) + long(2)) == long(0) + long(1) + string("next/local") + id(3))
+    #expect(netInfo(14, id(3) + long(3)) == long(6))
+    // One value of a property, by its place.
+    #expect(netInfo(20, id(3) + long(1) + long(0)) == long(0) + id(3) + string("10.7.4.20"))
+    #expect(netInfo(20, id(3) + long(1) + long(1)) == long(7) && netInfo(20, id(3) + long(9) + long(0)) == long(6))
+    // Every machine with what it serves, and with all it has.
+    #expect(netInfo(11, id(1) + string("serves")) == long(0) + long(2) + long(2) + long(1) + long(1) + string("./network")
+            + long(3) + long(1) + long(1) + string("next/local") + id(1))
+    #expect(netInfo(23, id(1)) == long(0) + id(1) + long(2) + gateway + machine)
+    // The name server NeXTSTEP is to ask, and the two properties its ntp and ntpd read.
+    #expect(netInfo(28, id(4) + string("name") + string("resolver")) == long(0) + id(5) + long(2) + string("name") + long(1) + string("resolver")
             + string("nameserver") + long(1) + string("10.7.4.53"))
-    // What is not there: no such directory, no such ID; nothing can be written.
+    #expect(netInfo(28, id(4) + string("name") + string("ntp")) == long(0) + id(6) + long(3) + string("name") + long(1) + string("ntp")
+            + string("server") + long(1) + string("mac") + string("host") + long(1) + string("mac"))
+    // What is not there: no such directory, no such ID.
     #expect(netInfo(10, id(0) + string("name") + string("users")) == long(5))
     #expect(netInfo(7, id(99)) == long(1))
-    #expect(server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 8, id(0))) == accepted + long(3))
-    // Apple netinfo-208 common/dsstore.c: sum (record ID + 1) * instance.
-    // This read-only domain has IDs 0...7, all at instance 1: 1 + ... + 8 = 36.
+    // Nothing can be written: every procedure that would change the domain says so.
+    for procedure: UInt32 in [5, 6, 8, 12, 13, 15, 16, 18, 19, 21, 27] { #expect(netInfo(procedure, id(0)) == long(13)) }
+    // "Answers only if the given binding is served": the domain by its tag, and silence for another.
+    #expect(netInfo(24, string("network") + long(0x0A07_0401)) == [])
+    #expect(server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 24, string("local") + long(0x0A07_0401))) == nil)
+    // A clone's news of its master is taken; the whole database is not handed out.
+    #expect(netInfo(26, long(0)) == [])
+    #expect(server.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 25, long(0))) == accepted + long(3))
+    // The statistics: the domain's tag, and the checksum of a domain that never changes.
     let statistics = try #require(netInfo(1))
-    #expect(statistics == long(1) + string("checksum") + long(1) + string("36"))
-    #expect(netInfo(1) == statistics)
+    #expect(statistics == long(2) + string("tag") + long(1) + string("network") + string("checksum") + long(1) + string("0"))
     let renamed = NetInfoServer(machine: "other", address: 0xC0A8_0709,
                                 gatewayName: "router", gateway: 0xC0A8_0701, nameServer: 0xC0A8_0735)
     #expect(renamed.reply(to: rpcCall(program: 200_100_000, version: 2, procedure: 1)) == success + statistics)
@@ -90,23 +107,27 @@ private func id(_ index: UInt32) -> [UInt8] { long(index) + long(1) }
 @Test func netInfoDomainRelationshipsAndConfiguration() throws {
     let custom = NetInfoServer(machine: "workstation", address: 0xC0A8_0709,
                                gatewayName: "router", gateway: 0xC0A8_0701, nameServer: 0xC0A8_0735)
-    #expect(custom.directories.count == 8)
-    #expect(custom.directories[0].parent == nil)
-    #expect(custom.directories.map(\.children) == [[1, 4, 7], [2, 3], [], [], [5, 6], [], [], []])
+    #expect(custom.directories.count == 7)
+    #expect(custom.directories[0].parent == 0)
+    #expect(custom.directories.map(\.children) == [[1, 4], [2, 3], [], [], [5, 6], [], []])
     for (index, directory) in custom.directories.enumerated() {
         for child in directory.children { #expect(custom.directories[child].parent == index) }
-        if let parent = directory.parent { #expect(custom.directories[parent].children.contains(index)) }
+        if index != 0 { #expect(custom.directories[directory.parent].children.contains(index)) }
     }
     func values(_ index: Int, _ key: String) -> [String]? {
         custom.directories[index].properties.first { $0.key == key }?.values
     }
-    #expect(values(0, "master") == ["router/network"])
-    #expect(values(0, "trusted_networks") == ["192.168.7"])
-    #expect(values(6, "ip_address") == ["192.168.7.1"])
-    #expect(values(5, "name") == ["workstation"])
-    #expect(values(5, "serves") == ["workstation/local"])
-    #expect(values(3, "nameserver") == ["192.168.7.53"])
-    #expect(values(2, "server") == ["router"] && values(2, "host") == ["router"])
+    #expect(values(0, "master") == ["router/network"] && custom.directories[0].properties.count == 1)
+    #expect(values(2, "name") == ["router"] && values(2, "ip_address") == ["192.168.7.1"] && values(2, "serves") == ["./network"])
+    #expect(values(3, "name") == ["workstation"])
+    #expect(values(3, "serves") == ["workstation/local"])
+    #expect(values(5, "nameserver") == ["192.168.7.53"])
+    #expect(values(6, "server") == ["router"] && values(6, "host") == ["router"])
+    // A folder to mount comes last, in /mounts, as autonfsmount(8) looks for it.
+    let sharing = NetInfoServer(machine: "next", address: 0x0A07_0414, gatewayName: "mac", gateway: 0x0A07_0401, nameServer: 0x0A07_0435, folder: "/Shared")
+    #expect(sharing.directories.count == 9 && sharing.directories[0].children == [1, 4, 7] && sharing.directories[7].children == [8])
+    #expect(sharing.directories[8].values("name") == ["mac:/Shared"] && sharing.directories[8].values("dir") == ["/Net"])
+    #expect(sharing.directories[8].values("opts") == ["rw", "net", "intr"] && sharing.directories[8].values("type") == ["nfs"])
 }
 
 @Test func netInfoAnswersCallsOverAConnection() {

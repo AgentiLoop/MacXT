@@ -1,7 +1,11 @@
 // The fixed, read-only NetInfo domain the guest looks its network up in, over Sun RPC.
 // From CLEANROOM_II.md, section 4.12.
-// Manual: RFC 1057 (Sun RPC and its record marking). NetInfo's own procedures are in no
-//   manual the project holds; they are specified in 4.12 ([compat]).
+// Manual: RFC 1057 (Sun RPC and its record marking). NeXT's own protocol files, netinfo/ni_prot.x
+//   and netinfo/nibind_prot.x among the headers of the NEXTSTEP 3.3 Developer disc: the two
+//   programs, every procedure with its arguments and result, and the status codes.
+//   What is in the domain, and what is answered to each procedure of a domain nobody can change,
+//   is as MacXT2's DirectoryServer has it, which was written from those files and from NEXTSTEP's
+//   netinfod, library, ntp and ntpd as seen on the network.
 import Foundation
 
 /// A printer of the gateway's that the guest is to find by itself.
@@ -42,19 +46,28 @@ struct NetInfoServer {
         }
     }
 
-    /// What a procedure came to; each maps to an RPC accept status.
+    /// What a procedure came to; each but the last maps to an RPC accept status.
     private enum Outcome {
         case result([UInt8])        // 0 SUCCESS
         case unavailable            // 1 PROG_UNAVAIL
         case noSuchProcedure        // 3 PROC_UNAVAIL
         case garbage                // 4 GARBAGE_ARGS
+        /// No reply at all: "answers only if the given binding is served" (ni_prot.x, nibind_prot.x).
+        case silence
     }
 
-    /// NetInfo status codes used here.
-    private enum Status: Int { case ok = 0, badID = 1, noDirectory = 5, noProperty = 6, networkRoot = 11 }
+    /// NetInfo status codes used here (enum ni_status of ni_prot.x).
+    private enum Status: Int {
+        case ok = 0, badID = 1, noDirectory = 5, noProperty = 6, noName = 7, networkRoot = 11, readOnly = 13, noTag = 19
+    }
+
+    /// The one domain served, and what every directory's ID carries as its instance: nothing here
+    /// ever changes.
+    private static let tag = "network", instance = 0
 
     struct Directory {
-        var parent: Int?
+        /// The root is its own parent.
+        var parent: Int
         var children: [Int] = []
         var properties: [(key: String, values: [String])]
 
@@ -66,24 +79,24 @@ struct NetInfoServer {
     private let gateway: UInt32
 
     init(machine: String, address: UInt32, gatewayName: String, gateway: UInt32, nameServer: UInt32, printer: NetworkPrinter? = nil, folder: String? = nil) {
-        func dotted(_ a: UInt32, octets: Int = 4) -> String {
-            (0..<octets).map { String(a >> (24 - 8 * $0) & 0xFF) }.joined(separator: ".")
+        func dotted(_ a: UInt32) -> String {
+            (0..<4).map { String(a >> (24 - 8 * $0) & 0xFF) }.joined(separator: ".")
         }
         self.machine = machine
         self.gateway = gateway
-        // (parent, properties) in ID order; children follow from the parents. The directories are
-        // the ones NeXTSTEP's lookups were seen to ask this domain for and NeXT's netinfo(5) and
-        // ntpd describe (CLEANROOM_SPEC.md, "NetInfo domain: evidence"), by name at each level;
-        // of the two machines, the guest comes before the gateway that serves it.
-        var layout: [(Int?, [(String, [String])])] = [
-            (nil, [("master", ["\(gatewayName)/network"]), ("trusted_networks", [dotted(address, octets: 3)])]),
-            (0, [("name", ["locations"])]),
-            (1, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])]),
-            (1, [("name", ["resolver"]), ("nameserver", [dotted(nameServer)])]),
+        // (parent, properties) in ID order; children follow from the parents. The directories and
+        // their order are MacXT2's: the two computers, the gateway first; who resolves names
+        // (NEXTSTEP's library reads "nameserver" of /locations/resolver) and who tells the time (its
+        // ntp and ntpd read "server" of /locations/ntp, and ntpd ends without a word unless "host" is
+        // there too). The printer and the folder after them are MacXT's.
+        var layout: [(Int, [(String, [String])])] = [
+            (0, [("master", ["\(gatewayName)/\(Self.tag)"])]),
             (0, [("name", ["machines"])]),
-            (4, [("name", [machine]), ("ip_address", [dotted(address)]), ("serves", ["\(machine)/local"])]),
-            (4, [("name", [gatewayName]), ("ip_address", [dotted(gateway)]), ("serves", ["./network"])]),
-            (0, [("name", ["mounts"])]),
+            (1, [("name", [gatewayName]), ("ip_address", [dotted(gateway)]), ("serves", ["./\(Self.tag)"])]),
+            (1, [("name", [machine]), ("ip_address", [dotted(address)]), ("serves", ["\(machine)/local"])]),
+            (0, [("name", ["locations"])]),
+            (4, [("name", ["resolver"]), ("nameserver", [dotted(nameServer)])]),
+            (4, [("name", ["ntp"]), ("server", [gatewayName]), ("host", [gatewayName])]),
         ]
         if let printer {
             // As NeXTSTEP's PrintManager writes a printer of another machine's: who has it, by which
@@ -95,16 +108,17 @@ struct NetInfoServer {
             ]))
         }
         if let folder {
-            // autonfsmount(8): what has the option "net" is mounted by itself, under /Net and the
-            // machine's name, when somebody looks there.
-            layout.append((7, [
+            // autonfsmount(8) and netinfo(5): what /mounts lists with the option "net" is mounted by
+            // itself, under /Net and the machine's name, when somebody looks there.
+            layout.append((0, [("name", ["mounts"])]))
+            layout.append((layout.count - 1, [
                 ("name", ["\(gatewayName):\(folder)"]), ("dir", ["/Net"]), ("type", ["nfs"]), ("opts", ["rw", "net", "intr"]),
                 ("freq", ["0"]), ("passno", ["0"]),
             ]))
         }
         directories = layout.indices.map { id in
             Directory(parent: layout[id].0,
-                      children: layout.indices.filter { layout[$0].0 == id },
+                      children: layout.indices.filter { $0 != id && layout[$0].0 == id },
                       properties: layout[id].1.map { (key: $0.0, values: $0.1) })
         }
     }
@@ -129,6 +143,7 @@ struct NetInfoServer {
         case .unavailable: return message.reply(1).bytes
         case .noSuchProcedure: return message.reply(3).bytes
         case .garbage: return message.reply(4).bytes
+        case .silence: return nil
         }
     }
 
@@ -146,14 +161,18 @@ struct NetInfoServer {
             out.string(machine).string("").long(1)
             for shift in stride(from: 24, through: 0, by: -8) { out.long(gateway >> UInt32(shift) & 0xFF) }
             return .result(out.bytes)
-        case (.binder, 3):                                              // GETREGISTER
+        case (.binder, 3):                                              // GETREGISTER: the ports of one domain's server
             guard let tag = input.string() else { return .garbage }
-            return .result(tag == "network" ? out.long(0).long(987).long(987).bytes : out.long(19).bytes)
-        case (.binder, 4):                                              // LISTREG
-            return .result(out.long(0).long(1).string("network").long(987).long(987).long(0).bytes)
-        case (.binder, 8):                                              // BIND
+            let ports = Int(Self.netInfoPort)
+            return .result(tag == Self.tag ? out.long(Status.ok.rawValue).long(ports).long(ports).bytes : out.long(Status.noTag.rawValue).bytes)
+        case (.binder, 4):                                              // LISTREG: the same for all domains
+            let ports = Int(Self.netInfoPort)
+            return .result(out.long(Status.ok.rawValue).long(1).string(Self.tag).long(ports).long(ports).bytes)
+        case (.binder, 8):                                              // BIND: is this the parent of the caller's domain?
             guard input.long() != nil, input.string() != nil, let tag = input.string() else { return .garbage }
-            return tag == "network" ? .result(out.long(0).bytes) : .unavailable
+            return tag == Self.tag ? .result([]) : .silence
+        case (.binder, 1), (.binder, 2), (.binder, 5), (.binder, 6), (.binder, 7):
+            return .result(out.long(Status.readOnly.rawValue).bytes)    // domains are not made or unmade here
         case (.netInfo, _):
             return netInfo(procedure, &input)
         default:
@@ -161,30 +180,39 @@ struct NetInfoServer {
         }
     }
 
-    // MARK: NetInfo procedures
+    // MARK: NetInfo procedures (ni_prot.x)
 
     private func netInfo(_ procedure: UInt32, _ input: inout XDRReader) -> Outcome {
         let out = XDRWriter()
         func status(_ s: Status) -> Outcome { .result(XDRWriter().long(s.rawValue).bytes) }
-        func identify(_ id: Int) { out.long(id).long(1) }
+        func identify(_ id: Int) { out.long(id).long(Self.instance) }
         func properties(of id: Int) {
             out.long(directories[id].properties.count)
             for property in directories[id].properties { out.string(property.key).strings(property.values) }
         }
 
         switch procedure {
-        case 1:                                                         // STATISTICS
-            let checksum = directories.indices.reduce(0) { $0 + $1 + 1 }
-            return .result(out.long(1).string("checksum").strings([String(checksum)]).bytes)
+        case 0, 26:                                                     // PING; CRASHED
+            return .result([])
+        case 1:                                                         // STATISTICS: a property list without a status
+            return .result(out.long(2).string("tag").strings([Self.tag]).string("checksum").strings(["0"]).bytes)
         case 2:                                                         // ROOT
             out.long(Status.ok.rawValue); identify(0)
             return .result(out.bytes)
-        case 22:                                                        // RPARENT
+        case 5, 6, 8, 12, 13, 15, 16, 18, 19, 21, 27:                   // whatever would change the domain
+            return status(.readOnly)
+        case 22:                                                        // RPARENT: no domain above this one
             return status(.networkRoot)
-        default:
+        case 24:                                                        // BIND: is this domain served here?
+            guard let tag = input.string() else { return .garbage }
+            return tag == Self.tag ? .result([]) : .silence
+        case 3, 4, 7, 9, 10, 11, 14, 17, 20, 23, 28:
             break
+        default:                                                        // READALL is a clone's to ask
+            return .noSuchProcedure
         }
 
+        // The others are about one directory, given by its number and an instance.
         guard let number = input.long(), input.long() != nil else { return .garbage }
         guard number < directories.count else { return status(.badID) }
         let id = Int(number), directory = directories[id]
@@ -197,8 +225,7 @@ struct NetInfoServer {
         case 3:                                                         // SELF
             identify(id)
         case 4:                                                         // PARENT
-            guard let parent = directory.parent else { return status(.networkRoot) }
-            out.long(parent); identify(id)
+            out.long(directory.parent); identify(id)
         case 7:                                                         // READ
             identify(id); properties(of: id)
         case 9:                                                         // CHILDREN
@@ -212,7 +239,7 @@ struct NetInfoServer {
             out.long(found.count)
             found.forEach { out.long($0) }
             identify(id)
-        case 11:                                                        // LIST
+        case 11:                                                        // LIST: one property of every subdirectory
             guard let key = input.string() else { return .garbage }
             out.long(directory.children.count)
             for child in directory.children {
@@ -220,20 +247,30 @@ struct NetInfoServer {
                 if let values = directories[child].values(key) { out.long(1).strings(values) } else { out.long(0) }
             }
             identify(id)
-        case 14:                                                        // READPROP
+        case 14, 20:                                                    // READPROP, READNAME: a property's values, or one
             guard let index = input.long() else { return .garbage }
             guard index < directory.properties.count else { return status(.noProperty) }
-            out.strings(directory.properties[Int(index)].values)
-            identify(id)
+            let values = directory.properties[Int(index)].values
+            if procedure == 14 {
+                out.strings(values)
+                identify(id)
+            } else {
+                guard let place = input.long() else { return .garbage }
+                guard place < values.count else { return status(.noName) }
+                identify(id)
+                out.string(values[Int(place)])
+            }
         case 17:                                                        // LISTPROPS
             out.strings(directory.properties.map(\.key))
             identify(id)
-        case 28:                                                        // LOOKUPREAD
+        case 23:                                                        // LISTALL: all properties of every subdirectory
+            identify(id)
+            out.long(directory.children.count)
+            directory.children.forEach(properties)
+        default:                                                        // LOOKUPREAD: the first hit and its properties
             guard let key = input.string(), let value = input.string() else { return .garbage }
             guard let child = withValue(key, value).first else { return status(.noDirectory) }
             identify(child); properties(of: child)
-        default:
-            return .noSuchProcedure
         }
         return .result(out.bytes)
     }

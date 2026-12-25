@@ -263,6 +263,8 @@ final class Gateway: @unchecked Sendable {
         let now = DispatchTime.now()
         alarmAt = .distantFuture
         if now >= routeDue {
+            // RFC 1058, 3.3: a router tells its neighbours every 30 seconds; NeXT's
+            // protocols/routed.h has the same (SUPPLY_INTERVAL).
             routeDue = now + .seconds(30)
             announceRoute()
         }

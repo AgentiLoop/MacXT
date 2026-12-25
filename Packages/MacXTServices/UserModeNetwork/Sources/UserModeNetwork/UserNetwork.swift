@@ -7,7 +7,7 @@ import Foundation
 
 /// A private 10.7.4.0/24 network behind a NAT that is this Mac, needing no privileges.
 ///
-/// The gateway (10.7.4.1) answers ARP, ping, BOOTP/DHCP, RIP, NTP, NetInfo and the names
+/// The gateway (10.7.4.1) answers ARP, ping, BOOTP, RIP, NTP, NetInfo and the names
 /// "next" and "mac" itself; the guest's other TCP connections and UDP datagrams leave through
 /// ordinary host sockets.
 ///
@@ -34,7 +34,8 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     deinit { queue.async { [engine] in engine.stop() } }
 
-    /// The host's own name server, from /etc/resolv.conf.
+    /// The host's own name server: the first "nameserver" of /etc/resolv.conf, where macOS keeps it
+    /// for programs that read the file themselves (resolver(5)).
     static func systemNameServer() -> String? {
         guard let text = try? String(contentsOfFile: "/etc/resolv.conf", encoding: .utf8) else { return nil }
         for line in text.split(whereSeparator: \.isNewline) {

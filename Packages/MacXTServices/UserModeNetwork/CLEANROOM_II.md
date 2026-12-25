@@ -37,7 +37,7 @@ put in a queue the controller drains.
 
 The gateway answers by itself: ARP (RFC 826) for every address but the guest's own; ICMP echo
 (RFC 792) for local addresses and ICMP address-mask requests (RFC 950); BOOTP (RFC 951) in the
-NeXT vendor form, and the DHCP (RFC 2131/2132) that later systems speak; RIP version 1
+NeXT vendor form and that of RFC 1048; RIP version 1
 (RFC 1058) default-route announcements; NTP (RFC 1305) time; DNS (RFC 1035) for the two local
 names, forward and reverse; and Sun RPC (RFC 1057, XDR RFC 1014) for the port mapper,
 bootparams WHOAMI and a read-only NetInfo domain — what NeXTSTEP asks for when it starts on a
@@ -210,34 +210,27 @@ applies:
 
 | Destination port / address | Handling |
 |---|---|
-| 67, any address | BOOTP/DHCP (4.6) |
+| 67, any address | BOOTP (4.6) |
 | 520, local | if the payload is ≥ 4 bytes and byte 0 is 1 (request): announce the route to the sender's address and port. Nothing else either way. |
 | 123, local | NTP (4.8) |
 | 111, 986 or 987, and the address is 10.7.4.1 or ends in .255 (low byte $FF, any network) | NetInfo RPC (4.12); a reply, if any, goes from 10.7.4.1 and the same port to the sender |
 | 53 at 10.7.4.53 | a local DNS answer (4.9) from 10.7.4.53:53 to the sender if there is one, else forwarded as below |
 | anything else | forwarded (4.10) |
 
-### 4.6 BOOTP and DHCP **[compat]**
+### 4.6 BOOTP [MacXT2]
 
-Requests shorter than 236 bytes or not starting `01 01 06` are dropped. The 4 bytes at 236
-(when present) select the vendor area V of the reply:
+Requests shorter than 236 bytes or not starting `01 01 06` are dropped. The reply is the
+request's first 236 bytes with byte 0 = 2, yiaddr (16) 10.7.4.20 and siaddr (20) 10.7.4.1; all
+else comes back as it was, giaddr and the server's name among it. If the request has bytes
+236–239 they follow, and after `63 82 53 63` (RFC 1048) also `01 04 FF FF FF 00`,
+`03 04 0A 07 04 01`, `06 04 0A 07 04 35`, `0C 04 6E 65 78 74` (`next`), `FF`. Then zeros up to
+300 bytes. Behind `NeXT` the zeros mean "no question to the user" (NEXTSTEP 3.3's
+`_in_bootp_buildpacket` and `_in_bootp_sendrequest`, as MacXT2 cites them). The reply goes from
+10.7.4.1:67 to 255.255.255.255:68, for the guest does not know its address yet, and the next
+route announcement is made due immediately.
 
-- `NeXT`: V = `4E 65 58 54 01` (the NeXT vendor format, version 1, no question to the user).
-- `63 82 53 63` (DHCP): the options after 240 are scanned — 0 is padding (no length byte), 255
-  ends the scan (bytes after it are ignored), any other option needs a length byte and that
-  many bytes inside the request, and option 53 must have length 1. Any violation drops the
-  request. The message type is option 53's value (0 if absent). V = the cookie, then
-  `35 01 02` (offer) for type 1 (discover) or `35 01 05` (ack) for type 3 (request) and no
-  type option for any other type, then `01 04 FF FF FF 00`, `03 04 0A 07 04 01`,
-  `06 04 0A 07 04 35`, `0C 04 6E 65 78 74` (`next`), `33 04 00 01 51 80` (one day),
-  `36 04 0A 07 04 01`, `FF` (the options in the order of RFC 2132's option numbers).
-- anything else (including no cookie): V is empty.
-
-The reply: `02 01 06 00`, the request's bytes 4–7 (xid), eight zero bytes, yiaddr 10.7.4.20,
-siaddr 10.7.4.1, giaddr 10.7.4.1, the request's bytes 28–43 (chaddr), sname `mac` padded with
-zeros to 64 bytes, the request's bytes 108–235 (file), V, then zeros up to 300 bytes if
-shorter. It is sent from 10.7.4.1:67 to 10.7.4.20:68 (always that address, whatever the guest
-uses), and the next route announcement is made due immediately.
+DHCP is not served: no guest used it. (Until 25 December 2026 it was, with a lease of a day, and
+giaddr held the gateway; a review had found both to be the Previous emulator's.)
 
 ### 4.7 RIP
 
@@ -296,26 +289,26 @@ timeout (4.13); drop UDP flows idle for more than 120 s.
 
 ### 4.12 NetInfo and Sun RPC **[compat]**
 
-**Domain.** `NetInfoServer(machine: m, address: a, gatewayName: g, gateway: G, nameServer: N)`
-holds eight directories; the ID is the index, every instance number is 1, and `children` lists
-the IDs whose parent is this one, ascending.
+**Domain** [MacXT2]. `NetInfoServer(machine: m, address: a, gatewayName: g, gateway: G, nameServer: N)`
+holds seven directories; the ID is the index, every instance number is 0, `children` lists
+the IDs whose parent is this one, ascending, and the root is its own parent.
 
 | ID | Parent | Properties in order (key: values) |
 |---|---|---|
-| 0 | — | `master`: [`g/network`]; `trusted_networks`: [first three octets of a, dotted] |
-| 1 | 0 | `name`: [`locations`] |
-| 2 | 1 | `name`: [`ntp`]; `server`: [g]; `host`: [g] |
-| 3 | 1 | `name`: [`resolver`]; `nameserver`: [N dotted] |
-| 4 | 0 | `name`: [`machines`] |
-| 5 | 4 | `name`: [m]; `ip_address`: [a dotted]; `serves`: [`m/local`] |
-| 6 | 4 | `name`: [g]; `ip_address`: [G dotted]; `serves`: [`./network`] |
-| 7 | 0 | `name`: [`mounts`] |
+| 0 | 0 | `master`: [`g/network`] |
+| 1 | 0 | `name`: [`machines`] |
+| 2 | 1 | `name`: [g]; `ip_address`: [G dotted]; `serves`: [`./network`] |
+| 3 | 1 | `name`: [m]; `ip_address`: [a dotted]; `serves`: [`m/local`] |
+| 4 | 0 | `name`: [`locations`] |
+| 5 | 4 | `name`: [`resolver`]; `nameserver`: [N dotted] |
+| 6 | 4 | `name`: [`ntp`]; `server`: [g]; `host`: [g] |
 
-After `announce(printer)` (`NetworkPrinter`: name, note, type, queue; added 23 December 2026) there are
-two more: 8, in 0, `name`: [`printers`]; and 9, in 8, with `name`, `note`, `ty` (type), `lp`: [empty],
-`rm`: [gateway name], `rp`: [queue], `sd`: [`/usr/spool/NeXT/` + name] and `mx`: [`0`], the names of
-printcap(5). NeXTSTEP looks for `/printers` in this domain as in its own, makes the spool folder and
-offers the printer in its print panel.
+After `announce(printer)` (`NetworkPrinter`: name, note, type, queue) two more follow: `name`:
+[`printers`] in 0, and in that one `name`, `note`, `ty` (type), `lp`: [empty], `rm`: [gateway name],
+`rp`: [queue], `sd`: [`/usr/spool/NeXT/` + name] and `mx`: [`0`], the names of printcap(5). After
+`announce(folder:)` two more: `name`: [`mounts`] in 0, and in that one `name`: [`g:folder`], `dir`:
+[`/Net`], `type`: [`nfs`], `opts`: [`rw`, `net`, `intr`], `freq`: [`0`], `passno`: [`0`] (autonfsmount(8),
+netinfo(5)).
 
 Where this layout comes from: CLEANROOM_SPEC.md, "NetInfo domain: evidence".
 
@@ -326,7 +319,7 @@ a *string* (UTF-8) is a long byte count, the bytes, and zero padding to a multip
 reading, a count above 4,096 or beyond the bytes present fails; missing padding at the very end
 is tolerated. A *list* is a long count followed by that many strings. A *property list* is a
 long count followed by, for each property, its key string and its value list. An *object id*
-is two longs: ID, instance 1.
+is two longs: ID, instance 0.
 
 **`reply(to:)`** parses: xid, message type (must be 0 = call), RPC version (must be 2), program,
 version (ignored), procedure, credential flavour and opaque body, verifier flavour and opaque
@@ -341,8 +334,9 @@ body (flavours ignored). Any failure → nil (no reply). The reply begins xid, 1
 | port mapper 5 (CALLIT), arguments program, version, procedure, opaque arguments | the inner call is performed; only a successful inner result is answered — status 0, long port(program), the inner result as opaque. A failed parse or any other inner outcome → nil (a broadcast must not be answered by a non-server) |
 | bootparams 100026, 1 (WHOAMI) | status 0: string m, string "" (domain), long 1 (address type), then the four octets of G each as a long |
 | binder 3 (GETREGISTER), string tag | `network` → status 0, longs 0, 987, 987; other → status 0, long 19; missing tag → status 4 |
-| binder 4 (LISTREG) | status 0: longs 0, 1, string `network`, longs 987, 987, 0 |
-| binder 8 (BIND), arguments long, string, string tag | `network` → status 0, long 0; another tag → status 1; missing → status 4 |
+| binder 4 (LISTREG) | status 0: longs 0, 1, string `network`, longs 987, 987 |
+| binder 1, 2, 5, 6, 7 (making and unmaking domains) | status 0, long 13 (read only) |
+| binder 8 (BIND), arguments long, string, string tag | `network` → status 0, empty; another tag → nil ("answers only if the given binding is served", nibind_prot.x); missing → status 4 |
 | NetInfo, procedures below | |
 | any other procedure of a known program | status 3 (procedure unavailable) |
 
@@ -353,20 +347,28 @@ NetInfo procedures (status 0 = success, then "nst" = NetInfo status long):
 
 | Procedure | Result |
 |---|---|
-| 1 STATISTICS | property list [(`checksum`, [decimal of Σ(ID + 1) = "36"])] — no NetInfo status in front |
+| 0 PING, 26 CRASHED | empty |
+| 1 STATISTICS | property list [(`tag`, [`network`]), (`checksum`, [`0`])] — no NetInfo status in front |
 | 2 ROOT | nst 0, object id 0 |
+| 5, 6, 8, 12, 13, 15, 16, 18, 19, 21, 27 (all that would change the domain) | nst 13 (read only) |
 | 22 RPARENT | nst 11 (this is the network root) |
-| every other procedure | first reads an object id (two longs; missing → status 4 garbage); ID ≥ 9 → nst 1 (bad id); then: |
+| 24 BIND tag | `network` → empty; another → nil |
+| 25 READALL and unknown numbers | status 3 |
+| the others | first read an object id (two longs; missing → status 4 garbage); an ID that is not there → nst 1 (bad id); then: |
 | 3 SELF | nst 0, object id |
-| 4 PARENT | no parent → nst 11; else nst 0, long parent, object id (of the asked directory) |
+| 4 PARENT | nst 0, long parent, object id (of the asked directory) |
 | 7 READ | nst 0, object id, property list |
 | 9 CHILDREN | nst 0, long count, the child IDs, object id |
 | 10 LOOKUP key value | children having `value` among their `key` values; none → nst 5; else nst 0, count, IDs, object id; missing strings → status 4 |
 | 11 LIST key | nst 0, child count, then per child: its ID and either long 1 + its value list for `key`, or long 0; object id |
 | 14 READPROP index | index ≥ property count → nst 6; else nst 0, value list, object id |
 | 17 LISTPROPS | nst 0, list of keys, object id |
+| 20 READNAME index, place | as 14, and place ≥ value count → nst 7; else nst 0, object id, the string |
+| 23 LISTALL | nst 0, object id, child count, each child's property list |
 | 28 LOOKUPREAD key value | first matching child → nst 0, its object id, its property list; none → nst 5 |
-| anything else (all writes) | status 3 — but only after the object id was read and found valid |
+
+The procedures, their arguments and results and the status codes are NeXT's own, in
+`netinfo/ni_prot.x` and `nibind_prot.x` of the NEXTSTEP 3.3 Developer disc.
 
 **Record marking (TCP).** `replies(in: &buffer)`: while at least 4 bytes remain, read a mark;
 if its top bit (last fragment) is clear or its length (low 31 bits) exceeds 65,536, the whole
@@ -499,7 +501,8 @@ frames then go to FF:FF:FF:FF:FF:FF and 10.7.4.20.
 **FTP** (guest port 21). For each file or listing the guest's server opens a port and names it in
 its answer to PASV: a line beginning `227 ` whose last run of digits and commas is six numbers,
 address and port. The Mac cannot reach that address. If it is the guest's, the gateway opens a
-free port of the Mac's own for it, on 127.0.0.1, for one connection within a minute, and the line
+free port of the Mac's own for it, on 127.0.0.1, for one connection, until the server names another
+port or the session ends, and the line
 becomes `227 Entering Passive Mode (127,0,0,1,p1,p2)` with that port; if it cannot, `425 Can't
 open passive connection`. All else passes unchanged and in order. The last bytes of what the
 guest sent are held back only while they may be the beginning of such a line (under 512 bytes);
@@ -531,7 +534,7 @@ NetInfo directory /mounts with dir /Net, type nfs and options rw, net, intr (aut
   create `UserNetwork()` for headless boots.
 - App tests with `@testable import UserModeNetwork`: `Tests/MacXTTests/NetworkTests.swift`
   uses the internal constants, `checksum`, and the public interface end to end (ARP, queue
-  capacity across refills, BOOTP/DHCP option bytes, malformed DHCP, echo/mask/NTP, DNS local
+  capacity across refills, BOOTP with each vendor area, echo/mask/NTP, DNS local
   and forwarded via a loopback server, TCP to a loopback server with ordering, windowing and
   retransmission timing, service ports and the order of `drained`/`received`/`closed` calls,
   bulk service data with partial acknowledgement and fast retransmit, NetInfo over UDP and
@@ -562,15 +565,8 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
    `AB CD 85 80 00 01 00 01 00 00 00 00 01 31 01 34 01 37 02 31 30 07 69 6E 2D 61 64 64 72 04 61 72 70 61 00 00 0C 00 01 C0 0C 00 0C 00 01 00 00 0E 10 00 05 03 6D 61 63 00`;
    PTR `20.4.7.10…` → name `04 6E 65 78 74 00`; PTR `+1.4.7.10…` → answered as for `1`;
    A `next.local`, AAAA `mac`, and A `mac` with flags $8100 → nil.
-7. BOOTP (300 bytes: `01 01 06 00 DE AD BE EF`, chaddr 02:00:00:00:00:01, file `mach`, vendor
-   `NeXT 01`) from 0.0.0.0:68 to 255.255.255.255:67 → one 342-byte frame to 10.7.4.20:68,
-   UDP checksum C62C, payload `02 01 06 00 DE AD BE EF` + 8 zeros + `0A 07 04 14 0A 07 04 01 0A 07 04 01`
-   + chaddr (16 bytes) + `6D 61 63` + 61 zeros + `6D 61 63 68` + 124 zeros + `4E 65 58 54 01`
-   + zeros to 300.
-8. DHCP request (240 bytes, xid 01020304, cookie, options `35 01 03 FF`) → vendor area
-   `63 82 53 63 35 01 05 01 04 FF FF FF 00 03 04 0A 07 04 01 06 04 0A 07 04 35 0C 04 6E 65 78 74 33 04 00 01 51 80 36 04 0A 07 04 01 FF`,
-   reply 300 bytes, UDP checksum 54B7. A DHCP type 8 (inform) is answered with the same
-   options but no `35` option.
+7. BOOTP and 8. its RFC 1048 form: changed 25 December 2026 (4.6); `networkConfiguresTheMachineByBOOTP`
+   and `networkConfigurationPolicyAndVendorArea` hold the bytes.
 9. RIP request (`01 01 00 00` + 20 zeros) from 10.7.4.20:520 to 10.7.4.255:520 →
    `… 45 00 00 34 00 02 00 00 40 11 5E 95 0A 07 04 01 0A 07 04 14 02 08 02 08 00 20 DD 77 02 01 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01`.
 10. RPC GETPORT (xid 1234, program 100000 v2 proc 3, null auth, args 200100001, 1, 17, 0) to
@@ -594,7 +590,7 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
     - GETPORT 200100000 → status 0, port `00 00 00 00`
     - CALLIT (100000, 2, 3, args = 200100001) → status 0, `00 00 00 6F 00 00 00 04 00 00 03 DA`
     - LISTREG → status 0, `00 00 00 00 00 00 00 01 00 00 00 07 6E 65 74 77 6F 72 6B 00 00 00 03 DB 00 00 03 DB 00 00 00 00`
-    - STATISTICS → status 0, `00 00 00 01 00 00 00 08 63 68 65 63 6B 73 75 6D 00 00 00 01 00 00 00 02 33 36 00 00`
+    - STATISTICS → status 0, the two properties of 4.12 (`netInfoDomainCanBeRead` holds these bytes; the IDs and instances in the vectors of this item are those before 25 December 2026)
     - NetInfo procedure 99 with id 50 → status 0, nst `00 00 00 01`; with id 0 → status 3; with no
       arguments → status 4. Bootparams procedure 2 → status 3. Message type 1 → nil.
 17. `replies(in:)` with a marked ROOT call followed by mark `00 00 00 10` and two bytes → returns
@@ -606,5 +602,4 @@ IP options; protocols other than ICMP echo/mask, UDP
 and TCP; connections initiated from outside towards the guest other than through a forwarded
 port (4.14), and UDP that way; FTP's active mode through one; TCP urgent data, window
 scaling, SACK, timestamps and keep-alive; reordering buffers; IPv6; NetInfo writes or any
-domain beyond the directories of 4.12; DHCP lease state (every request gets the same
-answer); ICMP errors to the guest for unreachable destinations.
+domain beyond the directories of 4.12; DHCP; ICMP errors to the guest for unreachable destinations.

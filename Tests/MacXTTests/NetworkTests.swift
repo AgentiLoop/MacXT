@@ -146,37 +146,36 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     request.replaceSubrange(236..<241, with: Array("NeXT".utf8) + [1])
     network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, request))
     let packet = try #require(try nextPacket(network, 17, port: 67))
-    #expect(packet.source == UserNetwork.gateway && packet.destination == UserNetwork.guest && packet.destinationPort == 68)
+    // The guest does not know its address yet: the answer goes to everyone.
+    #expect(packet.source == UserNetwork.gateway && packet.destination == 0xFFFF_FFFF && packet.destinationPort == 68)
     let reply = packet.udpPayload
     #expect(reply.count == 300 && Array(reply[0..<8]) == [2, 1, 6, 0, 0xDE, 0xAD, 0xBE, 0xEF])
-    #expect(long(reply, 16) == UserNetwork.guest && long(reply, 20) == UserNetwork.gateway && long(reply, 24) == UserNetwork.gateway)
-    #expect(Array(reply[28..<34]) == guestMAC && Array(reply[44..<48]) == Array("mac".utf8) + [0])
+    // The guest's address and the server's; the rest of the request comes back as it was.
+    #expect(long(reply, 16) == UserNetwork.guest && long(reply, 20) == UserNetwork.gateway && long(reply, 24) == 0)
+    #expect(Array(reply[28..<34]) == guestMAC && Array(reply[44..<48]) == [0, 0, 0, 0])
     #expect(Array(reply[108..<113]) == Array("mach".utf8) + [0])
-    #expect(Array(reply[236..<243]) == Array("NeXT".utf8) + [1, 0, 0])
+    // NeXT's vendor area: its magic number, and zero for "no question to the user".
+    #expect(Array(reply[236..<243]) == Array("NeXT".utf8) + [0, 0, 0])
     // The default route is announced right after: RIP version 1, 0.0.0.0, one hop.
     let route = try #require(try nextPacket(network, 17, port: 520, within: 2))
     #expect(route.destination == 0xFFFF_FFFF && route.destinationPort == 520)
     #expect(route.udpPayload == [2, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
 
-    // DHCP: discover gets an offer, request an acknowledgement, both with the options.
-    for (type, answer) in [(UInt8(1), UInt8(2)), (3, 5)] {
-        request.replaceSubrange(236..<244, with: [99, 130, 83, 99, 53, 1, type, 255])
-        network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, request))
-        let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
-        #expect(Array(reply[236..<243]) == [99, 130, 83, 99, 53, 1, answer])
-        #expect(Array(reply[243..<267]) == [1, 4, 255, 255, 255, 0] + [3, 4] + bytes(UserNetwork.gateway)
-                + [6, 4] + bytes(UserNetwork.nameServer) + [12, 4] + Array("next".utf8))
-        #expect(Array(reply[267..<280]) == [51, 4, 0, 1, 0x51, 0x80, 54, 4] + bytes(UserNetwork.gateway) + [255])
-    }
+    // RFC 1048's vendor area: the mask, the gateway, the name server and the guest's name.
+    request.replaceSubrange(236..<244, with: [99, 130, 83, 99, 53, 1, 1, 255])
+    network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, request))
+    let fields = try #require(try nextPacket(network, 17, port: 67)).udpPayload
+    #expect(Array(fields[236..<265]) == [99, 130, 83, 99] + [1, 4, 255, 255, 255, 0] + [3, 4] + bytes(UserNetwork.gateway)
+            + [6, 4] + bytes(UserNetwork.nameServer) + [12, 4] + Array("next".utf8) + [255])
     // A request from a router asking is answered too.
     network.transmit(udpFrame(port: 520, to: UserNetwork.broadcast, port: 520, [1, 1, 0, 0] + [UInt8](repeating: 0, count: 20)))
-    // (The routes announced after the two DHCP answers go to everyone and may come before it.)
+    // (The routes announced after the two answers go to everyone and may come before it.)
     var asked = try #require(try nextPacket(network, 17, port: 520))
     while asked.destination == 0xFFFF_FFFF { asked = try #require(try nextPacket(network, 17, port: 520)) }
     #expect(asked.destination == UserNetwork.guest && asked.udpPayload.last == 1)
 }
 
-@Test func networkConfigurationPolicyAndPaddedDHCP() throws {
+@Test func networkConfigurationPolicyAndVendorArea() throws {
     #expect(UserNetwork.network == 0x0A07_0400 && UserNetwork.mask == 0xFFFF_FF00)
     #expect(UserNetwork.gateway == 0x0A07_0401 && UserNetwork.nameServer == 0x0A07_0435)
     #expect(UserNetwork.guest == 0x0A07_0414 && UserNetwork.broadcast == 0x0A07_04FF)
@@ -187,36 +186,35 @@ private func nextPacket(_ network: UserNetwork, _ proto: UInt8, port: UInt16? = 
     request[0] = 1; request[1] = 1; request[2] = 6
     request.replaceSubrange(4..<8, with: [0x12, 0x34, 0x56, 0x78])
     request.replaceSubrange(28..<34, with: guestMAC)
-    // RFC 2132 §§3.1–3.2: pads have no length, and bytes after End are not options.
+    // What follows the magic number in a request is not looked at.
     request += [99, 130, 83, 99, 0, 0, 200, 2, 9, 8, 53, 1, 1, 255, 53, 1, 3]
     network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, request))
     let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
     #expect(Array(reply[4..<8]) == [0x12, 0x34, 0x56, 0x78])
-    #expect(Array(reply[236..<243]) == [99, 130, 83, 99, 53, 1, 2])
-    #expect(long(reply, 245) == 0xFFFF_FF00)
-    #expect(long(reply, 251) == 0x0A07_0401)
-    #expect(long(reply, 257) == 0x0A07_0435)
-    #expect(long(reply, 275) == 0x0A07_0401)
+    #expect(Array(reply[236..<242]) == [99, 130, 83, 99, 1, 4])
+    #expect(long(reply, 242) == 0xFFFF_FF00)
+    #expect(long(reply, 248) == 0x0A07_0401)
+    #expect(long(reply, 254) == 0x0A07_0435)
+    #expect(Array(reply[258..<265]) == [12, 4] + Array("next".utf8) + [255] && reply.count == 300)
 }
 
-@Test func networkRejectsMalformedDHCPOptionsAndRecovers() throws {
+/// A request with no vendor area at all, or with one that is neither kind, is answered without one.
+@Test func networkAnswersBootRequestsWithoutAVendorArea() throws {
     let network = UserNetwork()
     defer { network.stop() }
     var header = [UInt8](repeating: 0, count: 236)
     header[0] = 1; header[1] = 1; header[2] = 6
     header.replaceSubrange(28..<34, with: guestMAC)
-    header += [99, 130, 83, 99]
-    // Missing length, truncated value, and message-type lengths other than one.
-    // Dropping malformed requests is policy; RFC 2132 §§2 and 9.6 define the encoding.
-    let malformed: [[UInt8]] = [[53], [53, 1], [53, 0, 255], [53, 2, 1, 3, 255],
-                                [53, 1, 1, 200], [53, 1, 1, 200, 4, 9]]
-    for options in malformed {
-        network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, header + options))
-        #expect(try nextPacket(network, 17, port: 67) == nil)
-        network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, header + [53, 1, 1, 255]))
+    for vendor: [UInt8] in [[], [1, 2, 3, 4, 5, 6]] {
+        network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, header + vendor))
         let reply = try #require(try nextPacket(network, 17, port: 67)).udpPayload
-        #expect(Array(reply[240..<243]) == [53, 1, 2])
+        #expect(reply.count == 300 && long(reply, 16) == UserNetwork.guest)
+        #expect(Array(reply[236..<244]) == Array((vendor.prefix(4) + [UInt8](repeating: 0, count: 8)).prefix(8)))
     }
+    // What is no request is not answered.
+    header[0] = 2
+    network.transmit(udpFrame(from: 0, port: 68, to: 0xFFFF_FFFF, port: 67, header))
+    #expect(try nextPacket(network, 17, port: 67) == nil)
 }
 
 @Test func networkGatewayAnswersEchoMaskAndTime() throws {
@@ -550,7 +548,9 @@ func networkTCPBufferBenchmark() throws {
     network.transmit(udpFrame(port: 2561, to: UserNetwork.broadcast, port: 111, bind))
     let found = try #require(try nextPacket(network, 17, port: 111))
     #expect(found.source == UserNetwork.gateway && found.destinationPort == 2561)
-    #expect(Array(found.udpPayload.suffix(12)) == bytes(UInt32(986)) + bytes(UInt32(4)) + bytes(UInt32(0)))
+    // The port of the binding program, and its answer, which is nothing: "answers only if the
+    // given binding is served".
+    #expect(Array(found.udpPayload.suffix(12)) == bytes(UInt32(0)) + bytes(UInt32(986)) + bytes(UInt32(0)))
     // The domain itself is read over TCP, on the port the binding program names.
     network.transmit(udpFrame(port: 705, to: UserNetwork.gateway, port: 986, rpcCall(program: 200_100_001, procedure: 3, bytes(UInt32(7)) + Array("network".utf8) + [0])))
     let registered = try #require(try nextPacket(network, 17, port: 986)).udpPayload
@@ -562,7 +562,7 @@ func networkTCPBufferBenchmark() throws {
     let root = rpcCall(program: 200_100_000, version: 2, procedure: 2)
     guest.send(0x18, bytes(UInt32(0x8000_0000) | UInt32(root.count)) + root)
     try guest.take(within: 5) { $0.received.count >= 40 }
-    #expect(guest.received == bytes(UInt32(0x8000_0000 | 36)) + bytes(UInt32(0x1234_5678)) + bytes(UInt32(1)) + [UInt8](repeating: 0, count: 20) + bytes(UInt32(0)) + bytes(UInt32(1)))
+    #expect(guest.received == bytes(UInt32(0x8000_0000 | 36)) + bytes(UInt32(0x1234_5678)) + bytes(UInt32(1)) + [UInt8](repeating: 0, count: 20) + bytes(UInt32(0)) + bytes(UInt32(0)))
     // The machine closes, and so does the server.
     guest.send(0x11)
     try guest.take(within: 5) { $0.finished }
