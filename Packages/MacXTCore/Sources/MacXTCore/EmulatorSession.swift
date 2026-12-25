@@ -201,6 +201,9 @@ final class EmulatorSession: ObservableObject {
 
     @Published var atcSoundFix = true { didSet { remember() } }
 
+    /// `--dsp56003`: the DSP runs in the DSP56003's native mode. Not kept with the machine.
+    private var nativeDSP56003 = false
+
     /// Boot > Compiled 68040 Code (JIT), or `--jit`: the 68040 runs compiled blocks (M68K
     /// `MC68040BlockCache`, Documentation/JIT.md); the result is the same as interpreting. Applies at the
     /// next Start and is kept with the machine. Off by default.
@@ -405,6 +408,7 @@ final class EmulatorSession: ObservableObject {
         sharedReadOnly = options.has("--share-read-only")
         clipboardOn = !options.has("--no-clipboard")
         atcSoundFix = !options.has("--no-atc-fix")
+        nativeDSP56003 = options.has("--dsp56003")
         compiledCode = options.has("--jit")
         if let mode = options.value("--efficiency").flatMap(EfficiencyMode.init(rawValue:)) { efficiency = mode }
         networkOn = !options.has("--no-network")
@@ -878,6 +882,7 @@ final class EmulatorSession: ObservableObject {
             lightMedia[.optical] = disk
         }
         machine.atcFrameCountsEnabled = atcSoundFix
+        machine.nativeDSP56003 = nativeDSP56003
         if compiledCode, Self.compiledCodeAvailable { machine.blocks = MC68040BlockCache() }
         machine.efficient = efficiency.applies(to: machine.model)
 

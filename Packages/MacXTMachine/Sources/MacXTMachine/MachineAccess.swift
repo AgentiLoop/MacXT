@@ -86,6 +86,11 @@ public extension NeXTMachine {
         set { bus.atcFrameCountsEnabled = newValue }
     }
 
+    var nativeDSP56003: Bool {
+        get { bus.nativeDSP56003 }
+        set { bus.nativeDSP56003 = newValue }
+    }
+
     // MARK: Network
 
     /// How many frames the guest has sent: after one it may be waiting for an answer.

@@ -222,6 +222,20 @@ func theChipLeavesResetInTheModeOfItsTwoPins(control: UInt8, mode: UInt32) {
     #expect(!rig.board.dsp.transmitInterrupt)
 }
 
+/// `--dsp56003`: the host's bootstrap still works, with the DSP56003's memory and data ROM.
+@Test func nativeDSP56003BootsFromTheHost() throws {
+    var rig = Rig(turbo: false)
+    rig.board.nativeDSP56003 = true
+    rig.load(echo)
+    #expect(rig.board.dsp.isRunning && rig.board.dsp.chipMode == 0)
+    try rig.run(microseconds: 5)
+    #expect(rig.board.fault == nil)
+    rig.clear(0x8000_0000)
+    rig.board.nativeDSP56003 = false
+    rig.load(echo)
+    #expect(rig.board.dsp.chipMode == 2)
+}
+
 // Waits for a host word, doubles it and sends it back.
 private let echo: [UInt32] = [
     0x0AA980, 0x000000, // jclr #0,x:$ffe9,$0  wait HRDF

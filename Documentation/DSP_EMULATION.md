@@ -8,6 +8,14 @@ at HF0, program memory is internal below P:$200 and the board's external memory 
 up, the X data ROM holds the companding tables, and X and Y have separate halves of the
 external memory above $8000. The package's README says what it does not implement.
 
+`--dsp56003` (off by default, for this run only) starts the chip with `launchNative` instead:
+4608 words of internal program memory, the arctangent table in the X data ROM, and the
+bootstrap from the host as mode 5. The board's X and Y halves above $8000 stay, because they
+are wiring outside the chip; without them NeXT's programs crash. With NeXTSTEP 3.3 on all four
+boards, `sndcompress`, the 16-bit system sounds and Music Kit notes gave the same results as
+the DSP56001. 8-bit mu-law sounds come out wrong: NeXT's decoder reads the DSP56001's mu-law
+table, which a DSP56003 does not have.
+
 The DSP is not the sound output. Sound out on these machines goes through the board's
 sound-out DMA (`soundOutMicrosecond` in `BoardRegisters.swift`), with no part for the DSP.
 The DSP56001 is a general-purpose signal processor that runs programs the host loads

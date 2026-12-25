@@ -155,6 +155,11 @@ extension NeXTBus {
         set { board.atcFrameCounts.enabled = newValue }
     }
 
+    var nativeDSP56003: Bool {
+        get { board.dspBoard.nativeDSP56003 }
+        set { board.dspBoard.nativeDSP56003 = newValue }
+    }
+
     // MARK: - Picture
 
     /// Pixels from one row of video memory to the next.

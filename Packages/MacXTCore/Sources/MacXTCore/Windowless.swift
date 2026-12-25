@@ -179,6 +179,7 @@ struct Windowless {
         }
         if let clock { machine.clockSeconds = clock }
         machine.atcFrameCountsEnabled = !has("--no-atc-fix")
+        machine.nativeDSP56003 = has("--dsp56003")
         if let url = try file("--sound-input") {
             do { machine.soundSource = try RecordedSound(file: url) } catch { throw Refusal(words: "--sound-input: \(error.localizedDescription)") }
         }

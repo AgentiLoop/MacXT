@@ -49,6 +49,10 @@ public struct DSPBoard {
     /// stopped the DSP. Kept when the guest resets the DSP; the machine's reset clears it.
     public private(set) var fault: String?
 
+    /// MacXT's own: a DSP56003 in its native modes in place of the board's DSP56001, from the
+    /// next time the chip leaves reset (Documentation/DSP_EMULATION.md).
+    public var nativeDSP56003 = false
+
     private let turbo: Bool
 
     /// The DSP's bits of system control register 2 by the names the ROM's monitor gives them,
@@ -135,7 +139,13 @@ public struct DSPBoard {
         }
         let pinA: UInt32 = value & Control.modeA == 0 ? 1 : 0
         let pinB: UInt32 = value & Control.modeB == 0 ? 2 : 0
-        dsp.launch(chipMode: pinB | pinA)
+        let mode = pinB | pinA
+        if nativeDSP56003 {
+            // Its bootstrap from the host is mode 5; the board has no third mode pin.
+            dsp.launchNative(chipMode: mode == 1 ? 5 : mode, splitsExternalXY: true)
+        } else {
+            dsp.launch(chipMode: mode)
+        }
     }
 
     /// The register's low byte was written: bit 5 switches the DSP's private memory. Set, it
