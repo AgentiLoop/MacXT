@@ -40,8 +40,8 @@ Live Page in the menu (Command-l), on at first, has the Mac show the page
 itself in this window, at the Mac's full speed, detail and colors; the wheel
 or trackpad scrolls it. Windows in front of it stay in front. With it off,
 and while a window is dragged, pictures of the page are drawn in NeXTSTEP.
-So they are with NeXT Fonts, less Text Smoothing or fewer Colors; choose
-Mac, 100% and the last of the Colors to have the page itself back.
+So they are with NeXT Fonts or less Text Smoothing; choose Mac and 100% to
+have the page itself back. The page has all the colors the screen can show.
 Text Smoothing in the menu sets how much of the Mac's antialiasing of text
 is kept, from 100% to Off.
 

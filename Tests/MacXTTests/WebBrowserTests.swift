@@ -356,8 +356,9 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     #expect(executable.contains("scrollTop:height:view:"))
     #expect(executable.contains("shiftBy:"))
     #expect(executable.contains("copied:length:"))
-    // And the one with the Color menu (256 / 4096 colors, thousands and millions).
-    #expect(executable.contains("colors:"))
+    // And the one without a Colors menu: the page has the most colors the screen can show.
+    #expect(!executable.contains("colors:"))
+    #expect(!executable.contains("256 Colors"))
     #expect(executable.contains("fonts:"))
     #expect(executable.contains("Fonts"))
     let infoSource = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/SystemInfo/SystemInfo.m")))

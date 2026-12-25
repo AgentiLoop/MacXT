@@ -80,7 +80,7 @@
     BOOL stale;                 /* something beside the picture was drawn and is not flushed yet */
     BOOL color;
     BOOL deep;                  /* the screen has eight bits a component (NeXTdimension) */
-    int depth;                  /* the format the Mac sends now: 2, 8, 12, 16 or 24 */
+    int depth;                  /* the format the Mac sends, the most the screen has: 2, 12 or 24 */
     int smoothing;              /* percent of the Mac's text smoothing kept, 0 none */
     int nextFonts;
     id nextFontItem, macFontItem;
@@ -93,8 +93,6 @@
     int inputLength, inputCapacity;
     unsigned char *pixels;
     int pixelCapacity;
-    unsigned char *expanded;    /* 8- and 16-bit pixels in a format NXDrawBitmap takes */
-    int expandedCapacity;
     int file;                   /* a download being received, or -1 */
     unsigned long fileRemaining;
     char fileName[MAXPATHLEN];
@@ -117,7 +115,6 @@
 - sendSmoothing;
 - fonts:sender;
 - sendFonts;
-- colors:sender;
 - live:sender;
 - tellPlace;
 @end
@@ -132,57 +129,6 @@ static long long32(const unsigned char *p)
 {
     return ((long)p[0] << 24) | ((long)p[1] << 16) | ((long)p[2] << 8) | p[3];
 }
-/* Native drawing pixels, prepared once rather than scaled for every rectangle.
- * The 68k is big-endian, so word stores have NXDrawBitmap's component order. */
-static unsigned short colors256Short[256];
-static unsigned int colors256Long[256], reds565[32], greens565[64], blues565[32];
-
-static void prepareColors(void)
-{
-    static int ready;
-    int p;
-
-    if (ready) return;
-    for (p = 0; p < 256; p++) {
-        int r = (p >> 5) * 255 / 7;
-        int g = ((p >> 2) & 7) * 255 / 7;
-        int b = (p & 3) * 255 / 3;
-
-        colors256Short[p] = ((r + 8) / 17) << 12 | ((g + 8) / 17) << 8 | ((b + 8) / 17) << 4 | 15;
-        colors256Long[p] = (unsigned int)r << 24 | g << 16 | b << 8 | 255;
-    }
-    for (p = 0; p < 32; p++) {
-        reds565[p] = (unsigned int)(p * 255 / 31) << 24;
-        blues565[p] = (p * 255 / 31) << 8 | 255;
-    }
-    for (p = 0; p < 64; p++) greens565[p] = (p * 255 / 63) << 16;
-    ready = 1;
-}
-
-static void expandColors(const unsigned char *in, unsigned char *buffer, int count, int depth, int deep)
-{
-    prepareColors();
-    if (depth == 8 && !deep) {
-        unsigned short *out = (unsigned short *)buffer;
-
-        while (count-- > 0) *out++ = colors256Short[*in++];
-    } else if (depth == 8) {
-        unsigned int *out = (unsigned int *)buffer;
-
-        while (count-- > 0) *out++ = colors256Long[*in++];
-    } else {
-        unsigned int *out = (unsigned int *)buffer;
-
-        while (count-- > 0) {
-            int p = in[0] << 8 | in[1];
-
-            in += 2;
-            *out++ = reds565[p >> 11] | greens565[(p >> 5) & 63] | blues565[p & 31];
-        }
-    }
-}
-
-
 
 @implementation PageView
 
@@ -422,29 +368,14 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
     return [self sendFonts];
 }
 
-/* Color: an item's tag is the format's bits a pixel. The change takes effect at "b",
- * once any picture already sent in the old format has been drawn. */
-- colors:sender
-{
-    unsigned char m[2];
-    int wanted = [[sender selectedCell] tag];
-
-    if (sock < 0 || wanted == depth) return self;
-    m[0] = 'D';
-    m[1] = wanted;
-    [self sendBytes:m length:2];
-    return [self status:wanted == 8 ? "Changing to 256 colors..." : wanted == 12 ? "Changing to 4096 colors..."
-                      : wanted == 16 ? "Changing to thousands of colors..." : "Changing to millions of colors..."];
-}
-
 /* Live Page: on, the Mac shows the page itself, as long as it is to look as on the Mac; with
- * NeXT's fonts, less Text Smoothing or fewer Colors, or off, its pictures are drawn here. */
+ * NeXT's fonts or less Text Smoothing, or off, its pictures are drawn here. */
 - live:sender
 {
     live = !live;
     [liveItem setState:live];
-    if (live && (nextFonts || smoothing != 100 || depth != (deep ? 24 : 12)))
-        [self status:"Live Page shows with Mac fonts, 100% Text Smoothing and the most Colors."];
+    if (live && (nextFonts || smoothing != 100))
+        [self status:"Live Page shows with Mac fonts and 100% Text Smoothing."];
     return [self tellPlace];
 }
 
@@ -607,7 +538,7 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
 - drawRectX:(int)x y:(int)y width:(int)width height:(int)height packed:(int)packed
        data:(const unsigned char *)data length:(int)length
 {
-    int pixelBytes = depth == 8 ? 1 : depth == 24 ? 4 : 2;
+    int pixelBytes = depth == 24 ? 4 : 2;
     int rowBytes = depth == 2 ? (width + 3) / 4 : width * pixelBytes;
     int unit = depth == 2 ? 1 : packed == 2 ? 4 * pixelBytes : pixelBytes, need = rowBytes * height;
     const unsigned char *planes[5];
@@ -654,25 +585,12 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
         if (out < limit) bzero(out, limit - out);
         planes[0] = pixels;
     }
-    /* 256 colors (RGB 3-3-2) and thousands (RGB 5-6-5) are not formats NXDrawBitmap
-     * takes: they are drawn as four components of 8 bits on a deep screen, else of 4. */
-    if (depth == 8 || depth == 16) {
-        int outBytes = deep ? 4 : 2, count = width * height;
-
-        if (count * outBytes > expandedCapacity) {
-            expandedCapacity = count * outBytes;
-            expanded = (unsigned char *)(expanded ? realloc(expanded, expandedCapacity) : malloc(expandedCapacity));
-        }
-        expandColors(planes[0], expanded, count, depth, deep);
-        planes[0] = expanded;
-        rowBytes = width * outBytes;
-    }
     planes[1] = planes[2] = planes[3] = planes[4] = 0;
     NXSetRect(&rect, x, pageHeight - y - height, width, height);
     [pageView lockFocus];
     if (depth == 2)
         NXDrawBitmap(&rect, width, height, 2, 1, 2, rowBytes, NO, NO, NX_OneIsWhiteColorSpace, planes);
-    else if (depth == 24 || (deep && (depth == 8 || depth == 16)))
+    else if (depth == 24)
         NXDrawBitmap(&rect, width, height, 8, 4, 32, rowBytes, NO, YES, NX_RGBColorSpace, planes);
     else
         NXDrawBitmap(&rect, width, height, 4, 4, 16, rowBytes, NO, YES, NX_RGBColorSpace, planes);
@@ -754,14 +672,6 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
         if (n < 13) return 0;
         [self scrollTop:long32(m + 1) height:long32(m + 5) view:long32(m + 9)];
         return 13;
-    case 'b':
-        if (n < 2) return 0;
-        if (m[1] == 8 || m[1] == 12 || (deep && (m[1] == 16 || m[1] == 24))) {
-            depth = m[1];
-            [self status:depth == 8 ? "256 colors" : depth == 12 ? "4096 colors"
-                        : depth == 16 ? "Thousands of colors" : "Millions of colors"];
-        }
-        return 2;
     case 'e':
         /* On the screen; then the Mac may send the next picture. */
         [self endPicture];
@@ -969,11 +879,8 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
     id menu = [[Menu alloc] initTitle:"WebBrowser"];
     id edit = [[Menu alloc] initTitle:"Edit"];
     id smooth = [[Menu alloc] initTitle:"Text Smoothing"];
-    id colors = [[Menu alloc] initTitle:"Colors"];
     id fonts = [[Menu alloc] initTitle:"Fonts"];
     static const char *const percents[] = {"100%", "75%", "50%", "25%", "Off"};
-    static const char *const colorNames[] = {"256 Colors", "4096 Colors", "Thousands", "Millions"};
-    static const int colorDepths[] = {8, 12, 16, 24};
     id item;
     int i;
 
@@ -997,14 +904,6 @@ static void lookAtPlace(DPSTimedEntry entry, double now, void *userData)
     [smooth sizeToFit];
     item = [menu addItem:"Text Smoothing" action:@selector(submenuAction:) keyEquivalent:0];
     [menu setSubmenu:smooth forItem:item];
-    /* Thousands and millions only on a screen with eight bits a component. */
-    if (color) {
-        for (i = 0; i < (deep ? 4 : 2); i++)
-            [[[colors addItem:colorNames[i] action:@selector(colors:) keyEquivalent:0] setTarget:self] setTag:colorDepths[i]];
-        [colors sizeToFit];
-        item = [menu addItem:"Colors" action:@selector(submenuAction:) keyEquivalent:0];
-        [menu setSubmenu:colors forItem:item];
-    }
     liveItem = [menu addItem:"Live Page" action:@selector(live:) keyEquivalent:'l'];
     [liveItem setTarget:self];
     [liveItem setState:live];

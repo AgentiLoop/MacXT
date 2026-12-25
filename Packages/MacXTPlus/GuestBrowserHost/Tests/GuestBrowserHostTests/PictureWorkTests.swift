@@ -49,8 +49,8 @@ private typealias Photograph = WebFrameEncoder.Photograph
 }
 
 /// A page of one colour, through the whole service, WebKit included. The window changes its size
-/// and depth while pictures are being made: what comes after the last change is of that size and
-/// depth and covers the window.
+/// while pictures are being made: what comes after the last change is of that size and covers the
+/// window. An older WebBrowser asks for other colors meanwhile and is told those it said hello with.
 @MainActor @Test func aWindowThatChangesWhilePicturesAreMadeGetsAWholeNewOne() async throws {
     let service = WebBrowserService(home: "data:text/html,<body style='background:rgb(255,0,0)'>")
     let sent = OSAllocatedUnfairLock<[UInt8]>(initialState: [])
@@ -66,7 +66,7 @@ private typealias Photograph = WebFrameEncoder.Photograph
     }
     say("D", [8])
     say("S", [0, 120, 0, 90])
-    // Everything up to the answer to the last depth is of the time before.
+    // Everything up to the answer to the last colors asked for is of the time before.
     var pixels = 0
     for _ in 0..<400 where pixels < 120 * 90 {
         try await Task.sleep(for: .milliseconds(20))
@@ -74,6 +74,7 @@ private typealias Photograph = WebFrameEncoder.Photograph
         pixels = 0
         let received = sent.withLock { $0 }
         guard let last = received.lastIndex(where: { $0 == UInt8(ascii: "b") }) else { continue }
+        #expect(received[last + 1] == 12)
         var at = last + 2
         func word(_ offset: Int) -> Int { Int(received[at + offset]) << 8 | Int(received[at + offset + 1]) }
         while at < received.count {
@@ -82,7 +83,7 @@ private typealias Photograph = WebFrameEncoder.Photograph
                 // Red, packed or not; never of another window's size.
                 #expect(word(1) + word(5) <= 120 && word(3) + word(7) <= 90)
                 let data = received[at + 14..<at + 14 + (word(10) << 16 | word(12))]
-                #expect(data.contains(0b111_000_00))
+                #expect(data.contains(0xF0))
                 pixels += word(5) * word(7)
                 at += 14 + (word(10) << 16 | word(12))
             case UInt8(ascii: "t"), UInt8(ascii: "u"), UInt8(ascii: "s"): at += 3 + word(1)

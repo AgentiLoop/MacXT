@@ -465,7 +465,7 @@ inside MacXT; the messages are listed at the top of `WebBrowserHost.swift`.
   goes to the page directly. The guest gets a picture only once things have been still for
   0.7 seconds, for what shows when a window in front moves away. Hidden, miniaturized or
   with Live Page off, the web view goes back to its own window and pictures are sent as
-  before. So they are with NeXT fonts, less smoothing or fewer colors than the screen has,
+  before. So they are with NeXT fonts or less smoothing,
   which the web view would not show (`Session.showPage`), and drawn at one pixel to the
   guest's one, so that unsmoothed text stays so on a Retina display. While a window is
   dragged the pane is lifted and the guest's picture seen, which moves with the window

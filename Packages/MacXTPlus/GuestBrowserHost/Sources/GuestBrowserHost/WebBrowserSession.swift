@@ -49,8 +49,6 @@ final class Session: @unchecked Sendable {
     // While the page itself is in the glass.
     @MainActor private var place: PagePlace?
     @MainActor private var pictureIsBehind = false
-    /// The colors chosen in the guest's menu, if any were.
-    @MainActor private var chosenDepth: WebFrameEncoder.Depth?
     @MainActor private var nextLook = 0.0
 
     /// How long nothing must have happened before the guest gets a picture of a page in the glass.
@@ -109,11 +107,9 @@ final class Session: @unchecked Sendable {
             page?.setNextFonts(m[1] == 1)
             showPage()
         case "D":
-            guard let old = encoder, let depth = WebFrameEncoder.Depth(rawValue: m[1]) else { return }
-            send("b", [depth.rawValue])
-            chosenDepth = depth
-            showPage()
-            begin(WebFrameEncoder(width: old.width, height: old.height, depth: depth))
+            // From the Colors menu of a WebBrowser from before: the page keeps the most colors the screen has, as "H" said.
+            // With fewer, the guest had to draw it, and scrolled slowly.
+            if let encoder { send("b", [encoder.depth.rawValue]) }
         case "U":
             page?.go(to: String(decoding: m[3...], as: UTF8.self))
         case "B": page?.view.goBack()
@@ -156,7 +152,7 @@ final class Session: @unchecked Sendable {
         let page = WebPage(width: width, height: height)
         self.page = page
         begin(WebFrameEncoder(width: width, height: height, depth: depth))
-        (inFlight, toldMetrics, chosenDepth) = (false, nil, nil)
+        (inFlight, toldMetrics) = (false, nil)
 
         page.onTitle = { [weak self] in self?.send("t", text: $0) }
         page.onAddress = { [weak self] in self?.send("u", text: $0) }
@@ -181,13 +177,11 @@ final class Session: @unchecked Sendable {
         }
     }
 
-    /// The page itself is in the glass if it looks as asked for: with the Mac's fonts and smoothing, and
-    /// all the colors the guest's screen has. Anything less is for pictures to show, where the glass still
-    /// takes the wheel for the page.
+    /// The page itself is in the glass if it looks as asked for: with the Mac's fonts and smoothing.
+    /// Anything else is for pictures to show, where the glass still takes the wheel for the page.
     @MainActor private func showPage() {
         guard let page else { return }
-        let allColors = chosenDepth.map { $0 == (place?.deep == true ? .trueColor : .color) } ?? true
-        let asOnTheMac = allColors && smoothing == 100 && !page.nextFonts
+        let asOnTheMac = smoothing == 100 && !page.nextFonts
         page.show(at: asOnTheMac ? place : nil, drawn: asOnTheMac ? nil : place, in: glass())
     }
 

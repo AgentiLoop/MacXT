@@ -70,7 +70,7 @@ Guest → Mac (length in bytes including the letter):
 | Letter | Len | Fields | Meaning |
 |---|---|---|---|
 | H | 6 | width 16, height 16, depth 8 | Hello: start a page (3.3). |
-| D | 2 | depth 8 | Change pixel format. |
+| D | 2 | depth 8 | Colors asked for by an older WebBrowser; the format stays H's. |
 | S | 5 | width 16, height 16 | View resized. |
 | U | 3 + n | length 16, text | Go to address / search. |
 | B, F, R, X | 1 | — | Back, forward, reload, stop. |
@@ -87,7 +87,7 @@ Mac → guest:
 
 | Letter | Fields |
 |---|---|
-| b | depth 8 — answer to D; following rectangles use it |
+| b | depth 8 — answer to D: the format in use, which is H's |
 | c | dy (signed 16) — move what is shown up by dy rows |
 | r | x 16, y 16, width 16, height 16, encoding 8 (0 raw, 1 RLE by pixel — for gray by byte —, 2 RLE by four pixels), length 32, data |
 | e | picture complete; guest answers A |
@@ -121,8 +121,7 @@ handle it on the main actor (in order).
 - S: needs a page and encoder; clamp as H; resize the page; new encoder same depth (nothing
   shown); shown top unknown.
 - T: smoothing := min(100, byte). N: only 0 or 1 → page.setNextFonts(byte = 1).
-- D: needs an encoder and a known depth; send b + depth; new encoder same size, new depth;
-  shown top unknown. (In-flight state unchanged.)
+- D: needs an encoder; send b + the encoder's depth. Nothing else changes.
 - U: page.go(text decoded as UTF-8). B/F/R/X: WebKit back, forward, reload, stop loading.
 - M: pointer := (x, y); page.mouse(kind, x, y, clicks). W: page.scroll(dx, dy) at the pointer.
 - V: kind 2 → last knob := now, value unsigned; else signed; page.scroll(kind, value).

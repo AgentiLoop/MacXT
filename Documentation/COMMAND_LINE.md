@@ -347,31 +347,17 @@ today's web works in it.
 - Resizing the window resizes the page. A pop-up menu of a page opens in the page.
 - **Live Page** in its menu, on at first, has the Mac show the page itself in the window,
   at the Mac's own speed, detail and colors; the Mac's wheel or trackpad scrolls it. NeXTSTEP
-  draws the page while a window is dragged, with NeXT fonts, less smoothing or fewer colors
-  than the screen has, and when the mouse is captured (`CaptureGuestPointer`).
+  draws the page while a window is dragged, with NeXT fonts or less smoothing,
+  and when the mouse is captured (`CaptureGuestPointer`).
 - **Text Smoothing** in its menu keeps 100%, 75%, 50% or 25% of the Mac's smoothing of
   text, or none of it (**Off**).
-- **Color** in its menu, on a color machine, sets how many colors the Mac sends. See
-  below.
 
 The host sends changed regions of the page, with full-frame updates when needed.
-Update latency depends on the page, the selected color format and the host and guest
+Update latency depends on the page, the screen's color format and the host and guest
 workload; neither immediate updates nor a fixed whole-page transfer time is guaranteed.
 
-A monochrome machine shows the page in four grays. A color machine starts with 4,096
-colors, and the **Color** menu changes that:
-
-| Color menu | What the Mac sends | Where |
-| --- | --- | --- |
-| **256 Colors** | One byte a pixel, dithered. | Every color machine. |
-| **4096 Colors** | Two bytes a pixel, dithered. What the browser starts with. | Every color machine. |
-| **Thousands** | Two bytes a pixel (65,536 colors), dithered. | A NeXTdimension screen. |
-| **Millions** | Four bytes a pixel, the page as the Mac draws it. | A NeXTdimension screen. |
-
-The Mac answers a choice by sending the whole page again in that format, and the status
-line at the bottom of the window then names it. Fewer colors are less to send; more
-colors are closer to the page as the Mac draws it. Thousands and Millions are in the
-menu only on a screen with eight bits for each color.
+NeXTSTEP draws the page in the most colors the screen can show: four grays on a monochrome
+machine, 4,096 colors on a color machine, and millions on a NeXTdimension screen.
 
 `MacXT --web-host` runs only the Mac's side of the browser, on port 3333 of the Mac's
 loopback address, for a WebBrowser whose machine has no such service in its own network.

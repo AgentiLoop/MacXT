@@ -133,7 +133,7 @@ From the guest (length includes the letter):
 |---|---|---|---|
 | `H` | 6 | width 16, height 16, depth 8 | hello: start a page |
 | `S` | 5 | width 16, height 16 | the view was resized |
-| `D` | 2 | depth 8 | change pixel format |
+| `D` | 2 | depth 8 | colors asked for by an older WebBrowser; the format stays `H`'s |
 | `U` | 3 + n | n 16, n bytes UTF-8 | go to an address or search |
 | `B` `F` `R` `X` | 1 | — | back, forward, reload, stop |
 | `A` | 1 | — | the picture up to the last `e` is on screen |
@@ -144,14 +144,14 @@ From the guest (length includes the letter):
 | `P` | 7 + n + size | n 16, name, size 32, data; size $FFFFFFFF means "no file" and carries no data | answer to a file request |
 | `T` | 2 | percent 8 | how much text smoothing to keep (100 = all) |
 | `N` | 2 | 0 or 1 | page fonts / NeXT fonts |
-| `L` | 12 + 8n | shown 8, NeXTdimension's screen 8, screen width 16, height 16, page's left 16, top 16 (signed, from the screen's top left), n 8, then n times x 16, y 16, width 16, height 16 (signed, from the page's top left) | Live Page: show the page itself there, except in the n rectangles, which other windows cover; with shown 0, pictures only. With shown 1 and a look chosen that is not the Mac's (`T` below 100, `N` 1, or a `D` that is not the most colors the screen has) pictures too, and the glass takes the Mac's wheel for the page there: points of a trackpad, or 40 for a line of a wheel, divided by the Mac's points to a guest pixel, the parts of a pixel kept for the next time, as `scroll(dx:dy:x:y:)` at the pointer's place in the page (`PagePane.swift`; added after this specification) |
+| `L` | 12 + 8n | shown 8, NeXTdimension's screen 8, screen width 16, height 16, page's left 16, top 16 (signed, from the screen's top left), n 8, then n times x 16, y 16, width 16, height 16 (signed, from the page's top left) | Live Page: show the page itself there, except in the n rectangles, which other windows cover; with shown 0, pictures only. With shown 1 and a look chosen that is not the Mac's (`T` below 100 or `N` 1) pictures too, and the glass takes the Mac's wheel for the page there: points of a trackpad, or 40 for a line of a wheel, divided by the Mac's points to a guest pixel, the parts of a pixel kept for the next time, as `scroll(dx:dy:x:y:)` at the pointer's place in the page (`PagePane.swift`; added after this specification) |
 | `C` | 1 | — | the guest understands `k` (`WebPage+Copy.swift`; added after this specification) |
 
 To the guest:
 
 | Letter | Fields | Meaning |
 |---|---|---|
-| `b` | depth 8 | answer to `D`; rectangles after it use the new depth |
+| `b` | depth 8 | answer to `D`: the depth in use, which is `H`'s |
 | `c` | dy 16 (two's complement) | move what is shown up by dy rows (down if negative) |
 | `r` | x 16, y 16, width 16, height 16, encoding 8, length 32, data | a rectangle of pixels (4.6) |
 | `e` | — | end of a picture; the guest answers `A` |
@@ -202,7 +202,7 @@ Every other message first records "input happened now" and resets the idle count
 |---|---|
 | `H` | width and height clamped to 64…2048; depth from its byte, an unknown value meaning `gray`. Any old page is closed; a new page of that size and a new encoder (nothing shown) are made; no picture is in flight or being taken; the shown scroll position and the last scroller state sent are forgotten. The page's callbacks are connected: title → `t`, address → `u`, status → `s`, progress → `p` with the value ×100 clamped to 0…100 and truncated, history → `n`, file request → `f`, download → `d`. The page loads the home page. A repeating 1/60 s timer on the main run loop (replacing any earlier one) drives 4.5. **[compat]** |
 | `S` | only with a page: clamp as for `H`, resize the page, new encoder of the same depth (nothing shown), shown scroll position forgotten |
-| `D` | only with an encoder and a known depth byte: send `b` + depth, new encoder of the same size with that depth, shown scroll position forgotten (in-flight state unchanged) |
+| `D` | only with an encoder: send `b` + the encoder's depth; nothing else changes |
 | `T` | smoothing := min(100, byte) (initially 100) |
 | `N` | byte 0 or 1 → the page's NeXT fonts off/on; other values ignored |
 | `U` | the page goes to the text (UTF-8, invalid bytes replaced) |
@@ -230,7 +230,7 @@ back (idle counter negative).
 **Threads** (since December 2026). WebKit is asked on the main thread, which also draws the
 emulator's window. From the image to the bytes of the update (`pixels(of:)` and the encoder's
 work) everything is done on a serial queue, one picture at a time, with a copy of the encoder; the
-result comes back to the main thread, where it is decided whether it is sent. `H`, `S`, `D` and the
+result comes back to the main thread, where it is decided whether it is sent. `H`, `S` and the
 end of the connection begin a new window: a picture still being made for the one before is
 dropped when it arrives, and does not hold up the next. (Measured at 1000 × 700 on a page that
 moves: main thread busy 32–64% before, 2% now.)

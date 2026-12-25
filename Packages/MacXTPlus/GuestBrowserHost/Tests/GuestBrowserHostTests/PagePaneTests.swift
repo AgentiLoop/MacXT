@@ -67,7 +67,7 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
     #expect(page.view.pageZoom == 1 && page.view.frame.size == NSSize(width: 200, height: 100))
 }
 
-/// The guest draws the page from pictures, with NeXT's fonts or fewer colors: the wheel is still the page's, which is in
+/// The guest draws the page from pictures, with NeXT's fonts or less smoothing: the wheel is still the page's, which is in
 /// its own window, a point to each guest pixel.
 @MainActor @Test func theWheelGoesToAPageTheGuestDraws() async throws {
     guard !NSScreen.screens.isEmpty else { return }
@@ -164,7 +164,8 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
     }
 }
 
-/// What is chosen in the guest's menus is seen: the page itself looks as on the Mac, so all else is pictures.
+/// What is chosen in the guest's menus is seen: the page itself looks as on the Mac, so all else is pictures. Colors asked
+/// for by an older WebBrowser change nothing: the page stays in the glass, where it scrolls fast.
 @MainActor @Test func thePageItselfIsShownOnlyIfItLooksAsChosen() async throws {
     guard !NSScreen.screens.isEmpty else { return }
     try await inGlass { glass, _ in
@@ -184,12 +185,8 @@ private func place(x: Int, y: Int, deep: Bool = false, _ covers: [[Int]] = []) -
             }
             try await check("H", [1, 144, 1, 44, 12], false)
             try await check("L", [1, deep ? 1 : 0] + word(1120) + word(832) + word(100) + word(50) + [0], true)
-            for (letter, value, isShown) in [("T", 50, false), ("T", 100, true), ("N", 1, false), ("N", 0, true), ("D", 8, false), ("D", 12, !deep)] as [(String, UInt8, Bool)] {
+            for (letter, value, isShown) in [("T", 50, false), ("T", 100, true), ("N", 1, false), ("N", 0, true), ("D", 8, true), ("D", 12, true), ("D", 16, true), ("D", 24, true)] as [(String, UInt8, Bool)] {
                 try await check(letter, [value], isShown)
-            }
-            if deep {
-                try await check("D", [16], false)
-                try await check("D", [24], true)
             }
             service.closed()
             try await Task.sleep(for: .milliseconds(100))

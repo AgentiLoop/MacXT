@@ -7,7 +7,7 @@ import Network
 import UserModeNetwork
 
 /// The guest's WebBrowser talks to the Mac over one TCP connection to the gateway's port
-/// 3333. The guest sends single-letter commands in capitals (H hello, D depth, S size,
+/// 3333. The guest sends single-letter commands in capitals (H hello, D colors asked for by an older one, S size,
 /// U address, B F R X navigation, A picture shown, M mouse, W wheel, V scroller, K key,
 /// P file, T smoothing, N fonts, C copies are understood, L the page's place on the screen); the Mac answers in lower case (b depth, c scroll,
 /// r rectangle, e end of picture, v scroller, t u s title/address/status, p progress,
