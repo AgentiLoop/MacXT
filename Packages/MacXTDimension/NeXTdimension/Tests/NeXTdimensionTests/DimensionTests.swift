@@ -80,7 +80,8 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     #expect(DimensionBoard(rom: boardROM(), slot: 4).csr0 == 0)
     var other = DimensionBoard(rom: boardROM(), slot: 4)
     #expect(other.longRead(at: 0xFF80_0030) == 0x14)
-    #expect(board.readWord(at: 0xFF80_0030) == 0 && board.readByte(at: 0xFF80_0033) == 0) // longs only
+    // A narrower read has the bytes of the long it addresses; only a long is written.
+    #expect(board.readWord(at: 0xFF80_0030) == 0 && board.readWord(at: 0xFF80_0032) == 0x12 && board.readByte(at: 0xFF80_0033) == 0x12)
     board.writeWord(0xFFFF, at: 0xFF80_0000)
     board.writeLong(0x55, at: 0xFF80_0030)
     #expect(board.longRead(at: 0xFF80_0000) == 0 && board.longRead(at: 0xFF80_0030) == 0x12)
@@ -135,6 +136,13 @@ private func branch(_ offset: Int32) -> UInt32 { 0x1A << 26 | UInt32(bitPattern:
     board.writeLong(0x9154, at: 0xFF80_0000)
     #expect(!board.interruptRequest)
     board.displayBlank(false)
+    #expect(board.csr0 == 0x9054)
+    // Whether the display is in its blanking is not for the writer to say.
+    board.displayBlank(true)
+    board.writeLong(0x9054, at: 0xFF80_0000)
+    #expect(board.csr0 == 0x9154 && board.readByte(at: 0xFF80_0002) == 0x91)
+    board.displayBlank(false)
+    board.writeLong(0x9154, at: 0xFF80_0000)
     #expect(board.csr0 == 0x9054)
     // Only a change the i860 has looked for counts as activity.
     let before = board.activity

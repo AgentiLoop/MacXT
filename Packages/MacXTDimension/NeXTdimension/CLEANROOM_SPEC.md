@@ -190,7 +190,7 @@ $F0000000–$FFFFFFFF:
 | $FE000000–$FEFFFFFF | video memory, index = B AND (vramBytes − 1): it repeats through the 16 MiB | [measured, 6.2: the ROM tests it at $FE800000, the kernel draws at $FE000000; without the repeat the ROM reports "VRAM test 1 failed at 0x2e800000"] |
 | $FF000000–$FF0001FF | 512 bytes of memory | [measured, 6.2: the ROM's stack before it has tested the banks] |
 | $FF200000, 4, 8, C | the RAMDAC's four registers (3.6) | [measured, 6.2] |
-| $FF800000–$FF803FFF | control registers (3.4, 3.5), long accesses only | [driver: it maps $4000 bytes at $sF800000] |
+| $FF800000–$FF803FFF | control registers (3.4, 3.5): written as longs only; a narrower read has the bytes of the long it addresses [MacXT2] | [driver: it maps $4000 bytes at $sF800000] |
 | everything else | reads 0, takes nothing | among these, read or written by the guests: the data path at $FF000300–$FF00036F (3.6), $FF400000 |
 
 The ROM is not in this map: 3.7.
@@ -214,7 +214,7 @@ register, palette. The guests use bytes at the four addresses only [measured, 6.
 ### 3.4 Control register 0, interrupts, blanking
 
 A long at $FF800000 that the i860 and the host both read and write whole [measured]. A write
-stores the value, but for bit 0. The bits with a known use:
+stores the value, but for bit 0 and bit $100, which stays as the board has it [MacXT2]. The bits with a known use:
 
 | Bit | Use | Basis |
 |---|---|---|
@@ -237,12 +237,12 @@ The earlier code also had a second, "video" blanking 60 times a second (bits $40
 enable $200) and a fourth pair ($020, enable $010). Nothing sets $020 or $200; without the
 video blanking the guests behave the same (6.4), so neither is modelled.
 
-### 3.5 The other control registers (long accesses; offset from $FF800000)
+### 3.5 The other control registers (longs; offset from $FF800000)
 
 | Offset | Read | Write | Basis |
 |---|---|---|---|
 | $0010 | control register 1 | stored. Bit 0 is the board's interrupt to the host (3.8): the i860 writes 1, the host writes 0 | [measured, 6.4] |
-| $0030 | $10 OR slot | ignored | [measured: the ROM reads it; the driver then reports bits 7–4 as "Memory Controller step". Step 1 is what real boards report (6.8); no manual describes the register; 0 and 3 were accepted too, 6.5] |
+| $0030 | $10 OR slot | ignored | [ROM version 43, `$FFFE08B4`–`$FFFE0950`, as MacXT2 reads it: bits 3–0 are the slot, with which the ROM addresses its own display memory; with bits 7–4 at 0 it does not read the options register at `$FF400000`. Measured: the driver reports bits 7–4 as "Memory Controller step". Step 1 is what real boards report (6.8); no manual describes the register; 0 and 3 were accepted too, 6.5] |
 | $2000 | the register | stored. Bit 0: the picture is shown (`displayEnabled`) | [measured: the host writes 1 before it uses the board; the i860 writes 0 and 1] |
 | other | 0 | ignored | the ROM writes 0 to $1000 and reads it once, and writes 1 to $3000; no other offset was seen (6.2) |
 
@@ -518,7 +518,7 @@ loader does (hence 3.11's search of main memory as big-endian longs).
 |---|---|
 | `dimensionMemoryMap` | The board at $Fxxxxxxx and at its slot's $2xxxxxxx, not elsewhere; banks 16 MiB apart; long at bank end; empty bank reads 0; video memory repeats (written at $FE800000, read at $FE000000); vramWrites; the 512 bytes; unmapped blocks read 0. |
 | `dimensionROMIsFetchedByteWideAndNotOtherwise` | Boot bytes through the last megabyte; data reads there give 0 and writes change nothing; a short image is zero-filled. |
-| `dimensionControlRegisters` | Registers 0 and 1 start at 0; $30 = $10 OR slot, read only; byte/word reads 0 and word writes ignored; INT pin for the two pairs and not for $020/$010 or $400/$200; reset bit, also as the driver writes it; register 1 → slot interrupt, masked; the register at $2000 and `displayEnabled`; $1000, $3000, $0020, $10D0 read 0; `resetRegisters`. |
+| `dimensionControlRegisters` | Registers 0 and 1 start at 0; $30 = $10 OR slot, read only; a byte or word read has the bytes of the long it addresses and word writes are ignored; INT pin for the two pairs and not for $020/$010 or $400/$200; reset bit, also as the driver writes it; register 1 → slot interrupt, masked; the register at $2000 and `displayEnabled`; $1000, $3000, $0020, $10D0 read 0; `resetRegisters`. |
 | `dimensionBlankingSetsItsLevelAndItsInterrupt` | displayBlank sets $180 and clears $100; with the kernel's enables the interrupt, cleared by writing the bit 0; activity only for a change that was looked for. |
 | `dimensionDataPathTakesWhatItIsSentAndRAMDACAnswers` | The ROM's data-path writes read back 0 and $360 is never busy; Bt463 ID $2A and revision $0A at the four byte addresses, nothing at the others. |
 | `dimensionSlotChipRegisters` | ID bytes; Interrupt and Mask as bit 7 of the first byte of their long words; the mask as the driver writes it; read-only registers unchanged by writes. |

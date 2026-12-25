@@ -18,6 +18,12 @@ public struct DimensionBoard: i860XpBus {
     /// What the slot's ID register holds: valid, NeXT's manufacturer number, board 1. NeXT's
     /// driver takes a board with exactly this for a NeXTdimension.
     public static let nbicID: UInt32 = 0xC000_0001
+    /// The memory controller's step, which the register at $FF800030 holds above the slot. The
+    /// board's ROM (version 43, $FFFE08D8 to $FFFE0904, as MacXT2 reads it) takes a step of 0 for
+    /// a board without the options register at $FF400000 and does not read that; NeXT's driver
+    /// prints the step, and real boards are reported to print "Memory Controller step 1"
+    /// (CLEANROOM_SPEC.md, 6.8).
+    static let memoryControllerStep: UInt32 = 1
     /// Bits of control register 0.
     enum Control {
         static let resetProcessor: UInt32 = 0x001
@@ -176,18 +182,32 @@ public struct DimensionBoard: i860XpBus {
             // The RAMDAC's four registers, each the byte at its address.
             activity &+= 1
             return UInt32(dac.readByte(offset >> 2 & 3)) << UInt32((width - 1) * 8)
-        case 0x80_0000 where width == 4:
-            watched = true
-            return csr0
-        case 0x80_0010 where width == 4: return interruptRequestRegister
-        case 0x80_0030 where width == 4:
-            // Memory controller step 1, and the slot.
-            return 0x10 | UInt32(slot)
-        case 0x80_2000 where width == 4: return vramControl
+        case 0x80_0000..<0x80_4000:
+            // The control registers are longs; a narrower read has the bytes it addresses, as
+            // on MacXT2's board.
+            var value: UInt32 = 0
+            for address in offset..<offset + UInt32(width) {
+                value = value << 8 | controlRegister(address & 0x3FFC) >> ((3 - address & 3) * 8) & 0xFF
+            }
+            return value
         default:
             // Among what reads 0: the data path's status at $000360 (never busy), $400000.
             if offset < 0x80_0000 { activity &+= 1 }
             return 0
+        }
+    }
+
+    /// The control register at a long's offset from $FF800000; 0 where there is none.
+    private mutating func controlRegister(_ offset: UInt32) -> UInt32 {
+        switch offset {
+        case 0x0000:
+            watched = true
+            return csr0
+        case 0x0010: return interruptRequestRegister
+        // The ROM takes the slot from here to address its own display memory ($FFFE0938).
+        case 0x0030: return Self.memoryControllerStep << 4 | UInt32(slot)
+        case 0x2000: return vramControl
+        default: return 0
         }
     }
 
@@ -200,9 +220,10 @@ public struct DimensionBoard: i860XpBus {
         case 0x20_0000, 0x20_0004, 0x20_0008, 0x20_000C:
             dac.writeByte(UInt8(truncatingIfNeeded: value >> UInt32((width - 1) * 8)), register: offset >> 2 & 3)
         case 0x80_0000 where width == 4:
-            // Writing the reset bit restarts the i860; the bit does not stay.
+            // Writing the reset bit restarts the i860; the bit does not stay. Whether the display
+            // is in its blanking is the display's to say, not the writer's (MacXT2).
             if value & Control.resetProcessor != 0 { resetRequested = true }
-            csr0 = value & ~Control.resetProcessor
+            csr0 = value & ~(Control.resetProcessor | Control.inBlank) | csr0 & Control.inBlank
             updateInterrupt()
         case 0x80_0010 where width == 4: interruptRequestRegister = value
         case 0x80_2000 where width == 4: vramControl = value
