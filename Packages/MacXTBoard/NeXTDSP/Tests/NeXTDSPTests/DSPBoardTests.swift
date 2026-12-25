@@ -200,7 +200,7 @@ func theChipLeavesResetInTheModeOfItsTwoPins(control: UInt8, mode: UInt32) {
 /// through with "DSPtxdint" on a turbo board and with bit 4 of the BMAP byte on the others.
 @Test(arguments: [false, true]) func transmitPinAsksTheCPUBehindItsEnable(turbo: Bool) throws {
     let program: [UInt32] = [
-        0x08F4A1, 0x000002,   // movep #$2,x:$ffe1   port C control
+        0x08F4A1, 0x000000,   // movep #$0,x:$ffe1   port C control: TXD is general-purpose I/O
         0x08F4A3, 0x000002,   // movep #$2,x:$ffe3   direction: output
         0x08F4A5, 0x000000,   // movep #$0,x:$ffe5   low
         0x0C0006,             // jmp $6
