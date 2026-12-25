@@ -12,3 +12,7 @@ LICENSE.
 
 The field and the roots were changed again the same day to those of Standard ECMA-153, annex G: the ones before
 were MacXT2's and the Previous emulator's, and nothing supported them.
+
+No document online gives NeXT's field or roots (searched again on 24 December 2026;
+CLEANROOM_SPEC.md, 4.1, lists what was found and why none of it is a source). ECMA-153's values
+are a published standard's, not known to be NeXT's, and are marked assumed.

@@ -186,6 +186,18 @@ does not model it, and no guest gives the store such a block.
 
 The kernel's routines as read, and the runs: `~/Documents/MacXT-provenance/evidence/macxt2-marks`.
 
+**Optical check bytes, asked once more online.** No document gives the field polynomial or the
+roots of NeXT's check bytes. MacXT2's $11D with roots 0 to 3, which its own header calls assumed,
+is the textbook default (the CD-ROM's field, and a usual choice in tutorials). The one page
+that has it for this drive is another emulator's code, described there as a port of the
+Previous emulator's, so it is the same assumption again and no source; it was not opened. NeXT's
+published hardware information is reported to have called the link between drive and board
+proprietary. MacXT keeps ECMA-153's $12D and powers 126 to 129, marked assumed: a published
+standard for such disks, not known to be NeXT's. The NeXTcube ROM's test passes with either. A
+specification of NeXT's or Canon's for the storage processor, or one 1296-byte sector from a
+real NeXT optical disk, would settle it. What was found, source by source:
+`Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md`, 4.1.
+
 ## Reviewed side by side; resemblance found; not yet re-derived
 
 None left: the last of them, the DMA controller, was re-derived on 19 December 2026.

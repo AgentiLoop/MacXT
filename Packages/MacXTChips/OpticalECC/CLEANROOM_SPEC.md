@@ -124,6 +124,28 @@ message "excessive ECC errors"); BYTE's article above, which says only that the 
 codewords for this drive is other emulators' code, which is no source. The three stay
 **[assumed]**.
 
+### 4.1 Whether any document online gives the field and the roots
+
+No. Asked once more, late on 24 December 2026, for the values MacXT2 has ($11D and the roots
+α^0 … α^3, which MacXT2's own `SectorErrorCorrection.swift` calls assumed) and for any others:
+specifications of Canon's OMD-1 drive and of NeXT's optical storage processor, Canon's and
+others' patents on product codes for magneto-optical disks, nextcomputers.org, and the
+polynomial itself together with "1296" and NeXT. What came back, and why none of it is a source:
+
+| Found | What it has | Why it settles nothing |
+|---|---|---|
+| Wikiversity, "Reed–Solomon codes for coders" | $11D as a usual choice of primitive polynomial | a general default; nothing of NeXT's |
+| ScienceDirect's overview "Optical Disk" | the CD-ROM's code, on the same polynomial | the CD-ROM, not this drive |
+| MiSTer's Main_MiSTer, pull request 1463 (NeXT optical images) | NeXT's sector as 1296 bytes, 1024 of data and 272 of check bytes | its codec is described there as a port of the Previous emulator's `rs.c`: the same values from the same place. Not opened |
+| "NeXT Optical Discs" (thegogglesdonothing.com, 2010) | that NeXT's own hardware information called the link between drive and board proprietary | no format |
+| US patent 5,774,648 and others on optical-disk error control | the ISO formats' CRC and Reed-Solomon codes; product codes of other sizes | not a 36 x 36 block, not NeXT's |
+
+So $11D with roots 0 to 3 is the textbook default that MacXT2 and other emulators took, and
+ECMA-153's $12D with α^126 … α^129, which MacXT has, is a published standard for such disks: neither
+is known to be what NeXT's chip does, and the ROM's test passes with both. Two things would
+settle it, and neither was found online: a specification of NeXT's or Canon's for the storage
+processor, or the 1296 bytes of one sector as they lie on a real NeXT optical disk.
+
 ---
 
 ## Part 5 — Tests

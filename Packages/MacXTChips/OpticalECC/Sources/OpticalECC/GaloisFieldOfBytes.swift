@@ -6,6 +6,11 @@
 //   and alpha = beta^88, beta being a root of it. That NeXT's disks use this field is not known: no
 //   document of NeXT's gives one (looked for again on 24 December 2026), and the NeXTcube's ROM,
 //   the only software that uses these check bytes, cannot tell. CLEANROOM_SPEC.md, 3.1 and Part 4.
+//   No document online gives another either. The polynomial $11D with the roots 0 to 3, which
+//   MacXT2 has and calls assumed, is the textbook default (the CD-ROM's field); the one page
+//   online that has it for this drive is another emulator's code, taken from the Previous
+//   emulator's, and so no source. A specification of NeXT's or Canon's, or one sector of 1296
+//   bytes from a real disk, would settle it (CLEANROOM_SPEC.md, 4.1).
 
 enum GaloisFieldOfBytes {
     private static let primitivePolynomial = 0x12D

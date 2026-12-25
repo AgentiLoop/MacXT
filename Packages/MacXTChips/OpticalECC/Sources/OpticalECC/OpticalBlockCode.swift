@@ -13,6 +13,8 @@
 //   the roots, is taken from the standard for magneto-optical disks, ECMA-153: check bytes may
 //   differ from a real NeXT disk's. The 1296 bytes are also what BYTE's article on the machine
 //   (November 1988, from p. 168) gives for the chip's buffers. CLEANROOM_SPEC.md, Part 4.
+//   No document found online names the field, the roots or where the check bytes lie (searched
+//   again on 24 December 2026; CLEANROOM_SPEC.md, 4.1): they stay assumed.
 
 public enum OpticalBlockCode {
     /// A block as the system has it, and with its check bytes.
