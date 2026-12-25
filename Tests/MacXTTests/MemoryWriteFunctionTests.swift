@@ -50,7 +50,7 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
     }
 }
 
-@Test func writeFunctionLanesReadbackAndBanks() throws {
+@Test func writeFunctionLanesAndBanksAndNoReading() throws {
     var bus = try NeXTBus(rom: mwfROM())
     for function in 0..<4 {
         for (base, alias, offsets): (UInt32, UInt32, [UInt32]) in [
@@ -72,9 +72,10 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
                         #expect(try bus.readByte(at: base + offset + UInt32(lane)) ==
                                 (lane < width ? mwfExpected(old[lane], new[lane], function) : old[lane]))
                     }
-                    #expect(try bus.readByte(at: alias + offset) == (function == 0 ? 0xFF : 0))
-                    #expect(try bus.readWord(at: alias + offset) == (function == 0 ? 0xFFFF : 0))
-                    #expect(try bus.longRead(at: alias + offset) == (function == 0 ? 0xFFFF_FFFF : 0))
+                    // Nothing answers a read through a write function.
+                    #expect(throws: NeXTBusError.self) { try bus.readByte(at: alias + offset) }
+                    #expect(throws: NeXTBusError.self) { try bus.readWord(at: alias + offset) }
+                    #expect(throws: NeXTBusError.self) { try bus.longRead(at: alias + offset) }
                 }
             }
         }
@@ -97,7 +98,7 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
         try bus.writeByte(0x55, at: NeXTBus.videoBase + 0x3FFFF)
         try bus.writeByte(0xAA, at: alias + 0x3FFFF)
         #expect(try bus.readByte(at: NeXTBus.videoBase + 0x3FFFF) == mwfExpected(0x55, 0xAA, Int(function)))
-        #expect(throws: MachineError.self) { try bus.readWord(at: alias + 0x3FFFF) }
+        #expect(throws: NeXTBusError.self) { try bus.readWord(at: alias + 0x3FFFF) }
     }
     try bus.writeByte(0x55, at: 0x1400_0000)
     try bus.writeByte(0xAA, at: 0x0D00_0000)

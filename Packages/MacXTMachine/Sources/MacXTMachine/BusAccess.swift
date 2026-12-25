@@ -82,7 +82,7 @@ extension NeXTBus {
         case mainMemory
         case rom(Int)
         case video(Int)
-        /// Writes combine with the memory at `target`; reads do not reach it.
+        /// Writes combine with the memory at `target`; reads are not answered.
         case writeFunction(BusMemory.Alias)
         case slot(Dimension, UInt32)
         case pvDisk(PVBlockDevice, UInt32)
@@ -134,7 +134,9 @@ extension NeXTBus {
         case .video(let index) where index + width <= video.count: return Cells.load(video, index, width)
         case .rom(let index) where index + width <= rom.count: return Cells.load(rom, index, width)
         case .mainMemory where width == 1: return UInt32(RAMBanks.emptyByte(at: address))
-        case .writeFunction(let alias) where width == 1: return alias.function == 0 ? 0xFF : 0
+        // Nothing is read through one: no ROM or system was seen to try (the NeXTcube under both
+        // systems, to the desktop), and MacXT2, which has no such addresses, answers a bus error.
+        case .writeFunction where width == 1: throw NeXTBusError(address: address, write: false)
         case .slot(let board, let slot):
             if let answer = readSlot(board, slot, width) { return answer }
         case .pvDisk(let disk, let offset) where width == 4 && offset % 4 == 0: return try readPVDisk(disk, offset)

@@ -320,7 +320,7 @@ non-turbo screen, else the screen width.
 In order:
 1. A < $20000 → ROM[A]. $01000000–$0101FFFF → ROM[A − $01000000].
 2. RAM range → RAM. Video window → video[A AND mask].
-3. Write-function alias → $FF if function 0, else 0.
+3. Write-function alias → bus error **[assumed]**: no ROM or system was seen to read through one (the NeXTcube under NeXTSTEP 3.3 and OPENSTEP 4.2, to the desktop), and MacXT2, which has no such addresses, answers a bus error there.
 4. NeXTdimension present and `DimensionBoard.address(forHost: A)` not nil (board space,
    A >> 28 = 2 → board address A OR $F0000000; slot space, top byte $F2 → A OR $0F000000):
    if `isRegister` (board address ≥ $FF000000) set needsAttention; then the board's
