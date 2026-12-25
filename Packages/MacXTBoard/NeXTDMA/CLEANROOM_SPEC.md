@@ -31,7 +31,9 @@ the earlier code. Its rules come from:
   `ESPDCTL_FLUSH` written until the channel completes).
 - **[measured]** Part 4.
 
-A rule none of them settles is **[assumed]** and says what was assumed.
+A rule none of them settles is **[assumed]** and says what was assumed. (Looked for again on
+24 December 2026: nothing beyond the sources above was found for the four so marked, in 3.1,
+3.3, 3.6 and 3.7. Each concerns what no guest was seen to do or to depend on.)
 
 ---
 

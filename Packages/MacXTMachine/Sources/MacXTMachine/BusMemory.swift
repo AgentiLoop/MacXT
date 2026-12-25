@@ -2,8 +2,11 @@
 // memory-write functions and the way to the boards' video-to-RGBA conversions, written from
 // CLEANROOM_SPEC.md (3.2.2, 3.2.7) only.
 // Manual: none held for the NeXT boards. Device addresses are those of NetBSD
-//   sys/arch/next68k/include/cpu.h; the mirror fold, the absent ranges and the memory-write
-//   functions are [compat] (what NeXT's ROMs and systems read back).
+//   sys/arch/next68k/include/cpu.h; the mirror fold and the absent ranges are [compat] (what
+//   NeXT's ROMs and systems read back). The memory-write functions: which is at which address
+//   is the same header's (NeXT's names P_WF4VIDEO ... P_WF1MEM, lines 163-171); what each
+//   leaves in a pixel is NeXT's own software form of it in NEXTSTEP 3.3's WindowServer
+//   (CLEANROOM_SPEC.md 6.9).
 
 import GuestScreen
 import NeXTInterfaceChip
@@ -43,7 +46,8 @@ enum BusMemory {
 
     // MARK: Memory write functions (non-turbo monochrome boards)
 
-    /// The memory an alias writes through to, and the function it combines with.
+    /// The memory an alias writes through to, and the function it combines with: its place in
+    /// the order of the addresses, 0 to 3 (`levelLeftInMemory`).
     struct Alias {
         let target: UInt32
         let function: UInt32
@@ -61,21 +65,34 @@ enum BusMemory {
         }
     }
 
-    /// One pixel level (0–3) combined from old `a` and written `b`, per function.
-    private static func combine(_ function: Int, _ a: Int, _ b: Int) -> Int {
-        switch function {
-        case 0: (a * b + 1) / 3
-        case 1: min(3, a + b)
-        case 2: (a * (3 - b) + 1) / 3
-        default: 3 - ((3 - a) * (3 - b) + 1) / 3
+    /// The level (0 white to 3 black) a pixel is left at when `written` comes through a
+    /// memory-write function to a pixel that held `held`. `placeInAddressOrder` is 0 for
+    /// $0C000000 and $10000000 and 3 for $0F000000 and $1C000000.
+    ///
+    /// Which function is where: NeXT's names for the eight addresses, in NetBSD's cpu.h. A is
+    /// what is written, B what memory holds, each a level over 3.
+    /// What each leaves: the routines of NeXT's WindowServer (NEXTSTEP 3.3) that do the same
+    /// four in software, run over all sixteen pairs of levels. Its numbers are its own: its
+    /// `_WF1ConLine` is the header's "ceil(A+B)".
+    private static func levelLeftInMemory(placeInAddressOrder: Int, held: Int, written: Int) -> Int {
+        switch placeInAddressOrder {
+        // P_WF4VIDEO, P_WF4MEM "A+B-AB" (`_WF3ConLine`): the product to the nearest level.
+        case 0: 3 - ((3 - held) * (3 - written) + 1) / 3
+        // P_WF3VIDEO, P_WF3MEM "(1-A)B" (`_WF2ConLine`): to the nearest level.
+        case 1: (held * (3 - written) + 1) / 3
+        // P_WF2VIDEO, P_WF2MEM "ceil(A+B)" (`_WF1ConLine`): the sum, black at most.
+        case 2: min(3, held + written)
+        // P_WF1VIDEO, P_WF1MEM "AB" (`_WF4ConLine`): the product cut down to a whole level,
+        // which for these levels is max(0, A + B - 3).
+        default: held * written / 3
         }
     }
 
     /// Per function, 256 entries combine two adjacent pixels at once.
     private static let pixelTable: [UInt8] = (0..<1024).map { i in
         let function = i >> 8, old = i >> 4 & 15, new = i & 15
-        return UInt8(combine(function, old >> 2, new >> 2) << 2
-                     | combine(function, old & 3, new & 3))
+        return UInt8(levelLeftInMemory(placeInAddressOrder: function, held: old >> 2, written: new >> 2) << 2
+                     | levelLeftInMemory(placeInAddressOrder: function, held: old & 3, written: new & 3))
     }
 
     static func combinedByte(old: UInt8, new: UInt8, function: UInt32) -> UInt8 {

@@ -45,6 +45,34 @@ In the emulator the chip is a pure value: it never touches hardware. Its time co
 the host Mac clock (UTC, whole seconds) plus an offset the guest establishes by writing a
 time, or from a fixed value a test or the host installs.
 
+### 2.1 The data sheet, held since 24 December 2026
+
+Motorola's data sheet MC68HC68T1/D, Rev 2 (1996), was not held when this document was written
+from the code. It is now (`~/Documents/MacXT-provenance/manuals/clock`, with Renesas's sheet
+for the part it sells under the same number, CDP68HC68T1, FN1547). Section 4 was read against it:
+
+| Rule of section 4 | Data sheet |
+|---|---|
+| RAM at $00–$1F, clock at $20–$26, top bit of the address for a write (4.1, 4.2) | "Address and Data Format"; Table 1 |
+| Commands with address bit 6 set are refused (4.1) | "A6 — Must be low (zero) for normal operation" |
+| A burst goes from $1F to $00 and from $32 to $20 (4.3) | "After incrementing to $1F or $9F, the address wraps to $00 … the address wraps to $20 after incrementing to $32" |
+| Seconds, minutes, date, month in BCD; hours with bit 7 for the 12-hour form and bit 5 for PM; Sunday is 1 (4.5, 4.6) | Table 1 and its notes |
+| Status at $30: bits 7 and 5 read 0; a read clears every bit but $04 (4.2) | "Status Register (Read Only)": D7 and D5 are 0; "All bits except the power sense bit are reset after a read" |
+| Status bit $08 is "interrupt true"; the interrupt pin is released by a read of the status (4.2) | "Interrupt True: … one of the three interrupts (power sense, alarm, or clock) is valid"; INT pin: "The status register must be read to reset the interrupt output" |
+| Clock control at $31: bit 7 lets the clock run (4.4) | "Start–Stop: A high written into this bit enables the counter stages" |
+| Interrupt control at $32: bit 6 is power down (4.2) | "Power–Down: A high in this location initiates a power–down" |
+
+Where the module is not the data sheet's chip, on purpose:
+
+- **The year.** Table 1 gives 00 to 99. The module lets the tens digit run past 9 because
+  NEXTSTEP reads the byte so (4.5).
+- **Power-on.** A power-on reset clears the clock control register (the clock stands) and sets
+  status bit $10, "first time–up". The module starts as a chip that has been on its battery:
+  clock control $80, status 0.
+- **The alarm** ($28–$2A, write only), the periodic interrupt, the watchdog and the power
+  sense are not modelled; NeXT's software writes 0 to the interrupt control register
+  (measured: every start of both systems on the four boards).
+
 ## 3. Public interface (fixed)
 
 ```swift
@@ -135,7 +163,11 @@ already being shifted out keeps its old value.
 while it is set. Reading $30 clears it, and so does `reset()`. Nothing else sets a status bit, so $30
 otherwise reads 0. (Added 23 December 2026. The keyboard's Power key is wired to this chip. NEXTSTEP
 3.3's `_rtc_intr`, $0409EB04, reads $30 and, bit 7 clear as on this chip, takes any interrupt for
-the key, whichever bit is set; which one the real chip sets is **[assumed]**.)
+the key, whichever bit is set. The bit's name and place, and that the read releases the pin, are the
+data sheet's (2.1). The data sheet has three sources for an interrupt, power sense, alarm and the
+periodic one, each with a bit of its own beside "interrupt true"; which of them the key is on NeXT's
+board no document held says, and NeXT's software leaves all three switched off. So that "interrupt
+true" comes alone is **[assumed]**; the kernel does not look.)
 
 ### 4.3 Burst addressing
 
@@ -180,8 +212,9 @@ The year form lets the tens digit run past 9: 2000 is $A0, 2026 is $C6, 3000 is 
 NEXTSTEP 3.3's kernel reads it so: `_rtc_get` puts the byte through `_bcd_to_byte` ($0409E65C), ten
 times the high four bits and the low four, and `_tm_to_sec` counts it from 1900.
 **[compat]** A guest can make a year before 1900 (month 0 of the year 0 is December 1899): the
-division by 10 then rounds down, so that 1899 is $F9. **[assumed]** What matters is that the
-machine goes on; the earlier code stopped the whole program there.
+division by 10 then rounds down, so that 1899 is $F9. This is MacXT's own: the data sheet's year
+is 00 to 99 (Table 1) and the chip has no form for a year before its century. What matters is that
+the machine goes on; the earlier code stopped the whole program there.
 
 Latching twice for the same s gives the same registers; a latch always overwrites values
 the guest wrote while the clock was stopped.

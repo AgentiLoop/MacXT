@@ -128,6 +128,30 @@ system timer standing at 0, reset values, the poll list, empty memory banks, TCP
 NTP's fields and the packet filter's program. Each module's specification gives the manual or measurement
 for its rule, or marks it [assumed], [compat] or MacXT's own; those marks are where doubt remains.
 
+### The marks "assumed" in those modules, looked up on 24 December 2026
+
+Every rule that the specifications of the modules in the review's list mark **[assumed]** was taken
+in turn and a document looked for: on the NeXTSTEP 3.3 Developer disc and system disk, in NeXT's
+kernel and WindowServer by their symbol tables, in the three ROMs, in NetBSD, and on the web
+(manufacturers' data sheets, BYTE, standards, patents). Previous was not opened. Where the web
+offered another emulator's code or notes as an answer, it was not taken for a source.
+
+| Module | Marked assumed | Outcome |
+|---|---|---|
+| Memory-write functions (`MacXTMachine`, 3.2.2, 3.2.3, 6.9) | what a read through one gives | **Stays assumed** (bus error). NeXT's header calls each of the eight a write function; nothing says what a read gives. No system reads through one |
+| the same | not marked, and found wrong by the documents: which function is at which address, and what "AB" leaves | **Changed.** NeXT's names for the addresses (in NetBSD's `cpu.h`) put "A+B-AB" at $0C000000 and $10000000 and "AB" at $0F000000 and $1C000000: the opposite of the order MacXT had, which had no source. What each leaves in a pixel is now what NeXT's own software versions of the four leave (`_WF1ConLine` to `_WF4ConLine` of NEXTSTEP 3.3's WindowServer): the same as before for three, and for "AB" the product cut down where MacXT rounded it. Neither system writes through a function on the NeXTcube, so no picture changes |
+| Clock chip (`MacXTChips/Clock`, `CLEANROOM_II.md` 2.1, 4.2, 4.5) | which status bit the Power key sets; a year before 1900 | **Motorola's data sheet found** (MC68HC68T1/D, Rev 2) and the whole chip read against it: the address map, the burst's two wraps, the BCD forms, the status register's bits and its reset by a read, "interrupt true" at bit 3, start/stop and power down are the data sheet's. Still assumed: that "interrupt true" comes alone for the key (the data sheet's three sources are all switched off by NeXT's software, and the kernel does not look). A year before 1900 is MacXT's own, the data sheet's year being 00 to 99 |
+| Optical check bytes (`MacXTChips/OpticalECC`, Part 4) | the field and the roots; that the check bytes come last; the order within a codeword | **Stay assumed.** Found: BYTE, November 1988, has the 1296 bytes ("one of two 1296-byte buffers") and "30 percent overhead". No document names the code |
+| Optical storage processor (`MacXTBoard/NeXTOpticalController`, 3.1, 3.3, 4.2) | registers read as written; the store's first contents; commands with mode bit 6 clear; single bits of the status cleared; a new command drops a waiting one; the time a block takes | **Stay assumed.** BYTE's two buffers are noted; it gives no register or command |
+| Ethernet (`MacXTChips/Ethernet`, 3.2, 4.6) | the turbo controller's transmit status after a reset; masks, modes and address 0 after a board reset; the turbo receive mode's bits 6 to 2; when the turbo receive status is answered | **Stay assumed.** No document on the turbo boards' controller exists that was found |
+| NeXTdimension (`MacXTDimension/NeXTdimension`, 3.1, 3.2, 3.8, 3.12) | that the host's reset reaches the board; other slots read 0; a write to the slot chip's read-only registers; 1 ms of blanking | **Stay assumed.** For the blanking an indication only: 61 kHz and 68 Hz, as a forum quotes them for NeXT's 21-inch display, give 1.07 ms |
+| DMA (`MacXTBoard/NeXTDMA`, 3.1, 3.3, 3.6, 3.7) | the address registers answering where saved copies would lie; which addresses fault; a transmit limit before next; the optical channel's direction bit | **Stay assumed.** Nothing beyond NeXT's `dma.h` as NetBSD has it |
+| Shared folder, NetInfo and gateway, serial chip | nothing is marked assumed | — |
+
+So of the review's list one thing changed (the memory-write functions, which the review had not
+named: it named the read), one module got its manual (the clock chip), and the rest stand as they
+were, each with where it was looked for written beside it in its specification.
+
 ## Reviewed side by side; resemblance found; not yet re-derived
 
 None left: the last of them, the DMA controller, was re-derived on 19 December 2026.
@@ -198,7 +222,7 @@ in one of these classes, with its source:
 | NeXTdimension and NBIC values (`$C0000001` ID, `$FFFFFFE8` slot chip, `$FFF00000` ROM, `$F0000000` slot nibble) | NeXT's NextBus Interface Chip Specification chapter 4 (ID format, last bytes of the slot space); the board's ROM mapping measured (`NeXTdimension/CLEANROOM_SPEC.md` Part 6) |
 | Video geometry (`1120`, `1152`, `$5800`/`$800` reserve) | NeXT's video header on the Developer disc (row lengths) and NeXT's documentation of the displays |
 | Network values (RPC program numbers `100026`, `200100000`, `200100001`; NTP epoch `2208988800`; MSS `1460`; Ethernet frame `1518`; speeds `2500`) | `bootparam` in Sun's RPC numbers (RFC 1831 registry); NeXT's NetInfo protocol numbers (the guests' own calls; logged); RFC 868 and RFC 1305 (epoch); RFC 879 (MSS); IEEE 802.3 (frame length) |
-| Calendar and time arithmetic (`1900`, `3600`, `86400`, `719468`, `146097`, `36524`, `1460`) | The civil-from-days algorithm (Howard Hinnant, public domain) and the clock chip's year-since-1900 field (Motorola MC68HC68T1 data sheet, not held; measured) |
+| Calendar and time arithmetic (`1900`, `3600`, `86400`, `719468`, `146097`, `36524`, `1460`) | The civil-from-days algorithm (Howard Hinnant, public domain) and the clock chip's year-since-1900 field (measured; Motorola's MC68HC68T1 data sheet, held since 24 December 2026, gives the year as 00 to 99) |
 | Media sizes and timings (`737280`, `1474560`, `2949120` floppy sizes; `200000` one revolution at 300 rpm; `500000`; `44100`; `1000000`) | Intel 82077SL data sheet and NeXT's `fd_extern.h` (sizes, rates); 60 s / 300 rpm; the CD-DA sample rate |
 | Standards and magics (`$EDB88320` CRC-32, `$11954` FFS magic, `$5000_0000` KMS "nothing answered") | IEEE 802.3 (CRC-32); the BSD fast file system (`fs.h`, the magic of the disks NeXT uses); the KMS word is measured (`NeXTKMS/CLEANROOM_SPEC.md` Part 4) |
 | Test patterns and sizes (`$01234567`, `$12345678`, `$89ABCDEF`, `2000`, `30000`, `65534`) | Arbitrary, used by test tools and window placement; no source needed |
@@ -447,6 +471,22 @@ What was done, and how far it goes:
   frame and its BIU flags, the bus fault frame and its special status word, the 68040's
   address error frame.
 - RFC 2132: the option numbers whose order the DHCP replies follow.
+- Motorola's data sheet for the MC68HC68T1 (order number MC68HC68T1/D, Rev 2, 1996; found at a
+  parts dealer's site, asterontech.com, where NXP and bitsavers had not had it on 19 December)
+  and Renesas's sheet for the part it sells under the same number (CDP68HC68T1, FN1547): every
+  register of the clock chip.
+- NetBSD's `next68k/include/cpu.h`, lines 163 to 171: NeXT's names and notes for the eight
+  addresses of the memory-write functions.
+- The symbol table of NeXT's WindowServer (`/usr/lib/NextStep/WindowServer` on the NeXTSTEP 3.3
+  disk, 5,328 names): where the hardware of one board does a thing and the others lack it, the
+  WindowServer does it in software under a name that says so (`_WF1ConLine` … `_WF4PatLine` for
+  the memory-write functions). A routine that works on 32 bits at once can be written out and
+  run over every input to get its table.
+- BYTE, November 1988, "The NeXT Computer" (T. Thompson and N. Baran; a scan is at
+  archive.org as `byte-1988-11-next`): the optical chip's two 1296-byte buffers, the display's
+  68.3 Hz.
+- A scratch build that counts accesses to a range of addresses says whether a rule is used at
+  all before anyone asks what it should be: the memory-write functions are not, by either system.
 
 ## How to re-derive a rule
 

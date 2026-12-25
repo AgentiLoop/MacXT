@@ -370,6 +370,11 @@ which differs from run to run with either module).
 - That a turbo board's receive status is answered whenever bit 1 or bit 2 of the transmit mode
   is set; the ROM shows only that it is not with both clear and no cable.
 
+Looked for again on 24 December 2026: no document on the turbo boards' controller was found.
+Fujitsu's data sheet is of the MB8795B alone, and NetBSD's driver has three names for the turbo
+boards (`MB8795_TXMODE_TURBOSTART`, `MB8795_TXMODE_TURBO1` and the receive mode's test bit),
+which 3.4 and 4.1 already use. The four stay assumed.
+
 ## Part 5 — Tests
 
 `EthernetTests.swift`: the MB8795B's registers by the data sheet; nothing moves while the

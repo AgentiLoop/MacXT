@@ -83,9 +83,9 @@ import Testing
 
     @Test func blendWritesMapMirrorsAndBoundaries() throws {
         var bus = try NeXTBus(rom: rom, ramBankMegabytes: [1, 0, 4, 16])
-        // Function 1 adds pixel levels; adding white (0) leaves them alone.
-        for (address, width) in [(UInt32(0x1410_0020), 1), (0x1410_0022, 2), (0x1410_0024, 4),
-                                 (0x140F_FFFF, 2), (0x140F_FFFE, 4), (0x14FF_FFFE, 4)] {
+        // "ceil(A+B)", at $18000000, adds pixel levels; adding white (0) leaves them alone.
+        for (address, width) in [(UInt32(0x1810_0020), 1), (0x1810_0022, 2), (0x1810_0024, 4),
+                                 (0x180F_FFFF, 2), (0x180F_FFFE, 4), (0x18FF_FFFE, 4)] {
             let target = 0x0400_0000 | address & 0x03FF_FFFF
             for lane in 0..<width { try bus.writeByte(0x55, at: target + UInt32(lane)) }
             let version = bus.codeVersion(at: target)
@@ -99,10 +99,10 @@ import Testing
             }
         }
         let stores = bus.memoryWrites
-        try bus.writeLong(.max, at: 0x1500_1000)
+        try bus.writeLong(.max, at: 0x1900_1000)
         #expect(bus.memoryWrites == stores)
         #expect(try bus.longRead(at: 0x0500_1000) == 0x0500_1000)
-        #expect(throws: NeXTBusError.self) { try bus.longRead(at: 0x1410_0000) }
+        #expect(throws: NeXTBusError.self) { try bus.longRead(at: 0x1810_0000) }
     }
 
     @Test(arguments: MachineType.allCases)

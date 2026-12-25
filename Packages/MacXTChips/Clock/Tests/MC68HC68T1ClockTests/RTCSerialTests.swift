@@ -238,3 +238,22 @@ func rtcResetPreservesYear(year: Int) throws {
     let host = Int(Date().timeIntervalSince1970)
     #expect((host - 1...host).contains(rtc.seconds))
 }
+
+// Motorola's data sheet, "Status Register" and the INT pin: D3 is "interrupt true", D7 and D5 are
+// 0, and a read of the register resets it and the interrupt output.
+@Test func thePowerKeyShowsInterruptTrueUntilTheStatusIsRead() throws {
+    var rtc = RTCSerial()
+    #expect(!rtc.interrupts)
+    rtc.pressPowerKey()
+    #expect(rtc.interrupts)
+    _ = try rtcByte(0x30, rtc: &rtc)
+    #expect(try rtcByte(0, rtc: &rtc) == 0x08)
+    #expect(!rtc.interrupts)
+    rtc.resetInterface()
+    _ = try rtcByte(0x30, rtc: &rtc)
+    #expect(try rtcByte(0, rtc: &rtc) == 0)
+    // A reset of the machine drops a key nobody answered.
+    rtc.pressPowerKey()
+    rtc.reset()
+    #expect(!rtc.interrupts)
+}

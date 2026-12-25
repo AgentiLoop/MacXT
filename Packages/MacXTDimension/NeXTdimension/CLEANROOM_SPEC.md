@@ -685,6 +685,16 @@ to pump out more than 68 animation frames every second" (README of the BackSpace
 NeXTSTEP 3.3 Developer). How long the blanking lasts no source held says; 1 ms of the 14.7 ms
 is assumed, and 6.5 shows the guests do not tell.
 
+Looked for again on 24 December 2026. No timing of NeXT's for the board's video was found. Two
+figures from outside agree with about 1 ms and are no more than an indication: BYTE's article on
+the first machine (November 1988) gives the MegaPixel Display "a vertical refresh rate of 68.3
+Hz", and a forum post (68kmla.org) gives NeXT's 21-inch color display, N4005, a horizontal rate
+of 61 kHz and a vertical one of 68 Hz, without saying where from. 61,000 lines a second at 68
+pictures are 897 lines a picture, 65 more than the 832 shown: 1.07 ms. Of this document's other
+three marks, a write to the slot chip's read-only registers was looked for in the chip's
+specification again: it says what 3.8 quotes and no more. For the host's reset reaching the
+board and for the other slots nothing was found.
+
 ### 6.7 The earlier code and this one
 
 The same runs with both (6.1; and the 1920 × 1080 screen with NeXTSTEP on the NeXTcube): both

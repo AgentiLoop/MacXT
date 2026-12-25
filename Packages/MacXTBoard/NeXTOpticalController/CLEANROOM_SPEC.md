@@ -194,6 +194,14 @@ with the same registers and picture; on the NeXTcube the ROM's test stops at its
 No guest was seen to read a register other than 4, 7 and 11, to write bit 1 of register 4, or
 to enable an interrupt for status bit 3 while a block moved.
 
+One description from outside was found (24 December 2026): BYTE's article on the machine (T.
+Thompson and N. Baran, "The NeXT Computer", November 1988, from p. 168) says the chip reads a
+block with its check bytes from the disk into "one of two 1296-byte buffers" of fast static
+memory and moves it to the second as it is checked and put right, the second being what the
+system uses. The store of 3.3 is that second buffer as memory sees it; the first never shows.
+The article gives no register, command or time, so the marks **[assumed]** in 3.1, 3.3 and 4.2
+stay: nothing else on the chip was found (the Developer disc, the kernel's driver, the web).
+
 ### 4.2 The ROM's block test
 
 NeXT's appendix "System Test Error Codes" (in the system administration documentation on the

@@ -11,7 +11,8 @@
 //   of 36 the damage is at most two bytes in any column, which four check bytes put right, and
 //   36 of the 40 lie outside the rows' own check bytes. What the ROM cannot tell, the field and
 //   the roots, is taken from the standard for magneto-optical disks, ECMA-153: check bytes may
-//   differ from a real NeXT disk's. CLEANROOM_SPEC.md, Part 4.
+//   differ from a real NeXT disk's. The 1296 bytes are also what BYTE's article on the machine
+//   (November 1988, from p. 168) gives for the chip's buffers. CLEANROOM_SPEC.md, Part 4.
 
 public enum OpticalBlockCode {
     /// A block as the system has it, and with its check bytes.

@@ -89,7 +89,11 @@ exactly 36 (code 84), and the 1024 bytes come back as they were (code 86).
 
 What that settles:
 
-- **1024 and 1296.** The sizes the ROM sets on the DMA channel: 32 x 32 and 36 x 36.
+- **1024 and 1296.** The sizes the ROM sets on the DMA channel: 32 x 32 and 36 x 36. BYTE's
+  first account of the machine (T. Thompson and N. Baran, "The NeXT Computer", November 1988,
+  from p. 168) has the larger figure too: what is read from the disk
+  goes into "one of two 1296-byte buffers", and the check bytes are an overhead of "30 percent"
+  (272 bytes on 1024 are 27).
 - **Codewords along rows of 36 and down columns, each putting two bytes right; the rows' own
   check bytes are not counted.** The ROM's damage is single bytes at 1, 50, 100, 200, 777, 890,
   1111 and 1290, and the 32 bytes 533–564, which are seven at the end of row 14 and
@@ -110,6 +114,15 @@ What it does not settle, and is **[assumed]**:
 
 A real disk written by a NeXT drive would settle all three. Nothing in MacXT depends on them
 beyond the ROM's test: a disk image holds the blocks without check bytes.
+
+Looked for again on 24 December 2026, with nothing found that names the field, the roots or
+where the check bytes lie: the NeXTSTEP 3.3 Developer disc as text; NEXTSTEP 3.3's kernel (its
+symbol table has the optical driver, `_odintr`, `_od_fsm` and the rest, and no routine for a
+code: of the check bytes there are limits named `_od_maxecc`, 12, and four more, and the
+message "excessive ECC errors"); BYTE's article above, which says only that the code is
+"robust"; the web and patent texts for Canon's drive and NeXT's chip. What can be found there about 36-byte
+codewords for this drive is other emulators' code, which is no source. The three stay
+**[assumed]**.
 
 ---
 

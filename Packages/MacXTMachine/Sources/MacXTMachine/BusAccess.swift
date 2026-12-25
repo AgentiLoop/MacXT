@@ -134,8 +134,12 @@ extension NeXTBus {
         case .video(let index) where index + width <= video.count: return Cells.load(video, index, width)
         case .rom(let index) where index + width <= rom.count: return Cells.load(rom, index, width)
         case .mainMemory where width == 1: return UInt32(RAMBanks.emptyByte(at: address))
-        // Nothing is read through one: no ROM or system was seen to try (the NeXTcube under both
-        // systems, to the desktop), and MacXT2, which has no such addresses, answers a bus error.
+        // Nothing is read through one [assumed]. NeXT's names for these addresses, as NetBSD's
+        // cpu.h has them, call each a write function ("w A+B-AB function", NMWF "# of memory
+        // write funcs") and say nothing of a read; no document that does was found. No ROM or
+        // system was seen to try (the NeXTcube under both systems: none in 600 million
+        // instructions, nor with windows moved), and MacXT2, which has no such addresses,
+        // answers a bus error.
         case .writeFunction where width == 1: throw NeXTBusError(address: address, write: false)
         case .slot(let board, let slot):
             if let answer = readSlot(board, slot, width) { return answer }

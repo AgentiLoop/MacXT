@@ -7,33 +7,55 @@ import Testing
 private func mwfROM() -> Data {
     var rom = [UInt8](repeating: 0, count: 128 * 1024)
     rom.replaceSubrange(0..<8, with: [0x04, 0x01, 0, 0, 0, 0, 1, 0])
-    // MOVE.L #$1B55AAFF,$0D000000; MOVE.W #$5500,$14000000;
-    // MOVE.B #$55,$0E000001; RESET; STOP #$2700.
-    let program: [UInt8] = [0x23, 0xFC, 0x1B, 0x55, 0xAA, 0xFF, 0x0D, 0, 0, 0,
-                           0x33, 0xFC, 0x55, 0, 0x14, 0, 0, 0,
-                           0x13, 0xFC, 0, 0x55, 0x0E, 0, 0, 1,
+    // MOVE.L #$1B55AAFF,$0E000000; MOVE.W #$5500,$18000000;
+    // MOVE.B #$55,$0D000001; RESET; STOP #$2700.
+    // "ceil(A+B)" into white memory twice, then "(1-A)B" of dark gray on light gray, which
+    // leaves light gray.
+    let program: [UInt8] = [0x23, 0xFC, 0x1B, 0x55, 0xAA, 0xFF, 0x0E, 0, 0, 0,
+                           0x33, 0xFC, 0x55, 0, 0x18, 0, 0, 0,
+                           0x13, 0xFC, 0, 0x55, 0x0D, 0, 0, 1,
                            0x4E, 0x70, 0x4E, 0x72, 0x27, 0]
     rom.replaceSubrange(0x100..<(0x100 + program.count), with: program)
     return Data(rom)
 }
 
-// Evaluate normalized pixel intensities, then quantize to the nearest two-bit level.
-// Keep this oracle separate from the bus implementation and its integer arithmetic.
+// What each function leaves in a pixel: row = the level in memory, column = the level written
+// (0 white, 3 black). The four tables are what the routines of NEXTSTEP 3.3's WindowServer
+// give for every pair (`_WF3ConLine`, `_WF2ConLine`, `_WF1ConLine`, `_WF4ConLine`), in the
+// order of the addresses that NeXT's header has: $0C/$10 "A+B-AB", $0D/$14 "(1-A)B",
+// $0E/$18 "ceil(A+B)", $0F/$1C "AB" (MacXTMachine's CLEANROOM_SPEC.md, 6.9). They are kept
+// as numbers, apart from the bus's arithmetic.
+private let levelsLeftByNeXTsRoutines: [[[UInt8]]] = [
+    [[0, 1, 2, 3], [1, 2, 2, 3], [2, 2, 3, 3], [3, 3, 3, 3]],
+    [[0, 0, 0, 0], [1, 1, 0, 0], [2, 1, 1, 0], [3, 2, 1, 0]],
+    [[0, 1, 2, 3], [1, 2, 3, 3], [2, 3, 3, 3], [3, 3, 3, 3]],
+    [[0, 0, 0, 0], [0, 0, 0, 1], [0, 0, 1, 2], [0, 1, 2, 3]]
+]
+
 private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
     var result: UInt8 = 0
     for shift in stride(from: 0, to: 8, by: 2) {
-        let destination = Double((old >> shift) & 3) / 3
-        let source = Double((new >> shift) & 3) / 3
-        let intensity: Double = switch function {
-        case 0: destination * source
-        case 1: min(1, destination + source)
-        case 2: destination * (1 - source)
-        case 3: 1 - (1 - destination) * (1 - source)
-        default: preconditionFailure("Invalid memory write function")
-        }
-        result |= UInt8((intensity * 3).rounded()) << shift
+        result |= levelsLeftByNeXTsRoutines[function][Int(old >> shift & 3)][Int(new >> shift & 3)] << shift
     }
     return result
+}
+
+@Test func writeFunctionsAreWhereNeXTsHeaderHasThem() throws {
+    var bus = try NeXTBus(rom: mwfROM())
+    // Light gray in memory, dark gray written: the four differ.
+    for (video, memory, left): (UInt32, UInt32, UInt8) in [
+        (0x0C00_0000, 0x1000_0000, 2),      // A+B-AB: 1/3 + 2/3 - 2/9 = 7/9
+        (0x0D00_0000, 0x1400_0000, 0),      // (1-A)B: 1/3 of 1/3
+        (0x0E00_0000, 0x1800_0000, 3),      // ceil(A+B)
+        (0x0F00_0000, 0x1C00_0000, 0)       // AB: 2/9, cut down
+    ] {
+        try bus.writeByte(0x55, at: NeXTBus.videoBase)
+        try bus.writeByte(0xAA, at: video)
+        #expect(try bus.readByte(at: NeXTBus.videoBase) == left * 0x55)
+        try bus.writeByte(0x55, at: NeXTBus.ramBase)
+        try bus.writeByte(0xAA, at: memory)
+        #expect(try bus.readByte(at: NeXTBus.ramBase) == left * 0x55)
+    }
 }
 
 @Test func writeFunctionsExhaustiveBytes() throws {
@@ -100,12 +122,12 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
         #expect(try bus.readByte(at: NeXTBus.videoBase + 0x3FFFF) == mwfExpected(0x55, 0xAA, Int(function)))
         #expect(throws: NeXTBusError.self) { try bus.readWord(at: alias + 0x3FFFF) }
     }
-    try bus.writeByte(0x55, at: 0x1400_0000)
-    try bus.writeByte(0xAA, at: 0x0D00_0000)
+    try bus.writeByte(0x55, at: 0x1800_0000)
+    try bus.writeByte(0xAA, at: 0x0E00_0000)
     bus.resetDevices()
     #expect(try bus.readByte(at: NeXTBus.ramBase) == 0x55)
     #expect(try bus.readByte(at: NeXTBus.videoBase) == 0xAA)
-    try bus.writeByte(0x55, at: 0x0D00_0000)
+    try bus.writeByte(0x55, at: 0x0E00_0000)
     #expect(try bus.readByte(at: NeXTBus.videoBase) == 0xFF)
 }
 
@@ -126,8 +148,8 @@ private func mwfExpected(_ old: UInt8, _ new: UInt8, _ function: Int) -> UInt8 {
     let renderer = try MetalDisplay(device: device)
     var bus = try NeXTBus(rom: mwfROM())
     for offset in UInt32(0)..<UInt32(NeXTBus.videoStride * NeXTBus.videoHeight) {
-        try bus.writeByte(0x55, at: 0x0D00_0000 + offset)
-        try bus.writeByte(0x55, at: 0x0D00_0000 + offset)
+        try bus.writeByte(0x55, at: 0x0E00_0000 + offset)
+        try bus.writeByte(0x55, at: 0x0E00_0000 + offset)
     }
     renderer.upload(bus.rgbaFrame())
     let image = try renderer.renderOffscreen(width: 1120, height: 832)

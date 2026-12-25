@@ -4,8 +4,8 @@
 // Manual: Standard ECMA-153 (2nd edition, June 1994), "130 mm optical disk cartridges ... using
 //   the magneto-optical effect", annex G.2.1: the primitive polynomial x^8 + x^5 + x^3 + x^2 + 1,
 //   and alpha = beta^88, beta being a root of it. That NeXT's disks use this field is not known: no
-//   document of NeXT's gives one, and the NeXTcube's ROM, the only software that uses these check
-//   bytes, cannot tell. CLEANROOM_SPEC.md, 3.1 and Part 4.
+//   document of NeXT's gives one (looked for again on 24 December 2026), and the NeXTcube's ROM,
+//   the only software that uses these check bytes, cannot tell. CLEANROOM_SPEC.md, 3.1 and Part 4.
 
 enum GaloisFieldOfBytes {
     private static let primitivePolynomial = 0x12D

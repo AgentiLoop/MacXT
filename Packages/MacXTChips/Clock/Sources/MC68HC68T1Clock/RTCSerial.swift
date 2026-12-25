@@ -4,10 +4,12 @@
 // the bits of a byte, ClockFace.swift the time registers and the calendar, TimeSource.swift where
 // the seconds come from, and NVRAM.swift what NeXT's ROM keeps in the RAM.
 //
-// Manual: Motorola MC68HC68T1/D data sheet: Table 1 p. 10 (register map: RAM 00h-1Fh, clock
-//   registers 20h-26h, clock control 31h, interrupt control 32h) and p. 18 (serial protocol).
+// Manual: Motorola's data sheet MC68HC68T1/D, Rev 2 (held since 24 December 2026): Table 1
+//   (the clock registers at 20h-26h and their BCD forms), "Address and Data" (RAM at 00h-1Fh;
+//   a burst goes from 1Fh to 00h and from 32h to 20h), "Status Register" (30h), "Clock Control
+//   Register" (31h) and "Interrupt Control Register" (32h).
 // What the module does, with what the manual does not give marked [compat], is specified in
-//   this module's CLEANROOM_II.md.
+//   this module's CLEANROOM_II.md; its section 2.1 says where the module and the data sheet part.
 
 public struct RTCSerial {
     public enum Unsupported: Error, Equatable, CustomStringConvertible {
@@ -42,6 +44,8 @@ public struct RTCSerial {
     private var interruptControl: UInt8 = 0
     /// Only its "interrupt true" bit is ever set.
     private var status: UInt8 = 0
+    /// D3 of the status register: "one of the three interrupts (power sense, alarm, or clock) is
+    /// valid" (data sheet, "Status Register").
     private static let interruptTrue: UInt8 = 0x08
 
     private var source = TimeSource.host
@@ -69,10 +73,14 @@ public struct RTCSerial {
     public mutating func advanceSecond() { source.advanceSecond() }
 
     /// The keyboard's Power key, which is wired to this chip. NeXT's kernel takes any interrupt of it
-    /// for that.
+    /// for that (`_rtc_intr`: on this chip, whose status has D7 clear, it reads the status and looks
+    /// at no bit). Which of the chip's three sources the key is on NeXT's board no document held
+    /// says, and NeXT's software clears all three enables (32h := 0), so "interrupt true" is set and
+    /// none of the three bits beside it [assumed].
     public mutating func pressPowerKey() { status |= Self.interruptTrue }
 
-    /// The interrupt pin: until the status is read.
+    /// The interrupt pin: until the status is read ("The status register must be read to reset the
+    /// interrupt output", data sheet, INT pin).
     public var interrupts: Bool { status & Self.interruptTrue != 0 }
 
     // MARK: Time
@@ -91,6 +99,8 @@ public struct RTCSerial {
         case 0...Address.lastOfRAM: return ram.bytes[address]
         case Address.time..<(Address.time + ClockFace.count): return face[address - Address.time]
         case Address.status:
+            // "All bits except the power sense bit are reset after a read" (data sheet); the
+            // power sense bit is never set here.
             defer { status = 0 }
             return status
         case Address.clockControl: return clockControl

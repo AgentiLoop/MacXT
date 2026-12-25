@@ -9,7 +9,8 @@ describes observable behaviour, state and interfaces only. It contains no source
 Scope of evidence: the chip (3.1, 3.3 to 3.9) was derived by reading
 `Sources/MC68HC68T1Clock/RTCSerial.swift` (MacXT HEAD b59304c) and the package's test file;
 register map, burst wrap and BCD encoding are from Motorola's data sheet MC68HC68T1/D (Table 1
-p. 10, serial protocol p. 18). Policy choices are marked **[compat]**.
+p. 10, serial protocol p. 18). Policy choices are marked **[compat]**. The data sheet itself is
+held since 24 December 2026; `CLEANROOM_II.md`, 2.1, has the chip's rules read against it.
 
 What NeXT's ROM keeps in the chip's RAM, and the bytes a machine starts with (3.2), were
 re-derived in December 2026 from NeXT's own material and from measurement; Part 5 has the
@@ -220,6 +221,7 @@ Mode is T2 bit 7 as currently stored (1 = 12-hour).
 | `rtcUsesLiveHostClock` | Without override, latches the live host time; `advanceSecond` does nothing; `seconds` tracks the host. |
 | `rtcGuestOffsetSurvivesResetAndLatches` | Guest date offset survives `reset()`; time is frozen while the interface is active and re-latched on reset. |
 | `rtcPartialWritesAreDiscarded` | 0–7 bits of an interrupted byte change nothing. |
+| `thePowerKeyShowsInterruptTrueUntilTheStatusIsRead` | The Power key: status $08 and the interrupt pin until the status is read, as the data sheet has the bit and the pin (`CLEANROOM_II.md` 2.1, 4.2); a reset drops it. |
 | `LatchTests.swift` | The latch is reused while the instant is unchanged; every write to a time register makes the next latch a fresh one. |
 | `blankChipHasBlankRAM` | `init()`: 32 zero bytes. |
 | `startImageIsTheROMsButForThreeChoices` | The start image against the three images the ROMs were measured to write (5.2): equal but for bytes 14, 18, 19 and the checksum. |

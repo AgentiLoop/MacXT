@@ -11,11 +11,12 @@ private func combined(_ old: UInt8, _ new: UInt8, _ function: UInt32) -> UInt8 {
     for shift in stride(from: 0, through: 6, by: 2) {
         let a = Int(old >> shift & 3), b = Int(new >> shift & 3)
         let value: Int
+        // In the order of the addresses (CLEANROOM_SPEC.md 3.2.2): A+B-AB, (1-A)B, ceil(A+B), AB.
         switch function {
-        case 0: value = (a * b + 1) / 3
-        case 1: value = min(3, a + b)
-        case 2: value = (a * (3 - b) + 1) / 3
-        default: value = 3 - ((3 - a) * (3 - b) + 1) / 3
+        case 0: value = a + b - (a * b + 1) / 3
+        case 1: value = a - (a * b + 1) / 3
+        case 2: value = a + b > 3 ? 3 : a + b
+        default: value = max(0, a + b - 3)
         }
         result |= UInt8(value) << shift
     }
@@ -127,8 +128,8 @@ private func combined(_ old: UInt8, _ new: UInt8, _ function: UInt32) -> UInt8 {
     try original.writeLong(0x1234_5678, at: NeXTBus.ramBase)
     try original.writeLong(0x1234_5678, at: NeXTBus.videoBase)
     var copy = original
-    try copy.writeLong(0xFFFF_FFFF, at: 0x1C00_0000)
-    try copy.writeWord(0xFFFF, at: 0x0D00_0000)
+    try copy.writeLong(0xFFFF_FFFF, at: 0x1000_0000)
+    try copy.writeWord(0xFFFF, at: 0x0E00_0000)
     #expect(try original.longRead(at: NeXTBus.ramBase) == 0x1234_5678)
     #expect(try original.longRead(at: NeXTBus.videoBase) == 0x1234_5678)
     #expect(try copy.longRead(at: NeXTBus.ramBase) == 0xFFFF_FFFF)
@@ -223,7 +224,8 @@ func aliasSnapshotWriteBenchmark() throws {
                 try target.writeLong(0x5555_5555, at: address)
                 let snapshot = target.video
                 let writes = target.memoryWrites, changes = target.videoWrites
-                let identity: UInt32 = function == 0 ? 0xFFFF_FFFF : 0
+                // What leaves memory as it is: black through "AB", white through the others.
+                let identity: UInt32 = function == 3 ? 0xFFFF_FFFF : 0
                 let alias = 0x0C00_0000 + function * 0x0100_0000 + offset
                 try withExtendedLifetime(snapshot) {
                     if width == 2 { try target.writeWord(UInt16(truncatingIfNeeded: identity), at: alias) }
@@ -236,7 +238,7 @@ func aliasSnapshotWriteBenchmark() throws {
                     #expect(target.memoryWrites == writes + width)
                     #expect(target.videoWrites == changes)
                     #expect(target.video == snapshot)
-                    let different: UInt32 = function == 0 ? 0 : 0xFFFF_FFFF
+                    let different: UInt32 = function == 3 ? 0 : 0xFFFF_FFFF
                     if width == 2 { try target.writeWord(UInt16(truncatingIfNeeded: different), at: alias) }
                     else { try target.writeLong(different, at: alias) }
                     #expect(target.videoWrites == changes + width)
@@ -258,7 +260,7 @@ func aliasChangedVideoBenchmark() throws {
         var target = try bus()
         let cells = 4096, passes = 64
         for cell in 0..<cells {
-            let address = 0x0D00_0000 + UInt32(cell * width)
+            let address = 0x0E00_0000 + UInt32(cell * width)
             if width == 2 { try target.writeWord(0xFFFF, at: address) }
             else { try target.writeLong(0xFFFF_FFFF, at: address) }
         }
@@ -267,9 +269,11 @@ func aliasChangedVideoBenchmark() throws {
             let writes = target.memoryWrites, changes = target.videoWrites
             let start = ProcessInfo.processInfo.systemUptime
             for pass in 0..<passes {
-                let function = UInt32(pass & 3)
+                // White through "AB", then black through "ceil(A+B)", "(1-A)B" and "A+B-AB":
+                // every write changes every pixel.
+                let function = UInt32(3 - pass & 3)
                 let alias = 0x0C00_0000 + function * 0x0100_0000
-                let value: UInt32 = function == 0 ? 0 : 0xFFFF_FFFF
+                let value: UInt32 = function == 3 ? 0 : 0xFFFF_FFFF
                 for cell in 0..<cells {
                     let address = alias + UInt32(cell * width)
                     if width == 2 { try target.writeWord(UInt16(truncatingIfNeeded: value), at: address) }

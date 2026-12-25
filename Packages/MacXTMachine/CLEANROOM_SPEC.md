@@ -307,11 +307,23 @@ non-turbo screen, else the screen width.
 - Memory-write-function aliases (non-turbo monochrome only): $10000000–$1FFFFFFF → target
   ramBase OR (address AND $03FFFFFF), function (address >> 26) AND 3;
   $0C000000–$0FFFFFFF with (address AND $FFFFFF) < video size → target videoBase OR
-  (address AND videoMask), function (address >> 24) AND 3.
-- Combined byte (function f, old byte a, new byte b), applied to each of the four 2-bit
-  pixels independently with integer division:
-  f 0: (a·b + 1) / 3; f 1: min(3, a + b); f 2: (a·(3 − b) + 1) / 3;
-  f 3: 3 − ((3 − a)·(3 − b) + 1) / 3.
+  (address AND videoMask), function (address >> 24) AND 3. The eight bases are NeXT's
+  `P_WF4VIDEO` … `P_WF1VIDEO` and `P_WF4MEM` … `P_WF1MEM` **[NeXT, 6.9]**.
+- Combined byte (function f, the byte in memory a, the byte written b), applied to each of
+  the four 2-bit pixels (0 white, 3 black) independently with integer division **[NeXT, 6.9]**:
+
+  | f | Video, main memory | NeXT's name and note | Level left |
+  |---|---|---|---|
+  | 0 | $0C000000, $10000000 | WF4, "A+B-AB" | 3 − ((3 − a)·(3 − b) + 1) / 3 |
+  | 1 | $0D000000, $14000000 | WF3, "(1-A)B" | (a·(3 − b) + 1) / 3 |
+  | 2 | $0E000000, $18000000 | WF2, "ceil(A+B)" | min(3, a + b) |
+  | 3 | $0F000000, $1C000000 | WF1, "AB" | a·b / 3 |
+
+  A is what is written and B what memory holds, each a level over 3. **[assumed]**: that the
+  board leaves the levels NeXT's software leaves for the same four (6.9); and for f 3, that
+  the software's fourth routine, the one no note of the header names by its form, is "AB".
+  (Until 24 December 2026 the four stood in the opposite order, and the product of f 3 went
+  to the nearest level, 1·2 giving 1 where it now gives 0. Neither had a source.)
 - Absent space: only for colour or turbo machines, and never inside
   $02000000–$0201FFFF: colour → absent (bus error); turbo → absent unless it is NextBus
   space.
@@ -320,7 +332,12 @@ non-turbo screen, else the screen width.
 In order:
 1. A < $20000 → ROM[A]. $01000000–$0101FFFF → ROM[A − $01000000].
 2. RAM range → RAM. Video window → video[A AND mask].
-3. Write-function alias → bus error **[assumed]**: no ROM or system was seen to read through one (the NeXTcube under NeXTSTEP 3.3 and OPENSTEP 4.2, to the desktop), and MacXT2, which has no such addresses, answers a bus error there.
+3. Write-function alias → bus error **[assumed]**. NeXT's header calls each of the eight a
+   write function and says nothing of a read (6.9); no document that does was found
+   (searched 24 December 2026: the Developer disc, the kernel, the WindowServer, the three
+   ROMs, NetBSD). No ROM or system was seen to read through one (the NeXTcube under
+   NeXTSTEP 3.3 and OPENSTEP 4.2: 6.9), and MacXT2, which has no such addresses, answers a
+   bus error there.
 4. NeXTdimension present and `DimensionBoard.address(forHost: A)` not nil (board space,
    A >> 28 = 2 → board address A OR $F0000000; slot space, top byte $F2 → A OR $0F000000):
    if `isRegister` (board address ≥ $FF000000) set needsAttention; then the board's
@@ -1240,3 +1257,49 @@ the same. The ROMs' system tests pass on the four boards, and their monitors now
 `scr1: 00002002<sid=0,DMArev=0,CPUrev=20,vmss=0,mmss=0,ccms=2>` (NeXTcube), `00003002` with
 `CPUrev=30` (NeXTstation Color), and `scr2: 00000000<DSPreset>` (NeXTcube Turbo) and
 `00001000<DSPreset,vmode>` (NeXTstation Turbo Color) at the turbo boards' prompt.
+
+### 6.9 The memory-write functions
+
+Added 24 December 2026. Three things of NeXT's describe them; none is a hardware manual.
+
+- **Where each is.** NeXT's names for the addresses, carried by NetBSD's
+  `sys/arch/next68k/include/cpu.h` (lines 163–171, BSD licence) with NeXT's notes:
+  `P_WF4VIDEO` $0C000000 "w A+B-AB function", `P_WF3VIDEO` $0D000000 "w (1-A)B function",
+  `P_WF2VIDEO` $0E000000 "w ceil(A+B) function", `P_WF1VIDEO` $0F000000 "w AB function", and
+  `P_WF4MEM` $10000000, `P_WF3MEM` $14000000, `P_WF2MEM` $18000000, `P_WF1MEM` $1C000000 with
+  the same four notes; `NMWF` 4, "# of memory write funcs". So the function with the highest
+  number has the lowest address.
+- **That there are these four, for main and for video memory.** NeXT's *System Test Error
+  Codes* (NeXTSTEP 3.3 disk): "Two-Bit Graphics Tests", a1 to a4 "Main memory TBG A*B",
+  "ceiling (A+B)", "(1−A)*B", "A+B−A*B function failed", a5 to a8 the same for video memory.
+  The three ROMs held (Rev 1.2, 2.5 v66, 3.3 v74) have no test of that group, so no code of a
+  ROM shows what a function must answer.
+- **What each leaves in a pixel.** NEXTSTEP 3.3's `/usr/lib/NextStep/WindowServer` does the
+  four in software, for the boards that lack them, in routines its symbol table names
+  `_WF1ConLine` … `_WF4ConLine` (a constant into a line of pixels; `_WF1BmALine` and
+  `_WF4BmALine`, which take a bitmap, were read as well and have the same logic). Each works on 32 bits, sixteen pixels,
+  at once. Written out and run over every pair of levels (d the pixel in memory, s the
+  constant):
+
+  | Routine | Level left | The header's note it is |
+  |---|---|---|
+  | `_WF1ConLine` | min(3, d + s) | "ceil(A+B)" |
+  | `_WF2ConLine` | (d·(3 − s) + 1) / 3 | "(1-A)B", A what is written |
+  | `_WF3ConLine` | 3 − ((3 − d)·(3 − s) + 1) / 3 | "A+B-AB" |
+  | `_WF4ConLine` | max(0, d + s − 3), which is d·s / 3 cut down | "AB", by being the one left |
+
+  The three that have a note's form exactly have it with 0 for white and 3 for black as the
+  levels lie in memory, and with A the level written. The WindowServer's numbers are not the
+  header's: its WF1 is the header's WF2, its WF2 the header's WF3, its WF3 the header's WF4.
+
+What stays **[assumed]**: that the board's logic leaves the same levels as this software (a
+board's own test, or a system that writes through the functions, would tell); that the
+fourth routine is the header's "AB"; what a read gives (3.2.3).
+
+**Nobody uses them here.** A build that counted every access through the eight ranges
+(NeXTcube, Rev 2.5 v66): NeXTSTEP 3.3 to the Workspace and on to 600 million instructions,
+and again with a window dragged, Edit started and an icon dragged; OPENSTEP 4.2 to the
+Workspace with a window dragged: no write and no read. So the change of 24 December 2026
+(the order turned round, and "AB" cut down where it was rounded) changes no picture of
+these systems, and the order and levels before it rested on nothing these systems do.
+Evidence: `~/Documents/MacXT-provenance/evidence/mwf`.

@@ -86,12 +86,12 @@ func memoryWriteFunctionsOnlyWhereTheBoardBlends(type: MachineType) throws {
     let facts = type.facts
     var bus = try NeXTBus(rom: testROM(), machine: type)
     bus.ram[0x100] = 0b0110_1100
-    // Function 1 (add, saturating) through the alias of main memory at $14000000.
+    // "ceil(A+B)" through the alias of main memory at $18000000.
     if facts.blendsWrites {
-        try bus.writeByte(0b0101_0101, at: 0x1400_0100)
+        try bus.writeByte(0b0101_0101, at: 0x1800_0100)
         #expect(bus.ram[0x100] == 0b1011_1101)
     } else {
-        #expect(throws: (any Error).self) { try bus.writeByte(0b0101_0101, at: 0x1400_0100) }
+        #expect(throws: (any Error).self) { try bus.writeByte(0b0101_0101, at: 0x1800_0100) }
         #expect(bus.ram[0x100] == 0b0110_1100)
     }
 }
