@@ -55,11 +55,6 @@ struct Quadword {
         dropFirst(accept(ring, count))
     }
 
-    /// Zeros after the bytes held, up to `length`.
-    mutating func pad(to length: Int) {
-        while count < length { append(0) }
-    }
-
     /// Lays the first `length` bytes down in `ram` and drops them.
     mutating func unload(_ length: Int, into ram: inout [UInt8], at index: Int) {
         if length == Self.size, head == 0 {

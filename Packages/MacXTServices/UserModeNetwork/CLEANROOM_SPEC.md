@@ -161,7 +161,7 @@ destination port, first match wins:
    guest port); receiving continues until an error.
 
 ### 3.8 BOOTP
-`CLEANROOM_II.md`, 4.6 (written again 25 December 2026 after MacXT2; DHCP is not served).
+`CLEANROOM_II.md`, 4.6 (written again 24 December 2026 after MacXT2; DHCP is not served).
 
 ### 3.9 RIP, NTP, local DNS
 - Route announcement: emitUDP gateway:520 → (default 255.255.255.255:520) with 24 bytes:
@@ -314,7 +314,7 @@ pump(probing: true) (sends one byte into a zero window).
 ## Part 5 — Detailed behaviour: NetInfoServer
 
 ### 5.1 Domain
-`CLEANROOM_II.md`, 4.12: the directories and their order are MacXT2's since 25 December 2026.
+`CLEANROOM_II.md`, 4.12: the directories and their order are MacXT2's since 24 December 2026.
 
 #### NetInfo domain: evidence
 
@@ -377,7 +377,7 @@ $80000000) + reply) and consume it. Consumed bytes are removed; a partial record
 | `arpThroughPublicFrameInterface` | ARP request for 10.7.4.1 from 10.7.4.20 gets an ARP reply (op 2) with sender IP 10.7.4.1, target MAC/IP the requester; sent count 1. |
 | `netInfoIsFoundTheWayNeXTSTEPLooksForIt` | CALLIT WHOAMI reply bytes; CALLIT BIND "network" answered, other tag and unknown program silent; GETPORT 986 and 0; GETREGISTER; non-calls nil; program unavailable, no procedure, garbage codes. |
 | `netInfoDomainCanBeRead` | NULL, ROOT, RPARENT, PARENT, READ, CHILDREN, LISTPROPS, LOOKUP, LOOKUPREAD, READPROP, LIST byte layouts; no directory, bad id, write refused; STATISTICS, independent of names. |
-| `netInfoDomainRelationshipsAndConfiguration` | Eight directories, child lists, parent links, values for a custom configuration. |
+| `netInfoDomainRelationshipsAndConfiguration` | Seven directories, child lists, parent links, values for a custom configuration. |
 | `netInfoAnswersCallsOverAConnection` | Record marking with a partial second call; a non-final record discards the input. |
 | `internetChecksumMatchesTheReference` | Lengths 0–65,535 (odd and even), initial sums 0, $1234, $3FFFC, arrays and slices at an odd start: equal to an RFC 1071 reference; the RFC's example gives $220D. |
 | `internetChecksumBenchmark` | Opt-in (`MACXT_NET_BENCHMARK=1`, release with `-Xswiftc -enable-testing`): 100,000 changing 1,500-byte packets. Reference: 4.68 s → 4.7 ms, same total. |

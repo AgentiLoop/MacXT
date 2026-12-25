@@ -24,15 +24,9 @@ public struct DMAController {
     public enum Unsupported: Error, CustomStringConvertible {
         /// Both memory channels enabled on a board with the older chip: a copy within memory.
         case memoryToMemory
-        /// An Ethernet receive buffer that does not lie on 16-byte lines.
-        case unalignedEthernetReceive
-        /// A SCSI or floppy buffer that does not begin on a long or end on a quad longword.
-        case unalignedSCSI
         public var description: String {
             switch self {
             case .memoryToMemory: return "DMA from memory to memory is not modelled"
-            case .unalignedEthernetReceive: return "Ethernet receive DMA buffer not on 16-byte lines"
-            case .unalignedSCSI: return "SCSI DMA buffer not beginning on a long and ending on 16 bytes"
             }
         }
     }

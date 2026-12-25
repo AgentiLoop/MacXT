@@ -148,7 +148,7 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try cube.longRead(at: 0x0220_8000) == 0)
 }
 
-@Test(arguments: [false, true]) func scsiDMAFlushAndClearComplete(turbo: Bool) throws {
+@Test(arguments: [false, true]) func scsiDMAFlushOfAnEmptyLine(turbo: Bool) throws {
     var bus = try NeXTBus(rom: turboROM(), turbo: turbo)
     for offset: UInt32 in 0..<16 { try bus.writeByte(0xFF, at: NeXTBus.ramBase + offset) }
     try bus.writeLong(NeXTBus.ramBase, at: 0x0200_4010)     // next
@@ -156,19 +156,9 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     try bus.writeLong(0x0005_0000, at: 0x0200_0010)          // enable, device to memory
     try bus.writeByte(0x04, at: 0x0201_4020)                 // flush strobe
     try bus.tick()
-    // A turbo board's flush writes the rest of the line, zero-padded; the others' one long.
-    #expect(try bus.longRead(at: 0x0200_4010) == NeXTBus.ramBase + (turbo ? 16 : 4))
-    #expect(try bus.longRead(at: NeXTBus.ramBase) == 0)
-    #expect(try bus.longRead(at: NeXTBus.ramBase + 12) == (turbo ? 0 : .max))
-    guard turbo else { return }
-    // The line reached the limit: complete, disabled, interrupt. CLRCOMPLETE does not clear
-    // a stopped channel; RESET does.
-    #expect(try bus.longRead(at: 0x0200_0010) == 0x0C00_0000)
-    #expect(try bus.longRead(at: 0x0200_7000) == 0x0400_0000)
-    try bus.writeLong(0x0008_0000, at: 0x0200_0010)
-    #expect(try bus.longRead(at: 0x0200_0010) == 0x0800_0000)
-    try bus.writeLong(0x0010_0000, at: 0x0200_0010)
-    #expect(try bus.longRead(at: 0x0200_0010) == 0 && bus.longRead(at: 0x0200_7000) == 0)
+    // The line holds nothing: nothing is written, on either kind of board.
+    #expect(try bus.longRead(at: 0x0200_4010) == NeXTBus.ramBase && bus.longRead(at: NeXTBus.ramBase) == .max)
+    #expect(try bus.longRead(at: 0x0200_0010) == 0x0500_0000)
 }
 
 @Test func machineTypesNameTheirBoards() throws {

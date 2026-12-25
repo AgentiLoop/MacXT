@@ -151,9 +151,12 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     try host.ticks(1)
     #expect(try host.bytes(4, offset: 32) == Data("0001".utf8))
     #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 36)
+    // With nothing left to write the other flushes do nothing, and the channel goes on.
+    for offset: UInt32 in 36..<80 { try host.bus.writeByte(0xA5, at: host.buffer + offset) }
     for _ in 0..<11 { try host.write(0x20, 0x3C); try host.ticks(1) }
-    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0C00_0000)
-    #expect(try host.bytes(44, offset: 36) == Data(repeating: 0, count: 44))
+    #expect(try host.bus.longRead(at: 0x0200_0010) == 0x0500_0000)
+    #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 36)
+    #expect(try host.bytes(44, offset: 36) == Data(repeating: 0xA5, count: 44))
     try host.complete()
 }
 
@@ -171,7 +174,7 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     #expect(try host.read(4) == 0x91) // TC while still DATA IN
     try host.write(0x20, 0x3C); try host.ticks(1)
     try host.write(0x20, 0x3C); try host.ticks(1)
-    #expect(try host.bytes(8) == Data([3, 10, 17, 24, 31, 38, 45, 0]))
+    #expect(try host.bytes(7) == Data([3, 10, 17, 24, 31, 38, 45]))
     #expect(try host.read(5) == 0x10)
     try host.write(3, 0x10)
     #expect(try host.read(5) == 0x10)
@@ -225,8 +228,12 @@ func scsiDMAReadAndInterrupts(model: CPUModel) throws {
     #expect(try host.bus.longRead(at: 0x0200_4010) == host.buffer + 16)
     #expect(try host.bytes(12, offset: 4) == Data((0..<12).map { UInt8($0 * 7 + 3) }))
     #expect(try host.read(5) == 0x10)
-    try host.configure(count: 16, limit: 16, offset: 1)
-    #expect(throws: DMAController.Unsupported.self) { try host.ticks(1) }
+    // A buffer that lies on no boundary is moved like any other.
+    try host.configure(count: 15, limit: 16, offset: 1)
+    try host.ticks(1)
+    #expect(try host.bytes(15, offset: 1) == Data((12..<27).map { UInt8(truncatingIfNeeded: $0 * 7 + 3) }))
+    #expect(try host.read(5) == 0x10)
+    try host.configure(count: 16, limit: 16)
     try host.bus.writeLong(0x0800_0000, at: 0x0200_4210) // outside RAM
     try host.bus.writeLong(0x0800_0010, at: 0x0200_4014)
     try host.ticks(1)

@@ -12,7 +12,7 @@
   "Sources/UserModeNetwork/NetInfo.swift": {
     "source": "Sources/MacXT/NetInfo.swift",
     "sha256": "80eaf1c3e275a59fe4decedb258df35cf77fc7988b5de4595a5f7b8b9da83cbf",
-    "kind": "the domain and the answers to its procedures written again 25 December 2026 after MacXT2's DirectoryServer.swift and NeXT's ni_prot.x and nibind_prot.x"
+    "kind": "the domain and the answers to its procedures written again 24 December 2026 after MacXT2's DirectoryServer.swift and NeXT's ni_prot.x and nibind_prot.x"
   },
   "Sources/UserModeNetwork/Gateway.swift": {
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
@@ -24,7 +24,7 @@
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
   },
   "Sources/UserModeNetwork/GatewayServices.swift": {
-    "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame; BOOTP written again 25 December 2026 after MacXT2's VirtualNetwork.swift, DHCP removed"
+    "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame; BOOTP written again 24 December 2026 after MacXT2's VirtualNetwork.swift, DHCP removed"
   },
   "Sources/UserModeNetwork/WireFormat.swift": {
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"

@@ -132,7 +132,7 @@ guest makes its own checksum. `reset()` and `resetInterface()` do not touch the 
 | Address | Read | Write |
 |---|---|---|
 | $00–$1F | RAM byte | RAM byte |
-| $20–$26 | T0–T6 | T(n) := value AND mask; masks [$FF, $FF, $BF, $07, $FF, $FF, $FF]; then if clock control has START, set the time (3.7). |
+| $20–$26 | T0–T6 | T(n) := value; then if clock control has START, set the time (3.7). |
 | $30 | status AND $5F; then status := status AND $04 | ignored |
 | $31 | clock control | 3.6 |
 | $32 | interrupt control | interrupt control := value; if value bit 6 set, throw `powerDown` (after storing). |
@@ -147,8 +147,9 @@ Burst next address: $1F → $00; $32 → $20; otherwise +1 (wrapping at 8 bits).
 - `resetInterface()`: address phase, 8 bits remaining, shift 0. A partially shifted write
   byte is discarded.
 - `startInterface()`: if clock control has START, latch the time (3.8). Otherwise nothing.
-- `reset()`: clock control := $80; latch the time; resetInterface. RAM, interrupt control,
-  status and the offset are kept.
+- `reset()` (the machine's; the chip has a battery and no wire for it, as in MacXT2): status := 0;
+  if clock control has START, latch the time; resetInterface. RAM, clock control,
+  interrupt control and the offset are kept.
 
 ### 3.5 exchange(input) — bits are MSB first
 

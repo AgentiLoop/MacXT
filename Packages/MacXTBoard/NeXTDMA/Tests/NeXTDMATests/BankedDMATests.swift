@@ -107,8 +107,8 @@ private func arm(_ dma: inout DMAController, _ channel: DMAController.Channel,
             device = [9, 8, 7]
             #expect(try !dma.scsiReceive(nextByte: { device.popFirst() }, ram: &ram, interrupts: &interrupts))
             try dma.scsiFlush(ram: &ram, interrupts: &interrupts)
-            #expect(Array(ram[16..<20]) == [9, 8, 7, 0])
-            #expect(dma.takeStoredSpan() == 16..<20)
+            #expect(Array(ram[16..<20]) == [9, 8, 7, 0xEE])
+            #expect(dma.takeStoredSpan() == 16..<19)
         }
     }
 

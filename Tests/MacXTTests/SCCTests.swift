@@ -65,6 +65,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     var bus = try NeXTBus(rom: sccROM())
     try bus.writeLong(0x0002_0000, at: 0x0200_7800) // unmask SCC
     try writeRegister(&bus, controlA, 14, 0x10)     // local loopback
+    try writeRegister(&bus, controlA, 3, 0x01)      // receiver on
     try writeRegister(&bus, controlA, 1, 0x10)      // Rx interrupt on all characters
     try writeRegister(&bus, controlA, 9, 0x08)      // master interrupt enable
     try bus.writeByte(0x41, at: dataA)

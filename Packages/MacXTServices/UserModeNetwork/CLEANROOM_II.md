@@ -229,7 +229,7 @@ else comes back as it was, giaddr and the server's name among it. If the request
 10.7.4.1:67 to 255.255.255.255:68, for the guest does not know its address yet, and the next
 route announcement is made due immediately.
 
-DHCP is not served: no guest used it. (Until 25 December 2026 it was, with a lease of a day, and
+DHCP is not served: no guest used it. (Until 24 December 2026 it was, with a lease of a day, and
 giaddr held the gateway; a review had found both to be the Previous emulator's.)
 
 ### 4.7 RIP
@@ -565,7 +565,7 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
    `AB CD 85 80 00 01 00 01 00 00 00 00 01 31 01 34 01 37 02 31 30 07 69 6E 2D 61 64 64 72 04 61 72 70 61 00 00 0C 00 01 C0 0C 00 0C 00 01 00 00 0E 10 00 05 03 6D 61 63 00`;
    PTR `20.4.7.10…` → name `04 6E 65 78 74 00`; PTR `+1.4.7.10…` → answered as for `1`;
    A `next.local`, AAAA `mac`, and A `mac` with flags $8100 → nil.
-7. BOOTP and 8. its RFC 1048 form: changed 25 December 2026 (4.6); `networkConfiguresTheMachineByBOOTP`
+7. BOOTP and 8. its RFC 1048 form: changed 24 December 2026 (4.6); `networkConfiguresTheMachineByBOOTP`
    and `networkConfigurationPolicyAndVendorArea` hold the bytes.
 9. RIP request (`01 01 00 00` + 20 zeros) from 10.7.4.20:520 to 10.7.4.255:520 →
    `… 45 00 00 34 00 02 00 00 40 11 5E 95 0A 07 04 01 0A 07 04 14 02 08 02 08 00 20 DD 77 02 01 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01`.
@@ -590,7 +590,7 @@ follow and is not shown). Frames are hex; `…` = zero padding to 60 bytes.
     - GETPORT 200100000 → status 0, port `00 00 00 00`
     - CALLIT (100000, 2, 3, args = 200100001) → status 0, `00 00 00 6F 00 00 00 04 00 00 03 DA`
     - LISTREG → status 0, `00 00 00 00 00 00 00 01 00 00 00 07 6E 65 74 77 6F 72 6B 00 00 00 03 DB 00 00 03 DB 00 00 00 00`
-    - STATISTICS → status 0, the two properties of 4.12 (`netInfoDomainCanBeRead` holds these bytes; the IDs and instances in the vectors of this item are those before 25 December 2026)
+    - STATISTICS → status 0, the two properties of 4.12 (`netInfoDomainCanBeRead` holds these bytes; the IDs and instances in the vectors of this item are those before 24 December 2026)
     - NetInfo procedure 99 with id 50 → status 0, nst `00 00 00 01`; with id 0 → status 3; with no
       arguments → status 4. Bootparams procedure 2 → status 3. Message type 1 → nil.
 17. `replies(in:)` with a marked ROOT call followed by mark `00 00 00 10` and two bytes → returns

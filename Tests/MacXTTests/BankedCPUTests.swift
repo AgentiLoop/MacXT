@@ -102,7 +102,7 @@ import Testing
         try bus.writeLong(.max, at: 0x1500_1000)
         #expect(bus.memoryWrites == stores)
         #expect(try bus.longRead(at: 0x0500_1000) == 0x0500_1000)
-        #expect(try bus.longRead(at: 0x1410_0000) == 0)
+        #expect(throws: NeXTBusError.self) { try bus.longRead(at: 0x1410_0000) }
     }
 
     @Test(arguments: MachineType.allCases)

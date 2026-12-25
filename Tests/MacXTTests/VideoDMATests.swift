@@ -86,6 +86,10 @@ private func videoDMAROM(_ program: [UInt8] = [0x4E, 0x70]) -> Data {
     try bus.writeLong(.max, at: 0x0200_7800)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 32_000) { try bus.tick() } // two retraces
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    // NeXT's RETRACE_LIMIT and no other limit asks for it.
+    try bus.writeLong(0xEB, at: 0x0200_4184)
+    for _ in 0..<NeXTBus.instructions(forMicroseconds: 16_000) { try bus.tick() }
+    #expect(try bus.longRead(at: 0x0200_7000) == 0)
     try bus.writeLong(0xEA, at: 0x0200_4184)
     for _ in 0..<NeXTBus.instructions(forMicroseconds: 16_000) { try bus.tick() }
     #expect(try bus.longRead(at: 0x0200_7000) == 0x20)

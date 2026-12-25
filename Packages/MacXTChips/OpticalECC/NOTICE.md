@@ -1,6 +1,6 @@
 # Written after MacXT2
 
-The module was written again on 25 December 2026 after `SectorErrorCorrection.swift` of MacXT2, a
+The module was written again on 24 December 2026 after `SectorErrorCorrection.swift` of MacXT2, a
 separate project of the same author's that was written from the NeXTcube ROM's test of the block
 store and without Previous's source: the order in which check bytes are made (rows, then columns),
 the correction by rounds over columns and rows, and what is counted. CLEANROOM_SPEC.md, Part 4,

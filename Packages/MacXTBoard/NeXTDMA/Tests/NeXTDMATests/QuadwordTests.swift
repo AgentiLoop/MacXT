@@ -26,16 +26,6 @@ import Testing
     #expect(taken == Array(3..<19) && line.isEmpty)
 }
 
-@Test func quadwordPadsWithZerosNotOldBytes() {
-    var line = Quadword(), ram = [UInt8](repeating: 0xEE, count: 16)
-    line.load(16, from: [UInt8](repeating: 0xFF, count: 16), at: 0)
-    line.empty()
-    line.append(9)
-    line.pad(to: 16)
-    line.unload(16, into: &ram, at: 0)
-    #expect(ram == [9] + [UInt8](repeating: 0, count: 15))
-}
-
 /// A transfer of no bytes completes its buffer and is not a store: the CPU's caches of main
 /// memory have nothing to look at again.
 @Test func anEmptyTransferIsNoStore() throws {

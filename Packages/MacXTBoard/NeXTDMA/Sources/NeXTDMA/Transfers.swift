@@ -52,7 +52,6 @@ extension DMAController: FloppyDMA {
     @inline(__always) private mutating func receive(ram: inout [UInt8], interrupts: inout UInt32,
                                                     _ fill: (inout Quadword, Int) -> Void) throws -> Bool {
         guard self[.scsi].status.isSuperset(of: [.enabled, .toMemory]) else { return false }
-        try requireSCSIAlignment()
         let stored = gatherLine(&ram, &interrupts, fill)
         finishAtLimit(.scsi, &interrupts)
         return stored
@@ -73,7 +72,6 @@ extension DMAController: FloppyDMA {
 
     @inline(__always) private mutating func send(ram: [UInt8], interrupts: inout UInt32, _ giveOut: (inout Quadword) -> Void) throws -> Bool {
         guard self[.scsi].isEnabled else { return false }
-        try requireSCSIAlignment()
         let fetches = line.isEmpty && !self[.scsi].leg.isFinished
         if fetches, !fetchLine(ram, &interrupts) { return false }
         giveOut(&line)
@@ -85,19 +83,18 @@ extension DMAController: FloppyDMA {
     public var scsiIdle: Bool { mutating get {
         let scsi = self[.scsi]
         guard scsi.isEnabled else { return true }
-        return line.isEmpty && !scsi.status.contains(.complete) && !scsi.leg.isFinished && scsi.leg.suitsSCSI
+        return line.isEmpty && !scsi.status.contains(.complete) && !scsi.leg.isFinished
     } }
 
-    /// The SCSI chip's flush going to memory. The older chip writes one long of its line, zeros
-    /// where it holds no bytes; the turbo boards' chip writes the rest of the line. NeXT's SCSI
-    /// driver flushes eight times after a read on the older chip, once on the turbo boards.
+    /// The SCSI chip's flush going to memory: the bytes the line still holds are written, a long at
+    /// most on the older chip and all of them on the turbo boards. NeXT's SCSI driver flushes eight
+    /// times after a read on the older chip, once on the turbo boards. With nothing held nothing
+    /// is written: memory then has what the device gave and no more, as in MacXT2, which stores
+    /// each byte as it comes and has nothing to flush.
     public mutating func scsiFlush(ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard self[.scsi].status.isSuperset(of: [.enabled, .toMemory]) else { return }
-        if !turbo { try requireSCSIAlignment() }
-        let room = self[.scsi].leg.lineLength
-        guard room > 0 else { return }
-        let count = turbo ? room : min(4, room)
-        line.pad(to: count)
+        let count = turbo ? line.count : min(4, line.count)
+        guard count > 0 else { return }
         if storeLine(count, &ram, &interrupts) { finishAtLimit(.scsi, &interrupts) }
     }
 
@@ -121,7 +118,6 @@ extension DMAController: FloppyDMA {
     @inline(__always) private mutating func floppyIn(ram: inout [UInt8], interrupts: inout UInt32,
                                                      _ fill: (inout Quadword, Int) -> Void) throws {
         guard self[.scsi].isEnabled else { return }
-        try requireSCSIAlignment()
         while gatherLine(&ram, &interrupts, fill) {}
         finishAtLimit(.scsi, &interrupts)
     }
@@ -139,7 +135,6 @@ extension DMAController: FloppyDMA {
 
     @inline(__always) private mutating func floppyOut(ram: [UInt8], interrupts: inout UInt32, _ giveOut: (inout Quadword) -> Void) throws {
         guard self[.scsi].isEnabled || !line.isEmpty else { return }
-        try requireSCSIAlignment()
         repeat {
             if line.isEmpty {
                 guard self[.scsi].isEnabled, !self[.scsi].leg.isFinished, fetchLine(ram, &interrupts) else { break }
@@ -147,10 +142,6 @@ extension DMAController: FloppyDMA {
             giveOut(&line)
         } while line.isEmpty
         finishAtLimit(.scsi, &interrupts)
-    }
-
-    private func requireSCSIAlignment() throws {
-        guard self[.scsi].leg.suitsSCSI else { throw Unsupported.unalignedSCSI }
     }
 
     /// Fills the line from the device and, once it is full, writes it. True if it was written.
@@ -223,7 +214,6 @@ extension DMAController: EthernetDMA {
     public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard self[.ethernetReceive].isEnabled else { return }
         let leg = self[.ethernetReceive].leg
-        guard leg.liesOnLines else { throw Unsupported.unalignedEthernetReceive }
         guard leg.limit >= leg.next else { return update(.ethernetReceive, &interrupts) { $0.fault() } }
         let count = min(leg.length, packet.count - position)
         guard let offset = bytesAhead(count, of: .ethernetReceive, in: ram.count, &interrupts) else { return }
@@ -250,14 +240,14 @@ extension DMAController: SoundOutputDMA {
         }
         guard self[.soundOut].isEnabled else { return 0..<0 }
         let leg = self[.soundOut].leg
-        let start = leg.next & ~3, end = leg.limit & ~3
-        guard start < end else { return 0..<0 }
-        let count = Int(end - start)
-        guard let offset = memory.locate(start, count, in: ram.count) else {
+        // The converter takes whole frames; bytes behind the last of them are passed over.
+        let count = leg.length / 4 * 4
+        guard count > 0 else { return 0..<0 }
+        guard let offset = memory.locate(leg.next, count, in: ram.count) else {
             update(.soundOut, &interrupts) { $0.fault() }
             return 0..<0
         }
-        self[.soundOut].leg = Leg(next: end, limit: end)
+        self[.soundOut].leg.next = leg.limit
         soundIsPlaying = true
         return offset..<(offset + count)
     }
@@ -314,10 +304,14 @@ extension DMAController {
         return memory.byte(at: offset, of: ram)
     }
 
-    /// A vertical retrace: once the guest has given the video channel a limit, it completes and
-    /// interrupts (CLEANROOM_SPEC.md, 3.7).
+    /// The limit NeXT's software gives the video channel to have the interrupt: RETRACE_LIMIT of
+    /// its bsd/dev/m68k/video.h, written by the kernel at $04097BF8 (as MacXT2 cites them).
+    private static let retraceLimit: UInt32 = 0xEA
+
+    /// A vertical retrace: with that limit the channel completes and interrupts. Other limits,
+    /// other places in the frame, are not modelled.
     public mutating func videoRetrace(interrupts: inout UInt32) {
-        guard self[.video].leg.limit != 0 else { return }
+        guard self[.video].leg.limit == Self.retraceLimit else { return }
         update(.video, &interrupts) { $0.status.insert(.complete) }
     }
 }

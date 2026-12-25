@@ -1,12 +1,12 @@
 {
   "Sources/OpticalECC/OpticalBlockCode.swift": {
-    "kind": "written 25 December 2026 after MacXT2's Sources/NeXTHardware/Devices/SectorErrorCorrection.swift (source: the NeXTcube ROM's block store test); replaces the earlier files of this module"
+    "kind": "written 24 December 2026 after MacXT2's Sources/NeXTHardware/Devices/SectorErrorCorrection.swift (source: the NeXTcube ROM's block store test); replaces the earlier files of this module"
   },
   "Sources/OpticalECC/CodewordOfThirtySix.swift": {
-    "kind": "written 25 December 2026 after MacXT2's Sources/NeXTHardware/Devices/SectorErrorCorrection.swift (source: the NeXTcube ROM's block store test); replaces the earlier files of this module"
+    "kind": "written 24 December 2026 after MacXT2's Sources/NeXTHardware/Devices/SectorErrorCorrection.swift (source: the NeXTcube ROM's block store test); replaces the earlier files of this module"
   },
   "Sources/OpticalECC/GaloisFieldOfBytes.swift": {
-    "kind": "written 25 December 2026 after MacXT2's Sources/NeXTHardware/Devices/SectorErrorCorrection.swift (source: the NeXTcube ROM's block store test); replaces the earlier files of this module"
+    "kind": "written 24 December 2026 after MacXT2's Sources/NeXTHardware/Devices/SectorErrorCorrection.swift (source: the NeXTcube ROM's block store test); replaces the earlier files of this module"
   },
   "Tests/OpticalECCTests/CodewordTests.swift": {
     "kind": "new"

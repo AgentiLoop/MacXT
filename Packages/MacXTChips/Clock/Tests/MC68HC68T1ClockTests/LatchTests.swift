@@ -33,7 +33,7 @@ private func registers(_ chip: inout RTCSerial) throws -> [UInt8] {
     }
     // A weekday write leaves the effective second unchanged but must not survive a latch.
     try write(0x23, 0xFF, &chip)
-    #expect(try registers(&chip)[3] == 7)
+    #expect(try registers(&chip)[3] == 0xFF)
     chip.startInterface()
     #expect(try registers(&chip) == epoch)
     // The same midnight in 12-hour mode changes the encoding, not the instant.
@@ -50,10 +50,16 @@ private func registers(_ chip: inout RTCSerial) throws -> [UInt8] {
     try write(0x31, 0x80, &chip)
     chip.startInterface()
     #expect(try registers(&chip) == twelve)
-    // Reset forces a stopped clock to latch, preserving the existing guest offset.
+    // The machine's reset does not start a stopped clock, or lose what was written to it.
     try write(0x31, 0, &chip)
     try write(0x20, 0x59, &chip)
     chip.reset()
+    var stopped = twelve
+    stopped[0] = 0x59
+    #expect(try registers(&chip) == stopped)
+    try write(0x20, 0, &chip)
+    try write(0x31, 0x80, &chip)
+    chip.startInterface()
     #expect(try registers(&chip) == twelve)
     var copy = chip
     try write(0x22, 0, &copy)

@@ -319,7 +319,7 @@ Each rule of the earlier module was taken out or changed by itself and the runs 
 |---|---|
 | no four bytes after a received frame | NeXTSTEP with a network stops at "No response from network configuration server", on both kinds of board |
 | the 15 bytes not taken off (MB8795B) | "System test failed. Error code 74." |
-| no 16 collisions on a connector with nothing on it | with the network only on the twisted pair, as the earlier module had it: the Rev 2.5 ROM's start from the network stays at "Requesting BOOTP information." (3 frames out where there were 10); no difference seen on the turbo boards. With the network on whichever connector is used (25 December 2026, 3.4): the eight starts without a network end with the same picture as before but for the text cursor, and with a network NeXTSTEP on the four boards mounts the shared folder and answers telnet and ping. Without a network NeXTSTEP on the NeXTcube starts its system log 13 seconds later than it did (its start waits for an answer where a transmission used to fail at once); on the NeXTcube Turbo the times are the same |
+| no 16 collisions on a connector with nothing on it | with the network only on the twisted pair, as the earlier module had it: the Rev 2.5 ROM's start from the network stays at "Requesting BOOTP information." (3 frames out where there were 10); no difference seen on the turbo boards. With the network on whichever connector is used (24 December 2026, 3.4): the eight starts without a network end with the same picture as before but for the text cursor, and with a network NeXTSTEP on the four boards mounts the shared folder and answers telnet and ping. Without a network NeXTSTEP on the NeXTcube starts its system log 13 seconds later than it did (its start waits for an answer where a transmission used to fail at once); on the NeXTcube Turbo the times are the same |
 | MB8795B not ready after a reset; or its ready cleared by a written 1 | no frame is ever sent |
 | turbo: ready not cleared by a written 1 | "System test failed. Error code 76."; NeXTSTEP sends 2 frames where it sent 208 |
 | turbo: ready not set when a frame has gone | the ROM's test had not ended after 300 million instructions |
@@ -342,7 +342,7 @@ from one run to the next with a network).
 Gone: the repeats of the block; bit 7 in a turbo read of register 6; the turbo transmit status
 of 0 after a reset; the masks `$BE` and `$DF` on turbo writes; the turbo boards' own address
 match and the clearing of receive mode bit 7; the stored bytes at 6, 7, 14 and the stored
-upper half of the MB8795B's transmit mode; the pass every 500 µs and 40 µs, and since 25
+upper half of the MB8795B's transmit mode; the pass every 500 µs and 40 µs, and since 24
 December 2026 every pass by the clock, the 500 µs a fast link waited for buffers, and the 16
 collisions of a connector with nothing on it (a review had found the three to be Previous's;
 3.4, 3.7 and 3.8 are MacXT2's way).

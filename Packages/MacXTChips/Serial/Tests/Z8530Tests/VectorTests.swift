@@ -18,9 +18,10 @@ private func read(_ chip: inout SCC, _ register: UInt8, channel: Int) throws -> 
     for channel in 0..<2 {
         try write(&chip, 1, 0x12, channel: channel)
         try write(&chip, 14, 0x10, channel: channel)
+        try write(&chip, 3, 0x01, channel: channel)
     }
-    try write(&chip, 2, 0x81, channel: 0)
-    try write(&chip, 2, 0x7F, channel: 1)                   // channel B's own is never seen
+    try write(&chip, 2, 0x7F, channel: 0)
+    try write(&chip, 2, 0x81, channel: 1)                   // the one vector, through either channel
     chip.send(0, 1)
     chip.send(1, 2)
     let steps: [(pending: UInt8, low: UInt8, high: UInt8)] = [
@@ -50,7 +51,7 @@ private func read(_ chip: inout SCC, _ register: UInt8, channel: Int) throws -> 
     for command: UInt8 in [0x80, 0x40, 0xC0] {
         var chip = SCC()
         for channel in 0..<2 {
-            for (register, value) in [(1, 0x12), (12, 0x34), (13, 0x56), (14, 0x10), (15, 0x02)] as [(UInt8, UInt8)] {
+            for (register, value) in [(1, 0x12), (3, 0x01), (12, 0x34), (13, 0x56), (14, 0x10), (15, 0x02)] as [(UInt8, UInt8)] {
                 try write(&chip, register, value, channel: channel)
             }
             chip.send(channel, 9)

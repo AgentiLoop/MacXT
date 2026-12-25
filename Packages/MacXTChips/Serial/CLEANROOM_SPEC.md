@@ -55,6 +55,9 @@ copies `interruptRequest` to its interrupt bit $00020000.
 
 ## Part 3 — Detailed behaviour (SCC.swift)
 
+The receiver, WR1 bits 4–3 and WR2 were changed on 24 December 2026: `CLEANROOM_II.md`, the beginning of
+section 4, takes precedence over 3.1 to 3.7.
+
 ### 3.1 State
 
 Per channel: 16 read registers and 16 write registers (bytes), and one received data byte.

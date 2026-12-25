@@ -53,6 +53,23 @@ public struct SCC {
 
 ## 4. Programming model
 
+**Changed 24 December 2026** after MacXT2's SerialCommunicationsController and Zilog's manual; where the
+sections below say otherwise, this holds:
+
+- WR2 is one register, written through either channel (the manual: "The SCC contains only one WR2").
+- WR3 bit 0 enables the receiver. A looped-back byte is received only then. Both resets clear it.
+- Received characters wait in order, three at most (the manual's "three deep 8-bit Data FIFO"); one more
+  is lost, and the overrun is not reported. RR0 bit 0 is set while any waits. A read of the data
+  register takes the oldest, or gives 0 with none there. Both resets empty the queue.
+- WR1 bits 4–3: 00 no receive interrupt; 01 on the first character, then none until WR0's command 100
+  ("enable interrupt on next Rx character") or a reset; 10 on every character, pending until the last
+  is taken; 11 on special conditions only, which do not arise here.
+- WR0's command 010 clears the external/status pending bit, which nothing here sets.
+- Not modelled: a character that already waits when WR1 is written does not interrupt.
+
+The one shared rule kept is the order receive before transmit when a byte is sent in loopback, which
+no guest can tell: both pending bits are set by the same write.
+
 Register names follow Zilog: WRn are write registers, RRn read registers.
 
 ### 4.1 State

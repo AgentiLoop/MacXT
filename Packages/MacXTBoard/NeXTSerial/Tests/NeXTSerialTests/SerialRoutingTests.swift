@@ -111,6 +111,7 @@ func serialControlRoutingBenchmark() throws {
     #expect(!ports.transmitRequest)
     // As the ROM's test does: channel A, WR14 local loopback, WR1 DMA request on transmit.
     try serialRegister(&ports, 14, 0x10, interrupts: &interrupts)
+    try serialRegister(&ports, 3, 0x01, interrupts: &interrupts)
     try serialRegister(&ports, 1, 0xC0, interrupts: &interrupts)
     #expect(ports.transmitRequest)
     try serialRegister(&ports, 9, 0x08, interrupts: &interrupts)

@@ -5,7 +5,7 @@ import Z8530
 private func loopbackChip() throws -> SCC {
     var chip = SCC()
     for channel in 0..<2 {
-        for (register, value): (UInt8, UInt8) in [(1, 0x10), (14, 0x10)] {
+        for (register, value): (UInt8, UInt8) in [(1, 0x10), (3, 0x01), (14, 0x10)] {
             try chip.controlWrite(channel, register)
             try chip.controlWrite(channel, value)
         }
@@ -22,17 +22,17 @@ private func loopbackChip() throws -> SCC {
     var copy = original
     copy.send(0, 0x56)
     copy.send(1, 0x78)
-    #expect(original.dataRead(0) == 0x12)
-    #expect(original.dataRead(1) == 0x34)
-    #expect(copy.dataRead(0) == 0x56)
-    #expect(copy.dataRead(1) == 0x78)
+    #expect(original.dataRead(0) == 0x12 && original.dataRead(0) == 0)
+    #expect(original.dataRead(1) == 0x34 && original.dataRead(1) == 0)
+    #expect(copy.dataRead(0) == 0x12 && copy.dataRead(0) == 0x56)
+    #expect(copy.dataRead(1) == 0x34 && copy.dataRead(1) == 0x78)
     copy.reset()
     original.send(1, 0xAB)
     copy.send(1, 0xCD)
     #expect(original.interruptRequest)
     #expect(!copy.interruptRequest)
     #expect(original.dataRead(1) == 0xAB)
-    #expect(copy.dataRead(1) == 0x78)
+    #expect(copy.dataRead(1) == 0)          // its receiver is off since the reset
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SCC_BENCHMARK"] == "1"))

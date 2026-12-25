@@ -102,12 +102,20 @@ public struct SCC {
             // Bits 2 to 0 name a register, and bits 5 to 3 are a command.
             let command = value & 0x38
             pointer = Int(value & 7) + (command == 0x08 ? 8 : 0)
-            if command == 0x28 { self[channel].pending.remove(.transmit) }
+            switch command {
+            case 0x10: self[channel].pending.remove(.external)      // reset external/status interrupts
+            case 0x20: self[channel].interruptOnNextCharacter()     // enable interrupt on next Rx character
+            case 0x28: self[channel].pending.remove(.transmit)      // reset Tx interrupt pending
+            default: break
+            }
         case 1:
             let requests = Channel.Requests(rawValue: value)
             if requests.contains(.dma), channel != 0 || !requests.isTransmitDMA { throw Unsupported.dmaRequest }
             self[channel].requests = requests
-        case 2: if channel == 0 { vector = value }
+        // One register for the chip, written through either channel (the manual's list of write
+        // registers; MacXT2).
+        case 2: vector = value
+        case 3: self[channel].isReceiverEnabled = value & 1 != 0
         case 8: send(channel, value)
         case 9:
             // Both resets together are the hardware's.

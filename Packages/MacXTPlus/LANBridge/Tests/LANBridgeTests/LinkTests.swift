@@ -95,7 +95,7 @@ private func soon<T>(_ take: () -> T?) -> T? {
     #expect(read(far, &buffer, 100) == 3 && buffer[..<3] == [1, 2, 3])
     let two = record([4, 5]) + record([6])
     #expect(write(far, two, two.count) == two.count)
-    #expect(soon { link.receive() } == [4, 5] && link.receive() == [6] && link.receive() == nil)
+    #expect(soon { link.receive() } == [4, 5] && soon { link.receive() } == [6] && link.receive() == nil)
     #expect(link.counts == (1, 2))
     // A guest that takes nothing: the first 512 frames wait, the others are lost.
     for number in 0..<600 {

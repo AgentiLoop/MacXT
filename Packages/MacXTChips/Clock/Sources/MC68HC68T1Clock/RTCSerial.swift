@@ -127,11 +127,12 @@ public struct RTCSerial {
 
     // MARK: The serial line
 
-    /// The clock runs, at the time it had; the RAM is kept.
+    /// The machine's reset. The chip has a battery and no wire for that: the clock goes on, or stays
+    /// stopped, as its control register says, and the RAM is kept (MacXT2 only lets the serial line
+    /// go, too). A Power key nobody answered does not wait for the next system.
     public mutating func reset() {
-        clockControl = 0x80
         status = 0
-        latch()
+        if isRunning { latch() }
         resetInterface()
     }
 

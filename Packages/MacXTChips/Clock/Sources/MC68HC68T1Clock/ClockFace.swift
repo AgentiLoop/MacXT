@@ -14,8 +14,8 @@ struct ClockFace {
 
     subscript(index: Int) -> UInt8 {
         get { registers[index] }
-        // The hours have no bit 6, and the day of the week has three bits.
-        set { registers[index] = newValue & (index == 2 ? 0xBF : index == 3 ? 0x07 : 0xFF) }
+        // A byte reads back as it was written until the clock shows a time of its own.
+        set { registers[index] = newValue }
     }
 
     /// Reading takes the fields as they are, valid or not; the day of the week has no say. Showing
@@ -35,7 +35,9 @@ struct ClockFace {
             registers[3] = UInt8((number + 4).dividedDown(by: 7).remainder + 1)
             registers[4] = Self.bcd(day.day)
             registers[5] = Self.bcd(day.month)
-            // From 2000 on the tens run past 9: 2026 is $C6.
+            // From 2000 on the tens run past 9: 2026 is $C6. NeXT's kernel wants it so: its _rtc_get
+            // ($0409EAE6) puts the byte through _bcd_to_byte ($0409E65C), ten times the high half and
+            // the low half, and _tm_to_sec counts the result from 1900.
             registers[6] = Self.bcd(day.year - 1900)
         }
     }

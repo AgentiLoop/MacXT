@@ -146,8 +146,7 @@ transfer stays a write across the wrap.
 
 ### 4.4 Writing the clock
 
-**Time registers ($20–$26).** The byte is stored after masking: hours with $BF, day of week
-with $07, all others unmasked. If the clock is running, the guest's time is then adopted
+**Time registers ($20–$26).** The byte is stored as written. If the clock is running, the guest's time is then adopted
 (below). If it is stopped, the byte simply sits in the register until something latches over
 it.
 
@@ -178,6 +177,8 @@ division (so −1 is the last second of 1969-12-31) and the second within the da
 | year | y = calendar year − 1900; high nibble = (y ÷ 10) & $F, low nibble = y mod 10 |
 
 The year form lets the tens digit run past 9: 2000 is $A0, 2026 is $C6, 3000 is $E0.
+NEXTSTEP 3.3's kernel reads it so: `_rtc_get` puts the byte through `_bcd_to_byte` ($0409E65C), ten
+times the high four bits and the low four, and `_tm_to_sec` counts it from 1900.
 **[compat]** A guest can make a year before 1900 (month 0 of the year 0 is December 1899): the
 division by 10 then rounds down, so that 1899 is $F9. **[assumed]** What matters is that the
 machine goes on; the earlier code stopped the whole program there.
@@ -225,10 +226,10 @@ no fixed time, no anchor, ready for a command byte.
 **`init(memoryCode:)`**: the same, with the RAM holding the start image of
 `CLEANROOM_SPEC.md` 3.2.
 
-**`reset()`**: clock control becomes $80 (running), the time is latched with the existing
-offset (so a stopped clock that the guest had loaded with new values discards them), and the
-interface is reset as by `resetInterface()`. RAM, interrupt control, status, offset and the
-fixed time are kept.
+**`reset()`** (the machine's): the chip has a battery and no wire for it, so clock control stays as
+it is [MacXT2]; a running clock latches the time with the existing offset, a stopped one keeps what
+was written to it; status becomes 0; the interface is reset as by `resetInterface()`. RAM,
+interrupt control, offset and the fixed time are kept.
 
 ## 5. How MacXT uses it
 
@@ -265,7 +266,7 @@ Notation: "read A×n" = `resetInterface()`, command A, then n bytes clocked out;
 | 13 | seconds = −1 / 0 / 86399 / 951_782_400 / 32_519_232_000, each `reset()`, read $20×7 | `59 59 23 04 31 12 69` / `00 00 00 05 01 01 70` / `59 59 23 05 01 01 70` / `00 00 00 03 29 02 A0` / `00 00 00 02 30 06 E0` |
 | 14 | seconds = 0, `reset()`; write $31: 00; write $20: 59; read $20×7; `startInterface()`; read; `reset()`; read; read $31 | `59 00 00 05 01 01 70` twice; then `00 00 00 05 01 01 70`; `80` |
 | 15 | seconds = 0, `reset()`; write $31: 00; write $20: 30 15; write $31: 80; seconds = 5; `startInterface()`; read $20×7 | `35 15 00 05 01 01 70` |
-| 16 | seconds = 0, `reset()`; write $31: 00; write $20: FF×7; read $20×7 | `FF FF BF 07 FF FF FF` |
+| 16 | seconds = 0, `reset()`; write $31: 00; write $20: FF×7; read $20×7 | `FF FF FF FF FF FF FF` |
 | 17 | seconds = 0, `reset()`; write $23: FF; read $20×7; `startInterface()`; read | `00 00 00 07 01 01 70`; `00 00 00 05 01 01 70` |
 | 18 | write $32: 40 | throws `powerDown` ("RTC power down requested"); read $32 = `40` |
 | 19 | command $B2, data $41 (throws), then data $77, $66; read $32 | `41` (later bytes absorbed) |

@@ -11,10 +11,7 @@ struct Leg {
     /// The bytes left; none if the limit lies behind.
     var length: Int { limit > next ? Int(limit - next) : 0 }
     /// The bytes left of the quad longword next lies in, or of the leg if that ends sooner.
-    var lineLength: Int { min(16 - Int(next & 15), Int(limit &- next)) }
-    /// NeXT's rule for a SCSI buffer: it begins on a long and ends on a quad longword.
-    var suitsSCSI: Bool { next & 3 == 0 && limit & 15 == 0 }
-    var liesOnLines: Bool { (next | limit) & 15 == 0 }
+    var lineLength: Int { min(16 - Int(next & 15), length) }
 
     mutating func advance(_ count: Int) { next += UInt32(count) }
 }
@@ -39,7 +36,8 @@ struct ChannelState {
         if status.remove(.chained) != nil { leg = following } else { status.remove(.enabled) }
     }
 
-    /// The channel was sent outside main memory: it stops where it is.
+    /// The channel was sent outside main memory: it stops where it is, complete and with a bus
+    /// exception, the two bits NeXT's dma.h has for it (DMACSR_COMPLETE, DMACSR_BUSEXC).
     mutating func fault() {
         status.remove(.enabled)
         status.formUnion([.complete, .busFault])

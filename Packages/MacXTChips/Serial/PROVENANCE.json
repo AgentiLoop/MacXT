@@ -3,10 +3,10 @@
     "extracted_sha256": "14ff3313e83ec75c8eaeed2a76b8ce7e30ed96f2ac827b0f3f9afbfd996c2d0b",
     "sha256": "9b10a92e38ef81b41762e05b0842d95e2e56a12da12251d97ef9d9942f8a5330",
     "source": "Sources/MacXT/SCC.swift",
-    "kind": "adapted legacy source; internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
+    "kind": "adapted legacy source; internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation; WR2 through either channel, WR3 and WR0's commands 24 December 2026, the same way"
   },
   "Sources/Z8530/Channel.swift": {
-    "kind": "internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation"
+    "kind": "internals written again December 2026 from the module's specification, by an author who had read the version they replace; checked against it operation by operation; the receiver written again 24 December 2026 after MacXT2's SerialCommunicationsController.swift and Zilog's manual"
   },
   "Tests/Z8530Tests/VectorTests.swift": {
     "kind": "new"

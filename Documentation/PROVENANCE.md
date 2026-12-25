@@ -69,7 +69,7 @@ was removed; what they need is kept with the measurement written beside it.
 | DMA controller (`DMA.swift`; `SCSIDMA.swift` is gone) | Written again from NetBSD's cpu.h and nextdmareg.h, which carries NeXT's own dma.h (the channel's registers as struct dma_dev, the CSR bits, a buffer beginning on a long and ending on a quad longword), from NeXT's kernel (`dma_start`, `dma_intr`, the SCSI driver's eight flushes on the older chip and one on the turbo boards) and from the logged traffic. The channels are named by NetBSD and keyed by their interrupt bits; the registers follow struct dma_dev for every channel. The SCSI channel moves a line (to the next 16-byte boundary) at a time; the older chip's flush writes a long, the turbo boards' the rest of the line. CLRCOMPLETE leaves a stopped channel complete on both chips (measured: on the older chip both systems need it). READ shows in the CSR. Sound out hands over the whole buffer. Gone: the 16-byte burst queue and its offset, the per-service burst count, the bit-12 alias, the saved-next copy on Ethernet transmit, the 64 KiB cap and the stripping of bit 30 from the transmit limit, the 2048-byte sound pieces, the start rule for the memory channels | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, Part 4 |
 | Bt463 RAMDAC host interface (`Bt463.swift`) | Written again from NetBSD's `bt463reg.h` (the four ports, each register's address and number of cycles, 528 palette entries) and the logged traffic of ten runs (the two colour stations and the NeXTdimension, both systems and the ROMs). The guests write the address, palette, command, mask and window registers and read back only the test register, once. Gone, and Previous's: the ID ($2A) and revision ($0A) values nobody reads, and the window type entry held back until its third byte. Same registers and same picture, pixel for pixel, in all ten runs | `Packages/MacXTChips/RAMDAC/CLEANROOM_SPEC.md`, Part 4 |
 | Z8530 SCC: a write of WR1 clearing pending interrupt bits (`SCC.swift`) | Removed. It matched Previous's `scc_write_mode`, which carries the comment "FIXME: check if this is correct", and Zilog's technical manual (00-2057-03) does not give it: a pending bit is cleared by the Reset Tx Interrupt Pending command, a read of the data register, Error Reset, Reset External/Status Interrupts, or a channel or hardware reset. The guests (twelve runs) never write WR1 | `Packages/MacXTChips/Serial/CLEANROOM_SPEC.md`, Part 6 |
-| DHCP option order (`GatewayServices.swift`) | The replies list their options in the order of RFC 2132's option numbers (mask, router, DNS, host name, lease, server identifier). The earlier order (server identifier first, the lease before the host name) was Previous's `bootp.c`'s; a client may not depend on an order | `Tests/MacXTTests/NetworkTests.swift` |
+| DHCP option order (`GatewayServices.swift`; DHCP itself was removed on 24 December 2026) | The replies list their options in the order of RFC 2132's option numbers (mask, router, DNS, host name, lease, server identifier). The earlier order (server identifier first, the lease before the host name) was Previous's `bootp.c`'s; a client may not depend on an order | `Tests/MacXTTests/NetworkTests.swift` |
 | Optical DMA channel | The 16-byte burst loops are gone: plain bytes between main memory and the block store | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.7 |
 
 Only the non-turbo NeXTcube uses the block store: both ROMs run its test only on machine types
@@ -80,6 +80,29 @@ its two select bits is the left channel is settled: NeXT's kernel sends the left
 bit 6); the values of the nine identity bits of the TMC;
 the field polynomial and roots of the optical block's check bytes and where they lie in the
 block.
+
+## Replaced after MacXT2, 24 December 2026
+
+The review of 24 December 2026 (`PROVENANCE_REVIEW_2026-12-24.md`, section 5) listed what MacXT still
+shared with Previous without a source of its own. These were gone through with MacXT2 open beside MacXT
+and Previous closed. MacXT2 is the same author's separate project; its own `Documentation/Provenance.md`
+says what it was written from and how far that can be shown.
+
+| Item of the review | Now | Specification |
+|---|---|---|
+| 1 Optical check bytes | Written again after MacXT2's `SectorErrorCorrection`: rows before columns when made, rounds over columns and rows when corrected, the rows' own check bytes not counted. The field ($11D), the roots and the layout stay the same as Previous's and MacXT2's, and stay assumptions: the ROM's test cannot tell them from others | `MacXTChips/OpticalECC` |
+| 2 Read through a memory-write function | Bus error. Nobody reads there | `MacXTMachine`, 3.2.3 |
+| 3 Ethernet | No round by the clock and no 500 µs: the chip acts when the guest starts a transfer and when a frame's time on the wire is over. A frame sent with nothing attached is gone without "16 collisions"; the network is on whichever connector the software uses | `MacXTChips/Ethernet`, 3.4, 3.7, 3.8 |
+| 4 NeXTdimension's $10 OR slot | **The value stays**: MacXT2 has the same, from the board's ROM, and real boards print "Memory Controller step 1". Its sources now stand beside it. Narrower reads and the blanking bit are MacXT2's way. The reset bit still clears itself, as in MacXT2 | `MacXTDimension/NeXTdimension`, 3.4, 3.5, 6.8 |
+| 5 Shared folder | Files kept open for writing, not `chmod` and a second try; files numbered in the order they are met, not a folded number; 32 one-bits for "leave it", as RFC 1094 has it and the guests send it. The 2 GB limit stays: MacXT2 has it, for NEXTSTEP counts bytes in 32 bits | `MacXTPlus/SharedFolder` |
+| 6 NetInfo | MacXT2's directories and answers, by NeXT's `ni_prot.x`: no `trusted_networks`, instance 0, checksum 0, every procedure answered. `server` and `host` of `/locations/ntp`, and the mount's `dir` and `opts`, stay: NeXT's ntpd and autonfsmount(8) ask for them | `MacXTServices/UserModeNetwork`, 4.12 |
+| 7 Gateway | BOOTP sends the request back as the reply, to everyone; DHCP with its one-day lease is gone; an FTP session's port lasts as long as the session, not a minute. RIP every 30 seconds stays (RFC 1058 and NeXT's `routed.h`), as do the gateway standing for the Mac, `/etc/resolv.conf`, and the rewriting of FTP's PASV answer, which MacXT2 does not have | same, 4.6, 4.14 |
+| 8 DMA | No halt for a buffer off its boundary and no masking for sound; the flush writes what the line holds, no zeros; the retrace interrupt needs NeXT's own limit, $EA. A fault still clears ENABLE and sets COMPLETE and BUSEXC, as in MacXT2 | `MacXTBoard/NeXTDMA`, 3.4, 3.5, 3.7 |
+| 9 Clock chip | A machine reset leaves the clock's control as it is; no masks on the time registers. Years past 1999 stay as they were: NEXTSTEP's kernel decodes the byte so (`_bcd_to_byte`) | `MacXTChips/Clock` |
+| 10 Serial chip | MacXT2's receiver by Zilog's manual: enabled by WR3, a queue of three, the interrupt modes of WR1; one vector for both channels | `MacXTChips/Serial`, 4 |
+
+Not gone through: items 11 (the disk's geometry and mode pages) and 12 (a round of sound out) of the review,
+and the items its readers marked weak or unsure.
 
 ## Reviewed side by side; resemblance found; not yet re-derived
 

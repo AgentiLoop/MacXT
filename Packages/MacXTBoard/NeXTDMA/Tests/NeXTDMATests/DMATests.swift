@@ -102,13 +102,14 @@ private func read(_ dma: DMAController, _ address: UInt32) throws -> UInt32 {
     #expect(try read(dma, 0x0200_4010) == DMAController.ramBase + 32 && !dma.scsiIdle)
     for _ in 0..<8 { try dma.scsiFlush(ram: &ram, interrupts: &interrupts) }
     #expect(Array(ram[0..<40]) == Array(1...40))
-    #expect(Array(ram[40..<48]) == [0, 0, 0, 0, 0, 0, 0, 0] && ram[48] == 0xEE)
-    #expect(try read(dma, 0x0200_0010) == 0x0C00_0000 && interrupts == Channel.scsi.interrupt)
-    #expect(dma.takeStoredSpan() == 0..<48)
+    // Memory has what the device gave and no more, and the channel stands behind it, still running.
+    #expect(Array(ram[40..<48]) == [UInt8](repeating: 0xEE, count: 8))
+    #expect(try read(dma, 0x0200_4010) == DMAController.ramBase + 40 && read(dma, 0x0200_0010) == 0x0500_0000 && interrupts == 0)
+    #expect(dma.takeStoredSpan() == 0..<40)
 }
 
-/// On the turbo boards one flush writes the rest of the line.
-@Test func dmaTurboFlushWritesTheRestOfTheLine() throws {
+/// On the turbo boards one flush writes all the line holds.
+@Test func dmaTurboFlushWritesWhatTheLineHolds() throws {
     var dma = DMAController(), interrupts: UInt32 = 0
     dma.turbo = true
     var ram = [UInt8](repeating: 0xEE, count: 64)
@@ -119,8 +120,8 @@ private func read(_ dma: DMAController, _ address: UInt32) throws -> UInt32 {
     var device: ArraySlice<UInt8> = [9, 8, 7]
     #expect(try !dma.scsiReceive(nextByte: { device.popFirst() }, ram: &ram, interrupts: &interrupts))
     try dma.scsiFlush(ram: &ram, interrupts: &interrupts)
-    #expect(Array(ram[0..<16]) == [9, 8, 7] + [UInt8](repeating: 0, count: 13) && ram[16] == 0xEE)
-    #expect(try read(dma, 0x0200_4010) == DMAController.ramBase + 16)
+    #expect(Array(ram[0..<16]) == [9, 8, 7] + [UInt8](repeating: 0xEE, count: 13))
+    #expect(try read(dma, 0x0200_4010) == DMAController.ramBase + 3)
     #expect(try read(dma, 0x0200_0010) == 0x0500_0000 && interrupts == 0)
 }
 
@@ -148,16 +149,30 @@ private func read(_ dma: DMAController, _ address: UInt32) throws -> UInt32 {
     #expect(try read(dma, 0x0200_0010) == 0x0800_0000)
 }
 
-/// NeXT's rule: a buffer begins on a long and ends on a quad longword.
-@Test func dmaSCSIBufferOffNeXTsAlignmentHalts() throws {
+/// NeXT's drivers begin a buffer on a long and end it on a quad longword; one that does not is moved
+/// all the same, to its last byte.
+@Test func dmaSCSIBufferMayLieAnywhere() throws {
     var dma = DMAController(), interrupts: UInt32 = 0
-    var ram = [UInt8](repeating: 0, count: 64)
-    try write(&dma, 0x0200_4010, DMAController.ramBase, &interrupts)
-    try write(&dma, 0x0200_4014, DMAController.ramBase + 20, &interrupts)
+    var ram = [UInt8](repeating: 0xEE, count: 64)
+    try write(&dma, 0x0200_4010, DMAController.ramBase + 3, &interrupts)
+    try write(&dma, 0x0200_4014, DMAController.ramBase + 21, &interrupts)
     try write(&dma, 0x0200_0010, 0x0005_0000, &interrupts)
-    #expect(throws: DMAController.Unsupported.unalignedSCSI) {
-        try dma.scsiReceive(nextByte: { 0 }, ram: &ram, interrupts: &interrupts)
-    }
+    var device = Array(UInt8(1)...UInt8(30))[...]
+    for _ in 0..<2 { #expect(try dma.scsiReceive(nextByte: { device.popFirst() }, ram: &ram, interrupts: &interrupts)) }
+    #expect(Array(ram[0..<22]) == [0xEE, 0xEE, 0xEE] + Array(1...18) + [0xEE] && device.count == 12)
+    #expect(try read(dma, 0x0200_0010) == 0x0C00_0000)
+}
+
+/// Sound out begins where next says and gives whole frames of four bytes.
+@Test func dmaSoundOutBeginsAtNext() throws {
+    var dma = DMAController(), interrupts: UInt32 = 0
+    let ram = [UInt8](repeating: 0, count: 64)
+    try write(&dma, 0x0200_4040, DMAController.ramBase + 2, &interrupts)
+    try write(&dma, 0x0200_4044, DMAController.ramBase + 13, &interrupts)
+    try write(&dma, 0x0200_0040, 0x0001_0000, &interrupts)
+    #expect(dma.soundOut(ram: ram, interrupts: &interrupts) == 2..<10)
+    #expect(dma.soundOut(ram: ram, interrupts: &interrupts).isEmpty)
+    #expect(try read(dma, 0x0200_0040) == 0x0800_0000)
 }
 
 /// The floppy through the SCSI channel: whole lines while bytes come; a line not full waits.

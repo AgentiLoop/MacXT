@@ -61,7 +61,7 @@ The module depends on `Intel82077`, `MB8795Ethernet` (MacXTChips), `NeXTKMS` and
 | `enum Channel` | The twelve channels by NetBSD's names; the raw value is the bit of the channel's interrupt **[cpu.h]**: `ethernetTransmit` 28, `ethernetReceive` 27, `scsi` 26, `disk` 25, `printer` 24, `soundOut` 23, `soundIn` 22, `scc` 21, `dsp` 20, `memoryToRegister` 19, `registerToMemory` 18, `video` 5 (the video interrupt). `interrupt` is that bit; `csr` the CSR's address less $02000000. |
 | `enum Pointer` | `next`, `limit`, `start`, `stop`. |
 | `enum Register` | `csr`, `current(Pointer)`, `saved(Pointer)`, `nextInitbuf`. |
-| `enum Unsupported` | `memoryToMemory`, `unalignedEthernetReceive`, `unalignedSCSI`: where the module stops instead of guessing. |
+| `enum Unsupported` | `memoryToMemory`: where the module stops instead of guessing. |
 | `static ramBase` | $04000000: main memory, the only memory a channel reaches. |
 | `turbo` | The turbo boards' chip (its INITBUF bit; the flush). |
 | `ethernetStarted` | Set by every CSR write to an Ethernet channel; the machine clears it when it looks. |
@@ -124,10 +124,11 @@ none in main memory never happens, Part 4]**.
 
 ### 3.4 Alignment
 
-A SCSI or floppy transfer whose next is not on a long or whose limit is not on a quad
-longword stops the machine (`unalignedSCSI`) **[dma.h]**; an Ethernet receive buffer whose
-next or limit is not on 16 bytes likewise (`unalignedEthernetReceive`; NetBSD's
-`DMA_BEGINALIGNMENT` 16 **[dma.h]**). No guest gives either **[measured]**.
+A buffer may lie anywhere and is moved to its last byte [MacXT2]. NeXT's drivers begin a SCSI
+buffer on a long and end it on a quad longword, and give Ethernet receive buffers on 16 bytes
+**[dma.h; measured]**; the machine does not stop for one that is neither. (Until 24 December 2026
+it did, and sound out cut its addresses to longs instead; a review had found those three
+rules, and the zeros of the flush, to be the Previous emulator's.)
 
 ### 3.5 SCSI and floppy
 
@@ -141,14 +142,13 @@ line is the bytes from next to the next 16-byte boundary (or to the limit, if ne
   as it takes them; then 3.3.
 - `scsiReceive(nextBytes:)` and `scsiSend(acceptBytes:)` are the same services for a device that
   moves up to sixteen bytes in one call [MacXT's own].
-- `scsiFlush` (the chip's flush bit, going to memory): on the older chip writes one long of
-  the line at next, zeros where it holds no bytes; on the turbo boards writes the rest of the
-  line, zeros after the bytes held; then 3.3. A flush with the channel stopped or going from
-  memory does nothing. The eight flushes of NeXT's SCSI driver on the older chip are what two
-  quad longwords take a long at a time; its one flush on the turbo boards, what a line takes
-  **[kernel; measured, Part 4]**.
-- `scsiIdle`: the channel stopped, or nothing held, not complete, short of its limit and
-  aligned.
+- `scsiFlush` (the chip's flush bit, going to memory): writes the bytes the line holds, a long at
+  most on the older chip, all of them on the turbo boards; then 3.3. With nothing held, the
+  channel stopped or going from memory it does nothing. Memory has what the device gave and no
+  more, as in MacXT2, which stores each byte as it comes and has nothing to flush. NeXT's SCSI
+  driver flushes eight times on the older chip and once on the turbo boards, and does not look at
+  the channel in between **[kernel `$04089DE0`–`$04089E10`]**.
+- `scsiIdle`: the channel stopped, or nothing held, not complete and short of its limit.
 - `floppyToMemory`: whole lines while the controller has bytes and the channel room; a line
   not yet full waits for more. Then 3.3.
 - `floppyFromMemory`: line after line while the controller takes the bytes; a line read is
@@ -175,16 +175,17 @@ there). The evidence for this channel is in the earlier measurement kept below
 ### 3.7 Sound out, DSP, SCC, video, optical
 
 - `soundOut`: the buffer handed over last time is done (3.3). If the channel is enabled with
-  next before limit (both taken to longs: a frame of 16-bit stereo is a long), the whole
-  buffer from next to limit is handed to the sound interface and next := limit.
+  next before limit, the whole frames (four bytes: 16-bit stereo) from next on are handed to the
+  sound interface and next := limit.
 - `soundIn`: bytes into the buffer, next moves on, 3.3; what is left goes on into the buffer the
   channel is chained to. Answers how many were taken.
 - `dspByte`: one byte at next, either way; next moves on; 3.3. Answers whether it was the
   buffer's last. `dspReady`: enabled with next before limit.
 - `sccTransmitByte`: the byte at next for the serial chip, the channel enabled and going from
   memory; next moves on; 3.3.
-- `videoRetrace`: once the video channel has a limit other than 0, COMPLETE and its interrupt.
-  (Measured in December 2026: the ROM leaves the limit 0; NeXTSTEP 3.3 writes it once, $EA,
+- `videoRetrace`: with the video channel's limit at $EA, COMPLETE and its interrupt; with any other
+  nothing. $EA is RETRACE_LIMIT, "limit reg value to int @ retrace", of NeXT's
+  `bsd/dev/m68k/video.h`, and MacXT2's condition. (Measured in December 2026: the ROM leaves the limit 0; NeXTSTEP 3.3 writes it once, $EA,
   then answers each retrace with RESET.)
 - `opticalBytes` / `opticalStore`: up to the bytes asked for, from next to limit, out of or
   into main memory; next moves on; 3.3. The direction bit is not looked at **[assumed]**
@@ -283,9 +284,9 @@ bytes read by then).
 | `dmaCSRCommandsDoWhatNextdmaregNames` | SETENABLE, SETSUPDATE, SETREAD and RESET; the buffer-setting next reads next. |
 | `dmaClearCompleteOnlyOnARunningChannel` | `dma_intr`'s $0A000000 after SETSUPDATE and CLRCOMPLETE on a stopped channel; $09000000 and its clearing on one that went on. |
 | `dmaSCSIReadInLinesAndTheOlderChipsFlush` | A read started as `dma_start` starts it, two lines, eight flushes. |
-| `dmaTurboFlushWritesTheRestOfTheLine` | One flush on the turbo boards. |
+| `dmaTurboFlushWritesWhatTheLineHolds` | One flush on the turbo boards. |
 | `dmaSCSIWriteGoesOnWithStartAndStop` | Lines from memory to the chip as it takes them, and the chain. |
-| `dmaSCSIBufferOffNeXTsAlignmentHalts` | NeXT's alignment rule. |
+| `dmaSCSIBufferMayLieAnywhere`, `dmaSoundOutBeginsAtNext` | Buffers that lie on no boundary. |
 | `dmaFloppyLineWaitsForItsBytes` | Whole lines; a partial one waits. |
 | `dmaEthernetTransmitTakesTheBufferAndItsEndOfPacket` | The end-of-packet bit; a bus exception outside memory. |
 | `dmaSoundOutGivesTheBufferAndCompletesItLater` | The whole buffer, completed at the next request, and the chain. |

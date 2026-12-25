@@ -2,7 +2,7 @@
 
 Written for MacXT in December 2026 from RFC 1094 (NFS version 2; appendix A the mount protocol), RFC 1057 and
 NeXT's autonfsmount(8). The idea, sharing a folder by NFS through NetInfo's /mounts, is MacXT2's (d7c9f2e),
-whose FileServer.swift the author had read. Since 25 December 2026 three things are done MacXT2's way or
+whose FileServer.swift the author had read. Since 24 December 2026 three things are done MacXT2's way or
 by what the guests were seen to send, where a review had found them to be the Previous emulator's: files
 kept open for writing (section 4), the files' numbers (section 2) and the attributes left alone (section 5).
 
@@ -35,7 +35,7 @@ get at it: a file the Mac has made read-only is not written to (EACCES).
 ## 5. Procedures
 All of version 2. Transfers of 8 KB; sizes and space stop at 2 GB (NEXTSTEP counts a file's bytes in a
 signed 32 bits). READDIR goes by the files' numbers, so a reader goes on in the right place though files
-came or went. An attribute to be left alone is 32 one-bits (RFC 1094, 2.3.6); measured on 25 December 2026:
+came or went. An attribute to be left alone is 32 one-bits (RFC 1094, 2.3.6); measured on 24 December 2026:
 that is what NEXTSTEP 3.3 and OPENSTEP 4.2 send for the mode with chgrp and cp -p, and for the size and
 times with chmod, mkdir and a file's making. No 16-bit form was seen, and none is taken.
 
