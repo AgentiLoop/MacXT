@@ -763,6 +763,11 @@ cleared. Counters: `instructions`, `idleInstructions`, `restInstructions`.
   (min(63, |x|/10), min(63, |y|/10)) has size ≥ 7 use it with factor 10; then any candidate
   with dx·f ≤ |x|, dy·f ≤ |y| and (dx + dy)·f strictly greater than the current best's
   replaces it. Return signed (dx, dy) and the factor.
+- That is NeXTSTEP's default mouse speed, "5 2 2 3 4 4 6 5 8 6 10": levels, then threshold and
+  factor of each; a record larger than a threshold (dx + dy) gets its factor. Preferences sets
+  others ("5 1 1 6 2 7 3 8 5 9 7" is the slowest). The kernel holds the one in use as 20 factors and
+  20 thresholds (shorts, unused ones 0) and the number of levels (a long). `mouseScaling()` finds
+  the only such place in the first 2 MB and reads it for each record; the default until it is found.
 
 *The Power key* has a line of its own, past this queue: `pressPowerKey()` gives it to the clock chip,
 whose interrupt pin is bit 2 of the interrupt status, level 3 (NeXT's `I_POWER`). The bit follows the

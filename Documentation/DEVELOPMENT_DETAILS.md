@@ -806,7 +806,8 @@ mouse**. Command keys go to the guest except Command-Q. Option is the NeXT Alter
   movement and both buttons. NeXTSTEP multiplies each mouse record by a factor that
   grows with its size (measured: 1, 2, 4, 6, 8, then 10 from size 7). `NeXTMachine`
   sends one record per 16 ms of guest time, sized so the guest's pointer moves by the
-  pixels the Mac's pointer moved. This assumes NeXTSTEP's default mouse speed.
+  pixels the Mac's pointer moved, at any mouse speed of Preferences: the factors in use
+  are read from the kernel (`MouseScaling.swift`).
 - **Vertical retrace interrupt**: 68 Hz, armed by the video DMA limit `$EA`.
   NeXTSTEP draws its pointer from it.
 - **Real-time clock**: counts guest seconds, so the ROM's clock test passes at any

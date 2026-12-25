@@ -57,6 +57,9 @@ struct InputDesk {
     /// Movement that must be delivered before any further queued event.
     var owedX = 0, owedY = 0
     var nextMotionAt = 0
+    /// Where the guest's kernel has the mouse speed, and when to look for it again.
+    var scalingAt: Int?
+    var nextScalingSearch = 0
     var heldLeft = false, heldRight = false
     var sentLeft = false, sentRight = false
 
@@ -88,6 +91,8 @@ struct InputDesk {
         driftX = 0; driftY = 0
         owedX = 0; owedY = 0
         nextMotionAt = 0
+        scalingAt = nil
+        nextScalingSearch = 0
     }
 }
 
@@ -143,7 +148,7 @@ extension NeXTMachine {
         if desk.hasOwed {
             if instructions < desk.nextMotionAt { return }
             desk.nextMotionAt = instructions + bus.instructions(forMicroseconds: 16_000)
-            let record = MouseRecord.toward(desk.owedX, desk.owedY)
+            let record = MouseRecord.toward(desk.owedX, desk.owedY, at: mouseScaling())
             desk.owedX -= record.dx * record.factor
             desk.owedY -= record.dy * record.factor
             bus.mouse(dx: record.dx, dy: record.dy, left: desk.sentLeft, right: desk.sentRight)
@@ -164,7 +169,7 @@ extension NeXTMachine {
         }
         if instructions < desk.nextMotionAt || (desk.driftX == 0 && desk.driftY == 0) { return }
         desk.nextMotionAt = instructions + bus.instructions(forMicroseconds: 16_000)
-        let record = MouseRecord.toward(desk.driftX, desk.driftY)
+        let record = MouseRecord.toward(desk.driftX, desk.driftY, at: mouseScaling())
         desk.driftX -= record.dx * record.factor
         desk.driftY -= record.dy * record.factor
         bus.mouse(dx: record.dx, dy: record.dy, left: desk.sentLeft, right: desk.sentRight)
