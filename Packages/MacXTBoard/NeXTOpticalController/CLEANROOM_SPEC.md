@@ -82,7 +82,7 @@ set at that moment:
 - bit 6 of the value set: **fill**. The store is to be filled from memory with 1296 bytes if
   mode bit 5 is set, otherwise with 1024.
 - else bit 7 set: **empty**. The store's block is to go to memory: as it is (1024 bytes) if
-  mode bit 5 is set, otherwise with its check bytes (1296 bytes, `ReedSolomon.checked`).
+  mode bit 5 is set, otherwise with its check bytes (1296 bytes, `OpticalBlockCode.addingCheckBytes(to:)`).
 - else: nothing waits.
 
 With mode bit 6 clear nothing waits either: the block's other end would be a drive, and there
@@ -99,7 +99,7 @@ sets `wantsService` again if a command waits.
 When the block is complete:
 
 - a fill of 1024 bytes: the store's block is those bytes;
-- a fill of 1296 bytes: the store's block is `ReedSolomon.plain(fromChecked:)` of them, and
+- a fill of 1296 bytes: the store's block is `OpticalBlockCode.removingCheckBytes(correcting:)` of them, and
   register 11 is the number of bytes that changed (255 at most);
 - then, for either command: status bit 3 is set and nothing waits.
 

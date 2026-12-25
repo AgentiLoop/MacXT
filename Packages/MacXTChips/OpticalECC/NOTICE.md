@@ -1,3 +1,11 @@
-# Re-derived
+# Written after MacXT2
 
-The block layer (`checked`, `plain(fromChecked:)`) was written again in December 2026 from what the NeXTcube's ROM requires of a block in its power-on test; CLEANROOM_SPEC.md, Part 4, says what that settles and what is assumed (the field's polynomial, the roots, where the check bytes lie). The internals, the arithmetic of a codeword among them, were written again later that month from CLEANROOM_SPEC.md: MacXT's own. Written by someone who had read the Previous emulator's counterpart: not a clean-room implementation. MIT copyright in LICENSE.
+The module was written again on 25 December 2026 after `SectorErrorCorrection.swift` of MacXT2, a
+separate project of the same author's that was written from the NeXTcube ROM's test of the block
+store and without Previous's source: the order in which check bytes are made (rows, then columns),
+the correction by rounds over columns and rows, and what is counted. CLEANROOM_SPEC.md, Part 4,
+says what the ROM's test settles and what is assumed (the field's polynomial, the roots, where
+the check bytes lie). The versions it replaces were written by someone who had read the Previous
+emulator's counterpart, and a review of 24 December 2026 found their parameters, order of steps
+and one function's form to be that counterpart's; none of that code is left. MIT copyright in
+LICENSE.

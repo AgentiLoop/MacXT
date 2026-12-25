@@ -48,7 +48,7 @@ public struct OpticalController {
 
     var registers = [UInt8](repeating: 0, count: registerCount)
     /// The block in the store, without check bytes.
-    private var block = [UInt8](repeating: 0, count: ReedSolomon.plainBytes)
+    private var block = [UInt8](repeating: 0, count: OpticalBlockCode.plainByteCount)
     /// The bytes on their way: gathered so far when filling, all to go out when emptying.
     private var passing: [UInt8] = []
     private var wanted = 0
@@ -148,10 +148,10 @@ public struct OpticalController {
             if command & Self.fill != 0 {
                 work = .filling
                 passing = []
-                wanted = checked ? ReedSolomon.checkedBytes : ReedSolomon.plainBytes
+                wanted = checked ? OpticalBlockCode.checkedByteCount : OpticalBlockCode.plainByteCount
             } else if command & Self.empty != 0 {
                 work = .emptying
-                passing = checked ? block : ReedSolomon.checked(block)
+                passing = checked ? block : OpticalBlockCode.addingCheckBytes(to: block)
                 stored = 0
             }
         }
@@ -183,10 +183,10 @@ public struct OpticalController {
         case .filling:
             passing += dma.opticalBytes(wanted - passing.count, ram: ram, interrupts: &interrupts)
             guard passing.count == wanted else { return }
-            if wanted == ReedSolomon.checkedBytes {
-                let result = ReedSolomon.plain(fromChecked: passing)
-                block = result.block
-                registers[Self.corrected] = UInt8(min(result.corrected, 255))
+            if wanted == OpticalBlockCode.checkedByteCount {
+                let result = OpticalBlockCode.removingCheckBytes(correcting: passing)
+                block = result.plainBlock
+                registers[Self.corrected] = UInt8(min(result.correctedByteCount, 255))
             } else {
                 block = passing
             }
