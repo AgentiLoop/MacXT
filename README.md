@@ -1,208 +1,103 @@
 # MacXT, the Mac friendly NeXT emulator
 
+<img width="1986" height="1201" alt="OPENSTEP 4.2 on a NeXTstation Turbo Color in MacXT, browsing the web with WebBrowser from the MacXT Tools disk" src="https://macxt.xcf.ai/screenshot.jpg" />
 
-<img width="1986" height="1201" alt="image" src="https://github.com/user-attachments/assets/bf96749d-34d0-498e-9c05-b56f486ab263" />
+MacXT is a native macOS emulator of NeXT computers. It runs **NeXTSTEP 3.3** and
+**OPENSTEP 4.2** on a NeXTcube, a NeXTstation Color or either Turbo model, with a 68040 or a
+68060 and, on the NeXTcube, a NeXTdimension board. The machine uses the Mac's keyboard,
+mouse and trackpad, plays and records sound through the Mac, is on a network through the
+Mac, shares a folder and a clipboard with it, and prints to its printers.
 
+- **Download:** [macxt.xcf.ai/download](https://macxt.xcf.ai/download), a Developer ID signed
+  and notarized Universal app for Apple silicon and Intel, macOS 14 or later.
+- **User guide:** [macxt.xcf.ai/guide](https://macxt.xcf.ai/guide) starts from nothing: what
+  you need, starting a machine, installing each system, and the menus.
+- **Website:** [macxt.xcf.ai](https://macxt.xcf.ai).
 
-Native macOS NeXT emulator under construction. **MacXT now officially supports NeXTSTEP
-3.3 and OPENSTEP 4.2**, and has a user patch for OPENSTEP 4.2 so that it boots on the 68k
-machines. The machine uses the Mac's keyboard and mouse, plays its
-sound, has a CD-ROM drive and a floppy disk drive whose disks can be changed while it
-runs, is on a network through the Mac, and comes with a web browser for NeXTSTEP whose
-pages WebKit renders on the Mac, and with System Info, which shows what the running
-machine has. Both are on the MacXT Tools disk. A new blank hard disk has no installed
-operating system; see the installation steps in the user guide. Sound output works;
-sound input for recording is not implemented.
+MacXT ships no NeXT ROM and no operating system: you supply your own.
 
-MacXT's Motorola 68K core comes from **[M68K](https://github.com/AgentiLoop/M68K) by
-Todd Bruss**, a separate Swift package distributed under the MIT License.
+### Source
 
+MacXT is closed source. Its three processor cores are open, each a separate Swift package
+by Todd Bruss under the MIT License:
 
-<img width="1986" height="1200" alt="image" src="https://github.com/user-attachments/assets/08c30466-48e4-4a82-a692-9e6028ec43d2" />
-
-
-New to MacXT? The [user guide](Documentation/USERGUIDE.md) starts from nothing: what you need, starting
-a machine, installing each system, and the menus.
-
-Website: [macxt.xcf.ai](https://macxt.xcf.ai). Sister projects:
-[Sid64](https://sid64.xcf.ai) (Commodore 64 and 128), [MacMiga](https://macmiga.xcf.ai)
-(Amiga 500) and [Macxine](https://macxine.xcf.ai) (Macintosh Classic, Classic II and
-Quadra 700).
-
-### Get MacXT
-
-- **The app.** Download the signed and notarized **MacXT.app** from
-  [Releases](https://github.com/AgentiLoop/MacXT/releases/latest), or build it:
-  `Bundle/make-app.sh` makes `.build/MacXT.app` (Universal, with its icon). Open it,
-  choose a machine and disk images from the toolbar, and press Start.
-- **The command line, from the app.** The executable inside the bundle takes the same
-  options as a source build:
-  `/Applications/MacXT.app/Contents/MacOS/MacXT --rom ROM --hd DISK`.
-- **The command line alone.** `swift build -c release` makes `.build/release/MacXT`
-  without a bundle.
-
-[COMMAND_LINE.md](Documentation/COMMAND_LINE.md) has each of the three step by step.
-
+| Package | What it emulates |
+|---|---|
+| [M68K](https://github.com/AgentiLoop/M68K) | Motorola 68040 and 68060, the machine's processor |
+| [DSP56003](https://github.com/AgentiLoop/DSP56003) | The machine's DSP (a DSP56001, emulated in the package's DSP56001 mode) |
+| [i860Xp](https://github.com/AgentiLoop/i860Xp) | Intel i860 XP, the NeXTdimension board's processor |
 
 ### Supported systems
 
 - **NeXTSTEP 3.3.** Installs from its CD image and boot floppy disk.
-- **OPENSTEP 4.2.** MacXT has a user patch for 68k booting: **Disk > Create Bootable
-  OPENSTEP CD Copy…** makes a copy of the OPENSTEP 4.2 User CD image that boots on the
-  68k machines. The tool accepts only the verified 512,180,224-byte User CD layout,
-  with its expected backup disk label and m68k boot loader. Your image is not changed.
+- **OPENSTEP 4.2.** **Disk > Create Bootable OPENSTEP CD Copy…** makes a copy of the
+  OPENSTEP 4.2 User CD image that boots on the 68k machines. Your image is not changed.
 
-The [user guide](Documentation/USERGUIDE.md) has the steps for both.
+The [user guide](https://macxt.xcf.ai/guide#nextstep) has the steps for both.
 
-### Starting from an SSD
-
-**Disk > Convert HD to SSD…** makes `ssd.img` from a hard disk image, which stays as it is. Choose it in
-the SSD menu and start with **Startup: SSD**: NeXTSTEP then reads and writes its files without SCSI in
-between. The SSD needs no second file. The `bootstrap.img` that earlier versions made with it is
-not used any more; choose either and MacXT takes the `ssd.img` beside it.
-
-The SSD is a disk like any other to NeXTSTEP: if the machine was stopped without a shutdown, it checks
-and repairs the disk at the next start. (With a bootstrap it checked that instead, and the SSD's
-faults grew.) MacXT also gives it first aid before a Start.
-
-**Machine > Save Current as…** saves the SSD and the startup choice with the machine. Keep backups, and
-shut down inside the guest before quitting or switching disks. SSD startup remains experimental.
-
-### What works
+### What it does
 
 - **Machines.** NeXTcube, NeXTstation Color, NeXTcube Turbo and NeXTstation Turbo Color.
   The non-turbo machines use the Rev 2.5 v66 ROM, the turbo machines a Rev 3.x ROM (v74
   was tested).
-- **Color.** 12-bit color on the color stations, and 24-bit RGB color in a 32-bit
-  framebuffer on a NeXTcube with a NeXTdimension board.
-- **Larger screens** on all four machines and on the NeXTdimension board, under NeXTSTEP 3.3 and
-  OPENSTEP 4.2: 1920 × 1080, and 1920 × 1088, 1680 × 1280 and 2048 × 1280, whose heights are whole
-  64-pixel tiles to suit the NeXT Dock.
-- **Disks.** A hard disk image that is written in place, a CD-ROM drive and a floppy
-  disk drive. Discs and floppy disks can be changed while the machine runs.
-- **Macintosh (HFS) disks.** NeXTSTEP reads plain HFS volumes through its own Macintosh file
-  system, and MacXT gives it the three kinds of media: **floppy disk images** (Disk > New Blank
-  Floppy Disk can make an empty Macintosh (HFS) one), **`.iso` CD images** and discs in an
-  **Apple SuperDrive**, which show up on the Workspace by their Mac volume names. A CD whose Apple
-  partition map counts 512-byte sectors, as Mac OS 8.5's does, is shown to NeXTSTEP with the map
-  rewritten in 2048-byte blocks, which is what its driver needs; the disc and your files are not
-  touched. Plain HFS only: a disc whose volume is HFS+ (Mac OS X's, some Mac OS 9 discs) is still
-  skipped. Tested with the Mac OS 9.2.1 CD image and a Mac OS 8.5 disc in a SuperDrive.
-- **Apple SuperDrive physical CD-ROM support.** Read a data CD directly from an Apple
-  SuperDrive recognized by macOS, without first making an image. Insert the disc, then
-  choose **Disk > Use CD-ROM Drive** and the drive's entry. The guest sees a read-only
-  CD-ROM, and a Macintosh (HFS) disc mounts like an image. Eject in the guest's Workspace before changing discs; physical ejection is a
-  separate macOS operation. See [the SuperDrive guide](Documentation/USERGUIDE.md#apple-superdrive-and-physical-cd-roms)
-  for setup, limits and troubleshooting.
-- **One clipboard.** Text, styled text and pictures copied on the Mac can be pasted in NeXTSTEP, and the other
-  way round, once SharedClipboard.app on the MacXT Tools disk has been turned on there.
-- **A shared folder.** Choose a folder of the Mac in Machine > Shared Folder, and NeXTSTEP has it as `/Net/mac/Shared`.
-- **Sound.** What NeXTSTEP plays is heard on the Mac. The machine has its DSP (a Motorola DSP56001),
-  which NeXTSTEP uses to decompress sounds, and the ATC Sound Fix for the ones NeXT's
-  own decoder leaves silent.
-- **Network.** The machine is on a private network whose gateway is the Mac, with
-  nothing to set up: NeXTSTEP 3.3 configures itself on it. Machine > Network Speed makes
-  the Ethernet link 100 Mb, 1 Gb or 2.5 Gb instead of the 10 Mb of the real boards.
-- **A web browser for NeXTSTEP** (`Guest/WebBrowser`), whose pages WebKit renders on
-  the Mac. Disk > Insert MacXT Tools Disk puts it in the floppy disk drive. Written by
-  Todd Bruss. With Live Page on, the Mac shows the page itself in the NeXT window, at
-  full speed. With it off, its Color menu sends the page in 256 or 4,096 colors, and on a
-  NeXTdimension screen in thousands or millions; its Text Smoothing menu sets how much
-  of the Mac's smoothing of text is kept.
-- **System Info for NeXTSTEP** (`Guest/SystemInfo`), on the MacXT Tools disk too. It
-  shows the running machine's processor, board, memory, FPU,
-  video memory, screens with their colors (and the NeXTdimension's i860 XP) and network link speed, and its Copy command
-  puts the report on the NeXT pasteboard and on the Mac's clipboard.
-- **Verbose or graphical boot.** The Boot menu shows the system's startup as text
-  (Verbose, the default) or as NeXT's startup panel (Graphical), on NeXTSTEP 3.3 and
-  OPENSTEP 4.2. It is kept in the machine's NVRAM and applies at the next Start. The
-  Super Charger setting is gone: it got in the way of the graphical boot. See
-  [the user guide](Documentation/USERGUIDE.md#verbose-or-graphical-boot).
-- **JIT.** On Apple silicon Macs, MacXT can run the 68040's integer instructions as
-  compiled AArch64 code: **Boot > Compiled 68040 Code (JIT)**, kept with the machine and applied
-  at the next Start (or `--jit` on the command line). The machine behaves the same: the same picture and registers as interpreting on every boot checked. NeXTSTEP 3.3
-  and OPENSTEP 4.2 started about 1.7 times as fast with it (OPENSTEP 4.2 from the SSD:
-  11.6 s of Mac time against 19.4 s). See [COMMAND_LINE.md](Documentation/COMMAND_LINE.md#the-jit)
-  for the figures and how they were taken, and [JIT.md](Documentation/JIT.md) for what is compiled.
-- **Faster boards.** The non-Turbo boards run at a 50 MHz equivalent and the Turbo boards at
-  66 MHz, and NeXTSTEP 3.3 and OPENSTEP 4.2 report those speeds. The Rev 2.5 boot ROM still
-  runs its self test at 25 MHz, which it needs. Real Speed is gone: the machine runs flat out,
-  and is held to its pace only while a sound plays.
-- **Startup disk.** The toolbar's Startup menu starts from the hard disk, the SSD, a CD-ROM
-  image (the drive moves to SCSI ID 0) or the floppy disk (the ROM's boot command becomes
-  `fd`); `--startup hd|ssd|cd|iso|floppy` on the command line. See
-  [the user guide](Documentation/USERGUIDE.md#startup-disk).
-- **i860 clock.** The NeXTdimension uses XP (N11) only, matching the configured CPU: 25/33 MHz
-  for the 68040 or 50/66 MHz for the 68060 (standard/Turbo). Machine > i860 shows the rate.
-- **MacXTPlus.** MacXT's own additions (guest printing, the web browser's Mac side, System Info, the guest patches, the startup disk and more) live in their own package,
-  [`Packages/MacXTPlus`](Packages/MacXTPlus/README.md).
-- **Boot command.** Boot > Boot Command… (`--boot-command`) sets what the ROM boots, kernel
-  arguments included: `sd -s` starts NeXTSTEP single-user. At most 11 characters.
-- **NVRAM file and bridged Ethernet.** Machine > NVRAM File (`--nvram`) keeps the NVRAM between
-  runs; Machine > Network Connection (`--bridge IF`) puts the Ethernet on a Mac interface.
-  Machine > Forwarded Ports (`--forward-port 8023:23,8021:21`) lets this Mac `telnet` into the
-  NeXT and copy files to and from it with FTP.
-- **Scrolling.** The wheel, or two fingers on a trackpad, scroll what is under the pointer in
-  NeXTSTEP, which knows no wheel: MacXT finds its scroller on the screen and works it.
-- **Optical disks.** The NeXTcube can have its 256 MB optical disk drive (`--optical FILE`); NeXTSTEP
-  writes, ejects and even starts from its disks.
-- **Microphone.** Programs in NeXTSTEP record from the Mac's microphone, which is open only while
-  they do; Machine > Microphone turns it off.
-- **Printing.** NeXTSTEP finds the printer "Mac" by itself; Machine > Print To sends it to one of
-  this Mac's printers or to PDF files in a folder.
-  See [Printing](Packages/MacXTPlus/PostScriptPrinting/README.md).
-- **Clock.** The Workspace shows the Mac's date and time.
-- **Machines to pick, and a memory.** The toolbar's first menu lists the machines ready
-  made, and the ones you save under a name with their disks and settings. Each ROM file
-  is chosen once, in a panel that says which ROM it wants. The window opens the way you
-  left it and waits for Start.
-- **Menus and options side by side.** Most of what the Machine menu sets, the command
-  line sets too: `--color`, `--turbo`, `--dimension`, `--screen 1920x1080`,
-  `--network-speed`, `--no-network`, `--no-sound`, `--no-atc-fix` and `--no-cd-drive`,
-  with `--rom`, `--hd`, `--cd` and `--floppy` for the files.
-  [COMMAND_LINE.md](Documentation/COMMAND_LINE.md) has a table of each menu item with its option.
+- **Processors.** A 68040, or a 68060 at 50 MHz (66 MHz on the Turbo models). On Apple
+  silicon, **Boot > Compiled 68040 Code (JIT)** runs the processor's integer instructions
+  as compiled code.
+- **Color.** 12-bit color on the color stations, and 24-bit color on a NeXTcube with a
+  NeXTdimension board (you need the board's ROM image).
+- **Larger screens** on all four machines and on the NeXTdimension: 1920 × 1080,
+  1920 × 1088, 1680 × 1280 and 2048 × 1280, next to the standard 1120 × 832.
+- **Disks.** A hard disk image, a CD-ROM drive and a floppy disk drive; discs and floppy
+  disks can be changed while the machine runs. A data CD in an Apple SuperDrive can be
+  read directly. Macintosh (plain HFS) floppy disks and CDs mount in NeXTSTEP.
+- **Optical disks.** The NeXTcube (not the Turbo) can have its 256 MB optical disk drive.
+- **SSD startup** (experimental). **Disk > Convert HD to SSD…** makes one `ssd.img` from a
+  hard disk image; NeXTSTEP then reads and writes its files without SCSI in between. Keep
+  backups, and shut down inside the guest before quitting.
+- **Sound.** What NeXTSTEP plays is heard on the Mac; NeXT programs record from the Mac's
+  microphone, which is open only while they do.
+- **Network.** A private network whose gateway is the Mac, with nothing to set up, at
+  10 Mb, 100 Mb, 1 Gb or 2.5 Gb. **Machine > Forwarded Ports** lets the Mac log in to the
+  NeXT with telnet and copy files with FTP. **Machine > Network Connection** can put the
+  Ethernet on one of the Mac's interfaces instead.
+- **A shared folder.** A folder of the Mac, chosen in **Machine > Shared Folder**, that
+  NeXTSTEP finds by itself as `/Net/mac/Shared`.
+- **One clipboard.** With SharedClipboard.app from the MacXT Tools disk turned on, text,
+  styled text and pictures copy and paste both ways.
+- **Printing.** NeXTSTEP finds a printer called "Mac" by itself; **Machine > Print To**
+  sends its pages to one of the Mac's printers or to files in a folder.
+- **Pointer and scrolling.** The NeXT pointer follows the Mac's. The wheel, or two fingers
+  on a trackpad, scroll what is under the pointer, though NeXTSTEP knows no wheel.
+- **Switching off.** Quit MacXT or close its window while NeXTSTEP runs, and MacXT offers
+  to have it shut itself down first.
+- **The MacXT Tools disk** (**Disk > Insert MacXT Tools Disk**), with programs for NeXTSTEP:
+  - **WebBrowser**, whose pages WebKit renders on the Mac. With Live Page on, the Mac
+    shows the page itself in the NeXT window.
+  - **System Info**, which shows what the running machine has.
+  - **Window Shade**, which rolls windows up into their title bars.
+  - **Shared Clipboard**.
+- **Machines to pick, and a memory.** The toolbar lists ready-made machines and the ones
+  you save under a name with their disks and settings.
+- **A command line.** Most of what the menus set, options set too, and a machine can run
+  without a window. See [the guide](https://macxt.xcf.ai/guide#cli).
 
-Click the screen to give it the keyboard and capture the mouse; **Escape releases the
-mouse**. While the mouse is captured every key goes to NeXTSTEP, Command-Q included, and Option is the NeXT
-Alternate key; with the mouse released, Command-Q quits MacXT. If NeXTSTEP is running, MacXT offers to shut it down before it quits; you can also do that from its Workspace: the right end of the
-toolbar says **Please wait for system shutdown...** while it does, and then **Safe to
-quit MacXT**.
+Not there yet: a graphics tablet, a debugger, network boot and HFS+ discs. On the
+NeXTdimension the video input and output chips and the JPEG path are not modelled; its
+color display works.
 
-How the ATC Sound Fix, the NeXTdimension board and the 1920 by 1080 screen came about
-is told at length at the top of [DEVELOPMENT_DETAILS.md](Documentation/DEVELOPMENT_DETAILS.md).
+<img width="1976" height="1207" alt="Window Shade in OPENSTEP 4.2: a window rolled up into its title bar, with the NeXT Dock along the right edge" src="https://macxt.xcf.ai/screenshot-window-shade.png" />
 
-### Build
+### Sister projects
 
-Requires macOS 14 or later, Swift 6 and Metal.
-
-```sh
-swift build -c release    # .build/release/MacXT
-swift test
-Bundle/make-app.sh        # .build/MacXT.app
-```
-
-### More
-
-- [USERGUIDE.md](Documentation/USERGUIDE.md): the user guide. What you need, starting a machine,
-  installing NeXTSTEP 3.3 and OPENSTEP 4.2, and the menus.
-- [COMMAND_LINE.md](Documentation/COMMAND_LINE.md): downloading the signed app, compiling on the
-  command line and building the app; the options and the menus; the MacXT Tools disk
-  with the web browser and System Info; and the steps to install NeXTSTEP 3.3 on a new
-  hard disk image. The MacXT Tools disk image is included; NeXT ROMs and operating
-  system images are not.
-- [DSP_EMULATION.md](Documentation/DSP_EMULATION.md): how the DSP56001 is emulated (the DSP56003 package in its
-  DSP56001 compatibility mode) and the ATC Sound Fix, with what
-  was measured.
-- [DEVELOPMENT_DETAILS.md](Documentation/DEVELOPMENT_DETAILS.md): the stories of the ATC Sound Fix,
-  the NeXTdimension board and the 1920 by 1080 screen; how each part works, what was
-  measured and what is not done; the hardware reference; and the development log cycle
-  by cycle.
+[Sid64](https://sid64.xcf.ai) (Commodore 64 and 128), [MacMiga](https://macmiga.xcf.ai)
+(Amiga 500) and [Macxine](https://macxine.xcf.ai) (Macintosh Classic, Classic II and
+Quadra 700).
 
 ### Credits
 
 MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
-[I860](https://github.com/AgentiLoop/I860) and [DSP56003](https://github.com/AgentiLoop/DSP56003)
-Swift packages are by Todd Bruss.
+[DSP56003](https://github.com/AgentiLoop/DSP56003) and
+[i860Xp](https://github.com/AgentiLoop/i860Xp) Swift packages are by Todd Bruss.
 
 ### License
 
@@ -211,13 +106,14 @@ Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company. All rights reserve
 MacXT is proprietary software distributed under the MacXT Software License Agreement:
 you may install and use it, in executable form, for your own personal or internal
 business use. You may not redistribute, resell, reverse engineer, or create derivative
-works of it. It is provided "as is", without warranty of any kind. See
-[LICENSE](LICENSE) for the full text.
+works of it. It is provided "as is", without warranty of any kind. The agreement comes
+with the app; see [LICENSE](LICENSE) for the full text.
 
-The M68K, I860 and DSP56003 processor packages MacXT is built on are separate Swift packages,
-each distributed under the MIT License.
+The M68K, DSP56003 and i860Xp processor packages are separate Swift packages, each
+distributed under the MIT License.
 
-MacXT ships no NeXT ROM or operating system: you supply your own.
+MacXT is not affiliated with or endorsed by Apple, NeXT, Motorola or Intel. Hardware names
+identify the systems being emulated.
 
 ---
 
