@@ -67,16 +67,18 @@ private func ethernetROM() -> Data {
     #expect(try bus.longRead(at: 0x0200_7000) & 0x1800_0000 == 0x1800_0000) // both DMA interrupts
 }
 
-// With nothing on the connector the frame is gone all the same, and the chip reports nothing.
-@Test func ethernetTransmitWithNothingAttachedReportsNothing() throws {
+// With nothing attached the frame is gone all the same. On the twisted pair the chip reports nothing;
+// on the thin wire, open then, it collides sixteen times, which NeXT's kernel looks for there.
+@Test(arguments: [false, true]) func ethernetTransmitWithNothingAttached(twistedPair: Bool) throws {
     var bus = try NeXTBus(rom: ethernetROM(), model: .m68040)
     try bus.writeByte(0x02, at: 0x0200_6004)                 // disable loopback
+    if twistedPair { try bus.writeByte(0x90, at: 0x020C_0034) }
     try bus.writeLong(0x0400_1000, at: 0x0200_4110)
     try bus.writeLong(0x8400_1040, at: 0x0200_4114)
     try bus.writeLong(0x0001_0000, at: 0x0200_0110)
     try bus.writeByte(0x00, at: 0x0200_6006)
     for _ in 0..<5_000 { try bus.tick() }
-    #expect(try bus.readByte(at: 0x0200_6000) == 0x80)      // ready; no collisions
+    #expect(try bus.readByte(at: 0x0200_6000) == (twistedPair ? 0x80 : 0x82))
     #expect(try bus.longRead(at: 0x0200_0110) & 0x0900_0000 == 0x0800_0000) // TX complete, disabled
 }
 

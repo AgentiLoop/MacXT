@@ -90,19 +90,43 @@ says what it was written from and how far that can be shown.
 
 | Item of the review | Now | Specification |
 |---|---|---|
-| 1 Optical check bytes | Written again after MacXT2's `SectorErrorCorrection`: rows before columns when made, rounds over columns and rows when corrected, the rows' own check bytes not counted. The field ($11D), the roots and the layout stay the same as Previous's and MacXT2's, and stay assumptions: the ROM's test cannot tell them from others | `MacXTChips/OpticalECC` |
+| 1 Optical check bytes | Written again after MacXT2's `SectorErrorCorrection`: rows before columns when made, rounds over columns and rows when corrected, the rows' own check bytes not counted. The field and the roots: see below | `MacXTChips/OpticalECC` |
 | 2 Read through a memory-write function | Bus error. Nobody reads there | `MacXTMachine`, 3.2.3 |
-| 3 Ethernet | No round by the clock and no 500 µs: the chip acts when the guest starts a transfer and when a frame's time on the wire is over. A frame sent with nothing attached is gone without "16 collisions"; the network is on whichever connector the software uses | `MacXTChips/Ethernet`, 3.4, 3.7, 3.8 |
+| 3 Ethernet | No round by the clock and no 500 µs: the chip acts when the guest starts a transfer and when a frame's time on the wire is over. A frame sent with nothing attached is gone without "16 collisions" (but see below); the network is on whichever connector the software uses | `MacXTChips/Ethernet`, 3.4, 3.7, 3.8 |
 | 4 NeXTdimension's $10 OR slot | **The value stays**: MacXT2 has the same, from the board's ROM, and real boards print "Memory Controller step 1". Its sources now stand beside it. Narrower reads and the blanking bit are MacXT2's way. The reset bit still clears itself, as in MacXT2 | `MacXTDimension/NeXTdimension`, 3.4, 3.5, 6.8 |
 | 5 Shared folder | Files kept open for writing, not `chmod` and a second try; files numbered in the order they are met, not a folded number; 32 one-bits for "leave it", as RFC 1094 has it and the guests send it. The 2 GB limit stays: MacXT2 has it, for NEXTSTEP counts bytes in 32 bits | `MacXTPlus/SharedFolder` |
 | 6 NetInfo | MacXT2's directories and answers, by NeXT's `ni_prot.x`: no `trusted_networks`, instance 0, checksum 0, every procedure answered. `server` and `host` of `/locations/ntp`, and the mount's `dir` and `opts`, stay: NeXT's ntpd and autonfsmount(8) ask for them | `MacXTServices/UserModeNetwork`, 4.12 |
-| 7 Gateway | BOOTP sends the request back as the reply, to everyone; DHCP with its one-day lease is gone; an FTP session's port lasts as long as the session, not a minute. RIP every 30 seconds stays (RFC 1058 and NeXT's `routed.h`), as do the gateway standing for the Mac, `/etc/resolv.conf`, and the rewriting of FTP's PASV answer, which MacXT2 does not have | same, 4.6, 4.14 |
+| 7 Gateway | BOOTP sends the request back as the reply, to everyone; DHCP with its one-day lease is gone; an FTP session's port lasts as long as the session, not a minute. RIP every 30 seconds stays (RFC 1058 and NeXT's `routed.h`), as do the gateway standing for the Mac and the rewriting of FTP's PASV answer, which MacXT2 does not have | same, 4.6, 4.14 |
 | 8 DMA | No halt for a buffer off its boundary and no masking for sound; the flush writes what the line holds, no zeros; the retrace interrupt needs NeXT's own limit, $EA. A fault still clears ENABLE and sets COMPLETE and BUSEXC, as in MacXT2 | `MacXTBoard/NeXTDMA`, 3.4, 3.5, 3.7 |
 | 9 Clock chip | A machine reset leaves the clock's control as it is; no masks on the time registers. Years past 1999 stay as they were: NEXTSTEP's kernel decodes the byte so (`_bcd_to_byte`) | `MacXTChips/Clock` |
 | 10 Serial chip | MacXT2's receiver by Zilog's manual: enabled by WR3, a queue of three, the interrupt modes of WR1; one vector for both channels | `MacXTChips/Serial`, 4 |
 
-Not gone through: items 11 (the disk's geometry and mode pages) and 12 (a round of sound out) of the review,
-and the items its readers marked weak or unsure.
+### The rest of the review, the same day
+
+What had stayed, items 11 and 12, and the entries the review's readers marked weak or unsure. The entries
+were gone through from MacXT's side only: a script took the MacXT file and line out of each and cut off
+the rest, so Previous's side was not read.
+
+| Item | Now | Basis |
+|---|---|---|
+| Optical field and roots | $12D and the powers 126 to 129 of its alpha, where they were $11D and 0 to 3 | Standard ECMA-153, annex G. **Still not known to be NeXT's**: no document that says was found |
+| Optical layout, 36 x 36 | stays | the ROM's test: 1296 bytes, and the count of 36 |
+| NeXTdimension's $10 OR slot | stays | the board's ROM and what real boards print; a machine fact |
+| 16 collisions | back, on the thin wire of the boards that are not turbo and nowhere else | Fujitsu's data sheet; NEXTSTEP's `_en_tx_dmaintr`, which tests the bit on that connector. Leaving it out cost a NeXTcube with no network 13 seconds |
+| 11 Disk geometry | stays: 32 sectors of 1024 bytes, 4 tracks a cylinder | measured: what NeXT's own driver takes for a disk that reports none (`MacXTChips/Storage`, 6.3) |
+| 11 REQUEST SENSE with no room | nothing is sent, where it was four bytes | SCSI-2, 7.2.6 |
+| 12 A round of sound out | blocks of 256 bytes, and the buffer done with its last bytes; it was the whole buffer, done when the next was asked for | MacXT2; NeXT's sound driver for the underrun bit |
+| DSP's clock | 25 MHz on every board, where it was 50 and 66 | MacXT2's figure; no document gives one |
+| Optical drive's seek | 1 ms and 17 us a track, where it was 5 ms and 16 | MacXT's choice; no figure of the maker's is held |
+| The Mac's name server | from the system configuration, not `/etc/resolv.conf` | SCDynamicStore |
+| Clock years past 1999; RIP every 30 seconds | stay | NEXTSTEP's `_bcd_to_byte`; RFC 1058 and NeXT's `routed.h` |
+| Rewriting FTP's PASV answer | stays: the address in it is one only the guest and the gateway can reach | RFC 959 |
+
+The other weak or unsure entries were read and left as they are. They concern the SCSI chip's and the
+floppy controller's order of steps and halts, the RAMDAC's address counter, the serial clock line, the
+system timer standing at 0, reset values, the poll list, empty memory banks, TCP's closing and port numbers,
+NTP's fields and the packet filter's program. Each module's specification gives the manual or measurement
+for its rule, or marks it [assumed], [compat] or MacXT's own; those marks are where doubt remains.
 
 ## Reviewed side by side; resemblance found; not yet re-derived
 

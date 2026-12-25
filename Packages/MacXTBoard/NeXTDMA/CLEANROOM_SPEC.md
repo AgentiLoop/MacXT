@@ -174,9 +174,11 @@ there). The evidence for this channel is in the earlier measurement kept below
 
 ### 3.7 Sound out, DSP, SCC, video, optical
 
-- `soundOut`: the buffer handed over last time is done (3.3). If the channel is enabled with
-  next before limit, the whole frames (four bytes: 16-bit stereo) from next on are handed to the
-  sound interface and next := limit.
+- `soundOut(atMost:)`: as many whole frames (four bytes: 16-bit stereo) from next on as are asked for
+  and left; next moves on; 3.3. Fewer than four bytes at the end are passed over. The buffer is
+  done with its last bytes, as on the other channels, and the converter's underrun follows when
+  they have been played [MacXT2]. (Until 24 December 2026 the whole buffer was handed over at once
+  and completed when the next was asked for.)
 - `soundIn`: bytes into the buffer, next moves on, 3.3; what is left goes on into the buffer the
   channel is chained to. Answers how many were taken.
 - `dspByte`: one byte at next, either way; next moves on; 3.3. Answers whether it was the

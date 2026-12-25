@@ -134,7 +134,7 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     #expect(chip.link(twistedPair: true) == .nothingAttached)
     #expect(chip.link(twistedPair: false) == .loopback)
     chip.writeByte(0x02, at: base + 4, interrupts: &interrupts)
-    #expect(chip.link(twistedPair: false) == .nothingAttached)
+    #expect(chip.link(twistedPair: false) == .openThinWire)
     // A network is on whichever connector the software uses.
     chip.network = Wire()
     #expect(chip.link(twistedPair: false) == .network)
@@ -233,6 +233,12 @@ private let broadcast = [UInt8](repeating: 0xFF, count: 6)
     #expect(dma.queued.isEmpty)
     #expect(chip.readByte(at: base) == 0x80)
     #expect(interrupts == 0)
+    // A thin wire without its terminators throws the frame back sixteen times.
+    dma.queued = [([UInt8](repeating: 1, count: 75), true)]
+    _ = try chip.attend(link: .openThinWire, now: 50, dma: &dma, ram: &ram, interrupts: &interrupts)
+    #expect(dma.queued.isEmpty && chip.readByte(at: base) == 0x82 && interrupts == Ethernet.txIRQ)
+    chip.writeByte(0x02, at: base, interrupts: &interrupts)
+    #expect(chip.readByte(at: base) == 0x80 && interrupts == 0)
     // The channel stops with a frame begun: underflow.
     dma.queued = [([UInt8](repeating: 1, count: 75), false)]
     _ = try chip.attend(link: .loopback, now: 100, dma: &dma, ram: &ram, interrupts: &interrupts)

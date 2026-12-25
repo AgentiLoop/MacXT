@@ -5,7 +5,7 @@ import NeXTKMS
 
 private struct MutedDMA: SoundOutputDMA {
     var requests = 0
-    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
+    mutating func soundOut(atMost most: Int, ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
         requests += 1
         return 1..<ram.count
     }

@@ -91,7 +91,7 @@ struct BoardRegisters {
          scsiTargets: [Int: SCSITarget] = [:], floppyDrive: Bool = false, opticalDrive: Bool = false, ramBanks: RAMBanks? = nil) {
         (self.color, self.turbo) = (color, turbo)
         facts = MachineType(color: color, turbo: turbo).facts
-        dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.dspClockMHz(turbo: turbo))
+        dspBoard = DSPBoard(turbo: turbo, clockMHz: NeXTBus.dspClockMHz)
         floppy = Floppy(drive: floppyDrive)
         // Only the NeXTcube has room for one and a kernel that looks for it.
         optical = OpticalController(drive: opticalDrive && !color && !turbo)

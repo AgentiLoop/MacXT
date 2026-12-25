@@ -9,3 +9,6 @@ the check bytes lie). The versions it replaces were written by someone who had r
 emulator's counterpart, and a review of 24 December 2026 found their parameters, order of steps
 and one function's form to be that counterpart's; none of that code is left. MIT copyright in
 LICENSE.
+
+The field and the roots were changed again the same day to those of Standard ECMA-153, annex G: the ones before
+were MacXT2's and the Previous emulator's, and nothing supported them.

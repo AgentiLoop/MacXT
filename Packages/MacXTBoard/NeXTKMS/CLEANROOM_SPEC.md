@@ -52,7 +52,7 @@ It depends on `EmulatorAudio` for the buffer the host plays from and the source 
 
 ```
 public protocol SoundOutputDMA {
-    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
+    mutating func soundOut(atMost most: Int, ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
     func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8]   // by default, that range of ram
 }
 public protocol SoundInputDMA {
@@ -197,7 +197,7 @@ command `$07` with bit 3 until one without, and is driven a microsecond at a tim
 (`soundOutMicrosecond`; `passSoundOut` takes a stretch at once):
 
 - When the frames it has are played (1 µs after the start) and the line is on, it asks
-  `soundOut` for the next bytes.
+  `soundOut` for the next 256 bytes, 64 frames, or what is left of the buffer [MacXT2].
 - None: bit 5 of byte 0 is set and the overrun interrupt; it asks again after
   `ceil(1 000 000 / 44100)` = 23 µs [MacXT policy, F1 follow-up]. This chooses the smallest
   whole-microsecond wait spanning one output-frame period, rather than an unexplained fixed

@@ -120,7 +120,7 @@ a compiler, because the contents of each stage are known when the code is transl
 ## Step 1 result (2026-12-18, Apple M4, release builds)
 
 * **Core benchmarks.** `DSP_BENCHMARK=1 swift test -c release --filter dspThroughputBenchmark`
-  (DSP): 352 million clocks a second, against the 50 or 66 MHz MacXT runs the DSP at
+  (DSP): 352 million clocks a second, against the 50 or 66 MHz MacXT ran the DSP at (25 since 24 December 2026)
   (DSPBoard.swift:35-45), so about 5 to 7 times real time. `I860_BENCH=1 swift test -c
   release --filter benchmark` (I860): 192.9 million instructions a second, against the
   board's then-configured 33 MHz, about 6 times real time.

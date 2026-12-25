@@ -54,8 +54,9 @@ public extension NetworkAttachment {
 
 public struct Ethernet {
     /// Where a frame the transmitter sends goes: nowhere, back to the chip's own receiver, or to
-    /// the network that is attached.
-    public enum Link { case nothingAttached, loopback, network }
+    /// the network that is attached. A thin wire with nothing on it is not even that: without its
+    /// terminators it throws every signal back, and the chip hears itself collide.
+    public enum Link { case nothingAttached, openThinWire, loopback, network }
     public static let speeds = [10, 100, 1000, 2500]
     public static let rxIRQ: UInt32 = 0x0000_0200
     public static let txIRQ: UInt32 = 0x0000_0400
@@ -73,7 +74,7 @@ public struct Ethernet {
     /// Bits of the transmit status register (data sheet, address 00H).
     private enum Transmit {
         static let ready: UInt8 = 0x80, netBusy: UInt8 = 0x40, received: UInt8 = 0x20, shorted: UInt8 = 0x10
-        static let underflow: UInt8 = 0x08
+        static let underflow: UInt8 = 0x08, sixteenCollisions: UInt8 = 0x02
     }
     /// Bits of the receive status register (address 02H).
     private enum Receive {
@@ -212,7 +213,8 @@ public struct Ethernet {
         // attached to their other connector (the ROM's probe of it, at register 2, shows how
         // the board says so).
         let hasConnector = turbo ? transmitMode & Mode.twistedPair != 0 : true
-        return hasConnector && network != nil ? .network : .nothingAttached
+        if hasConnector && network != nil { return .network }
+        return turbo || twistedPair ? .nothingAttached : .openThinWire
     }
 
     // MARK: What is due
@@ -329,6 +331,11 @@ public struct Ethernet {
             case .loopback: arrive(outgoing)
             // The frame has gone, to nobody, and the chip knows no better (MacXT2).
             case .nothingAttached: break
+            // "Set when the 16th collision for a single packet aborts transmission" (data sheet).
+            // NeXT's kernel looks for exactly this on this connector to learn that the cable is
+            // not there: _en_tx_dmaintr ($0409C66A) counts an error for bit 1 and has _en_jam try
+            // the twisted pair. Without it the kernel waits for its receiver to have been silent.
+            case .openThinWire: transmitter.status |= Transmit.sixteenCollisions
             }
         }
         outgoing.removeAll(keepingCapacity: true)

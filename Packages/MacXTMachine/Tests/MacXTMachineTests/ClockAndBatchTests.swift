@@ -30,7 +30,7 @@ private func idleROM() -> Data {
         #expect(type.facts.boardMHz * 2 == NeXTBus.cpuFrequencyMHz(turbo: type.isTurbo, model: .m68060))
     }
     // The DSP keeps the clocks it always had.
-    #expect(NeXTBus.dspClockMHz(turbo: false) == 50 && NeXTBus.dspClockMHz(turbo: true) == 66)
+    #expect(NeXTBus.dspClockMHz == 25)
 }
 
 @Test(arguments: MachineType.allCases)

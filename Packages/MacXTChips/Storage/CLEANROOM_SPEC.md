@@ -123,7 +123,8 @@ Returned truncated to allocation length byte 4 (0 → empty).
 
 **$03 REQUEST SENSE** (fixed format): same byte-1/2/3 check. 18 bytes: [0] = $F0 if an LBA
 is recorded else $70; [2] = key; [3–6] = LBA if recorded; [7] = 10; [12] = code. Then clear
-sense (reset). Allocation byte 4: 0 → 4 bytes (SCSI-1); else truncated to it.
+sense (reset). Truncated to allocation byte 4; 0 → nothing **[SCSI-2 7.2.6]** (four bytes are asked only of a
+target changed back to SCSI-1, 8.2.1).
 
 **$25 READ CAPACITY(10)**: bytes 1–8 must be 0 else fail(5, $24). No media: fail(2, $04).
 Data: blockCount − 1 (4 bytes), blockSize (4 bytes).
@@ -226,7 +227,7 @@ the root file system's last write time.
 | `scsiImageValidationAndSlices` | Sizes 0, 1, 511, 513 rejected for disk; 512 rejected for cdROM; a Data slice reads back with indices from 0. |
 | `scsiInquiryAndCapacity` | Inquiry bytes/strings for both media, the SCSI-2 version bytes, allocation truncation (0, 1, 5, 36, 255), LUN 1 → $7F, READ CAPACITY values, TEST UNIT READY ok. |
 | `scsiReadBoundariesAndZeroCounts` | READ(6) count 0 = 256; zero-count READ(10) succeeds even at LBA $FFFFFFFF; reads to the end; out-of-range sense $F0/5/$21 with LBA rules; overflow-safe range check. |
-| `scsiCheckConditionAndReset` | Invalid CDB lengths/fields → $24; unknown opcode → $20; zero-allocation sense = 4 bytes; sense cleared by REQUEST SENSE; INQUIRY preserves sense; LUN → $25; write-protect 7/$27; reset clears sense, keeps data. |
+| `scsiCheckConditionAndReset` | Invalid CDB lengths/fields → $24; unknown opcode → $20; zero-allocation sense = nothing; sense cleared by REQUEST SENSE; INQUIRY preserves sense; LUN → $25; write-protect 7/$27; reset clears sense, keeps data. |
 | `scsiImageFileIsUnchanged` | URL-backed CD image reads correctly, refuses writes, file unchanged; missing file throws. |
 | `scsiSuppliedMediaReadback` | Opt-in (`MACXT_SCSI_MEDIA`): real ISO images read back. |
 | `scsiReadBenchmark` | Opt-in (`MACXT_SCSI_BENCHMARK=1`): 20,000 64 KiB READ(10)s from an 8 MiB image with the clock adjustment on; checksum. Reference: 43 ms (memory-copy bound; no change made). |

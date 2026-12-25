@@ -136,7 +136,7 @@ private func arm(_ dma: inout DMAController, _ channel: DMAController.Channel,
         #expect(position == 32 && dma.memoryStores == stores && dma.takeStoredSpan() == nil)
     }
 
-    @Test func soundPlaybackResolvesMirrorsAndRetainsDeferredCompletion() throws {
+    @Test func soundPlaybackResolvesMirrors() throws {
         let banks = try RAMBanks(megabytes: [1, 0, 0, 0], color: false, turbo: false)
         var dma = DMAController(), interrupts: UInt32 = 0, kms = KMS()
         dma.ramBanks = banks
@@ -152,8 +152,9 @@ private func arm(_ dma: inout DMAController, _ channel: DMAController.Channel,
         try arm(&dma, .soundOut, offset: mirror - 4, count: 8, interrupts: &interrupts)
         kms.soundOutMicrosecond(dma: &dma, ram: ram, interrupts: &interrupts)
         #expect(sink.take(frames: 2) == [1, 2, 3, 4])
-        #expect(interrupts == 0 && kms.soundOutQuietMicroseconds == 45)
-        #expect(dma.soundOut(ram: ram, interrupts: &interrupts).isEmpty)
+        // The buffer's last bytes are fetched, so it is done.
+        #expect(interrupts == DMAController.Channel.soundOut.interrupt && kms.soundOutQuietMicroseconds == 45)
+        #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts).isEmpty)
         #expect(interrupts == DMAController.Channel.soundOut.interrupt)
     }
 

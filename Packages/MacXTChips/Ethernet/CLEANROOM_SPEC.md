@@ -63,7 +63,7 @@ public final class FrameLine: Sendable {
     public func take() -> [UInt8]?                // the oldest; counts it as received
 }
 public struct Ethernet {
-    public enum Link { case nothingAttached, loopback, network }
+    public enum Link { case nothingAttached, openThinWire, loopback, network }
     public static let speeds = [10, 100, 1000, 2500]
     public static let rxIRQ: UInt32 = 0x0000_0200
     public static let txIRQ: UInt32 = 0x0000_0400
@@ -155,7 +155,8 @@ receive status and its mask [manual: the masks "define the signal at TINT" and "
   `BMAP_DATA_UTPENABLE`]. With the other connector and bit 1 of the transmit mode clear:
   `.loopback` — the bit's complement is the LBC pin, "intended to control the loopback
   function of the encoder/decoder" [manual]. Otherwise `.network` if a network is attached and
-  `.nothingAttached` if not: the network is on whichever connector the software uses
+  without one `.nothingAttached` on the twisted pair and `.openThinWire` on the other
+  connector, whose cable has no terminators then: the network is on whichever connector the software uses
   [MacXT2, which sends every frame that is not looped back to its network]. On the twisted
   pair bit 1 does nothing [ROM: the non-turbo branch selects the twisted pair and clears bit
   1, `$01008F66`–`$01008F90`; measured: the kernels send with it clear].
@@ -222,8 +223,11 @@ set; the turbo boards' controller while bit 7 of its transmit mode is set. Then,
   - on the MB8795B, a buffer not flagged as the end stays for the next to follow it;
   - else the frame goes: to the network on `.network`, to the chip's own receiver on
     `.loopback`, and to nobody on `.nothingAttached`, which the chip does not report
-    [MacXT2; measured, 4.4: no start without a network needs the 16 collisions the earlier
-    module reported there]. On the turbo boards every buffer is a whole frame [measured: their channel's
+    [MacXT2]; on `.openThinWire` to nobody, with bit 1, 16 collisions ("Set when the 16th
+    collision for a single packet aborts transmission" [manual]). NEXTSTEP 3.3's kernel tests
+    that bit on this connector and no other: `_en_tx_dmaintr`, `$0409C632`-`$0409C6BA`, counts an
+    error and has `_en_jam` try the twisted pair; without the bit it does so only when nothing
+    has been received for over two seconds [kernel; measured, 4.4]. On the turbo boards every buffer is a whole frame [measured: their channel's
     limit carries no flag; ROM `$010093EC`].
   On the turbo boards ready is then set, whatever became of the frame [ROM: it waits for
   bit 7 and then looks at bit 1, `$0100945C`–`$01009476`].
@@ -319,7 +323,7 @@ Each rule of the earlier module was taken out or changed by itself and the runs 
 |---|---|
 | no four bytes after a received frame | NeXTSTEP with a network stops at "No response from network configuration server", on both kinds of board |
 | the 15 bytes not taken off (MB8795B) | "System test failed. Error code 74." |
-| no 16 collisions on a connector with nothing on it | with the network only on the twisted pair, as the earlier module had it: the Rev 2.5 ROM's start from the network stays at "Requesting BOOTP information." (3 frames out where there were 10); no difference seen on the turbo boards. With the network on whichever connector is used (24 December 2026, 3.4): the eight starts without a network end with the same picture as before but for the text cursor, and with a network NeXTSTEP on the four boards mounts the shared folder and answers telnet and ping. Without a network NeXTSTEP on the NeXTcube starts its system log 13 seconds later than it did (its start waits for an answer where a transmission used to fail at once); on the NeXTcube Turbo the times are the same |
+| no 16 collisions on a connector with nothing on it | with the network only on the twisted pair, as the earlier module had it: the Rev 2.5 ROM's start from the network stays at "Requesting BOOTP information." (3 frames out where there were 10); no difference seen on the turbo boards. With the network on whichever connector is used (24 December 2026, 3.4): the eight starts without a network end with the same picture as before but for the text cursor, and with a network NeXTSTEP on the four boards mounts the shared folder and answers telnet and ping. Without a network NeXTSTEP on the NeXTcube started its system log 13 seconds later without the bit; with it on the open thin wire alone, 3.4 and 3.7, at the same second as before (20:47:15) |
 | MB8795B not ready after a reset; or its ready cleared by a written 1 | no frame is ever sent |
 | turbo: ready not cleared by a written 1 | "System test failed. Error code 76."; NeXTSTEP sends 2 frames where it sent 208 |
 | turbo: ready not set when a frame has gone | the ROM's test had not ended after 300 million instructions |
@@ -391,7 +395,7 @@ of frames to and from a network are in the root `Tests/MacXTTests` (`EthernetTes
 
 - The time a frame the chip sends takes on the wire: ready is not cleared while the MB8795B
   sends, and the count of transmitted bits reads 0.
-- Collisions, the sixteen of a connector with nothing on it among them; shorted; parity.
+- Collisions other than the sixteen of an open thin wire; the time those take; shorted; parity.
 - The CRC is not checked: frames from the host's network come without one; no short packet,
   alignment or CRC error; the receive mode's test, short packet and reset packet bits do nothing.
 - A network on one connector of an MB8795B board and not on the other; the other connector

@@ -68,7 +68,8 @@ public struct DSPBoard {
 }
 ```
 
-`turbo` selects a turbo board's variants below. `clockMHz` is the board clock the machine
+`turbo` selects a turbo board's variants below. `clockMHz` is the DSP's own clock, 25 on every board [MacXT2; no document held gives it]; before
+24 December 2026 it was the board clock the machine
 runs. `scr2` is the register's four bytes, most significant first; `bmap` is byte 12 of the
 BMAP chip, which only the boards that are not turbo have.
 

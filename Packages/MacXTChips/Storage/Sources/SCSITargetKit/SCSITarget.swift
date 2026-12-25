@@ -170,7 +170,9 @@ public struct SCSITarget {
     /// Hands over what was kept of the last failure, and forgets it. A unit that is not there has
     /// a sense of its own, and leaves this one's alone.
     private mutating func requestSense(_ command: CommandBlock) -> Reply {
-        let room = command[4] == 0 ? 4 : Int(command[4])
+        // Room for none is none: SCSI-2, 7.2.6. (Four bytes are what 8.2.1 asks of a target that has
+        // been changed back to SCSI-1, which this one cannot be.)
+        let room = Int(command[4])
         guard command.unit == 0 else { return .giving(Sense.absentUnit.report, room: room) }
         defer { sense = .none; wasReset = false }
         return .giving(sense.report, room: room)

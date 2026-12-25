@@ -6,7 +6,7 @@ func productByDefinition(_ first: UInt8, _ second: UInt8) -> UInt8 {
     var shifted = first, remaining = second, result: UInt8 = 0
     while remaining != 0 {
         if remaining & 1 != 0 { result ^= shifted }
-        shifted = shifted & 0x80 != 0 ? shifted << 1 ^ 0x1D : shifted << 1
+        shifted = shifted & 0x80 != 0 ? shifted << 1 ^ 0x2D : shifted << 1
         remaining >>= 1
     }
     return result
@@ -29,19 +29,22 @@ func checkedTestBlock(multiplier: Int = 29) -> (plain: [UInt8], checked: [UInt8]
     }
 }
 
+/// Alpha to the powers 126 to 129, and the product of x plus each: worked out apart from the module.
+private let roots: [UInt8] = [0xD7, 0x1E, 0x1A, 0x93]
+private let generator: [UInt8] = [0x40, 0x3D, 0x40, 0x01]
+
 @Test func checkBytesOfALoneOneAreTheGenerator() {
-    // (x + 1)(x + 2)(x + 4)(x + 8) = x^4 + $0F x^3 + $36 x^2 + $78 x + $40.
     var block = [UInt8](repeating: 0, count: OpticalBlockCode.checkedByteCount)
     block[31] = 1
     CodewordOfThirtySix.writeCheckBytes(on: .alongRow(0), of: &block)
-    #expect(Array(block[32..<36]) == [0x0F, 0x36, 0x78, 0x40])
+    #expect(Array(block[32..<36]) == generator && generator[0] == generator[2] && generator[3] == 1)
 }
 
 @Test func everyRowAndColumnOfABlockHasTheFourRoots() {
     let checked = checkedTestBlock().checked
     for index in 0..<36 {
         for path in [CodewordPath.alongRow(index), .downColumn(index)] {
-            for root: UInt8 in [1, 2, 4, 8] {
+            for root in roots {
                 let value = (0..<36).reduce(UInt8(0)) { productByDefinition($0, root) ^ checked[path.place(ofByte: $1)] }
                 #expect(value == 0)
             }

@@ -170,8 +170,8 @@ private func read(_ dma: DMAController, _ address: UInt32) throws -> UInt32 {
     try write(&dma, 0x0200_4040, DMAController.ramBase + 2, &interrupts)
     try write(&dma, 0x0200_4044, DMAController.ramBase + 13, &interrupts)
     try write(&dma, 0x0200_0040, 0x0001_0000, &interrupts)
-    #expect(dma.soundOut(ram: ram, interrupts: &interrupts) == 2..<10)
-    #expect(dma.soundOut(ram: ram, interrupts: &interrupts).isEmpty)
+    #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts) == 2..<10)
+    #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts).isEmpty)
     #expect(try read(dma, 0x0200_0040) == 0x0800_0000)
 }
 
@@ -215,22 +215,24 @@ private func read(_ dma: DMAController, _ address: UInt32) throws -> UInt32 {
     #expect(try read(bad, 0x0200_0110) == 0x1800_0000)
 }
 
-/// The sound interface takes the whole buffer; it completes when the next one is asked for.
-@Test func dmaSoundOutGivesTheBufferAndCompletesItLater() throws {
+/// The converter fetches a block at a time; a buffer completes with its last bytes, and the channel
+/// goes on into the one it is chained to.
+@Test func dmaSoundOutGivesBlocksAndGoesOnIntoTheChainedBuffer() throws {
     var dma = DMAController(), interrupts: UInt32 = 0
     let ram = [UInt8](repeating: 0, count: 0x3000)
     try write(&dma, 0x0200_4040, DMAController.ramBase, &interrupts)
-    try write(&dma, 0x0200_4044, DMAController.ramBase + 0x1000, &interrupts)
+    try write(&dma, 0x0200_4044, DMAController.ramBase + 0x180, &interrupts)
     try write(&dma, 0x0200_4048, DMAController.ramBase + 0x2000, &interrupts)
-    try write(&dma, 0x0200_404C, DMAController.ramBase + 0x2800, &interrupts)
+    try write(&dma, 0x0200_404C, DMAController.ramBase + 0x2010, &interrupts)
     try write(&dma, 0x0200_0040, 0x0003_0000, &interrupts)
-    #expect(dma.soundOut(ram: ram, interrupts: &interrupts) == 0..<0x1000)
-    #expect(interrupts == 0)
-    #expect(dma.soundOut(ram: ram, interrupts: &interrupts) == 0x2000..<0x2800)
+    #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts) == 0..<0x100)
+    #expect(try read(dma, 0x0200_4040) == DMAController.ramBase + 0x100 && interrupts == 0)
+    #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts) == 0x100..<0x180)
     #expect(try read(dma, 0x0200_0040) == 0x0900_0000 && interrupts == Channel.soundOut.interrupt)
     try write(&dma, 0x0200_0040, 0x0008_0000, &interrupts)
-    #expect(dma.soundOut(ram: ram, interrupts: &interrupts).isEmpty)
+    #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts) == 0x2000..<0x2010)
     #expect(try read(dma, 0x0200_0040) == 0x0800_0000)
+    #expect(dma.soundOut(atMost: 256, ram: ram, interrupts: &interrupts).isEmpty)
 }
 
 @Test func dmaMemoryToMemoryOnTheOlderChipHalts() throws {

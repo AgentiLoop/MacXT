@@ -112,8 +112,6 @@ public struct DMAController {
     /// The SCSI channel's quad longword between the device and memory; the floppy uses it too.
     var line = Quadword()
     var memory = MemoryPort()
-    /// The sound interface has the sound out channel's buffer and has not asked for another.
-    var soundIsPlaying = false
 
     public init() {}
 

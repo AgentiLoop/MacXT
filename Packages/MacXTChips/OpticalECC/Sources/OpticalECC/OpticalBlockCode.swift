@@ -10,7 +10,8 @@
 //   bytes into 1296, damages 40 of them and wants the 1024 back with a count of 36. As 36 rows
 //   of 36 the damage is at most two bytes in any column, which four check bytes put right, and
 //   36 of the 40 lie outside the rows' own check bytes. What the ROM cannot tell, the field and
-//   the roots, is assumed: check bytes may differ from a real disk's. CLEANROOM_SPEC.md, Part 4.
+//   the roots, is taken from the standard for magneto-optical disks, ECMA-153: check bytes may
+//   differ from a real NeXT disk's. CLEANROOM_SPEC.md, Part 4.
 
 public enum OpticalBlockCode {
     /// A block as the system has it, and with its check bytes.

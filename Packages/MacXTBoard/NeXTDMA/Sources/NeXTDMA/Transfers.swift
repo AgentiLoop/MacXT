@@ -231,25 +231,23 @@ extension DMAController: EthernetDMA {
 // MARK: Sound out
 
 extension DMAController: SoundOutputDMA {
-    /// The sound out channel's buffer for the sound interface, in whole frames of 16-bit stereo
-    /// (longs). The buffer handed over last time completes when the next one is asked for.
-    public mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
-        if soundIsPlaying {
-            soundIsPlaying = false
-            if self[.soundOut].isEnabled { finishAtLimit(.soundOut, &interrupts) }
+    /// The next bytes of the sound out channel's buffer for the converter, in whole frames of
+    /// 16-bit stereo. A buffer is done when its last bytes are fetched, as on every other channel;
+    /// bytes behind its last whole frame are passed over.
+    public mutating func soundOut(atMost most: Int, ram: [UInt8], interrupts: inout UInt32) -> Range<Int> {
+        // A buffer with nothing in it is done as well.
+        while self[.soundOut].isEnabled {
+            let left = self[.soundOut].leg.length, count = min(left, most) / 4 * 4
+            guard count > 0 else {
+                self[.soundOut].leg.next = self[.soundOut].leg.limit
+                update(.soundOut, &interrupts) { $0.finishLeg() }
+                continue
+            }
+            guard let offset = bytesAhead(count, of: .soundOut, in: ram.count, &interrupts) else { return 0..<0 }
+            moveOn(left - count < 4 ? left : count, .soundOut, &interrupts)
+            return offset..<(offset + count)
         }
-        guard self[.soundOut].isEnabled else { return 0..<0 }
-        let leg = self[.soundOut].leg
-        // The converter takes whole frames; bytes behind the last of them are passed over.
-        let count = leg.length / 4 * 4
-        guard count > 0 else { return 0..<0 }
-        guard let offset = memory.locate(leg.next, count, in: ram.count) else {
-            update(.soundOut, &interrupts) { $0.fault() }
-            return 0..<0
-        }
-        self[.soundOut].leg.next = leg.limit
-        soundIsPlaying = true
-        return offset..<(offset + count)
+        return 0..<0
     }
 
     /// Resolve the address-window offsets returned by soundOut through the fitted banks.

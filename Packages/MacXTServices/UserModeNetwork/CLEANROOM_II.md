@@ -134,9 +134,8 @@ on the network's serial queue.
   `systemNameServer()`, else `"1.1.1.1"`. `gatewayHost` is where connections to 10.7.4.1 go.
   The NetInfo service (4.12) is registered on ports 111, 986 and 987. Nothing starts until the
   first frame arrives.
-- `systemNameServer()`: the second word of the first line of `/etc/resolv.conf` (words
-  separated by spaces/tabs) whose first word is `nameserver` and that has at least two words;
-  nil if none or unreadable.
+- `systemNameServer()`: the first of `ServerAddresses` in the Mac's system configuration,
+  `State:/Network/Global/DNS` (SCDynamicStore); nil if there is none.
 - `stop()` (on deinit the same, without waiting for it): on the queue, before returning: stop the timer, abandon every TCP
   connection (peers closed, nothing sent to the guest), cancel every UDP flow, close the ICMP
   socket, and ignore all later frames. Frames already queued for the guest stay receivable.

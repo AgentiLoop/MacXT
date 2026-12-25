@@ -4,6 +4,7 @@
 // Manual: none; the addresses and names are MacXT's own ([compat]).
 import MB8795Ethernet
 import Foundation
+import SystemConfiguration
 
 /// A private 10.7.4.0/24 network behind a NAT that is this Mac, needing no privileges.
 ///
@@ -34,15 +35,10 @@ public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
 
     deinit { queue.async { [engine] in engine.stop() } }
 
-    /// The host's own name server: the first "nameserver" of /etc/resolv.conf, where macOS keeps it
-    /// for programs that read the file themselves (resolver(5)).
+    /// The first name server the Mac itself uses, as its system configuration has it.
     static func systemNameServer() -> String? {
-        guard let text = try? String(contentsOfFile: "/etc/resolv.conf", encoding: .utf8) else { return nil }
-        for line in text.split(whereSeparator: \.isNewline) {
-            let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            if words.count >= 2 && words[0] == "nameserver" { return String(words[1]) }
-        }
-        return nil
+        let settings = SCDynamicStoreCopyValue(nil, "State:/Network/Global/DNS" as CFString) as? [String: Any]
+        return (settings?["ServerAddresses"] as? [String])?.first
     }
 
     public func addService(port: UInt16, _ make: @escaping @Sendable () -> any GuestService) {

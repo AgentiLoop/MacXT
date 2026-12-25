@@ -59,7 +59,8 @@ public struct RAMBanks: Sendable, Equatable {
         return (bank * windowBytes + within, min(count, size - within))
     }
 
-    /// Empty-bank longwords read as their aligned physical addresses.
+    /// Empty-bank longwords read as their aligned physical addresses: by that the ROM knows a bank
+    /// is empty (Rev 2.5 v66, $010042EA, as MacXT2 cites it).
     public static func emptyByte(at address: UInt32) -> UInt8 {
         UInt8(truncatingIfNeeded: (address & ~3) >> ((3 - (address & 3)) * 8))
     }

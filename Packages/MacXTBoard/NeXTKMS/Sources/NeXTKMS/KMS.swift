@@ -255,13 +255,14 @@ public struct KMS {
 
     public mutating func passSoundOut(quietMicroseconds count: Int) { converter.pass(count) }
 
-    /// One microsecond of the converter: when the frames it has are played it takes the next
-    /// buffer from the DMA channel, and reports an underrun if there is none.
+    /// One microsecond of the converter: when the frames it has are played it fetches the next
+    /// block through the DMA channel, and reports an underrun if there is none: bit 5 and the
+    /// interrupt by which NeXT's driver learns that the last buffer has been played.
     public mutating func soundOutMicrosecond<DMA: SoundOutputDMA>(dma: inout DMA, ram: [UInt8], interrupts: inout UInt32) {
         converter.pass(1)
         guard soundOutActive, converter.wait <= 0 else { return }
         guard line.contains(.on) else { return converter.retry() }
-        let range = dma.soundOut(ram: ram, interrupts: &interrupts)
+        let range = dma.soundOut(atMost: Converter.block, ram: ram, interrupts: &interrupts)
         guard !range.isEmpty else {
             sound.insert(.underrun)
             interrupts |= Self.overrunIRQ

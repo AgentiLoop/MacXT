@@ -67,7 +67,7 @@ All four are called on the network's serial queue.
 
 | Member | Behaviour |
 |---|---|
-| `public init(nameServer: String? = nil, gatewayHost: String = "127.0.0.1")` | Host name server := argument ?? first "nameserver" in /etc/resolv.conf ?? "1.1.1.1". Registers the NetInfo TCP service (3.10) on ports 111, 986, 987. |
+| `public init(nameServer: String? = nil, gatewayHost: String = "127.0.0.1")` | Host name server := argument ?? the Mac's own (`systemNameServer()`) ?? "1.1.1.1". Registers the NetInfo TCP service (3.10) on ports 111, 986, 987. |
 | `public func addService(port: UInt16, _ make: @escaping @Sendable () -> any GuestService)` | Synchronously on the queue, maps gateway TCP port → factory (replacing any). Each guest connection gets a new service. |
 | `public var counts: (sent: Int, received: Int)` | Frames transmitted by / delivered to the guest. |
 | `public func transmit(_ frame: [UInt8])` | sent += 1; process the frame asynchronously on the queue (3.3). |
@@ -79,8 +79,7 @@ Internal constants: network 10.7.4.0, mask 255.255.255.0, gateway 10.7.4.1, name
 10.7.4.53, guest 10.7.4.20, broadcast 10.7.4.255, gateway MAC 02:4D:58:54:00:01, guest name
 "next", gateway name "mac". **[compat]**
 
-`systemNameServer()`: read /etc/resolv.conf as UTF-8; for each line split on spaces/tabs, the
-first line with ≥ 2 words whose first word is "nameserver" gives word 2.
+`systemNameServer()`: `CLEANROOM_II.md`, 4.1.
 
 ---
 

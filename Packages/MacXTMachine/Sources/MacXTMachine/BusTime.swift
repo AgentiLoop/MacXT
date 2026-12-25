@@ -26,9 +26,9 @@ extension NeXTBus {
     /// Board clocks one instruction takes after the boot ROM: 4 for both processors.
     static func clocksPerInstruction(model: CPUModel) -> Int { clocksPerInstruction }
 
-    /// The DSP's clocks per microsecond: the 50 MHz (66 MHz Turbo) it has always been given,
-    /// whatever the processor.
-    static func dspClockMHz(turbo: Bool) -> Int { turbo ? 66 : 50 }
+    /// The DSP's clocks per microsecond: 25 MHz on every board, as in MacXT2. No document held
+    /// gives the rate of its crystal.
+    static let dspClockMHz = 25
 
     /// The clock while the boot ROM runs. The Rev 2.5 ROM's self test times its timer against
     /// the processor and fails with error c3 above 25 MHz; the turbo ROM passes at the full

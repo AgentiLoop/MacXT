@@ -4,7 +4,7 @@ import EmulatorAudio
 import NeXTKMS
 
 private struct WholeRAM: SoundOutputDMA {
-    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int> { 0..<ram.count }
+    mutating func soundOut(atMost most: Int, ram: [UInt8], interrupts: inout UInt32) -> Range<Int> { 0..<ram.count }
 }
 
 /// Plays `rounds` DMA buffers of 2 KiB in sound mode `mode` (0, $10 doubled, $30 doubled with

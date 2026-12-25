@@ -1,45 +1,46 @@
 // Bytes as the 256 elements of a field: adding is exclusive-or, and multiplying is done by adding
-// the exponents of the two factors as powers of 2.
+// the exponents of the two factors as powers of one element, alpha.
 //
-// Manual: none held. The polynomial that reduces a product ($11D) is an assumption, the one
-//   MacXT2's SectorErrorCorrection makes too: the NeXTcube's ROM, the only software that uses
-//   these check bytes, cannot tell one field from another. CLEANROOM_SPEC.md, 3.1 and Part 4.
+// Manual: Standard ECMA-153 (2nd edition, June 1994), "130 mm optical disk cartridges ... using
+//   the magneto-optical effect", annex G.2.1: the primitive polynomial x^8 + x^5 + x^3 + x^2 + 1,
+//   and alpha = beta^88, beta being a root of it. That NeXT's disks use this field is not known: no
+//   document of NeXT's gives one, and the NeXTcube's ROM, the only software that uses these check
+//   bytes, cannot tell. CLEANROOM_SPEC.md, 3.1 and Part 4.
 
 enum GaloisFieldOfBytes {
-    private static let reducingPolynomial = 0x11D
-    /// Every element but 0 is one of the 255 powers of 2.
+    private static let primitivePolynomial = 0x12D
+    /// Alpha is this power of beta, which is the element 2.
+    private static let powerOfBetaThatIsAlpha = 88
+    /// Every element but 0 is one of the 255 powers of alpha.
     static let countOfPowers = 255
 
-    /// 2 to the power 0 ... 509: twice round, so that the sum of two exponents is found as it is.
-    private static let powersOfTwo: [UInt8] = {
-        var powers = [UInt8](repeating: 0, count: 2 * countOfPowers)
-        var element = 1
-        for exponent in 0..<countOfPowers {
-            powers[exponent] = UInt8(element)
-            powers[exponent + countOfPowers] = UInt8(element)
-            element <<= 1
-            if element > 0xFF { element ^= reducingPolynomial }
+    private static let powersOfAlpha: [UInt8] = {
+        var powersOfBeta: [Int] = [1]
+        while powersOfBeta.count < countOfPowers {
+            let doubled = powersOfBeta.last! << 1
+            powersOfBeta.append(doubled > 0xFF ? doubled ^ primitivePolynomial : doubled)
         }
-        return powers
+        return (0..<countOfPowers).map { UInt8(powersOfBeta[$0 * powerOfBetaThatIsAlpha % countOfPowers]) }
     }()
 
     private static let exponentsOfElements: [Int] = {
         var exponents = [Int](repeating: 0, count: 256)
-        for exponent in 0..<countOfPowers { exponents[Int(powersOfTwo[exponent])] = exponent }
+        for exponent in 0..<countOfPowers { exponents[Int(powersOfAlpha[exponent])] = exponent }
         return exponents
     }()
 
-    static func powerOfTwo(_ exponent: Int) -> UInt8 { powersOfTwo[exponent] }
+    /// Any exponent from 0 on.
+    static func powerOfAlpha(_ exponent: Int) -> UInt8 { powersOfAlpha[exponent % countOfPowers] }
 
-    /// Which power of 2 an element is. 0 is none, and is not to be asked about.
+    /// Which power of alpha an element is. 0 is none, and is not to be asked about.
     static func exponent(of element: UInt8) -> Int { exponentsOfElements[Int(element)] }
 
     static func product(_ first: UInt8, _ second: UInt8) -> UInt8 {
-        first == 0 || second == 0 ? 0 : powersOfTwo[exponent(of: first) + exponent(of: second)]
+        first == 0 || second == 0 ? 0 : powerOfAlpha(exponent(of: first) + exponent(of: second))
     }
 
     /// The divisor is never 0 here.
     static func quotient(_ dividend: UInt8, dividedBy divisor: UInt8) -> UInt8 {
-        dividend == 0 ? 0 : powersOfTwo[exponent(of: dividend) + countOfPowers - exponent(of: divisor)]
+        dividend == 0 ? 0 : powerOfAlpha(exponent(of: dividend) + countOfPowers - exponent(of: divisor))
     }
 }

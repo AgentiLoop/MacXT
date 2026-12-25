@@ -3,7 +3,9 @@
 // pass through on the way to the speaker. CLEANROOM_SPEC.md, 3.5.
 
 public protocol SoundOutputDMA {
-    mutating func soundOut(ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
+    /// The next bytes to play, whole frames of four and no more than `most`, by where they lie; none
+    /// if the channel has none.
+    mutating func soundOut(atMost most: Int, ram: [UInt8], interrupts: inout UInt32) -> Range<Int>
     func soundBytes(in range: Range<Int>, ram: [UInt8]) -> [UInt8]
 }
 
@@ -21,6 +23,10 @@ enum Repetition {
 }
 
 struct Converter {
+    /// Bytes fetched at a time: 64 frames, 1.5 ms of sound. NeXT's sound driver looks for the channel
+    /// to have moved on soon after a start, and by less than its buffer (MacXT2).
+    static let block = 256
+
     private static let rate = 44100
     private static let second = 1_000_000
 
@@ -44,8 +50,7 @@ struct Converter {
         if isRunning { wait -= microseconds }
     }
 
-    /// MacXT policy, not measured hardware timing: with nothing to play it looks again after one
-    /// frame, rounded up.
+    /// With nothing to play it looks again after the time of one frame, as in MacXT2, rounded up.
     mutating func retry() { wait = (Self.second + Self.rate - 1) / Self.rate }
 
     mutating func playFor(frames: Int) {

@@ -1468,7 +1468,7 @@ and no drive is connected.
   drains and repeats blocks. It moves data through the optical DMA channel, which
   has a 16-byte burst FIFO and handles INITBUF, COMPLETE and chaining.
 - ECC uses a cross-interleaved **Reed-Solomon (36,32)** code over GF(2^8)
-  (polynomial `$11D`, roots 1, 2, 4, 8).
+  (polynomial `$11D`, roots 1, 2, 4, 8; since 24 December 2026 those of Standard ECMA-153).
   The decoder is an independent Peterson decoder that corrects up to two errors per
   codeword.
 - ECC steps run about 50 instructions apart, an approximation of a

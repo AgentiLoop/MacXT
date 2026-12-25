@@ -36,27 +36,29 @@ public enum OpticalBlockCode {
 ### 3.1 Field
 
 Bytes are elements of GF(2^8): addition is exclusive-or, and multiplication is that of
-polynomials over GF(2) modulo x^8 + x^4 + x^3 + x^2 + 1 ($11D) **[assumed]**. With α = 2,
-α^0 … α^254 are the 255 non-zero elements; a product is found by adding exponents.
+polynomials over GF(2) modulo x^8 + x^5 + x^3 + x^2 + 1 ($12D) [ECMA-153, G.2.1]. β is the
+element 2, and α = β^88 = $69 [the same]; α^0 … α^254 are the 255 non-zero elements.
 
 ### 3.2 A codeword
 
 A codeword is 36 bytes c0 … c35: 32 bytes followed by 4 check bytes. As a polynomial
-c0·x^35 + … + c35 it has the roots α^0, α^1, α^2 and α^3 **[assumed]**. In a block its bytes lie
-along a row or down a column (`CodewordPath`).
+c0·x^35 + … + c35 it has the roots α^126, α^127, α^128 and α^129: ECMA-153's 16 check bytes have
+the roots α^120 … α^135 (G.3.1), which makes its generator read the same both ways, and these are
+the four in the middle [MacXT's choice by that rule]. In a block its bytes lie along a row or down
+a column (`CodewordPath`).
 
 - The check bytes are the remainder of c0·x^35 + … + c31·x^4 divided by
-  (x + 1)(x + 2)(x + 4)(x + 8) = x^4 + $0F·x^3 + $36·x^2 + $78·x + $40.
+  x^4 + $40·x^3 + $3D·x^2 + $40·x + 1.
 - `corrections` answers the bytes to change: none when the four roots hold, one or two when
   changing that many makes them hold, and nil when no such change exists. (With more than two
   bytes wrong it answers nil or, rarely, a wrong one or two.)
 
-How it is worked out: with s0 … s3 the values at α^0 … α^3, an error e in byte i adds e·X^k to
-sk, where X = α^(35 − i). With d = s0·s2 + s1^2 = 0 there is one error: s1/s0 = X and e = s0,
-provided s1·s2 = s0·s3. Otherwise two: their X are the roots of X^2 + σ·X + π with
-σ = (s0·s3 + s1·s2)/d, π = (s1·s3 + s2^2)/d, found by trying the 36 places; the first error is
-(s0·X2 + s1)/(X1 + X2) and the second is s0 less it. An X that belongs to none of the 36
-bytes is past correction.
+How it is worked out: with s0 … s3 the values at the four roots, an error e in byte i adds f·X^k
+to sk, where X = α^(35 − i) and f = e·X^126. With d = s0·s2 + s1^2 = 0 there is one error:
+s1/s0 = X and f = s0, provided s1·s2 = s0·s3. Otherwise two: their X are the roots of
+X^2 + σ·X + π with σ = (s0·s3 + s1·s2)/d, π = (s1·s3 + s2^2)/d, found by trying the 36 places;
+the first f is (s0·X2 + s1)/(X1 + X2) and the second is s0 less it. An X that belongs to none of
+the 36 bytes is past correction.
 
 ### 3.3 A block
 
@@ -95,11 +97,14 @@ What that settles:
   row 14's and byte 1290 in row 35), so the columns put all 40 right. Four of the 40, row 14's
   columns 32–35, are that row's check bytes: 40 − 4 = 36. Counting them would give 40.
 
-What it does not settle, and is **[assumed]** (MacXT2 assumes the same, and says so):
+What it does not settle, and is **[assumed]**:
 
-- the field's polynomial ($11D) and the four roots (α^0 … α^3): any code of 36 bytes that
-  puts two bytes of a column right passes the test. They have not been checked against a NeXT
-  optical disk, which MacXT cannot read in any case;
+- the field and the four roots: any code of 36 bytes that puts two bytes of a column right passes
+  the test. No document of NeXT's that names them was found (searched 24 December 2026). They are
+  taken from Standard ECMA-153 (130 mm optical disks "using the Magneto-Optical Effect"), the
+  published standard for such disks that is held. Before 24 December 2026 they were $11D and
+  α^0 … α^3, which nothing supported either and which MacXT2 and the Previous emulator have. Neither
+  choice has been checked against a NeXT optical disk, which MacXT cannot read in any case;
 - that the block's own bytes come first in each row and the check bytes last;
 - the order within a codeword.
 
@@ -112,8 +117,8 @@ beyond the ROM's test: a disk image holds the blocks without check bytes.
 
 | Test | What it fixes |
 |---|---|
-| `fieldArithmeticIsThatOfTheDefinition` | Products and quotients against a shift-and-add multiply reduced by $11D. |
-| `checkBytesOfALoneOneAreTheGenerator` | $0F, $36, $78, $40 behind a lone 1. |
+| `fieldArithmeticIsThatOfTheDefinition` | Products and quotients against a shift-and-add multiply reduced by $12D. |
+| `checkBytesOfALoneOneAreTheGenerator` | The generator behind a lone 1. |
 | `everyRowAndColumnOfABlockHasTheFourRoots` | All 72 codewords of a block, checked with other arithmetic. |
 | `everyWrongByteOfACodewordIsFound` | All 36 x 255 single errors of a column. |
 | `everyTwoWrongBytesOfACodewordAreFound` | Every pair of places in a row, with different and with equal errors. |

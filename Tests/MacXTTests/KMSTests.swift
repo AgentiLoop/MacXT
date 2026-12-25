@@ -284,19 +284,22 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
     try advance(&bus, microseconds: 2)
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000) // the whole buffer handed over
+    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1100) // the first block of 256 bytes
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
-    // 1024 frames doubled, at 44.1 kHz: the next request comes 46,439 µs later.
-    try advance(&bus, microseconds: 46_400)
+    // 1024 frames doubled, at 44.1 kHz, last 46,439 µs; the last block is fetched 2902 µs before.
+    try advance(&bus, microseconds: 43_500)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0100_0000) // still enabled, not complete
     #expect(try bus.longRead(at: 0x0200_7000) == 0)
-    // The next request completes the buffer: DMA interrupt, then underrun.
+    // With it the buffer is done: the DMA interrupt, and the underrun when all has been played.
     try advance(&bus, microseconds: 60)
+    #expect(try bus.longRead(at: 0x0200_0040) == 0x0800_0000)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x0080_0000)
+    try advance(&bus, microseconds: 2900)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0800_0000)
     #expect(try bus.longRead(at: 0x0200_7000) == 0x0080_0100)
     #expect(try bus.longRead(at: 0x0200_E000) == 0x2000_0200) // underrun
     #expect(bus.interruptLevel == 6)
-    // A chained buffer restarts the transfer on the next underrun retry (100 µs).
+    // A chained buffer restarts the transfer on the next underrun retry (23 µs).
     try bus.writeLong(0x0400_3000, at: 0x0200_4040)
     try bus.writeLong(0x0400_3100, at: 0x0200_4044)
     try bus.writeLong(0x0009_0000, at: 0x0200_0040) // enable, clear complete
@@ -308,10 +311,10 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     #expect(try bus.readByte(at: 0x0200_E000) == 0x20)
     try bus.writeByte(0x20, at: 0x0200_E000)
     #expect(try bus.readByte(at: 0x0200_E000) == 0)
-    #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x0080_0000) // that buffer's DMA interrupt
     try advance(&bus, microseconds: 30_000) // stopped: no further requests or interrupts
     #expect(try bus.longRead(at: 0x0200_E000) == 0x0000_0200)
-    #expect(try bus.longRead(at: 0x0200_7000) == 0)
+    #expect(try bus.longRead(at: 0x0200_7000) == 0x0080_0000) // that buffer's DMA interrupt
 
     // Normal 44.1 kHz samples last half as long, and the stop command ends the loop.
     try bus.writeLong(0x0400_1000, at: 0x0200_4040)
@@ -319,9 +322,10 @@ func kmsSoundOutputDrainsItsDMAChannel(board: MachineType) throws {
     try bus.writeLong(0x0019_0000, at: 0x0200_0040)
     try command(&bus, 0x0F, 0)
     try advance(&bus, microseconds: 2)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000)
+    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1100)
+    // A block lasts 1451 µs: after 11,792 the ninth is fetched.
     try advance(&bus, microseconds: 11_790)
-    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_2000)
+    #expect(try bus.longRead(at: 0x0200_4040) == 0x0400_1900)
     try command(&bus, 0x07, 0)
     try advance(&bus, microseconds: 30_000)
     #expect(try bus.longRead(at: 0x0200_0040) == 0x0100_0000)

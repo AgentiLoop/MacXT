@@ -17,7 +17,7 @@ func absentLUNSenseDoesNotConsumeExistingUnitSense(lun: UInt8) throws {
         cdb[4] = allocation
         let reply = target.execute(cdb)
         #expect(reply.status == 0 && reply.dataOut == 0)
-        #expect(reply.data == Data(expected.prefix(allocation == 0 ? 4 : Int(allocation))))
+        #expect(reply.data == Data(expected.prefix(Int(allocation))))
     }
     let preserved = target.execute([3, 0, 0, 0, 18, 0])
     #expect(preserved.data == Data([0xF0, 0, 5, 0, 0, 0, 9, 10, 0, 0, 0, 0, 0x21, 0, 0, 0, 0, 0]))
@@ -79,7 +79,7 @@ func resetNotificationSurvivesInquiryAndAbsentLUNSense(cdROM: Bool) throws {
         #expect(target.execute([3, 0, 0, 0, 18, 0]).data[12] == 0x29)
     }
     target.reset()
-    #expect(target.execute([3, 0, 0, 0, 0, 0]).data == Data([0x70, 0, 0, 0]))
+    #expect(target.execute([3, 0, 0, 0, 0, 0]).data.isEmpty)
     #expect(target.execute([8, 0, 0, 0, 1, 0]).data == image.prefix(512))
     #expect(try Data(contentsOf: url) == image)
 }
