@@ -48,7 +48,7 @@ was removed; what they need is kept with the measurement written beside it.
 | Sound attenuator (KMS commands $C4, $C2) | Rewritten as an 8-bit shift register from the logged pin traffic of the volume keys | `Packages/MacXTBoard/NeXTKMS/CLEANROOM_SPEC.md`, "Sound attenuator: evidence" |
 | TMC control, timing and identity registers | Control starts at 0; timing registers hold the screen size only; identity keeps the nine bits the ROM looks at | `Packages/MacXTBoard/NeXTTurboMemoryController/CLEANROOM_SPEC.md`, "Evidence" |
 | Turbo interrupt mask (twelve bits always set, read as 0) | Removed: the mask is a plain register on every board | `Packages/MacXTMachine/CLEANROOM_SPEC.md`, 3.4.1 |
-| Ethernet receive DMA | Only the saved limit is kept; saved next, the turbo rounding and nibble, and the mark in next are gone | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, "Ethernet receive: evidence" |
+| Ethernet receive DMA | Only the saved limit is kept; saved next and the mark in next are gone. (The turbo rounding and nibble, gone too at first, are back since 24 December 2026 with NeXT's kernel code for them: "The same marks against MacXT2" below) | `Packages/MacXTBoard/NeXTDMA/CLEANROOM_SPEC.md`, 3.6 and "Ethernet receive: evidence" |
 | Video retrace on the NeXTcube | Fires when the video channel's limit is not 0 | same file, `videoRetrace` |
 | NetInfo domain | Directories from NeXT's own documentation and the guest's logged lookups, in MacXT's order; the `dns` machine entry is gone | `Packages/MacXTServices/UserModeNetwork/CLEANROOM_SPEC.md`, "NetInfo domain: evidence" |
 | Optical storage processor and its block store ("ECC engine") | Written again as 23 registers and a store for one block with two commands, from the NeXTcube ROM's block test (NeXT's system test codes 81–86) and the logged traffic of the four boards. The drive-side states, the second buffer, the step timing, the error codes, the interrupt and the register mirrors are gone | `Packages/MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`, Part 4 |
@@ -143,7 +143,7 @@ offered another emulator's code or notes as an answer, it was not taken for a so
 | Clock chip (`MacXTChips/Clock`, `CLEANROOM_II.md` 2.1, 4.2, 4.5) | which status bit the Power key sets; a year before 1900 | **Motorola's data sheet found** (MC68HC68T1/D, Rev 2) and the whole chip read against it: the address map, the burst's two wraps, the BCD forms, the status register's bits and its reset by a read, "interrupt true" at bit 3, start/stop and power down are the data sheet's. Still assumed: that "interrupt true" comes alone for the key (the data sheet's three sources are all switched off by NeXT's software, and the kernel does not look). A year before 1900 is MacXT's own, the data sheet's year being 00 to 99 |
 | Optical check bytes (`MacXTChips/OpticalECC`, Part 4) | the field and the roots; that the check bytes come last; the order within a codeword | **Stay assumed.** Found: BYTE, November 1988, has the 1296 bytes ("one of two 1296-byte buffers") and "30 percent overhead". No document names the code |
 | Optical storage processor (`MacXTBoard/NeXTOpticalController`, 3.1, 3.3, 4.2) | registers read as written; the store's first contents; commands with mode bit 6 clear; single bits of the status cleared; a new command drops a waiting one; the time a block takes | **Stay assumed.** BYTE's two buffers are noted; it gives no register or command |
-| Ethernet (`MacXTChips/Ethernet`, 3.2, 4.6) | the turbo controller's transmit status after a reset; masks, modes and address 0 after a board reset; the turbo receive mode's bits 6 to 2; when the turbo receive status is answered | **Stay assumed.** No document on the turbo boards' controller exists that was found |
+| Ethernet (`MacXTChips/Ethernet`, 3.2, 4.6) | the turbo controller's transmit status after a reset; masks, modes and address 0 after a board reset; the turbo receive mode's bits 6 to 2; when the turbo receive status is answered | **Stay assumed.** No document on the turbo boards' controller exists that was found. (The receive mode's bits 1 and 0 were then settled from NeXT's kernel: next section) |
 | NeXTdimension (`MacXTDimension/NeXTdimension`, 3.1, 3.2, 3.8, 3.12) | that the host's reset reaches the board; other slots read 0; a write to the slot chip's read-only registers; 1 ms of blanking | **Stay assumed.** For the blanking an indication only: 61 kHz and 68 Hz, as a forum quotes them for NeXT's 21-inch display, give 1.07 ms |
 | DMA (`MacXTBoard/NeXTDMA`, 3.1, 3.3, 3.6, 3.7) | the address registers answering where saved copies would lie; which addresses fault; a transmit limit before next; the optical channel's direction bit | **Stay assumed.** Nothing beyond NeXT's `dma.h` as NetBSD has it |
 | Shared folder, NetInfo and gateway, serial chip | nothing is marked assumed | — |
@@ -151,6 +151,40 @@ offered another emulator's code or notes as an answer, it was not taken for a so
 So of the review's list one thing changed (the memory-write functions, which the review had not
 named: it named the read), one module got its manual (the clock chip), and the rest stand as they
 were, each with where it was looked for written beside it in its specification.
+
+### The same marks against MacXT2, 24 December 2026
+
+After the search above, MacXT2 was read for every rule that had stayed assumed: what it does, and
+what it gives as its source. MacXT2 was only read. Where it named a routine of NeXT's ROM or kernel,
+the routine was read in a disassembly made here, with the names of the kernel's own symbol table,
+before anything was taken.
+
+| Rule left assumed | MacXT2 | Outcome |
+|---|---|---|
+| Memory-write functions: a read; the levels | has no memory-write functions: nothing answers at those addresses | nothing to take |
+| Clock chip: the Power key's status bit | has NeXT's other clock chip, the MCCS1850, where the kernel's `_rtc_intr` takes status bit 0 for the key | nothing for the MC68HC68T1: for it the same routine returns without looking at a bit. Stays assumed |
+| Optical check bytes: field, roots, layout | $11D and the roots 0 to 3, which its own header calls assumed | nothing to take; ECMA-153's stay |
+| Optical storage processor (six rules) | four as in MacXT; no mode bit 6; an empty store before the first fill. No source for the two | **two rules got NeXT's kernel beside them**: register 6 is written `$80` OR the drive for every block that goes by the disk (`_od_issue_cmd`, `_od_drive_cmd`), and register 4 is answered with `$FC` over a kept byte (`_odintr`). Both still marked assumed for what the kernel does not show |
+| Turbo Ethernet: receive mode | bit 0 takes every frame, bit 1 the board's own and every group address; from the kernel's `_encontrol` | **Changed.** `_encontrol` writes `$A1` to a turbo board where it writes 3 to the MB8795B, and `$A2` where it writes 1 or 2: mode 1 there takes every frame. MacXT had the MB8795B's mode 1 on both |
+| Turbo Ethernet: transmit status after a reset; what a board reset clears; when the receive status is answered | 0; masks and modes but not the address; always. No source for any | stay as they are, assumed |
+| NeXTdimension (four rules) | two as in MacXT; blanking 0.735 ms, "assumed" in its own words; other slots reach the CPU board's bus. No source | stay; noted in the specification |
+| DMA (four rules) | three as in MacXT; an Ethernet transmit limit before next sends nothing and is no bus error. No source | stay |
+
+**Found on the way, and not among the marks:** where a received frame ends on a turbo board.
+MacXT2 cites the kernel's `_dma_intr` and `_en_recv` for it, and they say what it says: for a
+receive channel that has stopped, the frame's end is the channel's next address, less sixteen,
+plus the four bits of the controller's register 7. MacXT had had this rule at first, had no
+source for it, and took it out on 18 December when a start looked the same without it. It was
+not the same: NEXTSTEP 3.3 on the NeXTcube Turbo and the NeXTstation Turbo Color counted one
+packet "with size smaller than minimum" after each start. The rule is back (`NeXTDMA` 3.6,
+`Ethernet` 3.1 and 3.6), the count is 0, and the test `whereAReceivedFrameEndedIsWhereTheKernelLooksForIt`
+does the kernel's sum on the four boards.
+
+Seen in MacXT2 and left: a block the optical store cannot put right sets bit 7 of register 4 and
+bit 0 of register 10 there. The kernel confirms the meaning of the bit (error 3, "ECC"); MacXT
+does not model it, and no guest gives the store such a block.
+
+The kernel's routines as read, and the runs: `~/Documents/MacXT-provenance/evidence/macxt2-marks`.
 
 ## Reviewed side by side; resemblance found; not yet re-derived
 
@@ -487,6 +521,12 @@ What was done, and how far it goes:
   68.3 Hz.
 - A scratch build that counts accesses to a range of addresses says whether a rule is used at
   all before anyone asks what it should be: the memory-write functions are not, by either system.
+- Where NeXT's kernel serves two chips, it writes each its own byte for the same request, one
+  after the other: `_encontrol` and `_eninit` are in that way a table of the turbo Ethernet
+  controller's receive modes against the MB8795B's, which has a data sheet.
+- The guest's own counters: `netstat -s` in NEXTSTEP counts every packet its IP layer found too
+  short. A count that is not 0 on a quiet network is a frame the emulator handed over wrongly,
+  which no picture and no count of frames shows.
 
 ## How to re-derive a rule
 

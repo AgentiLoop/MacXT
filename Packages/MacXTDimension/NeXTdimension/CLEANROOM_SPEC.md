@@ -695,6 +695,16 @@ three marks, a write to the slot chip's read-only registers was looked for in th
 specification again: it says what 3.8 quotes and no more. For the host's reset reaching the
 board and for the other slots nothing was found.
 
+MacXT2's board (`NeXTdimensionBoard.swift`, `NeXTMotherboard+NextBus.swift`), read the same day
+for the four marks. It gives no source for any of them, and says of the blanking itself that
+its length is assumed. Two it has as here: the machine's reset resets the board, and of the
+slot chip's registers only the mask takes a write. Two it has otherwise. Its blanking is a
+twentieth of the period, 0.735 ms, at the period's start. And an address of the i860's in
+another slot goes to the CPU board's own bus, so that the i860 could read the 68040's memory at
+slot 0, a bus error there reading 0. That is how the NextBus is laid out [NBIC, "Addressing the
+NBIC": each slot has "256 Mbytes of board address space at sXXXXXXXh"], but no guest was seen to use an address outside the board's own
+slot (6.2), so nothing here depends on it and the other slots stay empty.
+
 ### 6.7 The earlier code and this one
 
 The same runs with both (6.1; and the 1920 × 1080 screen with NeXTSTEP on the NeXTcube): both

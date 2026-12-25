@@ -73,6 +73,15 @@ Where the module is not the data sheet's chip, on purpose:
   sense are not modelled; NeXT's software writes 0 to the interrupt control register
   (measured: every start of both systems on the four boards).
 
+MacXT2 was read for the Power key's bit on 24 December 2026 (`RealTimeClockChip.swift`). It is
+no help for this chip, because it has the other of NeXT's two clock chips, Motorola's MCCS1850,
+whose status register reads with bit 7 set and which counts seconds in binary. NeXT's ROM and
+kernel tell the two apart by that bit. For the MCCS1850 the kernel's `_rtc_intr` looks at the
+bits one by one and takes bit 0 for the key, which it answers through the control register
+(`$0409EB78`–`$0409EB90`); for this chip, bit 7 clear, it returns at once that the key was
+pressed (`$0409EB22`–`$0409EB24`, `$0409EB98`). So NeXT's software names no bit of the
+MC68HC68T1 for the key, and "interrupt true" alone stays assumed (4.2).
+
 ## 3. Public interface (fixed)
 
 ```swift

@@ -44,18 +44,32 @@ private func configured(turbo: Bool, mode: UInt8, node: [UInt8], network: Filter
 }
 
 // Fujitsu's data sheet, Receive Mode: bits 1-0 are the address match mode, bit 4 reduces
-// the node address match to five bytes. The turbo boards' controller is given the same modes
-// (NetBSD writes it $81 and $82, NeXT's ROM $82, its kernels $A2).
-private func accepted(_ frame: [UInt8], node: [UInt8], mode: UInt8) -> Bool {
+// the node address match to five bytes. The turbo boards' controller differs in mode 1, which
+// takes every frame: NEXTSTEP's kernel writes it $A1 where it writes the MB8795B 3, and $A2
+// where it writes 1 or 2 (`_encontrol`); NeXT's ROM writes $82.
+private func accepted(_ frame: [UInt8], node: [UInt8], mode: UInt8, turbo: Bool) -> Bool {
     guard frame.count >= 6 else { return false }
     let broadcast = (0..<6).allSatisfy { frame[$0] == 255 }
     let own = (0..<(mode & 16 != 0 ? 5 : 6)).allSatisfy { frame[$0] == node[$0] }
     let multicast = frame[0] & 1 != 0
     switch mode & 3 {
     case 0: return false
-    case 1: return broadcast || own || (multicast && frame[0] & 254 == node[0] && frame[1] == node[1] && frame[2] == node[2])
+    case 1: return turbo || broadcast || own || (multicast && frame[0] & 254 == node[0] && frame[1] == node[1] && frame[2] == node[2])
     case 2: return broadcast || own || multicast
     default: return true
+    }
+}
+
+// What NeXT's kernel asks of each controller, by the bytes it writes: every frame, and back.
+@Test func theKernelsModesForEveryFrameAndBack() throws {
+    let node: [UInt8] = [0, 0, 0x0F, 1, 2, 3], stranger: [UInt8] = [0, 0, 0x0F, 9, 9, 9] + [UInt8](repeating: 0, count: 54)
+    for (turbo, everyFrame, ownFrames): (Bool, UInt8, UInt8) in [(false, 3, 1), (false, 3, 2), (true, 0xA1, 0xA2)] {
+        for (mode, taken) in [(everyFrame, 1), (ownFrames, 0)] {
+            var chip = configured(turbo: turbo, mode: mode, node: node, network: FilterNetwork(stranger))
+            var dma = FilterDMA(), ram: [UInt8] = [], interrupts: UInt32 = 0
+            _ = try chip.attend(link: .network, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+            #expect(dma.frames == taken)
+        }
     }
 }
 
@@ -76,7 +90,7 @@ private func accepted(_ frame: [UInt8], node: [UInt8], mode: UInt8) -> Bool {
                     var chip = configured(turbo: turbo, mode: mode, node: node, network: network)
                     var dma = FilterDMA(), ram: [UInt8] = [], interrupts: UInt32 = 0x40000000
                     let delay = try chip.attend(link: .network, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
-                    let wanted = accepted(frame, node: node, mode: mode)
+                    let wanted = accepted(frame, node: node, mode: mode, turbo: turbo)
                     #expect(dma.frames == (wanted ? 1 : 0))
                     #expect(interrupts == 0x40000000 | (wanted ? Ethernet.rxIRQ : 0))
                     #expect(delay == Ethernet.hostNetworkLookInterval)

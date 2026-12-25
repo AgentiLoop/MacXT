@@ -16,6 +16,8 @@
 //   limit lies 15 bytes behind the frame and carries an end-of-packet flag; on the turbo
 //   boards the transmit mode's bit 7 starts a transmission and the receive mode keeps the
 //   match modes in its bits 1-0.
+//   NEXTSTEP 3.3's kernel, by the names of its symbol table: `_encontrol` and `_eninit` for the
+//   turbo controller's receive modes, `_dma_intr` and `_en_recv` for its register 7.
 //   The network start code of the Rev 3.3 v74 ROM (from $01008E5E), which has one branch
 //   for the boards that are not turbo and one for the others: where the two controllers
 //   differ, it shows how.
@@ -32,12 +34,15 @@ public protocol EthernetDMA {
     var receiveChannelAwaitsItsDriver: Bool { get }
     var txFault: Bool { get }
     var rxFault: Bool { get }
+    /// The address after the last byte of the last whole frame the receive channel took.
+    var rxLimit: UInt32 { get }
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
 }
 
 public extension EthernetDMA {
     var rxFault: Bool { false }
+    var rxLimit: UInt32 { 0 }
 }
 
 public protocol NetworkAttachment: AnyObject, Sendable {
@@ -92,6 +97,10 @@ public struct Ethernet {
     private var match = AddressMatch()
     /// The reset register's latch: the controller does nothing while it is set.
     private var isHeld = true
+    /// The turbo boards' register 7: the lowest four bits of the address at which the last frame
+    /// received ended. NEXTSTEP's kernel adds them to the receive channel's next address, less
+    /// sixteen, when that channel has stopped (`_dma_intr`, $0407CB42; `_en_recv`, $0409BBCA).
+    private var lowFourBitsOfWhereTheLastFrameEnded: UInt8 = 0
 
     /// The frame being sent, as far as the DMA channel has handed it over.
     private var outgoing: [UInt8] = []
@@ -135,6 +144,7 @@ public struct Ethernet {
             // the twisted pair it was told to use has no link (the ROM tests the bit at
             // $010094E8 and then tries the other connector).
             return turbo && transmitMode & Mode.twistedPair != 0 && network == nil ? 0x40 : 0
+        case 7 where turbo: return lowFourBitsOfWhereTheLastFrameEnded
         case 8...13: return match[register - 8]
         default: return 0       // the two bytes of the transmitted-bits count, and the reserved one
         }
@@ -181,6 +191,7 @@ public struct Ethernet {
         receiver.setMask(0, turbo: turbo)
         transmitMode = 0
         match = AddressMatch()
+        lowFourBitsOfWhereTheLastFrameEnded = 0
         drivePins(&interrupts)
     }
 
@@ -277,7 +288,7 @@ public struct Ethernet {
 
     /// A frame arrives, from the network or from the chip's own transmitter.
     private mutating func arrive(_ frame: [UInt8]) {
-        if incoming == nil, match.takes(frame) { incoming = (FrameCheck.complete(frame), 0) }
+        if incoming == nil, match.takes(frame, turbo: turbo) { incoming = (FrameCheck.complete(frame), 0) }
     }
 
     /// Hands the frame at the receiver to the DMA channel.
@@ -293,6 +304,7 @@ public struct Ethernet {
             incoming = nil
         } else if taken >= frame.count {
             receiver.status |= Receive.packetOK
+            lowFourBitsOfWhereTheLastFrameEnded = UInt8(dma.rxLimit & 15)
             // The transmitter's own frame came back.
             if link == .loopback { transmitter.status |= Transmit.received }
             incoming = nil

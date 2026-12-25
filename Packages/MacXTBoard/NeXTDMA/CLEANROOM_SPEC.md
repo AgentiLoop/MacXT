@@ -33,7 +33,14 @@ the earlier code. Its rules come from:
 
 A rule none of them settles is **[assumed]** and says what was assumed. (Looked for again on
 24 December 2026: nothing beyond the sources above was found for the four so marked, in 3.1,
-3.3, 3.6 and 3.7. Each concerns what no guest was seen to do or to depend on.)
+3.3, 3.6 and 3.7. Each concerns what no guest was seen to do or to depend on. MacXT2, read the
+same day (`DMAChannel.swift`, `NeXTMotherboard+DMA.swift`, `NeXTMotherboard+DeviceRegisters.swift`),
+gives no source for any of the four either. It has three of them as here: saved copies for the two
+Ethernet channels only, the live registers answering elsewhere; any address with no memory behind
+it stops a channel with the bus error and complete bits; the direction bit is not looked at when
+the optical channel moves. The fourth it has otherwise: an Ethernet transmit limit that lies
+before next sends nothing and completes the channel without a bus error. That stays as it is
+here.)
 
 ---
 
@@ -174,6 +181,21 @@ after its last byte; next := the end; the buffer is done (3.3). `receiveChannelA
 there). The evidence for this channel is in the earlier measurement kept below
 ("Ethernet receive: evidence").
 
+On the turbo boards' chip, a channel that stops with the frame (it is not chained) leaves next
+not at the frame's end but at the end of the quad longword the frame ended in: next := (end AND
+NOT 15) + 16, so 16 further when the end lies on a boundary **[kernel]**. NEXTSTEP 3.3's
+`_dma_intr` knows the two cases apart. For a channel that went on into a chained buffer (it reads
+ENABLE and COMPLETE, $09000000) it takes the saved limit: the channel's own on the older chip,
+the long at $02004050 on the turbo boards ($0407C832–$0407C864). For one found stopped it takes
+next, and on the turbo boards, for the Ethernet receive channel, next plus the byte at the
+controller's register 7 with its upper twenty-eight bits set: next − 16 + the four bits
+($0407CB2E–$0407CB62). `_en_recv`, which the
+kernel's debugger receives with and which never chains, does the same sum ($0409BBCA–$0409BBEE).
+The four bits are the Ethernet module's (its specification, 3.6). (This rule was in the first
+MacXT, without a source, and was taken out on 18 December 2026 because a start looked the same
+without it. It is back with NeXT's code for it, and with what its absence did: "Ethernet
+receive: evidence".)
+
 ### 3.7 Sound out, DSP, SCC, video, optical
 
 - `soundOut(atMost:)`: as many whole frames (four bytes: 16-bit stereo) from next on as are asked for
@@ -215,6 +237,15 @@ need beyond that was measured on MacXT itself (December 2026), logging every acc
 receive channel while NeXTSTEP 3.3 started with the network on (ROM 2.5 v66 and ROM 3.3 v74):
 the non-turbo kernel reads, a frame, the CSR, the saved limit, and start and stop; the turbo
 kernel reads the CSR. Without the saved limit no NetInfo call gets through: it is kept.
+
+24 December 2026, after reading MacXT2's `NeXTMotherboard+DMA.swift`, which cites `_dma_intr`
+and `_en_recv` for a stopped turbo channel (3.6): the kernel's code is as MacXT2 says. A scratch
+build of MacXT that told chained frames from the others showed, in a start of NEXTSTEP 3.3 on the
+NeXTcube Turbo with a network, one frame (346 bytes) that came to a channel not chained, and one
+read of the controller's register 7 after it; `netstat -s` in that system then had "1 with size
+smaller than minimum" under ip, on the NeXTstation Turbo Color as well. With next and register 7
+as 3.6 has them the count is 0 on the four boards. The ROM's test and its start from the network
+(Rev 3.3 v74, NeXTcube Turbo) end with the same picture as before.
 
 ---
 
@@ -293,6 +324,7 @@ bytes read by then).
 | `dmaSCSIBufferMayLieAnywhere`, `dmaSoundOutBeginsAtNext` | Buffers that lie on no boundary. |
 | `dmaFloppyLineWaitsForItsBytes` | Whole lines; a partial one waits. |
 | `dmaEthernetTransmitTakesTheBufferAndItsEndOfPacket` | The end-of-packet bit; a bus exception outside memory. |
+| `whereAReceivedFrameEndedIsWhereTheKernelLooksForIt` (`Tests/MacXTTests/EthernetTests.swift`, with the Ethernet module) | On the four boards, chained and not: the kernel's own sum gives the frame's end (3.6). |
 | `dmaSoundOutGivesTheBufferAndCompletesItLater` | The whole buffer, completed at the next request, and the chain. |
 | `dmaMemoryToMemoryOnTheOlderChipHalts` | Both memory channels on the older chip. |
 | `dmaOpticalChannelMovesBytesWhileEnabled` | The optical channel. |

@@ -26,9 +26,10 @@ import Testing
     for index in [3, 0, 5, 1, 4, 2] { match[index] = node[index] }
     #expect((0..<6).map { match[$0] } == node)
     match.mode = 1
-    #expect(match.takes(node) && !match.takes(Array(node[..<5])) && !match.takes(node[..<5] + [0x56]))
+    func taken(_ frame: [UInt8]) -> Bool { match.takes(frame, turbo: false) }
+    #expect(taken(node) && !taken(Array(node[..<5])) && !taken(node[..<5] + [0x56]))
     match.mode = 0x11
-    #expect(match.takes(node[..<5] + [0x56]) && !match.takes(node[..<4] + [0x45, 0x55]))
+    #expect(taken(node[..<5] + [0x56]) && !taken(node[..<4] + [0x45, 0x55]))
 }
 
 /// A frame's time on the wire: its bytes, the eight before them and the twelve of silence after,

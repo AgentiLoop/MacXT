@@ -1294,7 +1294,9 @@ Added 24 December 2026. Three things of NeXT's describe them; none is a hardware
 
 What stays **[assumed]**: that the board's logic leaves the same levels as this software (a
 board's own test, or a system that writes through the functions, would tell); that the
-fourth routine is the header's "AB"; what a read gives (3.2.3).
+fourth routine is the header's "AB"; what a read gives (3.2.3). MacXT2 was read for these
+(`NeXTMotherboard.swift`, 24 December 2026): it has no memory-write functions at all, the
+eight ranges being addresses nothing answers, so it settles none of the three.
 
 **Nobody uses them here.** A build that counted every access through the eight ranges
 (NeXTcube, Rev 2.5 v66): NeXTSTEP 3.3 to the Workspace and on to 600 million instructions,

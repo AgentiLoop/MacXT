@@ -157,3 +157,53 @@ func ethernetPartialTransmitFaultDiscardsFrame(board: MachineType) throws {
     #expect(dma.longRead(channel: .ethernetReceive, register: .current(.next)) == 0x0400_0000)
     #expect(ethernet.readByte(at: 0x0200_6002)! & 0x80 == 0)
 }
+
+private final class OneFrame: NetworkAttachment, @unchecked Sendable {
+    var frame: [UInt8]?
+    init(_ frame: [UInt8]) { self.frame = frame }
+    func transmit(_ frame: [UInt8]) {}
+    func receive() -> [UInt8]? { defer { frame = nil }; return frame }
+}
+
+// Where a received frame ended, as NEXTSTEP 3.3's kernel works it out in `_dma_intr`. A channel
+// that went on into a chained buffer ($0407C832 to $0407C864): the saved limit, which a turbo
+// board has at $02004050. A channel that stopped ($0407CB2E to $0407CB62): next, and on a turbo
+// board next less sixteen plus the four bits of the controller's register 7.
+@Test(arguments: MachineType.allCases, [false, true])
+func whereAReceivedFrameEndedIsWhereTheKernelLooksForIt(board: MachineType, chained: Bool) throws {
+    for length in [60, 64, 75, 1514] {
+        var ethernet = Ethernet(), dma = DMAController(), interrupts: UInt32 = 0
+        var ram = [UInt8](repeating: 0, count: 8192)
+        ethernet.turbo = board.isTurbo
+        dma.turbo = board.isTurbo
+        let node: [UInt8] = [0, 0, 0x0F, 1, 2, 3]
+        ethernet.network = OneFrame(node + [UInt8](repeating: 0x5A, count: length - 6))
+        ethernet.writeByte(board.isTurbo ? 0xA2 : 1, at: 0x0200_6005, interrupts: &interrupts)
+        ethernet.writeByte(board.isTurbo ? 4 : 0, at: 0x0200_6004, interrupts: &interrupts)
+        for (index, byte) in node.enumerated() { ethernet.writeByte(byte, at: 0x0200_6008 + UInt32(index), interrupts: &interrupts) }
+        ethernet.writeByte(0, at: 0x0200_6006, interrupts: &interrupts)
+        let buffer: UInt32 = 0x0400_0100, following: UInt32 = 0x0400_1000
+        try dma.writeLong(buffer, channel: .ethernetReceive, register: .current(.next), interrupts: &interrupts)
+        try dma.writeLong(buffer + 1504 + 32, channel: .ethernetReceive, register: .current(.limit), interrupts: &interrupts)
+        try dma.writeLong(following, channel: .ethernetReceive, register: .current(.start), interrupts: &interrupts)
+        try dma.writeLong(following + 1504 + 32, channel: .ethernetReceive, register: .current(.stop), interrupts: &interrupts)
+        try dma.writeLong(chained ? 0x0007_0000 : 0x0005_0000, channel: .ethernetReceive, register: .csr, interrupts: &interrupts)
+        _ = try ethernet.attend(link: .network, now: 0, dma: &dma, ram: &ram, interrupts: &interrupts)
+
+        // The frame with its four bytes of CRC.
+        let end = buffer + UInt32(length) + 4
+        let next = dma.longRead(channel: .ethernetReceive, register: .current(.next))
+        let found: UInt32
+        if chained {
+            #expect(dma.longRead(channel: .ethernetReceive, register: .csr) & 0x1B00_0000 == 0x0900_0000)
+            #expect(next == following)
+            found = board.isTurbo ? dma.rxLimit : dma.longRead(channel: .ethernetReceive, register: .saved(.limit))
+        } else {
+            #expect(dma.longRead(channel: .ethernetReceive, register: .csr) & 0x1B00_0000 == 0x0800_0000)
+            let register7 = UInt32(ethernet.readByte(at: 0x0200_6007)!)
+            found = board.isTurbo ? next &+ (register7 | 0xFFFF_FFF0) : next
+            if !board.isTurbo { #expect(register7 == 0) }
+        }
+        #expect(found == end)
+    }
+}

@@ -64,7 +64,11 @@ private struct ReceiveRecoveryHost {
         try control.service()
         #expect(Array(ram[128..<192]) == Array(control.ram[128..<192]))
         #expect(Array(ram[192..<256]) == [UInt8](repeating: 0xA5, count: 64))
-        #expect(read(.current(.next)) == base + 192 && dma.rxLimit == base + 192)
+        // The channel stopped with the frame. A turbo board's next is then at the end of the quad
+        // longword the frame ended in, here the one after the frame, and its kernel takes sixteen
+        // off again and adds register 7 (NeXTDMA's specification, 3.6).
+        #expect(read(.current(.next)) == base + (dma.turbo ? 208 : 192) && dma.rxLimit == base + 192)
+        if dma.turbo { #expect(ethernet.readByte(at: 7) == 0) }
         #expect(read(.csr) == 0x0C00_0000)
         #expect(interrupts == DMAController.Channel.ethernetReceive.interrupt | Ethernet.rxIRQ)
     }

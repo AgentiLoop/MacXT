@@ -47,6 +47,7 @@ public protocol EthernetDMA {
     var receiveChannelAwaitsItsDriver: Bool { get }
     var txFault: Bool { get }
     var rxFault: Bool { get }                      // false by default
+    var rxLimit: UInt32 { get }                    // 0 by default
     mutating func ethernetReceive(_ bytes: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws
     mutating func ethernetTransmit(into bytes: inout [UInt8], ram: [UInt8], interrupts: inout UInt32) -> Bool?
 }
@@ -86,7 +87,8 @@ public struct Ethernet {
 
 - `EthernetDMA`: `receiveChannelAwaitsItsDriver` — the receive channel finished a buffer, went on
   with the next and has not been answered (complete and enabled);
-  `txFault`, `rxFault` — the transmit or the receive channel stopped on a bus error. `ethernetReceive` stores what it has
+  `txFault`, `rxFault` — the transmit or the receive channel stopped on a bus error. `rxLimit` — the
+  address after the last byte of the last whole frame the receive channel took (3.6). `ethernetReceive` stores what it has
   room for of `bytes` from `position` on and moves `position` by that much. `ethernetTransmit`
   appends the bytes of the channel's current buffer: nil if the channel is not enabled, true
   if the buffer was flagged as the end of a packet, false otherwise.
@@ -110,9 +112,9 @@ those addresses and nil for any other. The block is not repeated [measured, 4.4]
 | 2 receive status | bit 7 packet OK; bit 0 overflow [manual]. Turbo with neither bit 1 nor bit 2 of the transmit mode set: not answered (3.4) | MB8795B: a 1 clears bits 7 and 3–0 [manual]. Turbo: any bit |
 | 3 receive mask | as written | MB8795B: bits 7, 4–0; bits 6 and 5 are "no bit" [manual]. Turbo: all eight [measured: the kernels write `$41`] |
 | 4 transmit mode | as kept | MB8795B: bits 3–0 are kept; bits 7–4 are the count of collisions, read only, and read 0 [manual]. Turbo: all eight are kept; bit 7 starts a transmission [NetBSD `MB8795_TXMODE_TURBOSTART`; ROM `$01009422`], bit 2 selects the twisted pair [ROM `$01008F96`], bit 1 loops back [measured, 4.3] |
-| 5 receive mode | as written | all eight are kept; bits 1–0 are the address match mode, bit 4 the address size (3.5) [manual] |
+| 5 receive mode | as written | all eight are kept; bits 1–0 are the address match mode, bit 4 the address size (3.5) [manual; for the turbo boards NeXT's kernel, 3.5] |
 | 6 reset | MB8795B: 0 (write only [manual]). Turbo: `$40` while bit 2 of the transmit mode is set and no network is attached, else 0 [ROM `$010094E8`; measured 4.4] | bit 7 set: reset (3.2) and hold; clear: let go [manual] |
-| 7, 15 count of transmitted bits | 0 | ignored |
+| 7, 15 count of transmitted bits | 0. Turbo, register 7: the lowest four bits of the address at which the last frame received ended (3.6) [kernel `_dma_intr`, `_en_recv`] | ignored |
 | 8–13 node address | as written | kept [manual] |
 | 14 | 0 | ignored |
 
@@ -182,12 +184,23 @@ A frame of fewer than six bytes is not taken. Otherwise by bits 1–0 of the rec
   in mode 2 every one, in mode 1 those "which match the first three bytes of the Node ID", the
   multicast bit apart.
 
-The turbo boards' controller is given the same modes [NetBSD writes it `MB8795_RXMODE_TEST`
-with `NORMAL` or `MULTICAST`; measured: the ROM writes `$82`, the kernels `$A2`]. Bit 7 of the
-mode is there the receiver's enable, which the controller takes away by itself and the software
-sets again when it finds it clear [ROM `$01009136`–`$01009176`; NetBSD `if_xe.c`]. The module
-leaves the bit as written and does not look at it: no mode other than 0 was seen written
-without it, and the guests behave the same either way [measured, 4.4].
+The turbo boards' controller has the same modes but for mode 1, which there takes every frame
+[kernel]. NEXTSTEP 3.3's `_encontrol` gives the two controllers their modes side by side, by the
+kind of DMA chip: to receive every frame (`IFCONTROL_RCVPROMISCUOUS`, `$0409CC64`) it writes 3
+to the MB8795B and `$A1` to the other; to stop that (`$0409CDE2`) 2 or 1, as there are multicast
+addresses or not, and `$A2`; for a multicast address added or removed it writes 2 or 1 to the
+MB8795B and nothing to the other, and it sifts multicast frames itself on both
+(`_en_accept_multicast`, called for every frame with the group bit at `$0409BFAC`). `_eninit`
+writes 0 and then 1 to the MB8795B where it writes `$80` and then `$A2` to the other. So with
+bits 1–0 at 0 nothing is taken, at 1 everything, and at 2 what is the board's: its node
+address, the broadcast address, and every multicast frame as in the MB8795B's mode 2. (NetBSD
+writes `MB8795_RXMODE_TEST` with `NORMAL` or `MULTICAST`, `$81` or `$82`; the ROM writes `$82`.
+Until 24 December 2026 mode 1 was the MB8795B's on both, so a NeXT asked to listen to
+everything on a turbo board heard only what was for it.) Bit 7 of the mode is there the receiver's
+enable, which the controller takes away by itself and the software sets again when it finds it
+clear [ROM `$01009136`–`$01009176`; NetBSD `if_xe.c`]. The module leaves the bit as written and
+does not look at it: no mode other than 0 was seen written without it, and the guests behave
+the same either way [measured, 4.4].
 
 A frame the transmitter sends in loopback passes the same match.
 
@@ -206,6 +219,13 @@ At each `attend` the frame is offered to `ethernetReceive` from where the last l
 - All taken: packet OK (bit 7); if the link is `.loopback`, also "transmitted packet was
   received" (transmit status bit 5) [manual]. The receiver is free.
 - Otherwise the frame stays, and net busy reads 1.
+
+When all of a frame is taken on a turbo board, register 7 becomes the lowest four bits of
+`rxLimit`, the address after the frame's last byte as the DMA channel has it. NEXTSTEP 3.3's
+kernel finds a frame's end with it when the receive channel has stopped: the channel's next
+address, which then lies at the end of a quad longword, less sixteen, plus these four bits
+[kernel `_dma_intr` `$0407CB2E`–`$0407CB5C`; `_en_recv` `$0409BBCA`–`$0409BBEE`; NeXTDMA's
+specification, 3.6]. A board reset makes it 0.
 
 ### 3.7 Transmitting
 
@@ -345,7 +365,8 @@ from one run to the next with a network).
 
 Gone: the repeats of the block; bit 7 in a turbo read of register 6; the turbo transmit status
 of 0 after a reset; the masks `$BE` and `$DF` on turbo writes; the turbo boards' own address
-match and the clearing of receive mode bit 7; the stored bytes at 6, 7, 14 and the stored
+match (mode 1 of it is back since 24 December 2026, from NeXT's kernel: 3.5) and the clearing of
+receive mode bit 7; the stored bytes at 6, 7, 14 and the stored
 upper half of the MB8795B's transmit mode; the pass every 500 µs and 40 µs, and since 24
 December 2026 every pass by the clock, the 500 µs a fast link waited for buffers, and the 16
 collisions of a connector with nothing on it (a review had found the three to be Previous's;
@@ -375,6 +396,26 @@ Fujitsu's data sheet is of the MB8795B alone, and NetBSD's driver has three name
 boards (`MB8795_TXMODE_TURBOSTART`, `MB8795_TXMODE_TURBO1` and the receive mode's test bit),
 which 3.4 and 4.1 already use. The four stay assumed.
 
+### 4.7 MacXT2's controller beside this one
+
+Read on 24 December 2026 for the four rules of 4.6 (`EthernetController.swift`,
+`NeXTMotherboard+DMA.swift` of MacXT2, which gives NeXT's ROMs and kernel as its sources).
+
+| Rule of 4.6 | MacXT2 | Its source | Here |
+|---|---|---|---|
+| turbo transmit status after a reset | 0: ready is only the latch "a frame has gone" | none given for the value | stays ready, assumed: both ROM and kernel write `$FF` first |
+| masks, modes and address after a board reset | masks and modes 0; the address is kept | none given | stays |
+| turbo receive mode | bit 7 lets the receiver work; bit 0 takes every frame; bit 1 the node address and every address with the group bit | kernel `_encontrol`: `$A1` for every frame, `$A2` back | **taken, as far as the kernel shows it**: mode 1 takes every frame (3.5). Bit 7 is still not looked at, bits 6–2 still do nothing; the kernel never writes the mode without bit 7 |
+| when the turbo receive status is answered | always | none given | stays: the ROM's probe shows it is not answered on the other connector |
+
+Found beside them, with NeXT's kernel for it: register 7 and where the receive channel's next
+address stops on a turbo board (3.1, 3.6). Without it NEXTSTEP 3.3 on a NeXTcube Turbo and on a
+NeXTstation Turbo Color counted one packet "with size smaller than minimum" after its start
+(`netstat -s`, one start of each): a scratch build showed one frame, of 346 bytes, coming to a
+channel with no buffer to go on with, and one read of register 7 after it, so the kernel took
+that frame for sixteen bytes shorter. With it the count is 0, on the four boards, and a file of
+1.5 MB copied from the shared folder and back is unchanged on each.
+
 ## Part 5 — Tests
 
 `EthernetTests.swift`: the MB8795B's registers by the data sheet; nothing moves while the
@@ -387,7 +428,8 @@ faster than the wire carries them at the four speeds; the wire waiting for a dri
 not answered.
 
 `ReceiveFilterTests.swift`: every receive mode byte against sixteen destination addresses and
-two node addresses, on both kinds of board, checked against 3.5 written out a second time.
+two node addresses, on both kinds of board, checked against 3.5 written out a second time; the
+bytes NeXT's kernel writes each controller for every frame and back.
 
 `EthernetPartsTests.swift`: the CRC by its definition against the tables at every length from 0
 to 140 and the longest; the node address and the two address sizes; a frame's time on the wire.

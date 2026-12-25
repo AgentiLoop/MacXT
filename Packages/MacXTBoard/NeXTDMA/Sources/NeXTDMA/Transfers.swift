@@ -211,6 +211,12 @@ extension DMAController: EthernetDMA {
     /// Moves what the channel has room for of a received frame into memory. When the whole frame
     /// is in, the saved-limit register holds the address after its last byte: that is where NeXT's
     /// drivers were seen to read a frame's length (CLEANROOM_SPEC.md, "Ethernet receive: evidence").
+    ///
+    /// A turbo board's channel that stops with the frame, having no buffer to go on with, leaves
+    /// next at the end of the quad longword the frame ended in. NEXTSTEP's kernel finds the end
+    /// from there: next, less sixteen, plus the four bits the controller's register 7 has
+    /// (`_dma_intr`, $0407CB2E-$0407CB5C, and `_en_recv`, $0409BBCA-$0409BBEE). On the other
+    /// boards it takes next itself ($0407CB62).
     public mutating func ethernetReceive(_ packet: [UInt8], position: inout Int, ram: inout [UInt8], interrupts: inout UInt32) throws {
         guard self[.ethernetReceive].isEnabled else { return }
         let leg = self[.ethernetReceive].leg
@@ -220,9 +226,11 @@ extension DMAController: EthernetDMA {
         memory.put(packet[position..<(position + count)], at: offset, in: &ram)
         position += count
         let frameIsIn = position == packet.count
+        let nextStopsAtTheQuadLongwordsEnd = turbo && frameIsIn && !self[.ethernetReceive].status.contains(.chained)
         update(.ethernetReceive, &interrupts) {
             $0.leg.advance(count)
             if frameIsIn { $0.savedLeg.limit = $0.leg.next }
+            if nextStopsAtTheQuadLongwordsEnd { $0.leg.next = $0.leg.next & ~15 &+ 16 }
             $0.finishLeg()
         }
     }

@@ -252,6 +252,30 @@ write-1 clears single bits of register 4 rather than all of it; that a new comma
 waiting one; how long a block takes (it moves as soon as the channel allows: the ROM only
 bounds the time from above).
 
+What NEXTSTEP 3.3's kernel adds to two of these (read 24 December 2026, by its symbol table):
+
+- *Mode bit 6.* Where the kernel has blocks go by the disk it writes register 6 with the drive's
+  number and bit 7, bit 6 clear: `$80` OR the number in `_od_issue_cmd` (`$0400F9DE`) and
+  `_od_drive_cmd` (`$0400FCD2`). So the bit the ROM sets for a block that goes between memory and
+  the store is clear whenever a block's other end is the disk. That the two commands do nothing
+  then is still assumed: nobody gives them so.
+- *Register 4.* `_odintr` answers an interrupt by writing register 4 with `$FC` over a byte of
+  its own (`_disr_shadow`; `$0400FEEE`–`$0400FEF8`): the six bits 7 to 2 are cleared by writing
+  1, and bits 1 and 0 are kept out of it, as they are the drive's and writing 1 to bit 0 resets
+  it (3.5). Whether one of the six can be cleared alone the kernel does not show; it stays
+  assumed.
+
+MacXT2's controller (`OpticalDiskController.swift`, read the same day; it gives the same ROM
+routine and the kernel's `_od` routines as its sources) has four of the six marked rules of 3.1,
+3.3 and here as this module has them: registers read as written but for those with a meaning of
+their own, bits of register 4 cleared one by one, a new command dropping the one before, and no
+time for a block. It differs in two, with no source for either: it does not look at mode bit 6,
+and before the first fill its store is empty, so that an order to empty it never ends. Both stay
+as they are here. It also has what this module does not model: a block that cannot be put right
+sets bit 7 of register 4 and bit 0 of register 10. That bit 0 of register 10 means so is the
+kernel's: `_odintr` makes it error 3 of its table, "ECC" (`$0400FFEE`–`$0400FFF4`). No guest
+gives the store such a block.
+
 ### 4.3 Checks made of this module
 
 - Replayed register write for register write by `opticalPassesTheROMsBlockTest` (this module)
