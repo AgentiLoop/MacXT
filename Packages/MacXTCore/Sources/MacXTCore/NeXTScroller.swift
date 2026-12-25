@@ -28,6 +28,16 @@ struct GuestPicture {
             return red % 85 == 0 && red == bytes[at + 1] && red == bytes[at + 2] ? red / 85 : nil
         }
     }
+
+    /// Whether what is around a point, as far as a pointer there reaches, is the same in both.
+    func matches(_ other: GuestPicture, around point: (x: Int, y: Int)) -> Bool {
+        guard format == other.format, screen == other.screen, rowBytes == other.rowBytes else { return false }
+        let left = format.rowBytes(width: max(0, point.x - 16)), right = format.rowBytes(width: min(screen.width, point.x + 16))
+        return (max(0, point.y - 16)..<min(screen.height, point.y + 16)).allSatisfy { y in
+            let row = y * rowBytes + left..<y * rowBytes + right
+            return bytes[row] == other.bytes[row]
+        }
+    }
 }
 
 /// A scroller that has something to scroll: without that NeXTSTEP draws neither arrows nor knob.

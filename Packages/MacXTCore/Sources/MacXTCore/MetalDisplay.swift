@@ -402,7 +402,34 @@ final class GuestView: MTKView {
             guard heldButtons > 0 || abs(x - home.x) + abs(y - home.y) > 8 else { return }
             endScrolling()
         }
+        watchPointer()
         movePointer(to: (x: max(0, min(screen.width - 1, x)), y: max(0, min(screen.height - 1, y))))
+    }
+
+    /// NeXTSTEP drops the mouse's movement while no window server runs: at startup, and between a
+    /// logout and the next login. The guest's pointer is then not where it was put. So when a
+    /// movement has come to rest, the pointer has to have left the place it set out from or be
+    /// seen at the one it went to; if the picture is the same at both, it starts from the corner again.
+    private var departure: (from: (x: Int, y: Int), picture: GuestPicture)?
+    private var arrival: DispatchWorkItem?
+    var guestIsPaused: (() -> Bool)?
+
+    private func watchPointer() {
+        arrival?.cancel()
+        guard heldButtons == 0, !wasOverPage, guestIsPaused?() != true, let guestPointer else { return departure = nil }
+        if departure == nil, let picture = guestPicture?() { departure = (guestPointer, picture) }
+        let check = DispatchWorkItem { [weak self] in self?.checkPointer() }
+        arrival = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: check)
+    }
+
+    private func checkPointer() {
+        defer { departure = nil }
+        guard let departure, let place = guestPointer, heldButtons == 0, hand.home == nil, !wasOverPage, guestIsPaused?() != true,
+              max(abs(place.x - departure.from.x), abs(place.y - departure.from.y)) >= 32, let picture = guestPicture?(),
+              picture.matches(departure.picture, around: departure.from), picture.matches(departure.picture, around: place) else { return }
+        guestPointer = nil
+        movePointer(to: place)
     }
 
     private func movePointer(to target: (x: Int, y: Int)) {
@@ -503,6 +530,7 @@ final class GuestView: MTKView {
         guard followsHostPointer else { return }
         endScrolling()
         guestPointer = nil
+        departure = nil
         followHostPointer(event)
     }
 

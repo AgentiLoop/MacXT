@@ -209,6 +209,55 @@ private extension [ScrollHand.Step] {
     var grip: Int { if case let .go(_, y)? = first { y } else { -1 } }
 }
 
+/// A guest whose window server does not listen yet drops the mouse's movement; once it does, the
+/// next movement brings its pointer under the Mac's again.
+@Test @MainActor func thePointerIsFoundAgainAfterTheGuestDroppedItsMovement() async throws {
+    let renderer = try MetalDisplay(device: try #require(MTLCreateSystemDefaultDevice()))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Canvas.width, height: Canvas.height), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let view = GuestView(frame: window.contentView!.bounds, device: renderer.device)
+    view.isPaused = true
+    window.contentView = view
+    defer { view.releaseInput(); window.contentView = nil }
+    view.screen = ScreenSize(width: Canvas.width, height: Canvas.height)
+    window.setContentSize(NSSize(width: Canvas.width, height: Canvas.height))
+    view.frame = window.contentView!.bounds
+    var place = (x: 7, y: 9), listens = false, shown = true, corners = 0
+    view.guestPicture = {
+        var canvas = Canvas()
+        if listens, shown { canvas.fill(place.x..<min(Canvas.width, place.x + 11), place.y..<min(Canvas.height, place.y + 16), 0) }
+        return canvas.picture()
+    }
+    view.hasGuestPicture = true
+    view.onInput = { input in
+        if case .moveAlone = input { corners += 1 }
+        guard listens else { return }
+        switch input {
+        case let .moveAlone(dx, dy): place = (max(0, place.x + dx), max(0, place.y + dy))
+        case let .move(dx, dy): place = (place.x + dx, place.y + dy)
+        default: break
+        }
+    }
+    func move(_ x: Int, _ y: Int) async throws {
+        view.mouseMoved(with: try #require(NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: Double(x) + 0.5, y: Double(Canvas.height - y) - 0.5),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+        try await Task.sleep(for: .milliseconds(450))
+    }
+    try await move(200, 100)
+    #expect(place == (7, 9))
+    listens = true
+    try await move(260, 180)
+    #expect(place == (260, 180))
+    // Together, it is left alone: also when the guest hides its pointer until the mouse moves.
+    corners = 0
+    try await move(120, 60)
+    shown = false
+    _ = view.guestPicture?()
+    view.onInput = { [emit = view.onInput] in shown = true; emit?($0) }
+    try await move(220, 160)
+    #expect(place == (220, 160) && corners == 0)
+}
+
 @Test @MainActor func theWheelMovesTheGuestsPointerAndPutsItBack() async throws {
     let renderer = try MetalDisplay(device: try #require(MTLCreateSystemDefaultDevice()))
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Canvas.width, height: Canvas.height), styleMask: .borderless, backing: .buffered, defer: false)

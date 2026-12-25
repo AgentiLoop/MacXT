@@ -19,7 +19,9 @@ import Testing
     private let copy: URL
     deinit { try? FileManager.default.removeItem(at: copy) }
 
-    init(color: Bool) throws {
+    static let boot = Double(ProcessInfo.processInfo.environment["MACXT_SCROLL_BOOT"] ?? "") ?? 60
+
+    init(color: Bool, running seconds: Double = boot) throws {
         let env = ProcessInfo.processInfo.environment
         copy = FileManager.default.temporaryDirectory.appending(path: "scroll-\(UUID().uuidString).img")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: try #require(env["MACXT_SCROLL_HD"])), to: copy)
@@ -47,7 +49,7 @@ import Testing
             case .powerKey: machine.pressPowerKey()
             }
         }
-        try run(Double(env["MACXT_SCROLL_BOOT"] ?? "") ?? 60)
+        try run(seconds)
     }
 
     func run(_ seconds: Double) throws {
@@ -216,4 +218,26 @@ import Testing
     let left = try scroller()
     print("SCROLL side to the left", left)
     #expect(left.knob.lowerBound < start.knob.lowerBound)
+}
+
+/// The mouse moves over the window while NeXTSTEP starts, which drops it: the pointers come together
+/// with the first movement on the desktop. With the check off (as while paused) they stay apart.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_SCROLL_HD"] != nil), arguments: [false, true], [true, false])
+@MainActor func thePointerIsUnderTheMacsAfterAStartup(color: Bool, checked: Bool) async throws {
+    let desk = try Desk(color: color, running: 15)
+    if !checked { desk.view.guestIsPaused = { true } }
+    func point(_ x: Int, _ y: Int) async throws {
+        try desk.point(x, y)
+        try await Task.sleep(for: .milliseconds(400))
+        try desk.run(0.6)
+    }
+    for x in [500, 640, 300] { try await point(x, 420) }
+    try desk.run(Desk.boot)
+    try await point(520, 560)
+    let one = try #require(desk.renderer.picture)
+    try await point(700, 640)
+    let two = try #require(desk.renderer.picture)
+    let together = !one.matches(two, around: (520, 560)) && !one.matches(two, around: (700, 640))
+    print("POINTER color \(color) checked \(checked): together \(together)")
+    #expect(together == checked)
 }
