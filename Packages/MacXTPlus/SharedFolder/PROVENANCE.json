@@ -1,9 +1,9 @@
 {
   "Sources/SharedFolder/FileProtocol.swift": {
-    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+    "kind": "new December 2026, from CLEANROOM_SPEC.md; attributes left alone by RFC 1094 2.3.6 and what the guests were seen to send, 25 December 2026"
   },
   "Sources/SharedFolder/FileTree.swift": {
-    "kind": "new December 2026, from CLEANROOM_SPEC.md"
+    "kind": "new December 2026, from CLEANROOM_SPEC.md; files kept open for writing and the numbering of files written again 25 December 2026 after MacXT2's FileServer.swift"
   },
   "Sources/SharedFolder/GuestName.swift": {
     "kind": "new December 2026, from CLEANROOM_SPEC.md"

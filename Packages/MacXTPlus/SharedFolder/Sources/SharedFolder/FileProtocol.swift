@@ -9,7 +9,8 @@ import UserModeNetwork
 /// Answers calls, one after the other.
 final class FileProtocol {
     static let handleLength = 32, largestTransfer = 8192
-    /// The guest counts bytes in 31 bits.
+    /// NEXTSTEP counts a file's bytes in a signed 32 bits (its off_t), so sizes and free space stop
+    /// at 2 GB, as in MacXT2.
     static let mostBytes = 0x7FFF_FFFF
     /// Procedures of NFS that change the folder.
     static let changing: Set<UInt32> = [2, 8, 9, 10, 11, 12, 13, 14, 15]
@@ -111,7 +112,7 @@ final class FileProtocol {
             try tree.removeFolder(try Self.name(&input), from: key)
         case 16:                                                            // READDIR
             guard let cookie = input.long(), let count = input.long() else { throw Garbage() }
-            list(try tree.entries(of: key), after: cookie, bytes: min(Int(count), Self.largestTransfer), out)
+            list(try tree.entries(of: key), of: tree, after: cookie, bytes: min(Int(count), Self.largestTransfer), out)
         default:                                                            // STATFS
             let (total, free) = try tree.space(), block = Self.largestTransfer
             out.long(block).long(block)
@@ -119,20 +120,19 @@ final class FileProtocol {
         }
     }
 
-    /// As many entries as fit behind the one a reader got to. An entry's place is its file's number, 1 and
-    /// 2 for the first two; those with the same number are not parted.
-    private func list(_ entries: [FileTree.Entry], after cookie: UInt32, bytes limit: Int, _ out: XDRWriter) {
-        func place(_ index: Int) -> UInt32 { index < 2 ? UInt32(index + 1) : entries[index].key.short }
+    /// As many entries as fit behind the one a reader got to. An entry's place is 1 and 2 for "." and
+    /// "..", and for the others their file's number and 2: files have their numbers in the order they
+    /// were first met, and the list is in that order.
+    private func list(_ entries: [FileTree.Entry], of tree: FileTree, after cookie: UInt32, bytes limit: Int, _ out: XDRWriter) {
+        let numbers = entries.map { tree.guestNumber($0.key) }
+        func place(_ index: Int) -> UInt32 { index < 2 ? UInt32(index + 1) : numbers[index] + 2 }
         func size(_ index: Int) -> Int { 16 + (entries[index].name.count + 3) & ~3 }
         var low = 0, high = entries.count
         while low < high { let middle = (low + high) / 2; if place(middle) <= cookie { low = middle + 1 } else { high = middle } }
         var used = 12                                       // the status, the list's end and whether that is all
-        while low < entries.count {
-            var next = low + 1, room = size(low)
-            while next < entries.count, place(next) == place(low) { room += size(next); next += 1 }
-            guard used + room <= limit else { break }
-            for index in low..<next { out.long(1).long(entries[index].key.short).opaque(entries[index].name).long(place(index)) }
-            (used, low) = (used + room, next)
+        while low < entries.count, used + size(low) <= limit {
+            out.long(1).long(numbers[low]).opaque(entries[low].name).long(place(low))
+            (used, low) = (used + size(low), low + 1)
         }
         out.long(0).long(low == entries.count ? 1 : 0)
     }
@@ -157,8 +157,10 @@ final class FileProtocol {
         return name
     }
 
-    /// The attributes to be set: mode, user, group, size, two times. All ones: as it is. The user and
-    /// group are the NeXT's and mean nothing here; that they were not taken is not said.
+    /// The attributes to be set: mode, user, group, size, two times. All ones, 32 of them: as it is
+    /// (RFC 1094, 2.3.6; NEXTSTEP 3.3 and OPENSTEP 4.2 were seen to send just that for what chmod,
+    /// chgrp, cp -p and a file's making leave alone). The user and group are the NeXT's and mean
+    /// nothing here; that they were not taken is not said.
     private static func changes(_ input: inout XDRReader) throws -> FileTree.Changes {
         var values: [UInt32?] = []
         for _ in 0..<8 {
@@ -172,8 +174,7 @@ final class FileProtocol {
                 return timespec(tv_sec: Int(seconds), tv_nsec: Int(min(micro, 999_999)) * 1000)
             }
         }
-        // Some clients say "as it is" in 16 bits.
-        return .init(mode: values[0].flatMap { $0 == 0xFFFF ? nil : mode_t(truncatingIfNeeded: $0) }, size: values[3].map { Int($0) }, accessed: time(4), modified: time(6))
+        return .init(mode: values[0].map { mode_t(truncatingIfNeeded: $0) }, size: values[3].map { Int($0) }, accessed: time(4), modified: time(6))
     }
 
     private func attributes(_ key: FileKey, _ tree: FileTree, _ call: RemoteCall, _ out: XDRWriter) throws {
@@ -194,7 +195,7 @@ final class FileProtocol {
         if type == S_IFLNK { may = 7 }
         let size = min(Int(about.st_size), Self.mostBytes)
         out.long(kind).long(Int(type | may * 0o111)).long(Int(about.st_nlink)).long(call.user).long(call.group)
-        out.long(size).long(Self.largestTransfer).long(0).long(min(Int(about.st_blocks), Self.mostBytes)).long(1).long(key.short)
+        out.long(size).long(Self.largestTransfer).long(0).long(min(Int(about.st_blocks), Self.mostBytes)).long(1).long(tree.guestNumber(key))
         for time in [about.st_atimespec, about.st_mtimespec, about.st_ctimespec] {
             out.long(UInt32(clamping: time.tv_sec)).long(time.tv_nsec / 1000)
         }

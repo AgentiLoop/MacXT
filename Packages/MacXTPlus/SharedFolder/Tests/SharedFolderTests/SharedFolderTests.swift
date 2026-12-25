@@ -174,3 +174,38 @@ private final class Guest {
     #expect(guest.write(file, 0, [1, 2, 3]) == 0 && guest.read(file, 0, 9).1 == [1, 2, 3])
     #expect(try FileManager.default.attributesOfItem(atPath: guest.folder.appendingPathComponent("a").path)[.posixPermissions] as? Int == 0o444)
 }
+
+/// A file the Mac has made read-only is not written to, and its permissions are not touched to do so.
+@Test func aReadOnlyFileOfTheMacsStaysAsItIs() throws {
+    let guest = try Guest(), path = guest.folder.appendingPathComponent("kept").path
+    try Data("as it was".utf8).write(to: URL(fileURLWithPath: path))
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: path)
+    let (found, file) = guest.look("kept")
+    #expect(found == 0 && guest.read(file, 0, 99).1 == Array("as it was".utf8))
+    #expect(guest.write(file, 0, [1, 2, 3]) == UInt32(EACCES))
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "as it was")
+    #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o444)
+}
+
+/// The guest's numbers for files count up from 1 in the order the files are met, the folder first, and
+/// a folder's list gives each file the number its attributes have.
+@Test func filesAreNumberedInTheOrderTheyAreMet() throws {
+    let guest = try Guest(), root = guest.root
+    func number(_ file: [UInt8]) -> UInt32 {
+        var (status, rest) = guest.files(1, XDRWriter().raw(file))
+        guard status == 0, let attributes = rest.fixed(68) else { return 0 }
+        var fields = XDRReader(attributes.dropFirst(40))
+        return fields.long() ?? 0
+    }
+    #expect(number(root) == 1)
+    let first = guest.make("first").1, second = guest.make("second").1
+    #expect(number(first) == 2 && number(second) == 3 && number(guest.look("first").1) == 2)
+    var (status, rest) = guest.files(16, XDRWriter().raw(root).long(0).long(1024))
+    var listed: [String: UInt32] = [:]
+    while status == 0, rest.long() == 1 {
+        let listedNumber = rest.long()!
+        listed[String(decoding: rest.opaque() ?? [], as: UTF8.self)] = listedNumber
+        _ = rest.long()
+    }
+    #expect(listed == [".": 1, "..": 1, "first": 2, "second": 3])
+}

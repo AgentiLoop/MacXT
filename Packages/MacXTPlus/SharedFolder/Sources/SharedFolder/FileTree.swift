@@ -27,8 +27,14 @@ struct FileKey: Hashable {
     /// The "volume" of files whose volume cannot find a file by its number.
     static let table = UInt64.max
 
-    /// 32 bits, as the guest has for a file's number; the folder's is 2, as a disk's root has there, and 1 and 2 are nobody else's.
-    var short: UInt32 { self == .root ? 2 : max(3, UInt32(truncatingIfNeeded: number ^ number >> 31) & 0x7FFF_FFFF) }
+}
+
+/// A file kept open. Closing is left to the last reference, so that a descriptor lent to a system
+/// call is not closed under it.
+private final class KeptFile {
+    let descriptor: Int32
+    init(_ descriptor: Int32) { self.descriptor = descriptor }
+    deinit { close(descriptor) }
 }
 
 /// One folder of the Mac and all in it. Symbolic links are never followed, so nothing else can be
@@ -45,8 +51,26 @@ final class FileTree {
     /// Keys of an earlier run are not to be mistaken for this one's.
     private let run = UInt32.random(in: 1 ... .max)
     private var volumes: [dev_t: UInt64?] = [:]
+    /// What the guest has for a file's number, 32 bits: files are numbered from 1 on in the order
+    /// they are first met, the shared folder first, as in MacXT2. A file is the same whenever made.
+    private struct Identity: Hashable { let volume: UInt64, number: UInt64 }
+    private var guestNumbers: [Identity: UInt32] = [Identity(volume: FileKey.root.volume, number: FileKey.root.number): 1]
+    /// Files kept open for writing, the latest last. One made without permission to write can
+    /// still be filled, as the program that made it expects (MacXT2; RFC 1094, 3.3 "Permission
+    /// Issues": a server is to let the owner get at a file whatever its permissions).
+    private var filesOpenForWriting: [(key: FileKey, file: KeptFile)] = []
+    private static let mostFilesOpenForWriting = 32
 
     struct Entry { let key: FileKey, name: [UInt8] }
+
+    /// The guest's number for a file.
+    func guestNumber(_ key: FileKey) -> UInt32 {
+        let identity = Identity(volume: key.volume, number: key.number)
+        if let number = guestNumbers[identity] { return number }
+        let number = UInt32(guestNumbers.count + 1)
+        guestNumbers[identity] = number
+        return number
+    }
 
     /// nil: there is no such folder now.
     init?(_ folder: String) {
@@ -187,7 +211,8 @@ final class FileTree {
                 entries.append(Entry(key: key(folder, name, child(path, name), about), name: shown))
             }
         }
-        entries.sort { $0.key.short < $1.key.short }
+        let numbered = entries.map { (entry: $0, number: guestNumber($0.key)) }.sorted { $0.number < $1.number }
+        entries = numbered.map(\.entry)
         entries.insert(contentsOf: [Entry(key: folder, name: [0x2E]), Entry(key: try parent(of: folder, path), name: [0x2E, 0x2E])], at: 0)
         listings.removeAll { $0.folder == folder }
         if listings.count >= Self.keptListings { listings.removeFirst() }
@@ -197,32 +222,48 @@ final class FileTree {
 
     // MARK: Files
 
-    /// Opens a file as its owner always may: the guest looks at the permissions when a program opens
-    /// it, and one that was allowed then goes on even if they change.
-    private func open<Result>(_ key: FileKey, _ flags: Int32, _ body: (Int32) throws -> Result) throws -> Result {
+    private func regularFile(_ key: FileKey) throws -> String {
         let (path, about) = try find(key)
         switch about.st_mode & S_IFMT {
-        case S_IFREG: break
+        case S_IFREG: return path
         case S_IFDIR: throw FileError(EISDIR)
         default: throw FileError(EACCES)
         }
-        var descriptor = Darwin.open(path, flags | O_NOFOLLOW | O_CLOEXEC)
-        if descriptor < 0, errno == EACCES, about.st_uid == geteuid(), chmod(path, about.st_mode & 0o7777 | 0o600) == 0 {
-            descriptor = Darwin.open(path, flags | O_NOFOLLOW | O_CLOEXEC)
-            let error = errno
-            chmod(path, about.st_mode & 0o7777)
-            errno = error
-        }
+    }
+
+    private func keepOpen(_ file: KeptFile, for key: FileKey) {
+        filesOpenForWriting.removeAll { $0.key == key }
+        if filesOpenForWriting.count >= Self.mostFilesOpenForWriting { filesOpenForWriting.removeFirst() }
+        filesOpenForWriting.append((key, file))
+    }
+
+    private func letGo(of key: FileKey) { filesOpenForWriting.removeAll { $0.key == key } }
+
+    /// The file open for writing: as it was kept, or opened now and kept.
+    private func fileForWriting(_ key: FileKey) throws -> KeptFile {
+        let path = try regularFile(key)
+        if let kept = filesOpenForWriting.first(where: { $0.key == key })?.file { return kept }
+        let descriptor = Darwin.open(path, O_RDWR | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else { throw FileError.last }
-        defer { close(descriptor) }
-        return try body(descriptor)
+        let file = KeptFile(descriptor)
+        keepOpen(file, for: key)
+        return file
     }
 
     func read(_ key: FileKey, at offset: Int, count: Int) throws -> [UInt8] {
-        try open(key, O_RDONLY) { file in
+        let path = try regularFile(key)
+        let file: KeptFile
+        if let kept = filesOpenForWriting.first(where: { $0.key == key })?.file {
+            file = kept
+        } else {
+            let descriptor = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard descriptor >= 0 else { throw FileError.last }
+            file = KeptFile(descriptor)
+        }
+        return try withExtendedLifetime(file) {
             var result = 0
             let bytes = [UInt8](unsafeUninitializedCapacity: count) { buffer, filled in
-                result = count == 0 ? 0 : pread(file, buffer.baseAddress, count, off_t(offset))
+                result = count == 0 ? 0 : pread(file.descriptor, buffer.baseAddress, count, off_t(offset))
                 filled = max(0, result)
             }
             guard result >= 0 else { throw FileError.last }
@@ -231,10 +272,11 @@ final class FileTree {
     }
 
     func write(_ key: FileKey, at offset: Int, _ bytes: ArraySlice<UInt8>) throws {
-        try open(key, O_WRONLY) { file in
+        let file = try fileForWriting(key)
+        try withExtendedLifetime(file) {
             var done = 0
             while done < bytes.count {
-                let count = bytes.withUnsafeBytes { pwrite(file, $0.baseAddress! + done, $0.count - done, off_t(offset + done)) }
+                let count = bytes.withUnsafeBytes { pwrite(file.descriptor, $0.baseAddress! + done, $0.count - done, off_t(offset + done)) }
                 guard count > 0 else { throw count < 0 ? FileError.last : FileError(EIO) }
                 done += count
             }
@@ -248,7 +290,10 @@ final class FileTree {
 
     func change(_ key: FileKey, _ changes: Changes) throws {
         let (path, _) = try find(key)
-        if let size = changes.size { try open(key, O_WRONLY) { try FileError.check(ftruncate($0, off_t(size))) } }
+        if let size = changes.size {
+            let file = try fileForWriting(key)
+            try withExtendedLifetime(file) { try FileError.check(ftruncate(file.descriptor, off_t(size))) }
+        }
         if let mode = changes.mode { try FileError.check(fchmodat(AT_FDCWD, path, mode & 0o777, AT_SYMLINK_NOFOLLOW)) }
         if changes.accessed != nil || changes.modified != nil {
             let same = timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT))
@@ -266,10 +311,12 @@ final class FileTree {
             try change(key, Changes(size: changes.size))
             return key
         }
-        let file = Darwin.open(place.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, (changes.mode ?? 0o644) & 0o777)
-        guard file >= 0 else { throw FileError.last }
-        close(file)
-        return key(folder, place.name, place.path, try Self.look(place.path))
+        let descriptor = Darwin.open(place.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, (changes.mode ?? 0o644) & 0o777)
+        guard descriptor >= 0 else { throw FileError.last }
+        let file = KeptFile(descriptor)
+        let key = key(folder, place.name, place.path, try Self.look(place.path))
+        keepOpen(file, for: key)
+        return key
     }
 
     func makeFolder(_ name: ArraySlice<UInt8>, in folder: FileKey, _ changes: Changes) throws -> FileKey {
@@ -304,7 +351,10 @@ final class FileTree {
     func remove(_ name: ArraySlice<UInt8>, from folder: FileKey) throws {
         let found = try existing(name, in: try self.folder(folder))
         guard found.about.st_mode & S_IFMT != S_IFDIR else { throw FileError(EISDIR) }
+        let key = key(folder, found.name, found.path, found.about)
         try FileError.check(unlink(found.path))
+        // With its last name gone it is nobody's to write to.
+        if found.about.st_nlink <= 1 { letGo(of: key) }
         forget(Place(folder: folder, name: found.name))
     }
 
@@ -324,7 +374,9 @@ final class FileTree {
 
     func rename(_ name: ArraySlice<UInt8>, in folder: FileKey, to newName: ArraySlice<UInt8>, in newFolder: FileKey) throws {
         let old = try existing(name, in: try self.folder(folder)), new = try locate(newName, in: try self.folder(newFolder))
+        let replaced = new.about.flatMap { $0.st_ino == old.about.st_ino ? nil : key(newFolder, new.name, new.path, $0) }
         try FileError.check(Darwin.rename(old.path, new.path))
+        if let replaced { letGo(of: replaced) }
         let from = Place(folder: folder, name: old.name), to = Place(folder: newFolder, name: new.name)
         guard from != to, let number = numbers.removeValue(forKey: from) else { return }
         forget(to)
