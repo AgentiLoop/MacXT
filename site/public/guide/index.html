@@ -25,9 +25,9 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <div class="wrap">
 <header><a class="brand" href="/" aria-label="MacXT home"><img src="/icon.png" width="44" height="44" alt="">MacXT</a><nav aria-label="Main navigation"><a href="/">Home</a><a href="/#start">Get started</a><a href="/download">Download</a></nav></header>
 <main class="guide">
-<div class="eyebrow">For MacXT 0.1.22</div>
+<div class="eyebrow">For MacXT 0.1.23</div>
 <h1>MacXT user guide</h1>
-<p>MacXT created by Todd Bruss. MacXT uses <a href="https://github.com/AgentiLoop/M68K">M68K</a> for its Motorola 68000 series core.</p>
+<p>MacXT created by Todd Bruss. MacXT is closed source. Its processor cores are open source under the MIT License: <a href="https://github.com/AgentiLoop/M68K">M68K</a> for the 68040 and 68060, <a href="https://github.com/AgentiLoop/DSP56003">DSP56003</a> for the DSP and <a href="https://github.com/AgentiLoop/i860Xp">i860Xp</a> for the NeXTdimension.</p>
 <p>MacXT is a NeXT emulator for the Mac. This guide is for using it: what you need, how to start a machine, how to install a system, and what each menu does. </p>
 <p>The machine plays its sound on the Mac, is on a network through the Mac, and comes with the MacXT Tools disk, which holds a web browser for NeXTSTEP, System Info, Window Shade and Shared Clipboard. <a href="#sound">Sound</a>, <a href="#network">Network</a>, <a href="#browser">The web browser</a>, <a href="#sysinfo">System Info</a> and <a href="#windowshade">Window Shade</a> below have each.</p>
 <nav class="toc" aria-label="Contents"><ol>
@@ -226,7 +226,7 @@ curl -O ftp://me:PASSWORD@127.0.0.1:8021/picture.tiff      # and back</code></pr
 <p>Type an address, or words to search for, and press Return. <strong>Back</strong>, <strong>Forward</strong> and <strong>Reload</strong> are buttons and menu commands. Click, drag and type in the page as in any window. A file that a page downloads is saved in <code>Downloads</code> in your home folder on the NeXT side.</p>
 <p>A page's own Copy buttons, and <strong>Edit &gt; Copy</strong> (Command-c) for what is selected in the page, put the text on the NeXTSTEP pasteboard, for any application there.</p>
 <p><strong>Live Page</strong> in the menu (Command-l) is on at first: the Mac shows the page itself in WebBrowser's window, at the Mac's own speed, detail and colors, also on a monochrome machine. The Mac's wheel or trackpad scrolls it, the Mac's pointer is seen over it, and windows and menus in front of it stay in front. Turn it off to have NeXTSTEP draw the page in its own colors. Copying and Live Page need the WebBrowser of the current MacXT Tools disk: copy the new one from the disk.</p>
-<p>While a window is dragged, and with any of the choices below that looks other than on the Mac, NeXTSTEP draws the page. For the page itself again choose Mac fonts, 100% and the last of the colors. Three of WebBrowser's menus set how the page looks:</p>
+<p>While a window is dragged, and with any of the choices below that looks other than on the Mac, NeXTSTEP draws the page. The Mac's wheel or trackpad scrolls it then as well. For the page itself again choose Mac fonts, 100% and the last of the colors. Three of WebBrowser's menus set how the page looks:</p>
 <ul>
 <li><strong>Fonts</strong> switches between <strong>NeXT</strong> and <strong>Mac</strong> text styling. Mac is the default.</li>
 <li><strong>Text Smoothing</strong> keeps 100%, 75%, 50% or 25% of the Mac's smoothing of text, or none of it (<strong>Off</strong>).</li>
