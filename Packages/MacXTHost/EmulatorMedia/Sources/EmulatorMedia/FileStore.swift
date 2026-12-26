@@ -57,9 +57,9 @@ struct OpenedFile {
     /// For reading only if it cannot be had for writing. A file open for writing is locked.
     init(path: String, writable: Bool) throws {
         func fail() -> Media.MediaError { .cannotOpen(path, String(cString: strerror(errno))) }
-        var number = writable ? open(path, O_RDWR) : -1
+        var number = writable ? open(path, O_RDWR | O_NONBLOCK) : -1
         isWritable = number >= 0
-        if number < 0 { number = open(path, O_RDONLY) }
+        if number < 0 { number = open(path, O_RDONLY | O_NONBLOCK) }
         guard number >= 0 else { throw fail() }
         var info = stat()
         guard fstat(number, &info) == 0 else {
@@ -69,6 +69,17 @@ struct OpenedFile {
         }
         let kind = info.st_mode & S_IFMT
         isDevice = kind == S_IFCHR || kind == S_IFBLK
+        guard kind == S_IFREG || isDevice else {
+            close(number)
+            throw Media.MediaError.cannotOpen(path, "Not a regular file or device")
+        }
+        // Reject pipes without waiting, then retain blocking I/O for supported devices.
+        let flags = fcntl(number, F_GETFL)
+        guard flags >= 0, fcntl(number, F_SETFL, flags & ~O_NONBLOCK) == 0 else {
+            let failure = fail()
+            close(number)
+            throw failure
+        }
         descriptor = Descriptor(number, synchronizes: isWritable && !isDevice)
         if isWritable && kind == S_IFREG {
             // Another program may have put a new file in its place before the lock was ours.
