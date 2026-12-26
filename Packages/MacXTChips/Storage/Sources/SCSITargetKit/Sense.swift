@@ -10,7 +10,7 @@ struct Sense: Error, Equatable {
     var address: UInt32?
 
     static let none = Sense()
-    static let notReady = Sense(key: 2, code: 0x04)
+    static let notReady = Sense(key: 2, code: 0x3A)
     static let unknownCommand = Sense(key: 5, code: 0x20)
     static let invalidField = Sense(key: 5, code: 0x24)
     static let absentUnit = Sense(key: 5, code: 0x25)
