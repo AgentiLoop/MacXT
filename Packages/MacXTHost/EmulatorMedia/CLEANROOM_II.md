@@ -175,7 +175,9 @@ data).
 `Int.max` and negative offsets are simply refused). An empty write at any offset up to and
 including `byteCount` succeeds. Otherwise the bytes are written in place with a positioned
 write carried through to the last byte (4.5); true only if all were written. There is no
-buffering and no `fsync`. In-memory media always refuse.
+application-level write buffering or per-write `fsync`. When a writable regular-file
+descriptor is released, `fsync` is attempted before closing; its result is not reported.
+This is not a per-write durability guarantee. In-memory media always refuse.
 
 ### 4.4 Reading ahead
 
