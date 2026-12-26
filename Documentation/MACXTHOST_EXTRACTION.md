@@ -41,11 +41,13 @@ ignored build cache in the old directory is not a package or fallback.
   Logs: `/tmp/macxt-host-link-build.log`, `/tmp/macxt-host-removal-build.log`.
 - Root `swift build --build-tests -j 2` passed.
   Log: `/tmp/macxt-host-integration-test-build.log`.
-- **Root integration test execution remains pending.** Other Mach5 test executables
-  were continuously active during bounded waits totaling seven minutes. No second
-  full suite was launched, and no other session's processes were killed. Run
-  `swift test --skip-build` from MacXT once those tests finish. The earlier 500-test
-  result predates this extraction and is not evidence for this change.
+- Root integration `swift test --skip-build` passed on December 26, 2026:
+  500 reported tests in 14 suites, 52.042 seconds, exit status 0. The run retained
+  the suite's configured skips; it does not establish live-device or guest-boot coverage.
+  Log: `/tmp/macxt-host-root-integration-20261226.log`.
+  The test slot cleared before launch; no competing suite was started and no other
+  session's processes were killed. This result replaces the pending verification
+  recorded during extraction and was obtained after external Host linkage.
 - No physical optical-media, live audio-device or guest-boot validation performed.
 
 Current behavior comparison and the separate NeXTdimension palette follow-up are
