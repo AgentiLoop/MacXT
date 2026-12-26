@@ -27,6 +27,11 @@ by Todd Bruss under the MIT License:
 | [DSP56003](https://github.com/AgentiLoop/DSP56003) | The machine's DSP (a DSP56001, emulated in the package's DSP56001 mode) |
 | [i860Xp](https://github.com/AgentiLoop/i860Xp) | Intel i860 XP, the NeXTdimension board's processor |
 
+The [MacXTDimension](https://github.com/AgentiLoop/MacXTDimension) graphics-board package
+is also public under the MIT License. MacXT uses it from the sibling checkout
+`../MacXTDimension`; its `NeXTdimension` library is shared by MacXTMachine, MacXTPlus,
+and MacXTCore.
+
 ### Supported systems
 
 - **NeXTSTEP 3.3.** Installs from its CD image and boot floppy disk.
