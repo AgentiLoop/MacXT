@@ -117,11 +117,26 @@ extension WebPage {
         }
     }
 
-    /// NeXT arrow keys in the symbol set: function-key character, Mac key code, direction.
-    static let arrows: [Int: (character: Int, code: UInt16, dx: Int, dy: Int)] = [
-        0xAC: (NSLeftArrowFunctionKey, 123, -40, 0), 0xAD: (NSUpArrowFunctionKey, 126, 0, -40),
-        0xAE: (NSRightArrowFunctionKey, 124, 40, 0), 0xAF: (NSDownArrowFunctionKey, 125, 0, 40),
+    /// NeXT arrow keys in the symbol set: function-key character and Mac key code.
+    static let arrows: [Int: (character: Int, code: UInt16)] = [
+        0xAC: (NSLeftArrowFunctionKey, 123), 0xAD: (NSUpArrowFunctionKey, 126),
+        0xAE: (NSRightArrowFunctionKey, 124), 0xAF: (NSDownArrowFunctionKey, 125),
     ]
+
+    /// Guest ASCII has no physical key code. Use the ANSI positions from HIToolbox/Events.h.
+    static let printableKeys: [Int: UInt16] = {
+        let keys: [(String, UInt16)] = [
+            ("aA", 0), ("sS", 1), ("dD", 2), ("fF", 3), ("hH", 4), ("gG", 5),
+            ("zZ", 6), ("xX", 7), ("cC", 8), ("vV", 9), ("bB", 11),
+            ("qQ", 12), ("wW", 13), ("eE", 14), ("rR", 15), ("yY", 16), ("tT", 17),
+            ("1!", 18), ("2@", 19), ("3#", 20), ("4$", 21), ("6^", 22), ("5%", 23),
+            ("=+", 24), ("9(", 25), ("7&", 26), ("-_", 27), ("8*", 28), ("0)", 29),
+            ("]}", 30), ("oO", 31), ("uU", 32), ("[{", 33), ("iI", 34), ("pP", 35),
+            ("lL", 37), ("jJ", 38), ("'\"", 39), ("kK", 40), (";:", 41), ("\\|", 42),
+            (",<", 43), ("/?", 44), ("nN", 45), ("mM", 46), (".>", 47), (" ", 49), ("`~", 50),
+        ]
+        return Dictionary(uniqueKeysWithValues: keys.flatMap { text, code in text.utf8.map { (Int($0), code) } })
+    }()
 
     /// ASCII the guest sends that is not printable: Mac character and key code.
     static let controls: [Int: (character: Int, code: UInt16)] = [
@@ -134,31 +149,14 @@ extension WebPage {
         if set == 1 {
             guard let arrow = Self.arrows[character] else { return }
             guard let scalar = UnicodeScalar(UInt16(arrow.character)) else { return }
-            let text = String(scalar)
-            let arrowFlags = modifiers.union([.function, .numericPad])
-            guard modifiers.isEmpty else { return send(down, text, arrow.code, arrowFlags) }
-            guard down else { return }
-            // In a text field the arrow moves the cursor; elsewhere it scrolls what scrolls.
-            let script = """
-                (() => {
-                  const e = document.activeElement;
-                  if (e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return true;
-                  \(Self.scroller).scrollBy({left: \(arrow.dx), top: \(arrow.dy), behavior: 'instant'});
-                  return false;
-                })()
-                """
-            view.evaluateJavaScript(script) { [weak self] editing, _ in
-                guard (editing as? Bool) == true else { return }
-                self?.send(true, text, arrow.code, arrowFlags)
-                self?.send(false, text, arrow.code, arrowFlags)
-            }
+            send(down, String(scalar), arrow.code, modifiers.union([.function, .numericPad]))
             return
         }
         guard set == 0 else { return }
         if let control = Self.controls[character] {
             send(down, String(UnicodeScalar(UInt8(control.character))), control.code, modifiers)
-        } else if (32...126).contains(character) {
-            send(down, String(UnicodeScalar(UInt8(character))), 0xFF, modifiers)
+        } else if let code = Self.printableKeys[character] {
+            send(down, String(UnicodeScalar(UInt8(character))), code, modifiers)
         }
     }
 
