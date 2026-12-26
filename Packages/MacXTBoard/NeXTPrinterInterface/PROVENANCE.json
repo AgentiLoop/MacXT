@@ -1,8 +1,0 @@
-{
-  "Sources/NeXTPrinterInterface/Printer.swift": {
-    "kind": "re-derived December 2026 from NeXT's kernel (lpr_send and the np driver) and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source taken from Sources/MacXT/Printer.swift"
-  },
-  "Tests/NeXTPrinterInterfaceTests/PrinterTests.swift": {
-    "kind": "new tests: the driver's attach and power-on sequence replayed"
-  }
-}

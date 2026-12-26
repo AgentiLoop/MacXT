@@ -1,3 +1,0 @@
-# Re-derived
-
-Written again in December 2026 from NeXT's kernel (`/sdmach` on the NeXTSTEP 3.3 disk, read with its own symbols: `lpr_send`, `lpr_csr_and`, `lpr_csr_or` and the printer driver's `np_probe`, `np_attach`, `np_power_on`, `np_power_off`, `np_recv`, `np_getgpi`, `np_dev_intr`) and from the logged register traffic of NeXTSTEP 3.3 and OPENSTEP 4.2 on the four boards. The module is the interface with no printer connected. CLEANROOM_SPEC.md says for each rule what it rests on, and Part 4 has the measurements. The module it replaces was not a clean-room implementation; this one was written by someone who had read that module and a review of how it resembled the Previous emulator's counterpart, so it is not one either. MIT copyright in LICENSE.

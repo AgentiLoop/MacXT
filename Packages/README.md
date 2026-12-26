@@ -10,7 +10,7 @@ MacXTBoard were never packages of their own and have no `EXTRACTION.json`). Each
 | --- | --- | --- | --- |
 | [`MacXTHost`](MacXTHost/README.md) | Mac-side display, sound and disk images; the guest screen size | EmulatorDisplay, EmulatorAudio, EmulatorMedia, EmulatorMediaHost, GuestScreen | — |
 | [`MacXTChips`](MacXTChips/README.md) | Standard (non-NeXT) chips and the SCSI target layer | OpticalECC, Z8530, MC68HC68T1Clock, Intel82077, NCR53C90SCSI, SCSITargetKit, MB8795Ethernet, Bt463RAMDAC | MacXTHost |
-| [`MacXTBoard`](MacXTBoard/README.md) | NeXT's own board logic | NeXTOpticalController, NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController, NeXTInterfaceChip, NeXTSerial, NeXTDSP, NeXTBoardFacts, NeXTcube, NeXTstation | MacXTChips, MacXTHost, `../DSP` |
+| [`MacXTBoard`](https://github.com/AgentiLoop/MacXTBoard) | NeXT's own board logic; a public repository of its own since 26 December 2026, checked out beside MacXT (`../../MacXTBoard`) | NeXTOpticalController, NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController, NeXTInterfaceChip, NeXTSerial, NeXTDSP, NeXTBoardFacts, NeXTcube, NeXTstation | MacXTChips, MacXTHost, `../DSP` |
 | [`MacXTDimension`](MacXTDimension/README.md) | The NeXTdimension board | NeXTdimension | MacXTChips, MacXTHost, `../I860` |
 | [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
 | [`MacXTPlus`](MacXTPlus/README.md) | MacXT's own additions to the machine | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N11Clock, StartupDisk, NVStore, LANBridge, PVBlock | MacXTServices, MacXTChips, MacXTDimension, `../I860` |

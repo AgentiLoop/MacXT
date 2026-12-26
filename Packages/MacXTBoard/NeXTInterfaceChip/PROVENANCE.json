@@ -1,8 +1,0 @@
-{
-  "Sources/NeXTInterfaceChip/InterfaceChip.swift": {
-    "kind": "re-derived December 2026 from NeXT's NextBus Interface Chip Specification, the ROMs' and the kernel's probe and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the declarations moved from MacXTCore's NeXTBus.swift and BusMemory.swift"
-  },
-  "Tests/NeXTInterfaceChipTests/InterfaceChipTests.swift": {
-    "kind": "tests rewritten against the specification's register descriptions"
-  }
-}

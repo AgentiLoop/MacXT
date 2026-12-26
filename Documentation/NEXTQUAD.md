@@ -27,7 +27,7 @@ This is **not**:
 Taken from the source file and package names in both repositories (the code inside them
 has not been reviewed yet).
 
-| Job | Quadra 700 (Macxine `Sources/MacClassicCore`) | NeXT (MacXT `Packages/MacXTBoard`, `Packages/MacXTChips`) |
+| Job | Quadra 700 (Macxine `Sources/MacClassicCore`) | NeXT (MacXT `../MacXTBoard`, `Packages/MacXTChips`) |
 |---|---|---|
 | CPU | 68040 (M68K) | 68040 (same M68K package) ✅ |
 | SCSI | `NCR53C96.swift` | `NCR53C90SCSI/ESP.swift` (a close relative) |

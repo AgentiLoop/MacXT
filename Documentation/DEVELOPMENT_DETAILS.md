@@ -1457,7 +1457,7 @@ is the next blocker. NeXTSTEP still does not boot.
 > The history below is kept for reference.
 >
 > The controller came back on 2026-12-18, and on 2026-12-22 the NeXTcube got its drive, if it is
-> asked for: `Packages/MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`.
+> asked for: `../MacXTBoard/NeXTOpticalController/CLEANROOM_SPEC.md`.
 
 Cycle 26 (`abddb3f`, `5fad291`) completes the **optical storage processor**
 registers at `$02012000`–`$02012016` (`Optical.swift`). They repeat every `$20` bytes,

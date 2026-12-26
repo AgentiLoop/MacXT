@@ -1,3 +1,0 @@
-# Re-derived
-
-Written again in December 2026 from what the guests do with the chip: the register and DMA traffic of the two ROMs (Rev 2.5 v66, Rev 3.3 v74), NeXTSTEP 3.3 and OPENSTEP 4.2 on the four boards, the code of the ROM's block test, and NeXT's "System Test Error Codes" (MO Drive ECC Tests, 81-86). CLEANROOM_SPEC.md, Part 4, has the measurements and marks what is assumed. The module it replaces had been moved from MacXT's Optical.swift and was not a clean-room implementation; this one was written by someone who had read that module and the Previous emulator's counterpart, so it is not one either. MIT copyright in LICENSE.

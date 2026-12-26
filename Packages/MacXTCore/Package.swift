@@ -11,7 +11,7 @@ let package = Package(
     dependencies: [
         .package(path: "../MacXTMachine"),
         .package(path: "../MacXTHost"),
-        .package(path: "../MacXTBoard"),
+        .package(path: "../../../MacXTBoard"),
         .package(path: "../MacXTChips"),
         .package(path: "../MacXTDimension"),
         .package(path: "../MacXTServices"),

@@ -1,3 +1,0 @@
-# Re-derived
-
-Written again in December 2026 from NeXT's NextBus Interface Chip Specification (1990; chapters 1 and 4), from what NeXT's ROMs (Rev 2.5 v66, Rev 3.3 v74) and kernel do to find the chip and set it up, and from the logged traffic of the ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 on the four boards, with and without a NeXTdimension board. CLEANROOM_SPEC.md says for each rule which of these it rests on, and Part 4 has the measurements. The module it replaces was not a clean-room implementation; this one was written by someone who had read that module and a review of how it resembled the Previous emulator's counterpart, so it is not one either. MIT copyright in LICENSE.

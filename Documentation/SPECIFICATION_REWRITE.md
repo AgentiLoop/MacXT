@@ -7,12 +7,12 @@ the line numbers have not been carried over.
 
 | Cited as | Now |
 |---|---|
-| `Sources/MacXT/SCC.swift` (the Z8530 chip) | `Packages/MacXTChips/Serial/Sources/Z8530/SCC.swift`; the board's glue around it is `Packages/MacXTBoard/NeXTSerial/Sources/NeXTSerial/SerialPorts.swift` |
+| `Sources/MacXT/SCC.swift` (the Z8530 chip) | `Packages/MacXTChips/Serial/Sources/Z8530/SCC.swift`; the board's glue around it is `../MacXTBoard/NeXTSerial/Sources/NeXTSerial/SerialPorts.swift` |
 | `Sources/MacXT/Bt463.swift` | `Packages/MacXTChips/RAMDAC/Sources/Bt463RAMDAC/Bt463.swift` |
 | `Sources/MacXT/UserNetwork.swift`, `NetInfo.swift` | `Packages/MacXTServices/UserModeNetwork/Sources/UserModeNetwork/` |
-| `Sources/MacXT/KMS.swift` | `Packages/MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift` |
+| `Sources/MacXT/KMS.swift` | `../MacXTBoard/NeXTKMS/Sources/NeXTKMS/KMS.swift` |
 | `Sources/MacXT/RTCSerial.swift` | `Packages/MacXTChips/Clock/Sources/MC68HC68T1Clock/RTCSerial.swift` |
-| `Sources/MacXT/DMA.swift` | `Packages/MacXTBoard/NeXTDMA/Sources/NeXTDMA/DMA.swift` |
+| `Sources/MacXT/DMA.swift` | `../MacXTBoard/NeXTDMA/Sources/NeXTDMA/DMA.swift` |
 | `Sources/MacXT/Floppy.swift` | `Packages/MacXTChips/Floppy/Sources/Intel82077/Floppy.swift` |
 
 This is a specification-based rewrite. Four sections were changed; the audio

@@ -1,7 +1,7 @@
 // Board type, bus error and machine error types for MacXT,
 // written from CLEANROOM_SPEC.md (2.2) only.
 // Manual: none; these are MacXT's own types. What each board has is its module's
-//   (Packages/MacXTBoard/NeXTcube and NeXTstation, each with a CLEANROOM_SPEC.md).
+//   (../MacXTBoard/NeXTcube and NeXTstation, each with a CLEANROOM_SPEC.md).
 
 import M68K
 import NeXTBoardFacts

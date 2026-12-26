@@ -472,7 +472,7 @@ its next retrace, so the host may run to it in one batch.
 `Dimension.fitted(rom:screen:hasSlots:)`: `hasSlots` false → throw `DimensionUnfit.noSlot`;
 else `Dimension(rom: rom, screen: screen)` (slot 2, banks for the screen). Of NeXT's machines
 only the NeXTcube and NeXTcube Turbo have NextBus slots (their `BoardFacts`,
-`Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md`); the NeXTstations have none.
+`../MacXTBoard/NeXTcube/CLEANROOM_SPEC.md`); the NeXTstations have none.
 
 `DimensionUnfit.screenRefused`: thrown by `catchUp` when a screen other than NeXT's was asked
 for and the kernel the host loaded into the board is not one in which the five instructions

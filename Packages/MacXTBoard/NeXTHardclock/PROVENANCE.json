@@ -1,8 +1,0 @@
-{
-  "Sources/NeXTHardclock/Hardclock.swift": {
-    "kind": "re-derived December 2026 from NetBSD's clockreg.h and clock.c, the ROMs' system timer test, NeXT's kernel and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source adapted from Sources/MacXT/Hardclock.swift"
-  },
-  "Tests/NeXTHardclockTests/HardclockTests.swift": {
-    "kind": "new tests: the ROM's two checks and the kernel's timer routine replayed"
-  }
-}

@@ -1,8 +1,0 @@
-{
-  "Sources/NeXTDSP/DSPBoard.swift": {
-    "kind": "re-derived December 2026 from Motorola's DSP56000/DSP56001 User's Manual, the ROM monitor's register tables, NeXT's kernel (NeXTSTEP 3.3), NeXT's documentation and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source moved from Packages/MacXTCore/Sources/MacXTCore/DSPBoard.swift"
-  },
-  "Tests/NeXTDSPTests/DSPBoardTests.swift": {
-    "kind": "tests rewritten: the board driven as NeXT's kernel drives it"
-  }
-}

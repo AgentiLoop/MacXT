@@ -33,15 +33,15 @@ specification governs and the text here is kept as the record it was written fro
 
 | Text here | Now governed by |
 |---|---|
-| 3.6 SCC glue | `Packages/MacXTBoard/NeXTSerial/CLEANROOM_SPEC.md` (`SerialPorts`) |
-| 3.7 DSPBoard | `Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md` |
-| NBIC control, ID and slot registers in 3.2.3 (steps 8–9), 3.2.4 (steps 6–7) and 3.2.5 | `Packages/MacXTBoard/NeXTInterfaceChip/CLEANROOM_SPEC.md` |
+| 3.6 SCC glue | `../MacXTBoard/NeXTSerial/CLEANROOM_SPEC.md` (`SerialPorts`) |
+| 3.7 DSPBoard | `../MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md` |
+| NBIC control, ID and slot registers in 3.2.3 (steps 8–9), 3.2.4 (steps 6–7) and 3.2.5 | `../MacXTBoard/NeXTInterfaceChip/CLEANROOM_SPEC.md` |
 | The floppy controller, with a drive or without, in 3.4.10, 3.5.2 (step 1) and 3.5.3 (step 1) | `Packages/MacXTChips/Floppy/CLEANROOM_SPEC.md` |
 | 3.9 Larger screens | Still this text; the code is `HDScreen` in `Packages/MacXTPlus/GuestPatches`, reached through `LargerScreen.swift` |
 | `ScreenSize` | `Packages/MacXTHost/GuestScreen/CLEANROOM_SPEC.md` |
-| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8) | The values: `Packages/MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`; the type that carries them: `Packages/MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md` |
+| What differs between the four boards — memory sizes, the video address and window, row pitch, whether the write-function aliases exist, the absent-space rule (3.2.1 steps 3, 5–7; 3.2.2); SCR1, the SCR2 reset value, the KMS revision, the retrace source (3.4.1, 3.4.2, 3.4.8) | The values: `../MacXTBoard/NeXTcube/CLEANROOM_SPEC.md` and `../MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`; the type that carries them: `../MacXTBoard/NeXTBoardFacts/CLEANROOM_SPEC.md` |
 | The NeXTdimension seam: which host addresses are the board's, which of them are registers and which the slot's chip, byte access to them and what a refusal is (3.2.3 step 4, 3.2.4 step 4, the word and long rules after them); how far the i860 runs for the host's instructions, the batch limit and what counts as rest (3.8.5); why a machine cannot take the board (3.2.1 step 3) and why it stops when the board's kernel refuses a screen (3.8.5) | `Packages/MacXTDimension/NeXTdimension/CLEANROOM_SPEC.md`, 3.14–3.16: `DimensionBoard.address(forHost:)`, `isRegister`, `isSlotChip`, `hostByte`, `setHostByte`; `DimensionPace`; `Dimension.fitted`, `DimensionUnfit`. The machine keeps its own part: `needsAttention`, `dimensionIdle`, `memoryWrites`, `NeXTBusError`, and the texts of `needsCube` and `dimensionScreenUnsupported` |
-| Where the colour registers answer (3.5.1) | `Packages/MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
+| Where the colour registers answer (3.5.1) | `../MacXTBoard/NeXTstation/CLEANROOM_SPEC.md`, 3.2 |
 | The pixel formats and their conversion to RGBA (3.2.7) | NeXTcube 3.3 (2-bit gray), NeXTstation 3.3 (12-bit colour); the row pitch and the choice between them are still this text |
 
 What was found to differ when the code was moved, and what became of it:
@@ -58,7 +58,7 @@ What was found to differ when the code was moved, and what became of it:
    `CPUModel` has the one case). The variants are gone from 2.1, 3.2, 3.4, 3.5 and 3.7
    (3.7 now points to NeXTDSP's own specification).
 4. **Optical registers.** The text said they read 0. The board holds an `OpticalController`
-   (`Packages/MacXTBoard/NeXTOpticalController`) and passes reads, writes, reset and the
+   (`../MacXTBoard/NeXTOpticalController`) and passes reads, writes, reset and the
    moving of its block to it. Now 3.3, 3.4.1, 3.4.10 and 3.5 (written again in December 2026
    with that module: its specification, Part 4, has the evidence).
 5. **Written since, as new sections** (3.10 is the application's and stays in the top-level
@@ -718,7 +718,7 @@ SCC DMA.
 ### 3.7 DSPBoard
 
 The board's side of the DSP is the module NeXTDSP, specified in
-`Packages/MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md` (re-derived in December 2026 from Motorola's
+`../MacXTBoard/NeXTDSP/CLEANROOM_SPEC.md` (re-derived in December 2026 from Motorola's
 manual, NeXT's kernel and documentation and the logged traffic): the host port's eight
 registers at $02008000–$02008007; the DSP's bits of SCR2's top byte (reset, the two mode pins,
 "DSPunpk"; "DSPblock" kept); the switch of the DSP's 8192 words of private memory by SCR2 bit

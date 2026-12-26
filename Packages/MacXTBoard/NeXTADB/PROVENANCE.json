@@ -1,8 +1,0 @@
-{
-  "Sources/NeXTADB/ADB.swift": {
-    "kind": "re-derived December 2026 from the ADB code of NeXT's Rev 3.3 ROM and kernel and guest traffic (CLEANROOM_SPEC.md, Part 4); replaces the source taken from Sources/MacXT/ADB.swift"
-  },
-  "Tests/NeXTADBTests/ADBTests.swift": {
-    "kind": "new tests: the bus reset, talk and listen as NeXT's code makes them"
-  }
-}

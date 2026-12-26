@@ -1,7 +1,7 @@
 # OpticalECC — Behavioural Specification (re-derived December 2026)
 
 Subject: the module `OpticalECC` of `Packages/MacXTChips`: the check bytes of a block of the
-optical storage processor (`Packages/MacXTBoard/NeXTOpticalController`).
+optical storage processor (`../MacXTBoard/NeXTOpticalController`).
 
 This document replaces the specification that was taken from the earlier code. No manual for
 the check bytes of a NeXT optical block is held. Part 4 says what the one guest that uses them,
