@@ -25,7 +25,7 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     for command: [UInt8] in [[0, 0, 0, 0, 0, 0], [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0x08, 0, 0, 0, 1, 0],
                              [0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0]] {
         #expect(drive.execute(command).status == 2)
-        #expect(sense(&drive) == [2, 0x04])
+        #expect(sense(&drive) == [2, 0x3A])
     }
     // MODE SENSE needs no disc: the drive's block length, of no blocks, and no pages.
     #expect(drive.execute([0x1A, 0, 0x3F, 0, 255, 0]).data == Data([11, 0, 0, 8, 0, 0, 0, 0, 0, 0, 8, 0]))
@@ -50,7 +50,7 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     // START STOP UNIT with the eject bit, as NeXTSTEP sends for Disk > Eject.
     #expect(drive.execute([0x1B, 0, 0, 0, 2, 0]).status == 0)
     #expect(!drive.hasMedia && drive.execute([0, 0, 0, 0, 0, 0]).status == 2)
-    #expect(sense(&drive) == [2, 0x04])
+    #expect(sense(&drive) == [2, 0x3A])
     // Less than one block is no disc.
     #expect(throws: SCSITarget.ImageError.self) { try drive.insert(Media(data: Data(count: 2047))) }
     #expect(!drive.hasMedia)
