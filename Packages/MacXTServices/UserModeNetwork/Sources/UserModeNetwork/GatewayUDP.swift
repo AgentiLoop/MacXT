@@ -34,7 +34,7 @@ extension Gateway {
            }) { return }
 
         switch port {
-        case 67:
+        case 67 where destination == UserNetwork.gateway || destination == 0xFFFF_FFFF || destination == UserNetwork.network | ~UserNetwork.mask || destination == UserNetwork.network:
             bootp(payload)
         case 520 where local:
             if payload.count >= 4 && payload.byte(0) == 1 { announceRoute(to: sender) }
