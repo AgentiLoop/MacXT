@@ -241,7 +241,7 @@ video blanking the guests behave the same (6.4), so neither is modelled.
 
 | Offset | Read | Write | Basis |
 |---|---|---|---|
-| $0010 | control register 1 | stored. Bit 0 is the board's interrupt to the host (3.8): the i860 writes 1, the host writes 0 | [measured, 6.4] |
+| $0010 | bit 0 only; bits 31–1 read 0 | only bit 0 is retained: the board's interrupt to the host (3.8); the i860 writes 1, the host writes 0 | [measured, 6.4, for writes of 0 and 1; assumed for the unused bits, following MacXT_pre2 `NeXTdimensionBoard.swift:133,146`. The measured traffic does not establish full-register storage.] |
 | $0030 | $10 OR slot | ignored | [ROM version 43, `$FFFE08B4`–`$FFFE0950`, as MacXT2 reads it: bits 3–0 are the slot, with which the ROM addresses its own display memory; with bits 7–4 at 0 it does not read the options register at `$FF400000`. Measured: the driver reports bits 7–4 as "Memory Controller step". Step 1 is what real boards report (6.8); no manual describes the register; 0 and 3 were accepted too, 6.5] |
 | $2000 | the register | stored. Bit 0: the picture is shown (`displayEnabled`) | [measured: the host writes 1 before it uses the board; the i860 writes 0 and 1] |
 | other | 0 | ignored | the ROM writes 0 to $1000 and reads it once, and writes 1 to $3000; no other offset was seen (6.2) |
