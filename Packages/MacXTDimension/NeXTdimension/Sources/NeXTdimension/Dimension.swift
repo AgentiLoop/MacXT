@@ -225,7 +225,7 @@ public struct DimensionBoard: i860XpBus {
             if value & Control.resetProcessor != 0 { resetRequested = true }
             csr0 = value & ~(Control.resetProcessor | Control.inBlank) | csr0 & Control.inBlank
             updateInterrupt()
-        case 0x80_0010 where width == 4: interruptRequestRegister = value
+        case 0x80_0010 where width == 4: interruptRequestRegister = value & 1
         case 0x80_2000 where width == 4: vramControl = value
         default: break      // the data path at $000300-$00036F, $801000, $803000: taken, not kept
         }
