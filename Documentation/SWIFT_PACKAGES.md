@@ -8,13 +8,32 @@ MacXTMachine, MacXTPlus, MacXTServices, MacXTBoard and MacXTDimension use that s
 checkout rather than an embedded package. These remain local-path dependencies, not
 GitHub URL dependencies.
 
-MacXTChips still depends on `../MacXT/Packages/MacXTHost` for EmulatorMedia, so a
-MacXT checkout is required. Module licenses and technical limitations were retained;
+MacXTChips depends on the standalone sibling `../MacXTHost` for EmulatorMedia;
+no MacXT app checkout is required. Module licenses and technical limitations were retained;
 named competing-emulator references were removed from the exported package.
 
 The user authorized extraction after the comparison checkpoint. That changes the
 repository location, not the unfinished audit's status. The comparison report remains
 historical evidence; its `Packages/MacXTChips` paths refer to the pre-extraction tree.
+
+## MacXTHost repository
+
+MacXTHost lives in public `AgentiLoop/MacXTHost`, with the local checkout at
+`../MacXTHost`. Its five products are EmulatorDisplay, EmulatorAudio, EmulatorMedia,
+EmulatorMediaHost and GuestScreen. It requires Swift 6/macOS 14 and has no external
+package dependencies (`../MacXTHost/Package.swift:9–19`).
+
+MacXTCore and MacXTMachine use `../../../MacXTHost` from their package directories;
+MacXTChips, MacXTDimension and MacXTBoard use the sibling `../MacXTHost`. The Board
+availability gate checks that external manifest. No embedded package or fallback
+remains. Build/test Host with `swift test --package-path ../MacXTHost` from MacXT.
+
+The initial public commit is `f95149a862475b8bea1664fb6bafc3e6b42b4b70`.
+Before publication all 66 tracked files and filenames passed the excluded-name
+scan; four module licenses were preserved byte-for-byte. Standalone tests reported
+76 tests, four optional skips. The current comparison and the tested FIFO/type
+guard fix are recorded in `PREVIOUS_COMPARISON_HOST.md`; its original package paths
+are historical. Module notices and technical qualifications remain intact.
 
 ## Historical counts
 
