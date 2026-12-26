@@ -154,6 +154,63 @@ private func forward(_ guest: Guest, _ port: UInt16) throws -> UInt16 {
     #expect(throws: ForwardedPort.Unavailable.self) { try guest.network.forward(#require(ForwardedPort("\(port + 1):23"))) }
 }
 
+@Test func twoPrivateNetworksKeepBootRepliesSeparate() throws {
+    let first = Guest(), second = Guest()
+    #expect(first.network !== second.network)
+    #expect(first.network.engine !== second.network.engine)
+    func request(_ guest: Guest, transaction: UInt32) throws {
+        var boot = [UInt8](repeating: 0, count: 240)
+        boot.replaceSubrange(0..<3, with: [1, 1, 6])
+        boot.replaceSubrange(4..<8, with: bytes(transaction))
+        boot.replaceSubrange(28..<34, with: guestMAC)
+        boot.replaceSubrange(236..<240, with: [99, 130, 83, 99])
+        let udp = bytes(UInt16(68)) + bytes(UInt16(67)) + bytes(UInt16(248)) + [0, 0] + boot
+        var ip: [UInt8] = [0x45, 0] + bytes(UInt16(268)) + [0, 1, 0, 0, 64, 17, 0, 0]
+        ip += bytes(UInt32(0)) + bytes(UInt32.max)
+        ip.replaceSubrange(10..<12, with: bytes(UserNetwork.checksum(ip)))
+        guest.network.transmit([UInt8](repeating: 255, count: 6) + guestMAC + [8, 0] + ip + udp)
+        guest.network.settle()
+        var replies: [[UInt8]] = []
+        while let frame = guest.network.receive() {
+            if frame.count >= 282, frame[23] == 17, Fields(frame).word(34) == 67 { replies.append(frame) }
+        }
+        #expect(replies.count == 1)
+        let reply = Fields(try #require(replies.first))
+        #expect(reply.byte(42) == 2)
+        #expect(reply.long(46) == transaction)
+        #expect(reply.long(58) == UserNetwork.guest)
+        #expect(reply.long(62) == UserNetwork.gateway)
+    }
+    try request(first, transaction: 1)
+    #expect(second.network.receive() == nil)
+    try request(second, transaction: 1)
+    while first.network.receive() != nil {}
+    try request(second, transaction: 2)
+    #expect(first.network.receive() == nil)
+    first.network.stop()
+    try request(second, transaction: 3)
+}
+
+@Test func twoPrivateNetworksKeepForwardedStreamsSeparate() throws {
+    let first = Guest(), second = Guest()
+    let firstPort = try forward(first, 23), secondPort = try forward(second, 23)
+    #expect(firstPort != secondPort)
+    let firstClient = try #require(Client(firstPort)), secondClient = try #require(Client(secondPort))
+    firstClient.write("first")
+    secondClient.write("other")
+    let firstCall = try first.answer(23), secondCall = try second.answer(23)
+    let firstData = try #require(first.next()), secondData = try #require(second.next())
+    #expect(firstData.payload == Array("first".utf8))
+    #expect(secondData.payload == Array("other".utf8))
+    first.say(to: firstCall.from, from: 23, 5001, firstData.sequence &+ 5, 0x18, Array("one".utf8))
+    second.say(to: secondCall.from, from: 23, 5001, secondData.sequence &+ 5, 0x18, Array("two".utf8))
+    #expect(firstClient.read(3) == "one")
+    #expect(secondClient.read(3) == "two")
+    first.network.stop()
+    second.say(to: secondCall.from, from: 23, 5004, secondData.sequence &+ 5, 0x18, Array("alive".utf8))
+    #expect(secondClient.read(5) == "alive")
+}
+
 @Test func filesGetAPortOfTheirOwn() throws {
     let guest = Guest(), port = try forward(guest, 21)
     let client = try #require(Client(port)), call = try guest.answer(21), mine = call.sequence &+ 1
