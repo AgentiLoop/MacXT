@@ -46,8 +46,14 @@ extension Gateway {
     /// NTP, as a stratum 1 server whose clock is the host's.
     func timeOfDay(_ request: Fields, asked destination: UInt32, by sender: Endpoint) {
         guard request.count >= 48 else { return }
+        let mode: UInt8
+        switch request.byte(0) & 7 {
+        case 1: mode = 2
+        case 3: mode = 4
+        default: return
+        }
         let now = UserNetwork.bytes(Self.ntpTime(Date().timeIntervalSince1970))
-        var reply: [UInt8] = [request.byte(0) & 0x38 | 4, 1, request.byte(2), 0xEC, 0, 0, 0, 0, 0, 0, 0, 0]
+        var reply: [UInt8] = [request.byte(0) & 0x38 | mode, 1, request.byte(2), 0xEC, 0, 0, 0, 0, 0, 0, 0, 0]
         reply += "LOCL".utf8
         reply += now + request[40..<48] + now + now             // set, asked, received, sent
         let from = destination & 0xFF != 0xFF ? destination : UserNetwork.gateway
