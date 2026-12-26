@@ -1,3 +1,0 @@
-# Re-derived
-
-Written again in December 2026 from NetBSD's `sys/dev/ic/bt463reg.h` (BSD licence: the chip's four host ports, the register addresses with their cycles, 528 palette entries) and from the logged register traffic of the ROMs, NeXTSTEP 3.3 and OPENSTEP 4.2 on the four colour configurations. CLEANROOM_SPEC.md says what each rule rests on; Part 4 has the measurements. The earlier module returned an ID and a revision no guest reads and held a window entry back until its third byte; both matched the Previous emulator's counterpart and are gone. This module was written by someone who had read the earlier one and a review of how it resembled Previous's, so it is not a clean-room implementation. MIT copyright in LICENSE.

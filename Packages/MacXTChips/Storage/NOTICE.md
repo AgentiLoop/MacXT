@@ -1,5 +1,0 @@
-# Legacy extraction, with MODE SENSE re-derived
-
-Copied from MacXT, local baseline commit 2543253. Source filenames and hashes are in PROVENANCE.json. Retains existing compatibility behavior and limitations; not a clean-room implementation. Access control, imports and explicit dependency boundaries are adapted.
-
-MODE SENSE and its mode pages, and the version bytes of INQUIRY, were written again in December 2026 from the SCSI-2 standard (clauses 8.2.5, 8.2.10, 8.3.3, 9.3.3, 14.3.3), from NeXT's `scsimodes(8)` and `disk(8)` manual pages, `/etc/disktab`, `scsi_commands.h` and `bsd/dev/disk_label.h`, and from what NeXTSTEP 3.3 and OPENSTEP 4.2 were measured to ask and to do with the answers; the geometry a disk reports is the one NeXT's driver assumes for a disk that reports none. CLEANROOM_SPEC.md, Part 6, has the measurements. They were written by someone who had read the earlier code and a review of how it resembled the Previous emulator's counterpart, so this is not clean-room either. Original MIT copyright retained in LICENSE.
