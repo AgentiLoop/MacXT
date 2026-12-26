@@ -109,7 +109,7 @@ Commands other than REQUEST SENSE do not clear pending sense on success. **[comp
 ### 3.5 execute — commands
 
 **$00 TEST UNIT READY**: bytes 1–4 must be 0 else fail(5, $24). Media present: status 0,
-no data. Else fail(2, $04).
+no data. Else fail(2, $3A).
 
 **$12 INQUIRY**: byte 1 AND $1F, byte 2 and byte 3 must be 0 else fail(5, $24). 36 bytes:
 [0] = $7F if LUN ≠ 0, else 5 (cdROM) or 0 (disk); [1] = $80 for cdROM (RMB) else 0;
@@ -126,7 +126,7 @@ is recorded else $70; [2] = key; [3–6] = LBA if recorded; [7] = 10; [12] = cod
 sense (reset). Truncated to allocation byte 4; 0 → nothing **[SCSI-2 7.2.6]** (four bytes are asked only of a
 target changed back to SCSI-1, 8.2.1).
 
-**$25 READ CAPACITY(10)**: bytes 1–8 must be 0 else fail(5, $24). No media: fail(2, $04).
+**$25 READ CAPACITY(10)**: bytes 1–8 must be 0 else fail(5, $24). No media: fail(2, $3A).
 Data: blockCount − 1 (4 bytes), blockSize (4 bytes).
 
 **$04 FORMAT UNIT**: byte 1 AND $1F must be 0 else fail(5, $24). Writable: status 0 (nothing
@@ -181,7 +181,7 @@ cylinder, 3600 turns a minute **[measured 6.3]**. With it a disk is initialised 
 whether the pages are asked or not **[measured 6.4]**.
 
 **$08/$28 READ, $0A/$2A WRITE** (write = opcode low nibble $A):
-1. No media: fail(2, $04).
+1. No media: fail(2, $3A).
 2. Write and not writable: fail(7, $27).
 3. 6-byte: LBA = (byte1 AND $1F) << 16 | byte2 << 8 | byte3; count = byte 4, 0 → 256.
    10-byte: byte 1 AND $1F and byte 6 must be 0 else fail(5, $24); LBA = bytes 2–5;
