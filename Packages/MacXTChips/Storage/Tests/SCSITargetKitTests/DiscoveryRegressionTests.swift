@@ -90,7 +90,8 @@ func resetNotificationSurvivesInquiryAndAbsentLUNSense(cdROM: Bool) throws {
     #expect(target.execute([0, 0, 0, 0, 0, 0]).status == 2)
     #expect(target.execute([3, 0, 0, 0, 18, 0]).data[12] == 0x29)
     #expect(target.execute([0, 0, 0, 0, 0, 0]).status == 2)
-    #expect(target.execute([3, 0, 0, 0, 18, 0]).data[2] == 2)
+    let emptyDriveSense = target.execute([3, 0, 0, 0, 18, 0]).data
+    #expect(emptyDriveSense[2] == 2 && emptyDriveSense[12] == 0x3A)
     try target.insert(Media(data: Data(repeating: 0, count: 2048)))
     #expect(target.execute([0, 0, 0, 0, 0, 0]).status == 0)
     // Insertion is not a bus reset, and must not cancel an already pending one either.
