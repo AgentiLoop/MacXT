@@ -61,7 +61,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     #expect(try bus.longRead(at: 0x0200_E008) == 0x5000_0000)
     // A turbo board's kernel asks for the monitor's revision and takes bits 23 to 16.
     try command(&bus, 0xC5, 0xF000_0000)
-    #expect(try bus.longRead(at: 0x0200_E008) == 0x0001_0000)
+    #expect(try bus.longRead(at: 0x0200_E008) == 0)
     // No other word was seen sent: none is answered by guessing.
     #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC5, 0x1000_0000) }
     #expect(throws: KMS.Unsupported.self) { try command(&bus, 0xC5, 0xEF02_0000) }
@@ -160,6 +160,7 @@ private func command(_ bus: inout NeXTBus, _ command: UInt8, _ data: UInt32) thr
     var bus = try NeXTBus(rom: kmsROM())
     try bus.writeLong(.max, at: 0x0200_7800)
     try bus.writeByte(0x02, at: 0x0200_E002)
+    try command(&bus, 0xC6, 0x01FF_FFF1)
     for held: UInt8 in [0x18, 0x10] {
         try bus.key(0x26, modifiers: held, down: true)
         #expect(try bus.longRead(at: 0x0200_7000) == 0x8000_0008)
@@ -386,12 +387,12 @@ func kmsSoundOutputReachesTheSinkAsItWouldSound(board: MachineType) throws {
     try command(&bus, 0xC4, 0x1000_0000)
     #expect(try play(frames, command: 0x0F) == [0, 0, 0, 0])
     try command(&bus, 0xC4, 0)
-    // A single analog sample is a frame of its own, while output is on.
+    // A single analog sample is a frame of its own, with output on or off.
     try command(&bus, 0x0F, 0)
     try command(&bus, 0xC7, 0x1234_F000)
     try command(&bus, 0x07, 0)
     try command(&bus, 0xC7, 0x1234_F000)
-    #expect(sink.take(frames: 100) == [0x1234, -4096])
+    #expect(sink.take(frames: 100) == [0x1234, -4096, 0x1234, -4096])
 }
 @Test(arguments: MachineType.allCases)
 func soundBatchesMatchSingleTicks(board: MachineType) throws {
@@ -474,9 +475,7 @@ func soundBatchesMatchSingleTicks(board: MachineType) throws {
         let left = Int16(truncatingIfNeeded: step * 997)
         let right = Int16(truncatingIfNeeded: -step * 313)
         try send(&kms, 0xC7, UInt32(UInt16(bitPattern: left)) << 16 | UInt32(UInt16(bitPattern: right)))
-        expected += [left, right]
-        if mode == 0x1F { expected += [left, right] }
-        if mode == 0x3F { expected += [0, 0] }
+        expected += [left, right] // once, whatever the mode
     }
     #expect(sink.take(frames: 1000) == expected)
     var copy = kms
@@ -487,7 +486,7 @@ func soundBatchesMatchSingleTicks(board: MachineType) throws {
     try send(&kms, 0xC7, 0x7FFF_8000)
     try send(&copy, 0xC7, 0x1234_F000)
     #expect(sink.take(frames: 10) == [32767, -32768])
-    #expect(copySink.take(frames: 10) == [0x1234, -4096, 0x1234, -4096])
+    #expect(copySink.take(frames: 10) == [0x1234, -4096])
     kms.reset()
     try kms.writeByte(2, at: 2, interrupts: &interrupts)
     try send(&kms, 0x0F)

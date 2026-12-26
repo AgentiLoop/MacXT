@@ -232,13 +232,14 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
 }
 
 // The turbo boards' monitor: their kernel asks for its revision (command $C5, word $F0000000)
-// and takes bits 23 to 16 of the answer; a kernel on the other boards does not ask.
+// and takes bits 23 to 16 of the answer: 0 on every board, which has it set the volume through
+// the output pins. A kernel on the other boards does not ask.
 @Test func turboKeyboardChipRevision() throws {
-    for (machine, revision) in [(MachineType.cube, UInt32(0)), (.cubeTurbo, 1), (.colorStationTurbo, 1)] {
+    for machine in [MachineType.cube, .cubeTurbo, .colorStationTurbo] {
         var bus = try NeXTBus(rom: turboROM(), machine: machine)
         try bus.writeByte(0x02, at: 0x0200_E002) // enable
         try bus.writeByte(0xC5, at: 0x0200_E003)
         try bus.writeLong(0xF000_0000, at: 0x0200_E004)
-        #expect(try bus.longRead(at: 0x0200_E008) == revision << 16)
+        #expect(try bus.longRead(at: 0x0200_E008) == 0)
     }
 }

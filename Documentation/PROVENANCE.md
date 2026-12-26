@@ -202,7 +202,8 @@ real NeXT optical disk, would settle it. What was found, source by source:
 
 `PREVIOUS_COMPARISON_BOARD.md`: the serial block and video memory no longer repeat, the optical drive's average
 seek is the published one, the turbo memory controller's registers have NeXT's ROM and kernel beside them, and
-six rules are listed that match Previous and have no source.
+six rules are listed that matched Previous and had no source. Five of them are now the rules of MacXT2, the same
+author's own code; the sixth (a reset leaves the DMA chip's address registers) is the same in both.
 
 ## Reviewed side by side; resemblance found; not yet re-derived
 
