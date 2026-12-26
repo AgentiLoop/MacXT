@@ -30,6 +30,12 @@ Used by other packages: `EmulatorMedia` by `Intel82077` and `SCSITargetKit` (Mac
 `swift test` in this folder runs the tests of every module here; `swift test --filter <Module>Tests`
 runs one module's.
 
+Historical performance notes
+
+The experiments below describe older revisions, including files and tests that may no
+longer exist at these paths. They are retained as history, not as instructions for the
+current test suite or evidence that the current implementation has the same timings.
+
 ## Performance
 
 Opt-in benchmarks (release build, checksums must not change):
