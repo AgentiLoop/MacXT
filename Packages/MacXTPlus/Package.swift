@@ -30,7 +30,7 @@ let package = Package(
     dependencies: [
         .package(path: "../MacXTServices"),
         .package(path: "../MacXTChips"),
-        .package(path: "../MacXTDimension"),
+        .package(path: "../../../MacXTDimension"),
         .package(path: "../../../i860Xp")
     ],
     targets: [
