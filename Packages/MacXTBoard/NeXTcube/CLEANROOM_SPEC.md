@@ -17,6 +17,9 @@ ROMs (Rev 2.5 v66 on the NeXTcube, Rev 3.3 v74 on the Turbo), NeXTSTEP 3.3 and O
 read back or rely on when they run on MacXT; all of Part 3 is therefore **[compat]** and
 must be reproduced exactly.
 
+Sources beside the guests (December 2026): NetBSD's next68k port (BSD licence) has where video memory lies
+(`include/cpu.h`: `MONOBASE`, `TURBOFBBASE`) and the rows' distance (`dev/nextdisplay.c`: 1152 pixels, 1120 on a turbo board).
+
 Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 
 ---
@@ -60,7 +63,6 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `memoryCode` | $FB6D | $0249 | Bytes 10 and 11 of the clock chip's RAM at Start. Measured, not **[compat]**: what each board's ROM writes to a blank chip for this memory (`Packages/MacXTChips/Clock/CLEANROOM_SPEC.md`, 5.2). |
 | `videoMemoryBytes` | 256 KiB | 256 KiB | |
 | `videoAddress` | $0B000000 | $0C000000 | |
-| `videoWindowBytes` | nil (the video memory and no more) | $01000000 (16 MiB: the memory repeats) | |
 | `standardRowPixels` | 1152, of which 1120 are shown | 1120 | Row pitch of the standard picture. |
 | `blendsWrites` | true | false | 3.2. |
 | `hasNextBusSlots` | true | true | Slot space answers; a NeXTdimension can be fitted in slot 2. |

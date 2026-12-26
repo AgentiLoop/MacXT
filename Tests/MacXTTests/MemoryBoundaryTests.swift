@@ -34,9 +34,6 @@ import Testing
                           ramEnd - 4, videoBase + 4, videoEnd - 4]
         // On Turbo boards, RAM ends exactly where video begins.
         if board.isTurbo { boundaries.append(ramEnd) }
-        if board.isTurbo || board.isColor {
-            boundaries += [videoEnd, videoBase + 0x0100_0000 - UInt32(bus.video.count)]
-        }
         for boundary in boundaries {
             for width in [2, 4] {
                 for trailing in 0...width {
@@ -56,10 +53,6 @@ import Testing
                     for (index, byte) in replacement.enumerated() {
                         let location = address + UInt32(index)
                         #expect(try bus.readByte(at: location) == byte)
-                        if board.isTurbo || board.isColor, location >= videoBase {
-                            let canonical = videoBase + (location - videoBase) % UInt32(bus.video.count)
-                            #expect(try bus.readByte(at: canonical) == byte)
-                        }
                     }
                 }
             }
@@ -70,8 +63,7 @@ import Testing
     func unmappedBoundariesKeepTheWrittenPrefix(board: MachineType) throws {
         var bus = try NeXTBus(rom: Data(repeating: 0, count: 0x2_0000), machine: board)
         let videoBase: UInt32 = board.isTurbo ? 0x0C00_0000 : board.isColor ? 0x2C00_0000 : 0x0B00_0000
-        let videoWindowBytes: UInt32 = board.isTurbo || board.isColor ? 0x0100_0000 : UInt32(bus.video.count)
-        var boundaries = [videoBase + videoWindowBytes]
+        var boundaries = [videoBase + UInt32(bus.video.count)]
         if !board.isTurbo { boundaries.append(NeXTBus.ramBase + UInt32(bus.ramBytes.count)) }
         for boundary in boundaries {
             for width in [2, 4] {

@@ -1,4 +1,8 @@
-// Register model from CLEANROOM_SPEC.md. The control register's parity bit and the video
+// The turbo boards' memory controller, as NeXT's software uses it. No manual is held. From the
+// Rev 3.3 v74 ROM and NEXTSTEP 3.3's kernel (/sdmach, by its own symbols): the register at $20
+// raises and takes back the NMI (_adb_force_NMI sets bit 0, _nmi clears the long), the low twelve
+// bits of $88 and $8C are the screen's columns in fours and its rows (the ROM writes $118 and $340
+// into them, the kernel multiplies). The control register's parity bit and the video
 // register's acknowledge are written from the Rev 3.3 v74 ROM and from traced runs (3.6).
 
 public struct TMC {

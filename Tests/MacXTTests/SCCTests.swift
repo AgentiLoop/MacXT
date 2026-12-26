@@ -35,9 +35,10 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     #expect(try readRegister(&bus, controlA, 4) == 0) // unreadable register
     // The register pointer returns to 0 after each access.
     #expect(try bus.readByte(at: controlA) == 0x44)
-    // Registers repeat every $200 bytes.
-    #expect(try bus.readByte(at: 0x0201_9E01) == 0x44)
-    #expect(throws: MachineError.self) { try bus.readByte(at: 0x0201_8008) }
+    // The five registers are there once.
+    for address: UInt32 in [0x0201_8005, 0x0201_8008, 0x0201_8201, 0x0201_9E01] {
+        #expect(throws: MachineError.self) { try bus.readByte(at: address) }
+    }
 }
 
 @Test func sccMirroredOn68040() throws {
@@ -58,7 +59,7 @@ private func readRegister(_ bus: inout NeXTBus, _ control: UInt32, _ register: U
     try bus.writeByte(0x77, at: controlB)
     #expect(try readRegister(&bus, controlB, 12) == 0x77)
     try bus.writeByte(0x15, at: 0x0201_8004)
-    #expect(try bus.readByte(at: 0x0201_8007) == 0x15)
+    #expect(try bus.readByte(at: 0x0201_8004) == 0x15)
 }
 
 @Test func sccLoopbackReceiveAndInterrupt() throws {

@@ -282,8 +282,8 @@ floppyDrive = false) throws`:
 7. Standard screen: ROM = image; video = the facts' `videoMemoryBytes` (256 KiB monochrome,
    2 MiB colour), zeroed. Otherwise ROM = the `describingScreen` patch (3.9; a ROM it does
    not know: `screenUnsupported`) and video = `videoMemoryBytes(screen, color, turbo)`.
-8. videoMask = video size − 1. Video window: from the facts' `videoAddress`, as long as their
-   `videoWindowBytes`, or as the video memory when they give none (the NeXTcube). Memory-write
+8. videoMask = video size − 1. Video window: from the facts' `videoAddress`, as long as the
+   video memory. Memory-write
    functions where the facts say `blendsWrites`; NextBus slot space and the interface chip in
    board space as the facts say (3.2.2). The device space is shown a second time a megabyte
    up (the mirror fold) on every board.

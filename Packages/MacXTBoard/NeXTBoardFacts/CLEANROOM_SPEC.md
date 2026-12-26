@@ -46,8 +46,7 @@ labels and no defaults.
 | `mainMemoryBytes` | `Int` | Main memory the machine is built with. |
 | `memoryCode` | `UInt16` | How the board's ROM writes that memory down in bytes 10 and 11 of the clock chip's RAM. |
 | `videoMemoryBytes` | `Int` | Video memory for the standard 1120 × 832 screen. |
-| `videoAddress` | `UInt32` | Where video memory answers. |
-| `videoWindowBytes` | `UInt32?` | How many bytes from `videoAddress` answer as video memory; nil = exactly the video memory. In a longer window the memory repeats. |
+| `videoAddress` | `UInt32` | Where video memory answers, once: no board repeats it (`Documentation/PREVIOUS_COMPARISON_BOARD.md`). |
 | `standardRowPixels` | `Int` | Pixels from one row of video memory to the next on the standard screen. |
 | `blendsWrites` | `Bool` | The memory-write-function aliases exist (MacXTMachine 3.2.2). |
 | `hasNextBusSlots` | `Bool` | NextBus slot space answers and a NeXTdimension can be fitted. |

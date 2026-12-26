@@ -188,7 +188,7 @@ struct NeXTBus: M68KBus {
         self.screen = screen
         mainMemory = Span(first: Self.ramBase, bytes: UInt32(ramBytes.count))
         videoMask = UInt32(video.count - 1)
-        videoWindow = Span(first: facts.videoAddress, bytes: facts.videoWindowBytes ?? UInt32(video.count))
+        videoWindow = Span(first: facts.videoAddress, bytes: UInt32(video.count))
         blendsWrites = facts.blendsWrites
         hasSlots = facts.hasNextBusSlots
         chipInBoardSpace = facts.chipInBoardSpace

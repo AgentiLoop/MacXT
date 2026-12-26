@@ -23,11 +23,12 @@ private func colorROM() -> Data {
     #expect(throws: NeXTBusError(address: 0x0600_0000, write: false)) { try bus.readByte(at: 0x0600_0000) }
     #expect(throws: NeXTBusError(address: 0x0600_0000, write: true)) { try bus.writeByte(0, at: 0x0600_0000) }
 
-    // 2 MiB of video memory repeating through $2CFFFFFF.
+    // 2 MiB of video memory, once.
     try bus.writeWord(0xF0A0, at: 0x2C00_0000)
     try bus.writeByte(0x77, at: 0x2C1F_FFFF)
-    #expect(try bus.readWord(at: 0x2C20_0000) == 0xF0A0)
-    #expect(try bus.readByte(at: 0x2CFF_FFFF) == 0x77)
+    #expect(try bus.readWord(at: 0x2C00_0000) == 0xF0A0)
+    #expect(try bus.readByte(at: 0x2C1F_FFFF) == 0x77)
+    #expect(throws: NeXTBusError(address: 0x2C20_0000, write: false)) { try bus.readByte(at: 0x2C20_0000) }
     #expect(bus.video.count == 2 * 1024 * 1024 && bus.video[0] == 0xF0)
 
     // No monochrome video memory, write-function aliases, NBIC or NextBus.

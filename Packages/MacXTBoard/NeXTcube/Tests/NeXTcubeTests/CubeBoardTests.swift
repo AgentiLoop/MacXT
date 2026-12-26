@@ -6,7 +6,7 @@ import NeXTcube
     let cube = CubeBoard.facts(turbo: false)
     #expect(cube.boardName == "NeXTcube" && !cube.color && !cube.turbo && cube.boardMHz == 25)
     #expect(cube.mainMemoryBytes == 64 << 20 && cube.memoryCode == 0xFB6D && cube.videoMemoryBytes == 256 << 10)
-    #expect(cube.videoAddress == 0x0B00_0000 && cube.videoWindowBytes == nil && cube.standardRowPixels == 1152)
+    #expect(cube.videoAddress == 0x0B00_0000 && cube.standardRowPixels == 1152)
     #expect(cube.blendsWrites && cube.hasNextBusSlots && cube.chipInBoardSpace)
     // CPUrev $20 (the 68040 cube) and ccms 2 (25 MHz); the ROM writes SCR2 itself.
     #expect(cube.systemControl1 == 0x0000_2002 && cube.scr2Reset == 0)
@@ -18,7 +18,7 @@ import NeXTcube
     let turbo = CubeBoard.facts(turbo: true)
     #expect(turbo.boardName == "NeXTcube Turbo" && !turbo.color && turbo.turbo && turbo.boardMHz == 33)
     #expect(turbo.mainMemoryBytes == 128 << 20 && turbo.memoryCode == 0x0249 && turbo.videoMemoryBytes == 256 << 10)
-    #expect(turbo.videoAddress == 0x0C00_0000 && turbo.videoWindowBytes == 0x0100_0000 && turbo.standardRowPixels == 1120)
+    #expect(turbo.videoAddress == 0x0C00_0000 && turbo.standardRowPixels == 1120)
     #expect(!turbo.blendsWrites && turbo.hasNextBusSlots && !turbo.chipInBoardSpace)
     // 4 in the type's place sends the ROM to the memory controller's register.
     #expect(turbo.systemControl1 == 0x0000_4000 && turbo.scr2Reset == 0)

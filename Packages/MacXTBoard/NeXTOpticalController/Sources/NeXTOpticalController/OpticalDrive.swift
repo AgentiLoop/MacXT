@@ -15,14 +15,14 @@ public struct OpticalDrive {
     public static let imageBytes = blockCount * blockBytes
     static let firstTrack = 4149
 
-    /// Microseconds. The disk turns 3000 times a minute.
+    /// Microseconds. The disk turns 3000 times a minute (NeXT's brochure, "What the future has in storage").
     enum Time {
         static let block: UInt64 = 1250, turn = block * UInt64(OpticalDrive.blocksPerTrack)
         static let order: UInt64 = 20, head: UInt64 = 1_000, home: UInt64 = 100_000
         static let spinUp: UInt64 = 2_000_000, eject: UInt64 = 1_000_000
-        /// The head sets off and settles as when it is made ready, and crosses a track in 17: a third of
-        /// the way over the disk in about 90 ms. No figure of the drive's maker is held.
-        static func seek(over tracks: Int) -> UInt64 { tracks == 0 ? order : head + UInt64(tracks) * 17 }
+        /// The head sets off and settles as when it is made ready, and crosses two tracks in 37: a third of
+        /// the way over the disk takes 96 ms, the published average (BYTE, November 1988; ACM, doi 10.1145/74657.74659).
+        static func seek(over tracks: Int) -> UInt64 { tracks == 0 ? order : head + UInt64(tracks) * 37 / 2 }
     }
 
     /// The first status word.

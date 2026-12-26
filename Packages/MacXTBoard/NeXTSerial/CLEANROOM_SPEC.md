@@ -14,10 +14,10 @@ application's `CLEANROOM_SPEC.md` (3.6; that text is now in MacXTMachine's
 Manuals: the chip is the `Z8530` module of MacXTChips, written from the Zilog Z8530 SCC
 Serial Communications Controller Technical Manual and specified in its own
 `CLEANROOM_SPEC.md`; this module adds nothing to the chip. The controller's address and its
-interrupt bit are NetBSD `sys/arch/next68k/include/cpu.h` (`NEXT_P_SCC`, `NEXT_I_SCC`). The
-order of the ports within the block, the repetition of the block, the clock-select byte and
-the moments at which the interrupt bit is refreshed are in no manual the project holds; they
-are marked **[compat]**.
+interrupt bit are NetBSD `sys/arch/next68k/include/cpu.h` (`NEXT_P_SCC`, `NEXT_I_SCC`), as is the
+clock-select byte (`NEXT_P_SCC_CLK`); the order of the ports is its `dev/zs.c`'s (channel A one byte
+above channel B, data two above control). NeXT's own software agrees (3.1). Only the moments at which
+the interrupt bit is refreshed are in no source; they are marked **[compat]**.
 
 Notation: `$` = hexadecimal. Channel A is the chip's channel 0, channel B its channel 1.
 `interrupts` is the board's 32-bit interrupt-status word, passed in by the consumer.
@@ -58,11 +58,15 @@ type; it was renamed when it moved so that the two can be told apart)
 
 ## Part 3 — Detailed behaviour
 
-### 3.1 Address decode **[compat]**
-`contains(address)`: the address is in $02018000–$02019FFF and (address AND $1FF) < 8. So a
-block of eight bytes repeats every 512 bytes across the 8 KiB window.
+### 3.1 Address decode
+`contains(address)`: the address is one of the five bytes $02018000–$02018004. NeXT's ROMs (Rev 2.5 v66
+`$01003214`–`$01003352`, Rev 3.3 v74 `$010048C0`–`$010049FE`) and kernel (`zsintsetup`, `zsputc`) use these
+and no others [read, and measured on the four boards with NEXTSTEP 3.3 and OPENSTEP 4.2]; they write the
+clock byte with one byte, $30 on a turbo board and $0A on the others. (Until 26 December 2026 eight bytes
+answered every 512 through 8 KiB. Nothing used that, no source had it, and Previous has it on the boards
+that are not turbo.)
 
-Within a block, by offset = address AND $1FF:
+By offset:
 
 | Offset | Port |
 |---|---|
@@ -70,7 +74,7 @@ Within a block, by offset = address AND $1FF:
 | 1 | channel A control |
 | 2 | channel B data |
 | 3 | channel A data |
-| 4–7 | the clock-select byte (one byte, the same at all four offsets) |
+| 4 | the clock-select byte |
 
 `readByte` and `writeByte` assume `contains` was true; for any other offset they act on the
 clock-select byte.
@@ -116,8 +120,8 @@ microseconds and each microsecond one byte is taken from that channel and handed
 |---|---|
 | `serialWritesMirrorPendingInterrupts` | Through channel B's and channel A's control address: the bit follows master interrupt enable, a pending transmit interrupt and its reset, and a write of WR8; other interrupt bits untouched; `reset` clears it. |
 | `serialFailedWritesStillMirrorInterrupts` | A control write that throws `Unsupported` still refreshes the bit from the chip, whichever way the board's copy was wrong. |
-| `serialClockAccessDoesNotMirrorInterrupts` | Offsets 4–7 store and read one byte and leave a stale interrupt bit alone; the next control read corrects it. |
-| `serialPortsAnswerInTheFirstEightBytesOfEveryHalfKilobyte` | `contains` at the ends of the window, of a block, and outside both. |
+| `serialClockAccessDoesNotMirrorInterrupts` | Offset 4 stores and reads one byte and leaves a stale interrupt bit alone; the next control read corrects it. |
+| `serialPortsAnswerInFiveBytes` | `contains` for the five bytes, and for others around and above them. |
 | `serialTransmitRequestFollowsTheChipAndDMABytesMirrorTheInterrupt` | `transmitRequest` after WR1 = $C0 on channel A; a DMA byte in local loopback raises the bit and reading the data port clears it; `reset` ends the request. |
 | `serialControlRoutingBenchmark` | Opt-in (`MACXT_SCC_ROUTING_BENCHMARK=1`): a million pairs of control writes, checksum of the interrupt word. |
 

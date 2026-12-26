@@ -32,11 +32,13 @@ private func busError(_ address: UInt32, write: Bool = false) -> NeXTBusError {
     #expect(try cube.readByte(at: 0x0BFF_FFFF) == 0x5A && cube.readByte(at: 0x0B00_0000) == 0xA5)
     #expect(cube.ram.count == 128 * 1024 * 1024 && cube.video[0] == 0)
 
-    // Video memory repeats from $0C000000 through $0CFFFFFF.
+    // Video memory from $0C000000, once.
     try cube.writeByte(0x1B, at: 0x0C00_0000)
-    #expect(try cube.readByte(at: 0x0C04_0000) == 0x1B && cube.readByte(at: 0x0CFC_0000) == 0x1B)
+    #expect(try cube.readByte(at: 0x0C00_0000) == 0x1B)
+    #expect(throws: busError(0x0C04_0000)) { try cube.readByte(at: 0x0C04_0000) }
     try station.writeWord(0xF0A0, at: 0x0C00_0000)
-    #expect(try station.readWord(at: 0x0C20_0000) == 0xF0A0 && station.readByte(at: 0x0C04_0000) == 0)
+    #expect(try station.readWord(at: 0x0C00_0000) == 0xF0A0 && station.readByte(at: 0x0C04_0000) == 0)
+    #expect(throws: busError(0x0C20_0000)) { try station.readByte(at: 0x0C20_0000) }
 
     // Nothing at the write-function aliases, the NBIC, the BMAP or past video memory.
     for address: UInt32 in [0x0D00_0000, 0x1000_0000, 0x0202_0000, 0x020C_0000] {

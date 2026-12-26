@@ -30,13 +30,9 @@ func busIsBuiltFromTheBoardsFacts(type: MachineType) throws {
     try bus.writeLong(0x1234_5678, at: facts.videoAddress + 8)
     #expect(bus.video[8..<12].elementsEqual([0x12, 0x34, 0x56, 0x78]))
     #expect(try bus.longRead(at: facts.videoAddress + 8) == 0x1234_5678)
-    // A window longer than the memory shows it again.
+    // Nor behind its end.
     let behind = facts.videoAddress + UInt32(facts.videoMemoryBytes) + 8
-    if facts.videoWindowBytes != nil {
-        #expect(try bus.longRead(at: behind) == 0x1234_5678)
-    } else {
-        #expect(throws: (any Error).self) { try bus.longRead(at: behind) }
-    }
+    #expect(throws: (any Error).self) { try bus.longRead(at: behind) }
     // System control 1, and the slot ID register beside it: slot 0 on every board.
     #expect(try bus.longRead(at: 0x0200_C000) == facts.systemControl1)
     #expect(try bus.longRead(at: 0x0200_C800) == 0)

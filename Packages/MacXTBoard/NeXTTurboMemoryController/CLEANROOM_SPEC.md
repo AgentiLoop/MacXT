@@ -9,7 +9,7 @@ describes observable behaviour, state and interfaces only. It contains no source
 
 Scope of evidence: derived by reading `Sources/NeXTTurboMemoryController/TMC.swift` (MacXT
 HEAD 5defc07) and the package's test file. No NeXT manual for the TMC is held by the project;
-modelled registers are those the ROM and NeXTSTEP read back. Policy choices are marked
+modelled registers are those NeXT's ROM and kernel use (3.2, Evidence). Policy choices are marked
 **[compat]**.
 
 Notation: bit 0 is least significant. Registers are 32-bit, big-endian: byte offset
@@ -82,9 +82,13 @@ Turbo Color, 600 million instructions each, comparing the registers and the pict
 - The ROM reads system control 1 first and then writes all four bytes of the control register
   ($0DF4838B) before it ever reads it. Nothing was seen to read the value the register has
   before that, and with 0 there, at power-on and after a reset, the runs end the same.
-- The timing registers are read (twice a start) and never written. With every bit above the
-  low twelve cleared the runs end the same, so those bits are 0; the low twelve are the
-  screen's size.
+- The timing registers: the Rev 3.3 ROM writes both when it starts on the NeXTcube Turbo ($0100039A:
+  $6302F118 and $00438340) and has values for the NeXTstation Turbo Color ($0100C68A: $29044118 and
+  $021A0340). (An earlier edition said that nothing writes them.) The low twelve bits of all four are
+  $118 = 1120 / 4 and $340 = 832, and NEXTSTEP 3.3's kernel takes just those bits, the first times
+  four, for the screen's size ($04097F02). The bits above are 0 here until written.
+- The NMI register: the kernel's `_adb_force_NMI` and the ROM ($0100C5C6) set bit 0 of the long at $02200020;
+  the kernel's `_nmi` and the ROM ($01009FFC) test the bit and take it back by writing 0.
 - System control 1, one bit inverted a run (NeXTSTEP 3.3): bits 0-2, 4-5 and 12-15 change the run, the other
   23 do not and are 0. The values kept in the nine bits that matter (7 in bits 2-0, 1 in bits
   5-4, the board code in bits 15-12) are the ones the boards have always started with here;

@@ -118,7 +118,7 @@ writing 9; read, the last answer.
 
 | Order | What it does | Takes |
 |---|---|---|
-| $0nnn | head to track nnn, with bits 12-15 as last set | 1 ms and 17 us a track; 20 us for none [MacXT] |
+| $0nnn | head to track nnn, with bits 12-15 as last set | 1 ms and 18.5 us a track, so that a third of the way over the disk takes the published average of 96 ms [BYTE, November 1988; "The neXT computer", ACM, doi 10.1145/74657.74659]; 20 us for none [MacXT] |
 | $A00n | bits 12-15 of the track | 20 us |
 | $1000 | head to track 0 | 100 ms |
 | $2000 | answer: the status | 20 us, as all below but where noted |

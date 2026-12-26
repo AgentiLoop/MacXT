@@ -198,6 +198,12 @@ specification of NeXT's or Canon's for the storage processor, or one 1296-byte s
 real NeXT optical disk, would settle it. What was found, source by source:
 `Packages/MacXTChips/OpticalECC/CLEANROOM_SPEC.md`, 4.1.
 
+### MacXTBoard once more, 26 December 2026
+
+`PREVIOUS_COMPARISON_BOARD.md`: the serial block and video memory no longer repeat, the optical drive's average
+seek is the published one, the turbo memory controller's registers have NeXT's ROM and kernel beside them, and
+six rules are listed that match Previous and have no source.
+
 ## Reviewed side by side; resemblance found; not yet re-derived
 
 None left: the last of them, the DMA controller, was re-derived on 19 December 2026.

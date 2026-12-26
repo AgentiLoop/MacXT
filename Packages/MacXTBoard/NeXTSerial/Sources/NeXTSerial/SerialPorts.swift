@@ -2,9 +2,9 @@
 // routing. Written from this module's CLEANROOM_SPEC.md (Part 3).
 // Manual: Zilog Z8530 SCC Serial Communications Controller Technical Manual (the chip itself
 //   is the Z8530 module of MacXTChips); NetBSD sys/arch/next68k/include/cpu.h (NEXT_P_SCC, the
-//   controller's address, and NEXT_I_SCC, its interrupt bit). The order of the four chip ports
-//   and the clock-select byte beside them are in no manual the project holds
-//   (CLEANROOM_SPEC.md 3.1-3.3, [compat]).
+//   controller's address, NEXT_P_SCC_CLK, the clock byte's, and NEXT_I_SCC, its interrupt bit)
+//   and dev/zs.c (the order of the four chip ports). NeXT's ROMs and kernel use the same five
+//   bytes and no others (CLEANROOM_SPEC.md 3.1).
 
 import Z8530
 
@@ -22,9 +22,9 @@ public struct SerialPorts {
         case data(channel: Int)
         case clockSelect
 
-        /// Offsets 0–3 alternate channel B / channel A (chip channel 1 / 0); 4–7 is the clock byte.
+        /// Offsets 0–3 alternate channel B / channel A (chip channel 1 / 0); 4 is the clock byte.
         init(_ address: UInt32) {
-            let offset = Int(address & 0x1FF)
+            let offset = Int(address & 7)
             let channel = offset & 1 == 0 ? 1 : 0
             switch offset {
             case 0, 1: self = .control(channel: channel)
@@ -35,7 +35,7 @@ public struct SerialPorts {
     }
 
     @inlinable public static func contains(_ address: UInt32) -> Bool {
-        address &- 0x0201_8000 < 0x2000 && address & 0x1FF < 8
+        address &- 0x0201_8000 < 5
     }
 
     @usableFromInline var chip = Z8530.SCC()

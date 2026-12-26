@@ -21,6 +21,9 @@ OPENSTEP 4.2 read back or rely on when they run on MacXT; all of Part 3 is there
 colour registers reach is Brooktree's Bt463, modelled from NetBSD's `bt463reg.h` and the guests' logged accesses (no data sheet is held) in the
 `Bt463RAMDAC` module of MacXTChips; this module only says where it answers.
 
+Sources beside the guests (December 2026): NetBSD's next68k port (BSD licence) has where video memory lies
+(`include/cpu.h`: `COLORBASE`, `TURBOFBBASE`) and the rows' distance (`dev/nextdisplay.c`: 1152 pixels, 1120 on a turbo board).
+
 Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 
 ---
@@ -66,7 +69,6 @@ Notation: `$` = hexadecimal. "Standard screen" = 1120 × 832.
 | `memoryCode` | $F249 | $0249 | Bytes 10 and 11 of the clock chip's RAM at Start. Measured, not **[compat]**: what each board's ROM writes to a blank chip for this memory (`Packages/MacXTChips/Clock/CLEANROOM_SPEC.md`, 5.2). |
 | `videoMemoryBytes` | 2 MiB | 2 MiB | |
 | `videoAddress` | $2C000000 | $0C000000 | |
-| `videoWindowBytes` | $01000000 | $01000000 | 16 MiB: the memory repeats. |
 | `standardRowPixels` | 1152, of which 1120 are shown | 1120 | Row pitch of the standard picture. |
 | `blendsWrites` | false | false | No memory-write-function aliases. |
 | `hasNextBusSlots` | false | false | No slot space and no NeXTdimension: outside $02000000–$0201FFFF every device address is a bus error. |
@@ -101,8 +103,8 @@ earlier code answered every 512 bytes through the 8 KiB block.
 What the registers do is not this module's: the Bt463's four registers are `Bt463RAMDAC`'s;
 the three bytes are stored by the machine, and the video command byte also
 enables and clears the retrace interrupt, by NeXT's `C16_CMD_INTRENA` and `C16_CMD_CLRINTR`
-(MacXTMachine's specification, 3.4.8, 3.5.3 and 6.1). On the Color board the serial controller's eight bytes are in the same 8 KiB window
-(offsets below 8 of every 512; NeXTSerial 3.1); the two do not overlap, and the machine
+(MacXTMachine's specification, 3.4.8, 3.5.3 and 6.1). On the Color board the serial controller's five bytes are in the same 8 KiB window
+(offsets 0 to 4; NeXTSerial 3.1); the two do not overlap, and the machine
 asks for a colour register first.
 
 ### 3.3 The picture

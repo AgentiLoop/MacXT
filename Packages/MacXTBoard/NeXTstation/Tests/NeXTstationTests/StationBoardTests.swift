@@ -6,7 +6,7 @@ import NeXTstation
     let color = StationBoard.facts(turbo: false)
     #expect(color.boardName == "NeXTstation Color" && color.color && !color.turbo && color.boardMHz == 25)
     #expect(color.mainMemoryBytes == 32 << 20 && color.memoryCode == 0xF249 && color.videoMemoryBytes == 2 << 20)
-    #expect(color.videoAddress == 0x2C00_0000 && color.videoWindowBytes == 0x0100_0000 && color.standardRowPixels == 1152)
+    #expect(color.videoAddress == 0x2C00_0000 && color.standardRowPixels == 1152)
     #expect(!color.blendsWrites && !color.hasNextBusSlots && !color.chipInBoardSpace)
     // CPUrev $30 (the colour station) and ccms 2 (25 MHz).
     #expect(color.systemControl1 == 0x0000_3002 && color.scr2Reset == 0)
@@ -18,7 +18,7 @@ import NeXTstation
     let turbo = StationBoard.facts(turbo: true)
     #expect(turbo.boardName == "NeXTstation Turbo Color" && turbo.color && turbo.turbo && turbo.boardMHz == 33)
     #expect(turbo.mainMemoryBytes == 128 << 20 && turbo.memoryCode == 0x0249 && turbo.videoMemoryBytes == 2 << 20)
-    #expect(turbo.videoAddress == 0x0C00_0000 && turbo.videoWindowBytes == 0x0100_0000 && turbo.standardRowPixels == 1120)
+    #expect(turbo.videoAddress == 0x0C00_0000 && turbo.standardRowPixels == 1120)
     #expect(!turbo.blendsWrites && !turbo.hasNextBusSlots && !turbo.chipInBoardSpace)
     // The same SCR1 as the turbo cube; SCR2 starts with "vmode" (bit 12) set.
     #expect(turbo.systemControl1 == 0x0000_4000 && turbo.scr2Reset == 0x0000_1000)

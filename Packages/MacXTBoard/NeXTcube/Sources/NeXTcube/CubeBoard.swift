@@ -1,10 +1,10 @@
 // The NeXTcube and NeXTcube Turbo CPU boards (68040, monochrome): the facts a machine reads
 // when it is made, and the 2-bit gray picture their video memory holds. Written from this
 // module's CLEANROOM_SPEC.md (Part 3).
-// Manual: none held: the project holds no NeXT hardware manual for these boards, and nothing
-//   here has been checked against one. Every value is what the NeXT ROMs (Rev 2.5 v66 for the
-//   NeXTcube, Rev 3.3 v74 for the Turbo), NeXTSTEP 3.3 and OPENSTEP 4.2 read back or rely
-//   on, set down in CLEANROOM_SPEC.md 3.1-3.3 and marked [compat] there. The two system
+// Manual: none held of NeXT's for these boards. NetBSD's next68k port (cpu.h, nextdisplay.c;
+//   BSD licence) gives where video memory lies and how far apart its rows are; the rest is what
+//   the NeXT ROMs (Rev 2.5 v66 for the NeXTcube, Rev 3.3 v74 for the Turbo), NeXTSTEP 3.3 and
+//   OPENSTEP 4.2 read back or rely on (CLEANROOM_SPEC.md 3.1-3.3). The two system
 //   control registers are the exception: their fields are named by the ROMs' own monitor, and
 //   the values are those the guests were measured to need (CLEANROOM_SPEC.md 3.4).
 
@@ -17,7 +17,7 @@ public enum CubeBoard {
     private static let plainBoard = BoardFacts(
         boardName: "NeXTcube", color: false, turbo: false, boardMHz: 25,
         mainMemoryBytes: 64 * megabyte, memoryCode: 0xFB6D, videoMemoryBytes: megabyte / 4,
-        videoAddress: 0x0B00_0000, videoWindowBytes: nil, standardRowPixels: 1152, blendsWrites: true,
+        videoAddress: 0x0B00_0000, standardRowPixels: 1152, blendsWrites: true,
         hasNextBusSlots: true, chipInBoardSpace: true,
         // CPUrev's upper digit 2: the 68040 cube. ccms 2: 25 MHz.
         systemControl1: 0x0000_2002, scr2Reset: 0, kmsRevision: 0, retraceSource: .videoDMA)
@@ -25,7 +25,7 @@ public enum CubeBoard {
     private static let turboBoard = BoardFacts(
         boardName: "NeXTcube Turbo", color: false, turbo: true, boardMHz: 33,
         mainMemoryBytes: 128 * megabyte, memoryCode: 0x0249, videoMemoryBytes: megabyte / 4,
-        videoAddress: 0x0C00_0000, videoWindowBytes: 0x0100_0000, standardRowPixels: 1120, blendsWrites: false,
+        videoAddress: 0x0C00_0000, standardRowPixels: 1120, blendsWrites: false,
         hasNextBusSlots: true, chipInBoardSpace: false,
         // 4 where the other boards have their type: the ROM then reads the memory
         // controller's register instead.

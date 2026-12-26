@@ -53,9 +53,9 @@ func serialFailedWritesStillMirrorInterrupts(pending: Bool) throws {
 @Test func serialClockAccessDoesNotMirrorInterrupts() throws {
     var scc = SerialPorts()
     var interrupts = otherInterrupts | SerialPorts.interrupt
-    for offset: UInt32 in 4...7 {
-        try scc.writeByte(UInt8(offset), at: 0x0201_8000 + offset, interrupts: &interrupts)
-        #expect(scc.readByte(at: 0x0201_8007, interrupts: &interrupts) == UInt8(offset))
+    for value: UInt8 in [0x30, 0x0A] {
+        try scc.writeByte(value, at: 0x0201_8004, interrupts: &interrupts)
+        #expect(scc.readByte(at: 0x0201_8004, interrupts: &interrupts) == value)
         #expect(interrupts == otherInterrupts | SerialPorts.interrupt)
     }
     _ = scc.readByte(at: serialControl, interrupts: &interrupts)
@@ -96,11 +96,11 @@ func serialControlRoutingBenchmark() throws {
     }
 }
 
-@Test func serialPortsAnswerInTheFirstEightBytesOfEveryHalfKilobyte() {
-    for address: UInt32 in [0x0201_8000, 0x0201_8007, 0x0201_8200, 0x0201_9E07] {
+@Test func serialPortsAnswerInFiveBytes() {
+    for address: UInt32 in 0x0201_8000...0x0201_8004 {
         #expect(SerialPorts.contains(address))
     }
-    for address: UInt32 in [0x0201_7FFF, 0x0201_8008, 0x0201_81FF, 0x0201_A000, 0x0201_A001, 0] {
+    for address: UInt32 in [0x0201_7FFF, 0x0201_8005, 0x0201_8008, 0x0201_8200, 0x0201_9E01, 0x0201_A000, 0] {
         #expect(!SerialPorts.contains(address))
     }
 }

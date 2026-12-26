@@ -31,10 +31,8 @@ public struct BoardFacts: Equatable, Sendable {
     public let memoryCode: UInt16
     /// Video memory for the standard 1120 × 832 screen.
     public let videoMemoryBytes: Int
-    /// Where video memory answers, and over how many bytes; nil = exactly the video memory
-    /// (a longer window shows the memory again and again).
+    /// Where video memory answers.
     public let videoAddress: UInt32
-    public let videoWindowBytes: UInt32?
     /// Pixels from one row of video memory to the next on the standard screen.
     public let standardRowPixels: Int
     /// Writes through aliases of main and video memory combine with what is there.
@@ -56,7 +54,7 @@ public struct BoardFacts: Equatable, Sendable {
     public let retraceSource: RetraceSource
 
     public init(boardName: String, color: Bool, turbo: Bool, boardMHz: Int,
-                mainMemoryBytes: Int, memoryCode: UInt16, videoMemoryBytes: Int, videoAddress: UInt32, videoWindowBytes: UInt32?,
+                mainMemoryBytes: Int, memoryCode: UInt16, videoMemoryBytes: Int, videoAddress: UInt32,
                 standardRowPixels: Int, blendsWrites: Bool, hasNextBusSlots: Bool, chipInBoardSpace: Bool,
                 systemControl1: UInt32, scr2Reset: UInt32, kmsRevision: UInt8, retraceSource: RetraceSource) {
         self.boardName = boardName
@@ -67,7 +65,6 @@ public struct BoardFacts: Equatable, Sendable {
         self.memoryCode = memoryCode
         self.videoMemoryBytes = videoMemoryBytes
         self.videoAddress = videoAddress
-        self.videoWindowBytes = videoWindowBytes
         self.standardRowPixels = standardRowPixels
         self.blendsWrites = blendsWrites
         self.hasNextBusSlots = hasNextBusSlots

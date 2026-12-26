@@ -128,7 +128,8 @@ uses them **[measured]**.
 When next reaches limit the channel completes: COMPLETE; then if SUPDATE is set, next :=
 start, limit := stop, SUPDATE cleared and the channel goes on (ENABLE stays: `dma_intr`'s
 $09000000); otherwise ENABLE is cleared ($08000000) **[kernel]**. An address that is not main
-memory stops the channel with BUSEXC and COMPLETE **[dma.h; assumed for which addresses:
+memory stops the channel with BUSEXC and COMPLETE **[dma.h; kernel: `_dma_intr` takes a status with
+both and without ENABLE ($1A000000), and with BUSEXC ends the list; assumed for which addresses:
 none in main memory never happens, Part 4]**.
 
 ### 3.4 Alignment
