@@ -1,5 +1,23 @@
 # Swift packages with the MacXT prefix
 
+## MacXTChips repository
+
+MacXTChips now lives in `AgentiLoop/MacXTChips` on GitHub, with the local checkout at
+`../MacXTChips`. Its eight library products and imports are unchanged. MacXTCore,
+MacXTMachine, MacXTPlus, MacXTServices, MacXTBoard and MacXTDimension use that sibling
+checkout rather than an embedded package. These remain local-path dependencies, not
+GitHub URL dependencies.
+
+MacXTChips still depends on `../MacXT/Packages/MacXTHost` for EmulatorMedia, so a
+MacXT checkout is required. Module licenses and technical limitations were retained;
+named competing-emulator references were removed from the exported package.
+
+The user authorized extraction after the comparison checkpoint. That changes the
+repository location, not the unfinished audit's status. The comparison report remains
+historical evidence; its `Packages/MacXTChips` paths refer to the pre-extraction tree.
+
+## Historical counts
+
 Counted on 2026-12-25 from the Swift files tracked by git. Lines include comments and blank lines.
 
 | Package | What it does | Source files | Source lines | Test files | Test lines | Source files by name |
