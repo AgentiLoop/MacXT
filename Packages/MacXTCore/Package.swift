@@ -10,7 +10,7 @@ let package = Package(
     products: [.library(name: "MacXTCore", targets: ["MacXTCore"])],
     dependencies: [
         .package(path: "../MacXTMachine"),
-        .package(path: "../MacXTHost"),
+        .package(path: "../../../MacXTHost"),
         .package(path: "../../../MacXTBoard"),
         .package(path: "../../../MacXTChips"),
         .package(path: "../../../MacXTDimension"),
