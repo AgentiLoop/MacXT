@@ -34,6 +34,7 @@ picture at the desktop on the four boards, and on screens of 1920 x 1080 and 204
 | DMA fault: BUSEXC with COMPLETE, ENABLE clear | NetBSD `nextdmareg.h` (NeXT's `dma.h`); kernel `_dma_intr` |
 | An empty memory bank reads as its address | ROM Rev 2.5 $010042EA compares each long with its own address |
 | Optical disk at 3000 rpm | NeXT's brochure, "What the future has in storage" |
+| The optical drive's two further status words are 0 | kernel `_od_fsm`: it asks for $2800 only if bit 0 of the first word is set and for $2A00 only if bit 0 of the second is, and looks up the other bits in its table of errors ($040B27EC: "focus failed", "laser power failed"). 0 is no error |
 | De-emphasis of 50 and 15 microseconds | the CD standard's curve. That NeXT's sound box has it is still assumed |
 
 The rest of what matches (registers, bits and interrupts of the DMA chip, timer, keyboard and sound interface,
@@ -41,16 +42,21 @@ printer, ADB, NextBus chip and DSP port) has its source in each module's `CLEANR
 
 ## Matching, with no source found
 
-No guest was seen to depend on these, so there is nothing to correct them by. They stay, marked as assumed.
+MacXT2 (folder `MacXT_pre2`, `c31a12b`) was read for these on 26 December 2026. It has a rule for each and gives no
+source for any, so nothing was taken from it. Beside each is what NeXT's own code shows: the ROMs Rev 2.5 v66 and
+Rev 3.3 v74, NEXTSTEP 3.3's kernel (`/sdmach`) and its audio driver (`audio_reloc`). They stay, marked as assumed.
 
-| Rule | Where | What would settle it |
-| --- | --- | --- |
-| A timer count of 0 does not count (MacXT2 takes it for 65,536) | `NeXTHardclock` 3.2 | a real board |
-| The sound box of a turbo board gives revision 1 | `NeXTKMS` 4.6 | a real board; the kernel asks only whether it is 0 |
-| After a reset the monitor asks the keyboard only | `NeXTKMS` 3.1, 3.3 | a real board |
-| A frame sent by command $C7 is heard only while sound out runs | `NeXTKMS` 3.2 | a real board |
-| A reset leaves the volume, and the DMA chip's address registers | `NeXTKMS` 3.1, `NeXTDMA` | a real board |
-| The optical drive's two further status words are 0 | `NeXTOpticalController` 3.5 | Canon's manual for the drive |
+| Rule | Where | MacXT2 | NeXT's code | What would settle it |
+| --- | --- | --- | --- | --- |
+| A timer count of 0 does not count | `NeXTHardclock` 3.2 | takes it for 65,536 | `__set_timer` never sets less than 500 | a real board |
+| The sound box of a turbo board gives revision 1 | `NeXTKMS` 4.6 | gives 0 | `_snd_device_vol_set` sends the volume by $C2 if it is not 0 and through the pins of $C4 if it is; `_evsioctl` also passes the number on to programs | a real board |
+| After a reset the monitor asks the keyboard only | `NeXTKMS` 3.1, 3.3 | asks no device | both ROMs ($0100831A, $01009942) and the kernel ($0407CF62) send the list while they set up the keyboard | a real board; should not matter once the list is sent |
+| A frame sent by command $C7 is heard only while sound out runs | `NeXTKMS` 3.2 | always heard | the ROMs send it after starting sound out ($01004146; $01005930, $01005958), the driver on an underrun ($36C4) | a real board; should not matter to these |
+| A reset leaves the volume | `NeXTKMS` 3.1 | back to full | `_snd_device_init` sets the volume from the clock chip's RAM, whatever it was | a real board; should not matter once the kernel runs |
+| A reset leaves the DMA chip's address registers | `NeXTDMA` | the same | none found | a real board |
+
+Correction: an earlier edition said that the kernel asks only whether the revision is 0. It also hands the number
+to programs (`_evsioctl`, $0407E5E2 and $0407E604), so its value could matter to one of them.
 
 ## Not covered
 
