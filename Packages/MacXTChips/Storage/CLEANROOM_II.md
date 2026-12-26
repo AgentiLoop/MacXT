@@ -138,7 +138,7 @@ reports and then clears it. **[compat]**
 | LUN ≠ 0 | 5 | $25 | — |
 | block range beyond the medium | 5 | $21 | yes |
 | MODE SENSE of saved values | 5 | $39 | — |
-| no medium | 2 | $04 | — |
+| no medium | 2 | $3A | — |
 | write or format on a non-writable target | 7 | $27 | — |
 | medium read failed | 3 | $11 | the first requested block |
 | `write` failed | 3 | $03 | the block being written |
@@ -270,7 +270,7 @@ its bytes 0, 2, 3–6, 12 when relevant. Data in hex.
 | 2 | 8-block disk image: INQUIRY alloc 255 | 36 bytes `00 00 02 02 1F 00 00 00` + "MacXT   READ ONLY IMAGE 0001" |
 | 3 | empty `cdROMDrive(nil)`: INQUIRY alloc 36 bytes 8…; alloc 8; LUN 1 (byte 1 = $20) alloc 4 | "MacXT   CD-ROM DRIVE    0001"; `05 80 02 02 1F 00 00 00`; `7F 80 02 02` |
 | 4 | 4096-byte cdROM image: INQUIRY bytes 0–1, product | `05 80`, "READ ONLY IMAGE " |
-| 5 | empty drive: TEST UNIT READY; S; S again | status 2; `70 00 02 00 00 00 00 0A 00 00 00 00 04 00…`; all-clear `70 00 00 … 0A …` |
+| 5 | empty drive: TEST UNIT READY; S; S again | status 2; `70 00 02 00 00 00 00 0A 00 00 00 00 3A 00…`; all-clear `70 00 00 … 0A …` |
 | 6 | opcode $FF; REQUEST SENSE alloc 0; then alloc 2 | `70 00 05 00`; `70 00` (record already cleared) |
 | 7 | 8-block disk: READ CAPACITY; empty drive READ CAPACITY | `00 00 00 07 00 00 02 00`; status 2 |
 | 8 | 129-block read-only disk: MODE SENSE page $3F alloc 255 | `3B 00 80 08 00 00 00 81 00 00 02 00` + `03 16` + 8×`00` + `00 40 02 00 00 01 00 00 00 00 80 00 00 00` + `04 16 00 00 01 04 00 00 01 00 00 01` + 8×`00` + `0E 10 00 00` |
@@ -283,11 +283,11 @@ its bytes 0, 2, 3–6, 12 when relevant. Data in hex.
 | 15 | `writableDisk` on a missing path; on a 1000-byte file | `cannotOpen(path)`; `invalidSize` |
 | 16 | read-only disk: WRITE(6) count 1; `write`; FORMAT; FORMAT with byte 2 = 5 | ASC $27 key 7; false, S `F0 03 00000000 03`; key 7 $27; key 7 $27 |
 | 17 | disk: START STOP byte 4 = 2; byte 4 = 1 | $24; success |
-| 18 | drive with 4096-byte disc: opcode $FF, START STOP byte 4 = 2, `hasMedia`, S, TEST UNIT READY, S | success; false; ASC $20 (kept across eject); status 2; key 2 ASC $04 |
+| 18 | drive with 4096-byte disc: opcode $FF, START STOP byte 4 = 2, `hasMedia`, S, TEST UNIT READY, S | success; false; ASC $20 (kept across eject); status 2; key 2 ASC $3A |
 | 19 | drive: insert 2049-byte medium; insert 2047-byte medium; fail a command then insert | `blockCount` 1; `invalidSize` (old medium stays); sense clear |
 | 20 | disk target: insert and eject | ignored: still 8 blocks, has medium |
 | 21 | disk: opcode $2F (10 bytes); READ(10) with byte 1 = $20; REQUEST SENSE byte 1 = $20; REQUEST SENSE byte 1 = 1 | $20; $25; succeeds with 18 bytes; status 2 and S shows $24 |
-| 22 | disk: READ(10) byte 1 = 1; empty drive READ(10) byte 1 = 1 | $24; key 2 $04 (medium check first) |
+| 22 | disk: READ(10) byte 1 = 1; empty drive READ(10) byte 1 = 1 | $24; key 2 $3A (medium check first) |
 | 23 | 64-block disk: label "NeXT", sector size 512 at 92, front porch 2 at 112, `a` at 188, base 0; magic at 9216+1372; time 0; `clockTime` 10 000 000; READ(10) LBA 18 count 3 bytes 32–35 | `00 98 96 44` (9 999 940) |
 | 24 | same, LBA 18 count 2 (superblock not wholly inside) | `00 00 00 00` |
 | 25 | stored time 4 816 000 (exactly 60 days off); 4 815 999 | unchanged `00 49 7C 80`; `00 98 96 44` |
