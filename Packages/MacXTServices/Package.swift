@@ -12,11 +12,8 @@ let package = Package(
     products: [
         .library(name: "UserModeNetwork", targets: ["UserModeNetwork"])
     ],
-    dependencies: [
-        .package(path: "../../../MacXTChips")
-    ],
     targets: [
-        .target(name: "UserModeNetwork", dependencies: [.product(name: "MB8795Ethernet", package: "MacXTChips")], path: "UserModeNetwork/Sources/UserModeNetwork"),
+        .target(name: "UserModeNetwork", dependencies: [], path: "UserModeNetwork/Sources/UserModeNetwork"),
         .testTarget(name: "UserModeNetworkTests", dependencies: ["UserModeNetwork"], path: "UserModeNetwork/Tests/UserModeNetworkTests")
     ]
 )
