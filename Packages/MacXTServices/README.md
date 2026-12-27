@@ -11,13 +11,14 @@ the same as when each was a package of its own.
 
 | Module | Folder | What it is | Depends on, in MacXTServices | Depends on, other packages |
 | --- | --- | --- | --- | --- |
-| `UserModeNetwork` | `UserModeNetwork/` | Unprivileged user-space NAT network for the emulated Ethernet | — | `MB8795Ethernet` (MacXTChips) |
+| `UserModeNetwork` | `UserModeNetwork/` | Unprivileged user-space NAT network for the emulated Ethernet | — | — |
 
 `GuestBrowserHost` and `PostScriptPrinting` moved to [`../MacXTPlus`](../MacXTPlus/README.md),
 with MacXT's other own additions. Their benchmark notes below are kept as
 written; run them from `../MacXTPlus` now.
 
-Package dependencies: `MacXTChips`.
+Package dependencies: none. The module owns its frame queue; MacXTCore connects
+its public frame methods to the Ethernet controller's `NetworkAttachment` protocol.
 
 Used by other packages: MacXTPlus (`GuestBrowserHost`, `PostScriptPrinting`, `SystemInfoHost`) and the app (MacXTCore). The machine (MacXTMachine) does not use it.
 
