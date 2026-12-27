@@ -2,6 +2,46 @@
   "originHash" : "4277489fec9a02bd4e8cfde0d70dabac6cf16c9a3407c60ac1b9b53ba377faa5",
   "pins" : [
     {
+      "identity" : "dsp56003",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/DSP56003.git",
+      "state" : {
+        "revision" : "03ec217b54455dfe9a82840753eb9f1c940813f1"
+      }
+    },
+    {
+      "identity" : "macxtboard",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTBoard.git",
+      "state" : {
+        "revision" : "59c40f8f0afc6351bdfc952bdaced6a3d50676a9"
+      }
+    },
+    {
+      "identity" : "macxtchips",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTChips.git",
+      "state" : {
+        "revision" : "fbeb829d8a9b5fd1697080293f1785f07a25deb6"
+      }
+    },
+    {
+      "identity" : "macxtdimension",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTDimension.git",
+      "state" : {
+        "revision" : "e0daefe8b0233c008cc1e6a58e92da1d2f557a57"
+      }
+    },
+    {
+      "identity" : "macxthost",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTHost.git",
+      "state" : {
+        "revision" : "f95149a862475b8bea1664fb6bafc3e6b42b4b70"
+      }
+    },
+    {
       "identity" : "macxtplus",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTPlus.git",
