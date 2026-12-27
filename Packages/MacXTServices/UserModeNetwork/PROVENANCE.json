@@ -1,4 +1,9 @@
 {
+  "Sources/UserModeNetwork/FrameLine.swift": {
+    "source": "MacXTChips/Ethernet/Sources/MB8795Ethernet/FrameLine.swift",
+    "kind": "adapted back into UserModeNetwork with internal access; upstream provenance: moved from UserModeNetwork; written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame",
+    "license": "MIT; same copyright and license text as this module's LICENSE"
+  },
   "Sources/UserModeNetwork/UserNetwork.swift": {
     "source": "Sources/MacXT/UserNetwork.swift",
     "sha256": "681f85161192085a09268d0bd38dbc1b89ac2c2babec484ab6d13863e797d99f",
