@@ -55,7 +55,7 @@ extension Gateway {
     func host(for address: UInt32) -> NWEndpoint.Host? {
         switch address {
         case UserNetwork.gateway: return NWEndpoint.Host(gatewayHost)
-        case UserNetwork.nameServer: return Optional(hostNameServer).map { NWEndpoint.Host($0) }
+        case UserNetwork.nameServer: return hostNameServer.map { NWEndpoint.Host($0) }
         case _ where UserNetwork.isLocal(address): return nil
         default: return IPv4Address(Data(UserNetwork.bytes(address))).map { .ipv4($0) }
         }

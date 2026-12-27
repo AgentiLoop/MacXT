@@ -18,7 +18,9 @@ final class Gateway: @unchecked Sendable {
 
     let queue: DispatchQueue
     let gatewayHost: String
-    let hostNameServer: String
+    private let nameServerOverride: String?
+    private let systemNameServer: @Sendable () -> String?
+    var hostNameServer: String? { nameServerOverride ?? systemNameServer() }
     private let line: FrameLine
 
     var services: [UInt16: @Sendable () -> any GuestService] = [:]
@@ -45,9 +47,11 @@ final class Gateway: @unchecked Sendable {
     private var alarmAt = DispatchTime.distantFuture
     private var routeDue = DispatchTime.now()
 
-    init(queue: DispatchQueue, line: FrameLine, gatewayHost: String, hostNameServer: String) {
+    init(queue: DispatchQueue, line: FrameLine, gatewayHost: String, hostNameServer: String?,
+         systemNameServer: @escaping @Sendable () -> String? = { UserNetwork.systemNameServer() }) {
         (self.queue, self.line) = (queue, line)
-        (self.gatewayHost, self.hostNameServer) = (gatewayHost, hostNameServer)
+        (self.gatewayHost, self.nameServerOverride) = (gatewayHost, hostNameServer)
+        self.systemNameServer = systemNameServer
         netInfo = Self.directory()
         serveNetInfo()
     }
