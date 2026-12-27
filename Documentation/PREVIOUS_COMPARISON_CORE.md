@@ -1,4 +1,34 @@
-# MacXTCore: bounded comparison with Previous and MacXT_pre2
+# MacXTCore: comparisons with Previous and MacXT_pre2
+
+## Expanded comparison and private extraction
+
+MacXTCore now lives in private `AgentiLoop/MacXTCore`, pinned by MacXT's root
+`Package.swift` to `43117e4283092a4b7ea739a07103cb9e71168ccd`. Its source and existing
+tests were copied unchanged from MacXT `d258b040c240dd8a0ecf9d75b84e1788cea31724`;
+the embedded package was removed. GitHub access to the private repository is required.
+
+The expanded report is `Documentation/COMPARISON.md` in that repository. It records
+source inspection of all 24 Core production Swift files against an actual SVN
+`export -r 1897` of Previous and pre2 `c31a12b85dff24fa62e060590020d7450330c795`.
+This is broader than the historical review below, not exhaustive runtime validation.
+
+The report identifies source-level inconsistencies in windowless output status,
+ROM-probe CPU selection, argument handling, stale forwarded-port notices, and disk
+label checksum folding. It also records unverified lifecycle/media risks and
+intentional differences. No production fixes were made in this extraction/comparison
+pass; findings must be reproduced and tested before correction.
+
+Validation: extracted Core's 16 tests pass; MacXT's Release build passes with the
+remote dependency. The pre-extraction 500-test run had 10 issues (nine KMS/turbo and
+one first-aid lock failure). The post-extraction run had the same nine KMS/turbo
+issues; the first-aid failure did not recur. The integration suite is not green.
+Logs are in `/tmp/macxt-core-extraction/{root-baseline,integration-tests,integration-build}.log`.
+
+## Historical bounded review
+
+The following report describes the pre-extraction tree at `d258b04`; its
+`Packages/MacXTCore` paths are historical. Its no-production-change conclusion
+applies only to its narrow scope, not the new report's findings.
 
 ## Scope and result
 
