@@ -2,7 +2,6 @@
 // in and out for frames. What it does with them is Gateway.swift. From CLEANROOM_II.md, sections
 // 3 and 4.1.
 // Manual: none; the addresses and names are MacXT's own ([compat]).
-import MB8795Ethernet
 import Foundation
 import SystemConfiguration
 
@@ -15,7 +14,7 @@ import SystemConfiguration
 /// This is only a handle. Everything that happens does so in the `Gateway`, on a serial queue,
 /// whose pending work keeps the gateway alive and never this: so the handle can be let go at any
 /// time and from any thread, also while frames are on their way.
-public final class UserNetwork: NetworkAttachment, @unchecked Sendable {
+public final class UserNetwork: @unchecked Sendable {
     // The network's fixed plan.
     static let network: UInt32 = 0x0A07_0400, mask: UInt32 = 0xFFFF_FF00
     static let gateway = network | 1, nameServer = network | 53, guest = network | 20, broadcast = network | 0xFF
