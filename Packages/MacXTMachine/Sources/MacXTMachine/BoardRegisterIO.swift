@@ -315,7 +315,7 @@ private enum SystemControlRegister2Writes {
             board.systemControl2[1] = value
             board.updateDSPInterrupt()
         case 2:
-            board.systemControl2[2] = try clockRealTimeClockSerialLines(value, previousLaneValue: board.systemControl2[2],
+            board.systemControl2[2] = try clockRealTimeClockSerialLines(value, priorLaneValue: board.systemControl2[2],
                                                                         &board.rtc)
             board.updateClockInterrupt()
         case 3:
@@ -331,14 +331,14 @@ private enum SystemControlRegister2Writes {
     /// The clock chip's three lines, as NetBSD's next68k rtc.c drives them: "rtce" enables the
     /// serial interface, a falling "rtclk" clocks one bit out of "rtdata" and the chip's reply
     /// back into it. Returns what the lane then holds.
-    private static func clockRealTimeClockSerialLines(_ value: UInt8, previousLaneValue: UInt8,
+    private static func clockRealTimeClockSerialLines(_ value: UInt8, priorLaneValue: UInt8,
                                                       _ realTimeClock: inout RTCSerial) throws -> UInt8 {
         guard value & SCR2.clockEnable != 0 else {
             realTimeClock.resetInterface()
             return value
         }
-        if previousLaneValue & SCR2.clockEnable == 0 { realTimeClock.startInterface() }
-        let serialClockFell = previousLaneValue & SCR2.clockClock != 0 && value & SCR2.clockClock == 0
+        if priorLaneValue & SCR2.clockEnable == 0 { realTimeClock.startInterface() }
+        let serialClockFell = priorLaneValue & SCR2.clockClock != 0 && value & SCR2.clockClock == 0
         guard serialClockFell else { return value }
         let chipReplyBit = try realTimeClock.exchange(value & SCR2.clockData != 0)
         return chipReplyBit ? value | SCR2.clockData : value & ~SCR2.clockData
