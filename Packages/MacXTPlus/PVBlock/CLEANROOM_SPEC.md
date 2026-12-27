@@ -75,7 +75,9 @@ address space beyond the two constants in Part 2; the machine decodes the addres
 
 ### 3.1 The image
 `init` opens the file at `url` for reading and writing, or for reading only when `writable`
-is false, and refuses to follow a symbolic link in the last path component. A file that cannot
+is false, and refuses to follow a symbolic link in the last path component. The open
+uses `O_NONBLOCK`, as pre2's `SCSITarget.swift:84` does, so a FIFO cannot wait for a
+writer before the regular-file check. A file that cannot
 be opened throws `system(errno)`. The file must be a regular file, not empty, a whole number of
 sectors long, and at most 2^31 − 1 sectors; otherwise `invalidImage`. (A device node such as
 `/dev/null` is not a regular file.)

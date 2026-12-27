@@ -40,14 +40,12 @@ machine's chip has a battery.
 ## Part 3 — Detailed behaviour
 
 ### 3.1 The check **[compat]**
-`checksumHolds(bytes)`: false unless there are exactly 32 bytes. Take them as sixteen
-big-endian 16-bit words and add all sixteen with end-around carry (whenever the sum passes
-$FFFF, the part above 16 bits is added back in); true exactly when the result is $FFFF.
-
-The last word (bytes 30 and 31) is the one the writer sets: the complement of the
-end-around sum of the first fifteen (Clock specification 3.2), which makes the sum of all
-sixteen $FFFF. Bytes that fail it are not handed to the machine: the ROM would refuse them
-and start from its own defaults anyway.
+`checksumHolds(bytes)`: false unless there are exactly 32 bytes. Add the first fifteen
+big-endian 16-bit words with end-around carry, then take the 16-bit complement.
+The computed word must be nonzero and equal bytes 30–31. This follows pre2's
+`Sources/NeXTHardware/Devices/ParameterMemory.swift:68–80`; an all-$FF block and
+any block whose computed checksum is zero are rejected even if summing all sixteen
+words would give $FFFF. Bytes that fail are not handed to the machine.
 
 ### 3.2 load(url)
 The file's bytes if it can be read, is exactly 32 bytes long and passes 3.1; otherwise nil

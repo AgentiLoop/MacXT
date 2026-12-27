@@ -52,15 +52,18 @@ The opt-in skips include throughput benchmarks and the live bridged-ARP check;
 this does not claim real wired-network validation. No universal Release app build
 or app launch was performed as part of this extraction.
 
-## Limited pre2 inspection
+## Initial pre2 inspection and follow-up
 
-Read `/Users/toddbruss/Documents/GitHub/MacXT_pre2/Sources/NeXTNetwork/FileServer.swift:21–30,109–153`
-and `ClipboardServer.swift:129–143` during this work. The former has the same
-NFS/mount program numbers and export path, but mount port 713 rather than the
-current 635, and its export handler accepts procedures 5 and 6. Its duplicate
-reply list excludes WRITE (procedure 8), unlike the current changing-procedure
-set. The older clipboard uses rsh on port 514, not the current guest program's
-port 3336 connection. These are recorded differences, not claims of equivalence.
-This extraction preserves the existing current protocols and does not substitute
-that older clipboard transport or change RPC behavior. A full applicable
-Previous/pre2 behavioral review remains separate from the verified independence.
+The extraction initially recorded pre2's mount port 713 versus current 635,
+its export procedures 5 and 6, its duplicate-reply exclusion of WRITE, and its
+incompatible rsh clipboard transport. That limited inspection was not a
+Previous comparison and did not establish parity.
+
+The follow-up is recorded in `Documentation/PREVIOUS_COMPARISON_PLUS.md`.
+It compared representative boundaries across all eleven Plus modules and applied
+three reviewed changes: the mount export alias, rejection of zero-computed NVRAM
+checksums, and nonblocking image open before regular-file validation. Existing
+clipboard and other incompatible protocols were retained. MacXTMachine remains
+unchanged and Plus remains dependency-free. The follow-up passed serial Plus,
+Core and root tests; its exact counts, evidence and limitations are in that report.
+This is a bounded review, not exhaustive behavioral equivalence.

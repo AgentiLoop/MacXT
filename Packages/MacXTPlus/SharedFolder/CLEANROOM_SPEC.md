@@ -39,6 +39,11 @@ came or went. An attribute to be left alone is 32 one-bits (RFC 1094, 2.3.6); me
 that is what NEXTSTEP 3.3 and OPENSTEP 4.2 send for the mode with chgrp and cp -p, and for the size and
 times with chmod, mkdir and a file's making. No 16-bit form was seen, and none is taken.
 
+The mount export list accepts procedures 5 and 6, as pre2's
+`Sources/NeXTNetwork/FileServer.swift:133–153` does. Both return the same `/Shared`
+export when the folder exists, or an empty list when it does not. Other unknown
+mount procedures remain unavailable.
+
 ## 6. Not there
 Locks, devices and pipes. A file the NeXT removes while it has it open stays on the Mac as `.nfsXXXX` until
 the NeXT lets go of it: that is NeXTSTEP's doing.
