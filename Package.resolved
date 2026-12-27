@@ -2,6 +2,14 @@
   "originHash" : "4277489fec9a02bd4e8cfde0d70dabac6cf16c9a3407c60ac1b9b53ba377faa5",
   "pins" : [
     {
+      "identity" : "macxtplus",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTPlus.git",
+      "state" : {
+        "revision" : "ad0de8eaf0ae44659d1802f0acf93f836f827cdd"
+      }
+    },
+    {
       "identity" : "macxtservices",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTServices.git",
