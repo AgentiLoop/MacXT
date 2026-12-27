@@ -6,10 +6,9 @@
 
 import AppKit
 import Foundation
-import UserModeNetwork
 
 /// Port 3334: the report, once, then the connection ends.
-public final class SystemInfoService: GuestService {
+public final class SystemInfoService {
     public static let port: UInt16 = 3334
 
     private let text: String
@@ -28,7 +27,7 @@ public final class SystemInfoService: GuestService {
 
 /// Port 3335: COPY copies the host report; COPY <bytes> accepts a bounded complete
 /// guest report (grammar in `ClipboardRequest`). TIME answers host uptime.
-public final class SystemInfoClipboardService: GuestService {
+public final class SystemInfoClipboardService {
     public static let port: UInt16 = 3335
 
     private let text: String

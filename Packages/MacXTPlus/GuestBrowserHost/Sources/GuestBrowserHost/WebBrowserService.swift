@@ -4,7 +4,6 @@
 import AppKit
 import Foundation
 import Network
-import UserModeNetwork
 
 /// The guest's WebBrowser talks to the Mac over one TCP connection to the gateway's port
 /// 3333. The guest sends single-letter commands in capitals (H hello, D colors asked for by an older one, S size,
@@ -19,7 +18,7 @@ public enum WebBrowserProtocol {
 /// One guest browser window: frames messages from the guest, hands them to a `WebPage`,
 /// and sends back the page's picture as it changes, paced by the guest's "A". While the guest
 /// says where the page is ("L"), the page itself is shown there in the glass, if there is one.
-public final class WebBrowserService: GuestService, @unchecked Sendable {
+public final class WebBrowserService: @unchecked Sendable {
     private let lock = NSLock()
     private var sender: (@Sendable (Data) -> Void)?
     private var input: [UInt8] = []                 // network queue only

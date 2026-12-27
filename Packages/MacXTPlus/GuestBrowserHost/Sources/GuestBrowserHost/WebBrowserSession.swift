@@ -3,7 +3,6 @@
 // Manual: none; the guest's WebBrowser and its protocol are MacXT's own.
 import AppKit
 import Foundation
-import UserModeNetwork
 
 // MARK: - The page and its pacing (main thread)
 

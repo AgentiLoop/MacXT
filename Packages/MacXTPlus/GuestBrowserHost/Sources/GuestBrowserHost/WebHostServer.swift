@@ -4,7 +4,6 @@
 import AppKit
 import Foundation
 import Network
-import UserModeNetwork
 
 // MARK: - Stand-alone server
 
