@@ -3,8 +3,8 @@
 Written for MacXT in December 2026 from RFC 1094 (NFS version 2; appendix A the mount protocol), RFC 1057 and
 NeXT's autonfsmount(8). The idea, sharing a folder by NFS through NetInfo's /mounts, is MacXT2's (d7c9f2e),
 whose FileServer.swift the author had read. Since 24 December 2026 three things are done MacXT2's way or
-by what the guests were seen to send, where a review had found them to be the Previous emulator's: files
-kept open for writing (section 4), the files' numbers (section 2) and the attributes left alone (section 5).
+by what the guests were seen to send: files kept open for writing (section 4), the files' numbers
+(section 2) and the attributes left alone (section 5).
 
 ## 1. What it is
 The guest finds one folder of the Mac's as /Net/mac/Shared. Which folder, and whether it is read-only, may
