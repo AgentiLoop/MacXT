@@ -4,7 +4,6 @@
 
 import Foundation
 import os
-import UserModeNetwork
 
 /// Used from any thread.
 public final class GuestClipboard: Sendable {
@@ -84,19 +83,19 @@ public final class GuestClipboard: Sendable {
     }
 
     /// One connection of the guest's.
-    fileprivate final class Link: GuestService {
+    public final class Link {
         private let clipboard: GuestClipboard
         private(set) var send: @Sendable (Data) -> Void = { _ in }, close: @Sendable () -> Void = {}
         private var messages = GuestMessages()
 
         init(_ clipboard: GuestClipboard) { self.clipboard = clipboard }
 
-        func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
+        public func opened(send: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
             (self.send, self.close) = (send, close)
             send(GuestClipboard.greeting)
         }
 
-        func received(_ data: Data) {
+        public func received(_ data: Data) {
             guard let said = try? messages.add(data) else {
                 clipboard.closed(self)
                 return close()
@@ -111,14 +110,10 @@ public final class GuestClipboard: Sendable {
             }
         }
 
-        func drained() {}
-        func closed() { clipboard.closed(self) }
+        public func drained() {}
+        public func closed() { clipboard.closed(self) }
     }
 
     /// A service for one connection.
-    func service() -> any GuestService { Link(self) }
-}
-
-public extension UserNetwork {
-    func attach(_ clipboard: GuestClipboard) { addService(port: GuestClipboard.port) { clipboard.service() } }
+    public func service() -> Link { Link(self) }
 }

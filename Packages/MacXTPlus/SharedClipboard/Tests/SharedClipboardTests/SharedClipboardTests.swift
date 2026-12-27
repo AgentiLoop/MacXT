@@ -1,12 +1,11 @@
 import AppKit
 import os
 import Testing
-import UserModeNetwork
 @testable import SharedClipboard
 
 /// The guest's program, as far as the Mac hears of it.
 private final class Program {
-    let sent = OSAllocatedUnfairLock(initialState: Data()), isClosed = OSAllocatedUnfairLock(initialState: false), service: any GuestService
+    let sent = OSAllocatedUnfairLock(initialState: Data()), isClosed = OSAllocatedUnfairLock(initialState: false), service: GuestClipboard.Link
     init(_ clipboard: GuestClipboard, hello: Bool = true) {
         service = clipboard.service()
         service.opened(send: { [sent] data in sent.withLock { $0.append(data) } }, close: { [isClosed] in isClosed.withLock { $0 = true } })
