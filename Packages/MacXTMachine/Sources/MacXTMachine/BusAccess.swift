@@ -99,10 +99,9 @@ extension NeXTBus {
         return ramBanks.isFull ? offset : ramBanks.index(offset: offset, count: Int(width))
     }
 
-    /// The ROM answers at 0 and at $01000000.
+    /// The 128 KiB ROM repeats throughout the first two 16 MiB windows.
     @inline(__always) mutating func romIndex(of address: UInt32) -> Int? {
-        let offset = address & ~0x0100_0000
-        return offset < 0x2_0000 ? Int(offset) : nil
+        address < 0x0200_0000 ? Int(address & 0x1_FFFF) : nil
     }
 
     @inline(__always) private mutating func place(of address: UInt32) -> Place {

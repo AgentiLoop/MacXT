@@ -8,6 +8,19 @@ import Testing
 
 private let rom = Data((0..<0x2_0000).map { UInt8(truncatingIfNeeded: $0 &* 37 ^ $0 >> 7) })
 
+@Test(arguments: MachineType.allCases)
+func romRepeatsAcrossBothSixteenMegabyteWindows(type: MachineType) throws {
+    var bus = try NeXTBus(rom: rom, machine: type)
+    for address: UInt32 in [0x0002_0000, 0x00FF_FFFC, 0x0102_0000, 0x01FF_FFFC, 0x0001_FFFE] {
+        var expected: UInt32 = 0
+        for lane in 0..<UInt32(4) {
+            expected = expected << 8 | UInt32(rom[Int((address + lane) & 0x1_FFFF)])
+        }
+        let actual = try bus.longRead(at: address)
+        #expect(actual == expected)
+    }
+}
+
 private func answer<T: FixedWidthInteger>(_ body: () throws -> T) -> String {
     do { return String(try body(), radix: 16) } catch { return "\(error)" }
 }
