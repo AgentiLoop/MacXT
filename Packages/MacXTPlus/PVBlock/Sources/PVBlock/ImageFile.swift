@@ -11,7 +11,7 @@ final class ImageFile: Sendable {
     let sectors: UInt32
 
     init(url: URL, writable: Bool, locking: Bool) throws {
-        descriptor = open(url.path, (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC)
+        descriptor = open(url.path, (writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { throw PVBlockDevice.Failure.system(errno) }
         var info = stat(), failure: PVBlockDevice.Failure?
         if fstat(descriptor, &info) != 0 || info.st_mode & S_IFMT != S_IFREG || info.st_size <= 0

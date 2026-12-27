@@ -35,7 +35,7 @@ final class FileProtocol {
             guard tree != nil, path.elementsEqual(SharedFolder.path.utf8) else { return .result(out.long(Int(ENOENT)).bytes) }
             out.long(0).raw(Self.handle(.root))
         case 2: out.long(0)                                 // DUMP: an empty list
-        case 5:                                             // EXPORT: one folder, for everyone
+        case 5, 6:                                          // EXPORT and EXPORTALL (pre2 compatibility)
             if tree != nil { out.long(1).string(SharedFolder.path).long(0) }
             out.long(0)
         default: return .noSuchProcedure

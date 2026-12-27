@@ -26,11 +26,13 @@ public enum NVStore {
         try Data(bytes).write(to: url, options: .atomic)
     }
 
-    /// The ROM's check: the 16 big-endian words, added with end-around carry, give $FFFF.
+    /// The ROM's check: the stored word must match the nonzero complement of the first 15 words.
     public static func checksumHolds(_ bytes: [UInt8]) -> Bool {
         guard bytes.count == size else { return false }
-        var sum = stride(from: 0, to: size, by: 2).reduce(0) { $0 + Int(bytes[$1]) << 8 + Int(bytes[$1 + 1]) }
+        var sum = stride(from: 0, to: size - 2, by: 2).reduce(0) { $0 + (Int(bytes[$1]) << 8 | Int(bytes[$1 + 1])) }
         while sum > 0xFFFF { sum = (sum & 0xFFFF) + (sum >> 16) }
-        return sum == 0xFFFF
+        let computed = 0xFFFF - sum
+        let stored = Int(bytes[30]) << 8 | Int(bytes[31])
+        return computed != 0 && computed == stored
     }
 }
