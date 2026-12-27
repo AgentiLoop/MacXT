@@ -1,8 +1,15 @@
 # MacXT's packages
 
-MacXTHost, MacXTChips, MacXTBoard and MacXTDimension are external sibling
-repositories. Their paths from this directory start with `../../`; the remaining
-packages below are internal. No embedded Host or Chips fallback is used.
+MacXTCore is now a private external repository, `AgentiLoop/MacXTCore`, checked out
+locally at `../../MacXTCore`. MacXT consumes a pinned GitHub revision, not an embedded
+Core package. Access to that private repository is required to resolve dependencies.
+Its manifest also pins M68K and i860Xp remotely. See
+`../Documentation/PREVIOUS_COMPARISON_CORE.md` for extraction and validation details.
+
+The package inventory below describes the earlier decomposition; other relative
+paths and module counts are historical rather than the authoritative build graph.
+Use the root `Package.swift`, `Package.resolved`, and each pinned dependency manifest
+for the current graph.
 
 The device models and host services are 37 Swift modules in six parent packages. Each
 module has its own folder inside its parent, with its sources, tests and documents
