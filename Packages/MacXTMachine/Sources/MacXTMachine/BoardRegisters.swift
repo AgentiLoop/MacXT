@@ -178,7 +178,7 @@ extension BoardRegisters {
     var systemControl1: UInt32 { facts.systemControl1 }
 
     var interruptLevel: Int {
-        let pending = pendingInterruptBits & irqMask
+        let pending = pendingInterruptBits & (irqMask | 0x0002_0000)
         if pending & InterruptLevels.timer != 0 && systemControl2[2] & SCR2.timerOnLevel7 != 0 { return 7 }
         return Int(InterruptLevels.byLeadingZeros[pending.leadingZeroBitCount])
     }

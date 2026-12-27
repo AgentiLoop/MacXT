@@ -3,13 +3,37 @@ import Testing
 @testable import MacXTMachine
 
 private func interruptReference(status: UInt32, mask: UInt32, scr2: UInt8) -> Int {
-    let pending = status & mask
+    let pending = status & (mask | 0x0002_0000)
     let rules: [(UInt32, Int)] = [
         (0xC000_0000, 7), (scr2 & 0x80 == 0 ? 0 : 0x2000_0000, 7),
         (0x3FFC_0000, 6), (0x0003_8000, 5), (0x0000_4000, 4),
         (0x0000_3FFC, 3), (2, 2), (1, 1)
     ]
     return rules.first { pending & $0.0 != 0 }?.1 ?? 0
+}
+
+@Test func serialInterruptDoesNotDependOnTheMaskRegister() {
+    for turbo in [false, true] {
+        var board = BoardRegisters(turbo: turbo)
+        board.irqMask = 0
+        board.pendingInterruptBits = 0x0002_0000
+        #expect(board.interruptLevel == 5)
+        board.pendingInterruptBits = 0x0001_0000
+        #expect(board.interruptLevel == 0)
+    }
+}
+
+@Test func resetLeavesNoStaleDeviceInterrupts() {
+    for turbo in [false, true] {
+        var board = BoardRegisters(turbo: turbo)
+        board.microseconds = 100
+        board.pendingInterruptBits = .max
+        board.irqMask = .max
+        board.reset()
+        #expect(board.pendingInterruptBits == 0)
+        #expect(board.irqMask == 0)
+        #expect(board.interruptLevel == 0)
+    }
 }
 
 @Test func interruptPriorityMatchesOrderedRules() {
