@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 @testable import SharedFolder
-import UserModeNetwork
 
 /// A folder of its own, and the calls a NeXT would make.
 private final class Guest {
@@ -15,8 +14,9 @@ private final class Guest {
     }
     deinit { try? FileManager.default.removeItem(at: base) }
 
-    func call(_ program: Int, _ procedure: UInt32, _ arguments: XDRWriter) -> RemoteProgram.Answer {
-        shared.programs[program].answer(RemoteCall(procedure: procedure, user: 20, group: 30, arguments: arguments.bytes[...]))
+    func call(_ program: Int, _ procedure: UInt32, _ arguments: XDRWriter) -> SharedFolder.Answer {
+        let call = SharedFolder.Call(procedure: procedure, user: 20, group: 30, arguments: arguments.bytes[...])
+        return program == 0 ? shared.files(call) : shared.mount(call)
     }
     /// The status, and what follows it.
     func files(_ procedure: UInt32, _ arguments: XDRWriter) -> (UInt32, XDRReader) {

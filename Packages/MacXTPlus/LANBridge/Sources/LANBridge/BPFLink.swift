@@ -17,7 +17,6 @@
 
 import Darwin
 import Foundation
-import MB8795Ethernet
 import os
 
 /// The guest's wire, joined to one of the Mac's.
@@ -25,7 +24,7 @@ import os
 /// The descriptor belongs to whoever may use it: `descriptor` has it as long as frames may be
 /// sent, and the source closes it when it has read for the last time. So no frame can go to a
 /// descriptor that is closed, whose number may by then be another file's.
-public final class BPFLink: NetworkAttachment, Sendable {
+public final class BPFLink: Sendable {
     public struct Failure: Error, LocalizedError {
         public let message: String
         public var errorDescription: String? { message }

@@ -3,19 +3,26 @@
 
 import Foundation
 import os
-import UserModeNetwork
 
-/// What the application has of it: which folder it is, and whether the guest may change it. Both may be
-/// set at any time, also while the guest has the folder open.
+/// What the application has of it: which folder it is, and whether the guest may change it.
 public final class SharedFolder: Sendable {
-    /// What the guest mounts: it is /Net/mac/Shared there.
     public static let path = "/Shared", guestPath = "/Net/mac/Shared"
+
+    /// Protocol input without a dependency on a network transport.
+    public struct Call: Sendable {
+        public let procedure: UInt32, user: UInt32, group: UInt32
+        public let arguments: ArraySlice<UInt8>
+
+        public init(procedure: UInt32, user: UInt32, group: UInt32, arguments: ArraySlice<UInt8>) {
+            (self.procedure, self.user, self.group, self.arguments) = (procedure, user, group, arguments)
+        }
+    }
+    public enum Answer: Equatable, Sendable { case result([UInt8]), noSuchProcedure, garbage }
+    public static let changingProcedures = FileProtocol.changing
 
     private struct Settings { var folder: URL?, isReadOnly: Bool }
     private let settings: OSAllocatedUnfairLock<Settings>
-    /// Used on `queue` alone. A folder may be on a slow disk: the network does not wait for it.
     private let files = OSAllocatedUnfairLock(uncheckedState: (server: FileProtocol(), folder: URL?.none))
-    private let queue = DispatchQueue(label: "MacXT shared folder", qos: .userInitiated)
 
     public init(_ folder: URL?, isReadOnly: Bool = false) {
         settings = .init(initialState: Settings(folder: folder, isReadOnly: isReadOnly))
@@ -31,9 +38,13 @@ public final class SharedFolder: Sendable {
         set { settings.withLock { $0.isReadOnly = newValue } }
     }
 
+    /// Transport adapters should dispatch these calls off the network queue.
+    public func files(_ call: Call) -> Answer { answer(call, FileProtocol.files) }
+    public func mount(_ call: Call) -> Answer { answer(call, FileProtocol.mount) }
+
     /// The server as it is to be for the next call. A folder that is not there, on a disk that was
     /// taken out for one, is looked for again each time.
-    private func answer(_ call: RemoteCall, _ how: (FileProtocol) -> (RemoteCall) -> RemoteProgram.Answer) -> RemoteProgram.Answer {
+    private func answer(_ call: Call, _ how: (FileProtocol) -> (Call) -> Answer) -> Answer {
         let wanted = settings.withLock { $0 }
         return files.withLockUnchecked { files in
             if files.server.tree == nil || files.folder != wanted.folder {
@@ -43,20 +54,5 @@ public final class SharedFolder: Sendable {
             files.server.isReadOnly = wanted.isReadOnly
             return how(files.server)(call)
         }
-    }
-
-    var programs: [RemoteProgram] {
-        [
-            RemoteProgram(number: 100_003, version: 2, port: 2049, changing: FileProtocol.changing, queue: queue) { self.answer($0, FileProtocol.files) },
-            RemoteProgram(number: 100_005, version: 1, port: 635, queue: queue) { self.answer($0, FileProtocol.mount) },
-        ]
-    }
-}
-
-public extension UserNetwork {
-    /// Has the guest find the folder. To be called before it starts.
-    func attach(_ shared: SharedFolder) {
-        shared.programs.forEach(add)
-        announce(folder: SharedFolder.path)
     }
 }

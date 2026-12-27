@@ -4,7 +4,8 @@
 
 import Darwin
 import Foundation
-import UserModeNetwork
+
+private typealias RemoteCall = SharedFolder.Call
 
 /// Answers calls, one after the other.
 final class FileProtocol {
@@ -24,7 +25,7 @@ final class FileProtocol {
 
     // MARK: Mounting
 
-    func mount(_ call: RemoteCall) -> RemoteProgram.Answer {
+    func mount(_ call: SharedFolder.Call) -> SharedFolder.Answer {
         var input = XDRReader(call.arguments)
         let out = XDRWriter()
         switch call.procedure {
@@ -44,7 +45,7 @@ final class FileProtocol {
 
     // MARK: Files
 
-    func files(_ call: RemoteCall) -> RemoteProgram.Answer {
+    func files(_ call: SharedFolder.Call) -> SharedFolder.Answer {
         guard call.procedure <= 17 else { return .noSuchProcedure }
         if [0, 3, 7].contains(call.procedure) { return .result([]) }        // NULL, and two that were never used
         let out = XDRWriter().long(0)
