@@ -1,5 +1,5 @@
 {
-  "originHash" : "0d29a509f3e56a5a15cef4f3f68b0455bdbcfe9d24ba49fe8130184908fef52d",
+  "originHash" : "d4c70ff50ea907ad52f9f8e24561204f855ba3fb18fdf8aad1c95f561583095d",
   "pins" : [
     {
       "identity" : "dsp56003",
@@ -7,6 +7,22 @@
       "location" : "https://github.com/AgentiLoop/DSP56003.git",
       "state" : {
         "revision" : "03ec217b54455dfe9a82840753eb9f1c940813f1"
+      }
+    },
+    {
+      "identity" : "i860xp",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/i860Xp.git",
+      "state" : {
+        "revision" : "788b6b523899f8cb688be2bc9571f98e1dad8a4f"
+      }
+    },
+    {
+      "identity" : "m68k",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/M68K.git",
+      "state" : {
+        "revision" : "813e75bc7c7df76521a80451bf67f19895c31144"
       }
     },
     {
@@ -23,6 +39,14 @@
       "location" : "https://github.com/AgentiLoop/MacXTChips.git",
       "state" : {
         "revision" : "fbeb829d8a9b5fd1697080293f1785f07a25deb6"
+      }
+    },
+    {
+      "identity" : "macxtcore",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTCore.git",
+      "state" : {
+        "revision" : "43117e4283092a4b7ea739a07103cb9e71168ccd"
       }
     },
     {
