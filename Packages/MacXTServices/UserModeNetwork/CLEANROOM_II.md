@@ -130,12 +130,13 @@ on the network's serial queue.
 - `addService(port:_:)`: on the queue, before returning, makes `make` the factory for guest
   TCP connections to that port at 10.7.4.1, replacing any earlier one (including the
   built-in NetInfo service on 111/986/987). Each connection calls `make` once.
-- `init(nameServer:gatewayHost:)`: the host name server is `nameServer`, else
-  `systemNameServer()`, else `"1.1.1.1"`. `gatewayHost` is where connections to 10.7.4.1 go.
+- `init(nameServer:gatewayHost:)`: an explicit `nameServer` overrides discovery; otherwise
+  the resolver is read when needed, as in pre2. There is no public-server fallback.
+  `gatewayHost` is where connections to 10.7.4.1 go.
   The NetInfo service (4.12) is registered on ports 111, 986 and 987. Nothing starts until the
   first frame arrives.
-- `systemNameServer()`: the first of `ServerAddresses` in the Mac's system configuration,
-  `State:/Network/Global/DNS` (SCDynamicStore); nil if there is none.
+- `systemNameServer()`: the first valid IPv4 `nameserver` in `/etc/resolv.conf`,
+  as in pre2's `VirtualNetwork.hostNameServer()`; nil if there is none.
 - `stop()` (on deinit the same, without waiting for it): on the queue, before returning: stop the timer, abandon every TCP
   connection (peers closed, nothing sent to the guest), cancel every UDP flow, close the ICMP
   socket, and ignore all later frames. Frames already queued for the guest stay receivable.
@@ -269,8 +270,10 @@ data.
 ### 4.10 UDP forwarding
 
 A UDP flow is identified by (guest source port, destination address, destination port). For a
-known flow, the payload is sent on its socket and its last-use time refreshed. For a new flow,
-the destination maps to a host: 10.7.4.1 → `gatewayHost`; 10.7.4.53 → the host name server; any
+known flow, its destination is resolved again before sending, as in pre2. An unchanged
+endpoint reuses the socket; a changed endpoint cancels and replaces it. If no resolver is
+available, the request is dropped without sending on the old route. The destination maps
+to a host: 10.7.4.1 → `gatewayHost`; 10.7.4.53 → the host name server; any
 other local address → nowhere (dropped); otherwise the same IPv4 address. A UDP socket to that
 host and port is opened on the queue, starts listening, and the payload is sent. Each
 non-empty datagram it receives while it is still the flow's socket refreshes the last-use time

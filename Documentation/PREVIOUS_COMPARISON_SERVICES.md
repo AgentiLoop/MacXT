@@ -7,8 +7,8 @@ check `../MacXT_pre2`; leave behavior unchanged when all three agree, otherwise
 prefer applicable pre2 behavior and test it. Preserve licenses and qualifications.
 This report is not a clean-room certification or publication approval.
 
-The candidate is `Packages/MacXTServices`, which exports `UserModeNetwork` and
-uses `MB8795Ethernet` from MacXTChips (`Package.swift:9–20` in that package).
+The candidate is `Packages/MacXTServices`, which exports `UserModeNetwork` with
+no package dependencies. Core supplies Ethernet integration (see `SERVICES_INDEPENDENCE.md`).
 The local comparison tree is `/tmp/prev-cmp/previous-trunk/src`.
 
 ## Completed before package work
@@ -62,12 +62,12 @@ Abbreviations: **Current** is
 `/tmp/prev-cmp/previous-trunk/src/slirp/`. References in this section use those roots.
 
 This bounded source review covers the following behavior in all 16 current files;
-it is not proof of full protocol equivalence or branch coverage. Only NTP and
-BOOTP are shipped substitutions. Retained/deferred findings are not counted as fixes.
+it is not proof of full protocol equivalence or branch coverage. NTP, BOOTP, and
+the resolver follow-up below are shipped substitutions. Other deferred findings are not fixes.
 
 | Current evidence | Reference comparison and disposition |
 | --- | --- |
-| `UserNetwork.swift:20–41` | Current snapshots host DNS at initialization, as Previous does in `slirp.c:158–160`. pre2 re-evaluates DNS and replaces changed routes (`VirtualNetwork.swift:289–301`). **Applicable follow-up**, not implemented: resolver refresh must preserve explicit overrides and receive deterministic tests. |
+| `UserNetwork.swift`, `Gateway.swift`, `GatewayUDP.swift` | **Adopted pre2 resolver refresh** (`VirtualNetwork.swift:289–314`): discover the first IPv4 resolver per request, reuse unchanged endpoints, replace changed routes, preserve explicit overrides, and omit the public-server fallback. The former startup snapshot matched Previous `slirp.c:158–160`; it has been removed. Deterministic coverage is in `ResolverTests.swift`. |
 | `Gateway.swift:118–150` | Current proxies ARP beyond the gateway. Previous limits replies to configured special addresses (`slirp.c:577–605`); pre2 answers only its gateway (`VirtualNetwork.swift:155–159`). **Not a Current=Previous match**; retain current topology. IP checksum rejection exists in Previous `ip_input.c:110–113` and pre2 `Packets.swift:90–93`, not this current ingress path: separate validation follow-up. |
 | `GatewayICMP.swift:7–21,43–49` | Current local echo/mask handling and external relay. Previous validates ICMP checksum (`ip_icmp.c:98–100`). pre2 filters external echo identifiers and preserves the originating guest address (`VirtualNetwork.swift:535–542`), unlike the displayed current receive path. **Separate checksum/relay-isolation follow-ups**, not verified match-substitutions. |
 | `GatewayServices.swift:17–43,47–100` | **Adopt NTP modes**. Retain BOOTP's copied request with changed guest/server addresses, also present in pre2 `VirtualNetwork.swift:328–345`; Previous instead sets relay address explicitly (`bootp.c:190–193`). Retain the one-hop RIP default entry, also in pre2 `VirtualNetwork.swift:374–381`. DNS disposition below. |
@@ -91,7 +91,7 @@ DNS address. Previous registers localhost, gateway, guest and DNS
 (`rpc/dns.c:402–405`); pre2 handles gateway/guest PTR
 (`VirtualNetwork.swift:384–401`). Adding a DNS-address record is therefore **not**
 a Current=Previous match trumped by pre2. Keep the records; resolver refresh is
-the distinct applicable follow-up above.
+the separately implemented pre2 substitution above.
 
 ### TCP: observations are not fixes
 
@@ -154,8 +154,8 @@ live-network/guest-boot behavior are not counted as verified.
 ## Publication and remaining work
 
 The source inventory is complete at the scope above, but **resolution of all
-applicable differences is not complete**: resolver refresh remains deferred,
-alongside the separate protocol-validation/interoperability findings. The extraction
+applicable differences is not complete**: resolver refresh now follows pre2,
+while the separate protocol-validation/interoperability findings remain. The extraction
 plan's comparison-and-resolution step must therefore remain in progress.
 
 No standalone package was published or pushed in this pass, no consumer manifest
@@ -163,3 +163,27 @@ was switched, and no embedded sources were removed. Standalone export, license
 and excluded-name checks remain future extraction gates. Existing provenance and
 license qualifications are unchanged. Package-directory tests are not verification
 of an extracted repository. No live-network or guest-boot verification is claimed.
+
+
+## Pre2 resolver follow-up — verified
+
+Resolver selection now follows `../MacXT_pre2/Sources/NeXTNetwork/VirtualNetwork.swift:289–314`:
+read the first IPv4 nameserver when needed, preserve explicit overrides, reuse an
+unchanged route and replace a changed endpoint. No resolver means no forwarded
+request, not an automatic public-server fallback. IPv4 parsing additionally rejects
+malformed component counts. Existing network addresses and independent packaging remain.
+
+`ResolverTests.swift` checks parser selection, changing/missing resolvers, route
+reuse/replacement and explicit overrides using injected resolver values and loopback
+endpoints. No host DNS settings were changed; no live network-switch test is claimed.
+
+- Embedded package: 40 reported tests, exit 0, 3.986 seconds.
+- Fresh isolated package: empty dependency graph; Debug 40 reported tests in
+  3.981 seconds, Release 40 in 1.037 seconds, both exit 0. Five opt-in benchmarks
+  skipped in each configuration.
+- Root integration: 500 reported tests in 14 suites, exit 0, 51.171 seconds.
+- Logs: `/tmp/services-pre2-dns-tests.log`, `/tmp/services-pre2-dns-root.log`,
+  `/tmp/services-pre2-dns-isolated-debug.log`, `/tmp/services-pre2-dns-isolated-release.log`.
+
+This supersedes the earlier deferred resolver finding and earlier test counts,
+not the other separately recorded protocol/interoperability follow-ups.

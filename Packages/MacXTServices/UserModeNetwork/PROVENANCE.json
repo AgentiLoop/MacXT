@@ -5,6 +5,7 @@
     "license": "MIT; same copyright and license text as this module's LICENSE"
   },
   "Sources/UserModeNetwork/UserNetwork.swift": {
+    "resolver_update": "Resolver selection and refresh follow MacXT_pre2/Sources/NeXTNetwork/VirtualNetwork.swift:289-314; explicit override retained, public-server fallback removed; IPv4 parsing rejects malformed component counts.",
     "source": "Sources/MacXT/UserNetwork.swift",
     "sha256": "681f85161192085a09268d0bd38dbc1b89ac2c2babec484ab6d13863e797d99f",
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
@@ -26,6 +27,7 @@
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
   },
   "Sources/UserModeNetwork/GatewayUDP.swift": {
+    "resolver_update": "Resolve each forwarded destination and replace changed UDP endpoints following MacXT_pre2/Sources/NeXTNetwork/VirtualNetwork.swift:289-301, adapted to the existing queue and Network.framework connections.",
     "kind": "written again December 2026 from the module's specification, by an author who had read the version replaced; checked against it frame by frame"
   },
   "Sources/UserModeNetwork/GatewayServices.swift": {
