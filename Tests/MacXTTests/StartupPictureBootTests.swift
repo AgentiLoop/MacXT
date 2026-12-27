@@ -40,6 +40,67 @@ func sessionShowsROMDrawingWithoutStartupDelay(color: Bool) async throws {
     #expect(shown, "The session discarded the ROM picture during startup")
 }
 
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MACXT_STARTUP_HD"] != nil))
+func sessionRendersGraphicalBootStages() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let disk = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-session-boot-\(UUID().uuidString).img")
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: try #require(env["MACXT_STARTUP_HD"])), to: disk)
+    defer { try? FileManager.default.removeItem(at: disk) }
+    let session = EmulatorSession(arguments: ["MacXT"])
+    defer { session.windowClosed() }
+    session.machine = MachineType(color: env["MACXT_STARTUP_COLOR"] != nil, turbo: env["MACXT_STARTUP_TURBO"] != nil)
+    session.romURL = URL(fileURLWithPath: try #require(env["MACXT_STARTUP_ROM"]))
+    session.hardDiskURL = disk
+    session.verboseBoot = false
+    session.soundOn = false
+    session.microphoneOn = false
+    let renderer = try #require(session.renderer)
+    if let out = env["MACXT_STARTUP_OUT"] {
+        try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+    }
+    session.start()
+    let startDeadline = Date().addingTimeInterval(30)
+    while !session.running, Date() < startDeadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(session.running)
+    let deadline = Date().addingTimeInterval(240)
+    var stages = Set<String>()
+    while Date() < deadline {
+        session.refresh()
+        let pixels = try renderer.renderOffscreen(width: 1120, height: 832)
+        let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
+        let image = try #require(CGImage(width: 1120, height: 832, bitsPerComponent: 8,
+            bitsPerPixel: 32, bytesPerRow: 1120 * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+        let stage: String?
+        if text.contains("File Viewer") { stage = "desktop" }
+        else if text.contains("OPENSTEP") { stage = "progress" }
+        else if text.contains("Testing") || text.contains("Loading") { stage = "rom" }
+        else { stage = nil }
+        if let stage, stages.insert(stage).inserted {
+            print("SESSION BOOT \(stage): \(text)")
+            if let out = env["MACXT_STARTUP_OUT"] {
+                let url = URL(fileURLWithPath: out).appendingPathComponent("session-\(stage).png")
+                let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+                CGImageDestinationAddImage(destination, image, nil)
+                #expect(CGImageDestinationFinalize(destination))
+            }
+        }
+        if stages.contains("desktop") { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(stages.contains("rom"), "The session renderer never showed the graphical ROM panel")
+    #expect(stages.contains("progress"), "The session renderer never showed the OPENSTEP progress panel")
+    #expect(stages.contains("desktop"), "The session renderer never showed File Viewer")
+}
+
+
 
 
 /// Opt-in real boot check. The supplied disk is copied before the emulator opens it.
