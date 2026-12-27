@@ -28,7 +28,7 @@ let package = Package(
         .library(name: "PVBlock", targets: ["PVBlock"])
     ],
     dependencies: [
-        .package(path: "../MacXTServices"),
+        .package(url: "https://github.com/AgentiLoop/MacXTServices.git", revision: "6405dbf455c804f48f4340b57441d7aab8512552"),
         .package(path: "../../../MacXTChips"),
         .package(path: "../../../MacXTDimension"),
         .package(path: "../../../i860Xp")
