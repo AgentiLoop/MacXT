@@ -9,7 +9,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "MacXTCore", targets: ["MacXTCore"])],
     dependencies: [
-        .package(path: "../MacXTMachine"),
+        .package(url: "https://github.com/AgentiLoop/MacXTMachine.git", revision: "107295f2c44a6b1178b8b0fa62c093f9c0a3d1bf"),
         .package(url: "https://github.com/AgentiLoop/MacXTHost.git", revision: "f95149a862475b8bea1664fb6bafc3e6b42b4b70"),
         .package(url: "https://github.com/AgentiLoop/MacXTBoard.git", revision: "59c40f8f0afc6351bdfc952bdaced6a3d50676a9"),
         .package(url: "https://github.com/AgentiLoop/MacXTChips.git", revision: "fbeb829d8a9b5fd1697080293f1785f07a25deb6"),
