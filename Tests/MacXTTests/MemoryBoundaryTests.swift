@@ -3,7 +3,7 @@ import Testing
 @testable import MacXTMachine
 
 // Boundary matrix adapted from MacXT2/Tests/NeXTHardwareTests/MemoryBoundaryTests.swift.
-// Keep MacXT's map: ROM windows end rather than wrap, RAM is contiguous, and colour
+// Keep MacXT's map: ROM repeats within both initial 16 MiB windows, RAM is contiguous, and colour
 // and Turbo video repeat within 16 MiB windows. No empty RAM banks are assumed.
 @Suite struct MemoryBoundaryTests {
     private func expectFault(at address: UInt32, write: Bool, board: MachineType,
@@ -96,7 +96,7 @@ import Testing
     }
 
     @Test(arguments: MachineType.allCases, [0x1_0000, 0x2_0000])
-    func romWindowsEndWithoutWrapping(board: MachineType, imageSize: Int) throws {
+    func romWindowsRepeatThePaddedImage(board: MachineType, imageSize: Int) throws {
         var rom = Data(repeating: 0, count: imageSize)
         rom.replaceSubrange(0..<4, with: [0x34, 0x56, 0x78, 0x9A])
         rom.replaceSubrange((imageSize - 4)..<imageSize, with: [0xAB, 0xCD, 0xEF, 0x12])
@@ -114,10 +114,13 @@ import Testing
             for width in [2, 4] {
                 for validBytes in 1..<width {
                     let address = boundary - UInt32(validBytes)
-                    expectFault(at: boundary, write: false, board: board) {
-                        if width == 2 { _ = try bus.readWord(at: address) }
-                        else { _ = try bus.longRead(at: address) }
+                    var expected: UInt32 = 0
+                    for lane in 0..<width {
+                        let index = Int((address + UInt32(lane)) & 0x1_FFFF)
+                        expected = expected << 8 | UInt32(index < imageSize ? rom[index] : 0)
                     }
+                    if width == 2 { #expect(try bus.readWord(at: address) == UInt16(expected)) }
+                    else { #expect(try bus.longRead(at: address) == expected) }
                     do {
                         if width == 2 { try bus.writeWord(0xFFFF, at: address) }
                         else { try bus.writeLong(0xFFFF_FFFF, at: address) }

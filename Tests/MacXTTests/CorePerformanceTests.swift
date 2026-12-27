@@ -42,7 +42,7 @@ func coreMemoryWriteThroughput() {
             for high in 0..<32 {
                 for low in 0..<32 {
                     board.pendingInterruptBits = (1 << high) | (1 << low)
-                    let pending = board.pendingInterruptBits & mask
+                    let pending = board.pendingInterruptBits & (mask | 0x0002_0000)
                     let expected: Int = rules.first(where: { pending & $0.0 != 0 && (!$0.2 || enabled) }).map { $0.1 } ?? 0
                     #expect(board.interruptLevel == expected)
                 }
