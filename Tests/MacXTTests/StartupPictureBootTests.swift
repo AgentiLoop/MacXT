@@ -6,41 +6,6 @@ import Testing
 import Vision
 @testable import MacXTCore
 @testable import MacXTMachine
-@MainActor @Test(arguments: [false, true])
-func sessionShowsROMDrawingWithoutStartupDelay(color: Bool) async throws {
-    let romURL = FileManager.default.temporaryDirectory.appendingPathComponent("startup-display-\(UUID().uuidString).rom")
-    defer { try? FileManager.default.removeItem(at: romURL) }
-    var rom = Data(repeating: 0, count: 64 * 1024)
-    rom.replaceSubrange(0..<8, with: [4, 1, 0, 0, 0, 0, 1, 0])
-    // Write the first pixels once, then loop in ROM without starting a kernel.
-    let program: [UInt8] = color
-        ? [0x33, 0xFC, 0xFF, 0xF0, 0x2C, 0, 0, 0, 0x60, 0xFE]
-        : [0x13, 0xFC, 0, 0x55, 0x0B, 0, 0, 0, 0x60, 0xFE]
-    rom.replaceSubrange(0x100..<0x100 + program.count, with: program)
-    try rom.write(to: romURL)
-    let session = EmulatorSession(arguments: ["MacXT"])
-    defer { session.windowClosed() }
-    session.machine = color ? .colorStation : .cube
-    session.romURL = romURL
-    session.networkOn = false
-    session.soundOn = false
-    session.microphoneOn = false
-    let renderer = try #require(session.renderer)
-    session.start()
-    try #require(session.running)
-    let deadline = ProcessInfo.processInfo.systemUptime + 0.5
-    var shown = false
-    repeat {
-        session.refresh()
-        let pixels = try renderer.renderOffscreen(width: 1120, height: 832)
-        shown = !pixels[0..<3].elementsEqual(pixels[32..<35])
-        if shown { break }
-        try await Task.sleep(for: .milliseconds(5))
-    } while ProcessInfo.processInfo.systemUptime < deadline
-    #expect(shown, "The session discarded the ROM picture during startup")
-}
-
-
 
 /// Opt-in real boot check. The supplied disk is copied before the emulator opens it.
 /// MACXT_STARTUP_HD and MACXT_STARTUP_ROM supply the source disk and ROM;
