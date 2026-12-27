@@ -1,5 +1,5 @@
 {
-  "originHash" : "4277489fec9a02bd4e8cfde0d70dabac6cf16c9a3407c60ac1b9b53ba377faa5",
+  "originHash" : "0d29a509f3e56a5a15cef4f3f68b0455bdbcfe9d24ba49fe8130184908fef52d",
   "pins" : [
     {
       "identity" : "dsp56003",
@@ -39,6 +39,14 @@
       "location" : "https://github.com/AgentiLoop/MacXTHost.git",
       "state" : {
         "revision" : "f95149a862475b8bea1664fb6bafc3e6b42b4b70"
+      }
+    },
+    {
+      "identity" : "macxtmachine",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AgentiLoop/MacXTMachine.git",
+      "state" : {
+        "revision" : "107295f2c44a6b1178b8b0fa62c093f9c0a3d1bf"
       }
     },
     {
