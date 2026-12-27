@@ -551,7 +551,14 @@ The fields of the two system control registers are named by the ROMs' own monito
   "Backplane slot #0"; with 2 there it does not start. The turbo ROM and kernels never read
   it; the earlier code gave them a copy of SCR1 there.]
 
-#### 3.4.3 Interrupt level (pending = status AND mask) [NeXT]
+#### 3.4.3 Interrupt level (pending = status AND (mask OR $00020000)) [NeXT]
+
+The serial controller's bit 17 reaches level 5 regardless of the mask register. This follows
+MacXT_pre2's interrupt controller and its documented NeXTSTEP 3.3 kernel observations.
+
+The 128 KiB ROM repeats throughout $00000000–$01FFFFFF, including reads crossing a ROM
+image boundary; this follows MacXT_pre2's motherboard decode. These publication corrections
+supersede narrower ROM windows or fully masked serial interrupt descriptions elsewhere here.
 NeXT's `m68k/intr.h` gives the status word as seven fields, one a level, from its most
 significant bit down: 2 bits of level 7, 12 of level 6, 3 of level 5, 1 of level 4, 12 of
 level 3, 1 of level 2, 1 of level 1 (`I_IPL7_BASE 0`, `I_IPL7_BITS 2` … `I_IPL1_BASE 31`,
