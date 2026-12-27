@@ -55,18 +55,20 @@ extension Gateway {
     func host(for address: UInt32) -> NWEndpoint.Host? {
         switch address {
         case UserNetwork.gateway: return NWEndpoint.Host(gatewayHost)
-        case UserNetwork.nameServer: return NWEndpoint.Host(hostNameServer)
+        case UserNetwork.nameServer: return Optional(hostNameServer).map { NWEndpoint.Host($0) }
         case _ where UserNetwork.isLocal(address): return nil
         default: return IPv4Address(Data(UserNetwork.bytes(address))).map { .ipv4($0) }
         }
     }
 
     private func forward(_ payload: ArraySlice<UInt8>, _ key: FlowKey) {
-        if let flow = datagrams[key] {
+        guard let host = host(for: key.address), let port = NWEndpoint.Port(rawValue: key.port) else { return }
+        let endpoint = NWEndpoint.hostPort(host: host, port: port)
+        if let flow = datagrams[key], flow.connection.endpoint == endpoint {
             flow.used()
             return flow.send(payload)
         }
-        guard let host = host(for: key.address), let port = NWEndpoint.Port(rawValue: key.port) else { return }
+        datagrams[key]?.connection.cancel()
         let flow = Datagrams(NWConnection(host: host, port: port, using: .udp))
         datagrams[key] = flow
         wake(at: flow.expiry)
@@ -77,8 +79,8 @@ extension Gateway {
 
     private func listen(_ flow: Datagrams, _ key: FlowKey) {
         flow.connection.receiveMessage { [weak self, weak flow] data, _, _, error in
-            guard let self, let flow else { return }
-            if let data, !data.isEmpty, datagrams[key] === flow {
+            guard let self, let flow, datagrams[key] === flow else { return }
+            if let data, !data.isEmpty {
                 flow.used()
                 emitUDP(from: (key.address, key.port), to: (guestAddress, key.guestPort), data)
             }
