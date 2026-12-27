@@ -13,7 +13,7 @@ let package = Package(
         .package(path: "../../../MacXTChips"),
         .package(path: "../../../MacXTBoard"),
         .package(path: "../../../MacXTDimension"),
-        .package(path: "../../../MacXTPlus"),
+        .package(url: "https://github.com/AgentiLoop/MacXTPlus.git", revision: "ad0de8eaf0ae44659d1802f0acf93f836f827cdd"),
         .package(path: "../../../M68K")
     ],
     targets: [
