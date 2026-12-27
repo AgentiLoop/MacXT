@@ -4,7 +4,6 @@
 
 import Foundation
 import os
-import UserModeNetwork
 
 public final class GuestPrinter: Sendable {
     /// What became of a job.
@@ -32,7 +31,7 @@ public final class GuestPrinter: Sendable {
     }
 
     /// How NeXTSTEP's NetInfo describes it: any colour printer that speaks PostScript.
-    public static let announcement = NetworkPrinter(name: "Mac", note: "The Mac's printer, through MacXT", type: "NeXT Generic Color", queue: "lp")
+    public static let announcement = (name: "Mac", note: "The Mac's printer, through MacXT", type: "NeXT Generic Color", queue: "lp")
     static let remembered = 10
     /// Jobs that may wait; the guest keeps and sends again what is turned away.
     private static let mostWaiting = 4

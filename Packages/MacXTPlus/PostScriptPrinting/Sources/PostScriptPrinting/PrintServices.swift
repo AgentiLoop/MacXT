@@ -3,17 +3,6 @@
 // Manual: RFC 1179. Printing on port 9100 is a custom with no manual ([compat]).
 
 import Foundation
-import UserModeNetwork
-
-public extension UserNetwork {
-    /// Connects `printer` to the network, where NeXTSTEP finds it by itself if this comes before it
-    /// starts.
-    func attach(_ printer: GuestPrinter) {
-        announce(GuestPrinter.announcement)
-        addService(port: LinePrinterDaemon.port) { LinePrinterDaemon(printer) }
-        addService(port: RawPrinterPort.port) { RawPrinterPort(printer) }
-    }
-}
 
 /// Takes a job and answers whether it was printed.
 typealias TakeJob = @Sendable (PrintJob, @escaping @Sendable (Bool) -> Void) -> Void
@@ -24,8 +13,8 @@ private struct Line {
     var close: (@Sendable () -> Void)?
 }
 
-public final class LinePrinterDaemon: GuestService, @unchecked Sendable {
-    static let port: UInt16 = 515
+public final class LinePrinterDaemon: @unchecked Sendable {
+    public static let port: UInt16 = 515
     /// A guest that has not sent its job after this long never will. How long it then waits for the
     /// answer is up to the Mac: told no too early, it would send again what is being printed.
     static let patience: TimeInterval = 120
@@ -40,7 +29,7 @@ public final class LinePrinterDaemon: GuestService, @unchecked Sendable {
     private var hasSlot = false, isPrinting = false
     private let patience: TimeInterval
 
-    convenience init(_ printer: GuestPrinter) { self.init(report: { printer.report }, takeJob: printer.take) }
+    public convenience init(_ printer: GuestPrinter) { self.init(report: { printer.report }, takeJob: printer.take) }
 
     init(patience: TimeInterval = LinePrinterDaemon.patience, report: @escaping @Sendable () -> String = { "" }, takeJob: @escaping TakeJob) {
         (self.patience, self.report, self.takeJob) = (patience, report, takeJob)
@@ -92,15 +81,15 @@ public final class LinePrinterDaemon: GuestService, @unchecked Sendable {
 }
 
 /// Whatever comes is the document, until a Control-D or the end of the connection.
-public final class RawPrinterPort: GuestService, @unchecked Sendable {
-    static let port: UInt16 = 9100
+public final class RawPrinterPort: @unchecked Sendable {
+    public static let port: UInt16 = 9100
 
     private let takeJob: TakeJob
     private let queue = DispatchQueue(label: "MacXT.jetdirect")
     private var document = Data()
     private var line: Line? = Line()
 
-    convenience init(_ printer: GuestPrinter) { self.init(takeJob: printer.take) }
+    public convenience init(_ printer: GuestPrinter) { self.init(takeJob: printer.take) }
 
     init(takeJob: @escaping TakeJob) { self.takeJob = takeJob }
 
