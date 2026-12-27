@@ -1,5 +1,17 @@
 # Swift packages with the MacXT prefix
 
+## Current MacXTCore extraction
+
+MacXTCore lives in private `AgentiLoop/MacXTCore` (local checkout `../MacXTCore`).
+MacXT's root manifest pins its remote revision; no embedded Core package remains.
+Authenticated access is required. All Core direct dependencies, including M68K and
+i860Xp, use pinned GitHub revisions. The 24-file comparison with Previous and pre2
+is recorded in that repository's `Documentation/COMPARISON.md`; integration results
+and the historical review are in `PREVIOUS_COMPARISON_CORE.md` here.
+
+The older extraction notes and counts below are historical snapshots. Their
+local-path descriptions do not override the current manifests and lockfile.
+
 ## MacXTChips repository
 
 MacXTChips now lives in `AgentiLoop/MacXTChips` on GitHub, with the local checkout at
