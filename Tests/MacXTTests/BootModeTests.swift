@@ -80,7 +80,7 @@ func bootModeRealBoot(verbose: Bool) throws {
     target.clockTime = Int(Date().timeIntervalSince1970)
     let turbo = env["MACXT_BOOT_MODE_TURBO"] != nil
     let machine = try NeXTMachine(rom: Data(contentsOf: rom), model: .m68040,
-                                  machine: MachineType(color: false, turbo: turbo),
+                                  machine: MachineType(color: env["MACXT_BOOT_MODE_COLOR"] != nil, turbo: turbo),
                                   screen: env["MACXT_BOOT_MODE_WIDE"] == nil ? .standard : .init(width: 1920, height: 1080),
                                   scsiTargets: [0: target], floppyDrive: true)
     let ssd = FileManager.default.temporaryDirectory.appendingPathComponent("macxt-boot-mode-ssd-\(UUID().uuidString).img")
@@ -117,6 +117,10 @@ func bootModeRealBoot(verbose: Bool) throws {
         }
         if text != lastText {
             print("BOOT MODE \(verbose ? "verbose" : "graphical") \(machine.instructions): \(text)")
+            if !verbose, let folder = env["MACXT_BOOT_MODE_SCREENSHOTS"] {
+                _ = try guestScreenText(machine, savingTo: URL(fileURLWithPath: folder)
+                    .appendingPathComponent("graphical-\(machine.instructions).png").path)
+            }
             lastText = text
         }
         if machine.instructions % 100_000_000 == 0 {
