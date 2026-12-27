@@ -3,7 +3,6 @@
 // 3 and 4.1.
 // Manual: none; the addresses and names are MacXT's own ([compat]).
 import Foundation
-import SystemConfiguration
 
 /// A private 10.7.4.0/24 network behind a NAT that is this Mac, needing no privileges.
 ///
@@ -29,15 +28,26 @@ public final class UserNetwork: @unchecked Sendable {
     public init(nameServer: String? = nil, gatewayHost: String = "127.0.0.1") {
         queue = DispatchQueue(label: "MacXT network")
         engine = Gateway(queue: queue, line: line, gatewayHost: gatewayHost,
-                         hostNameServer: nameServer ?? Self.systemNameServer() ?? "1.1.1.1")
+                         hostNameServer: nameServer)
     }
 
     deinit { queue.async { [engine] in engine.stop() } }
 
-    /// The first name server the Mac itself uses, as its system configuration has it.
+    /// Like pre2, read the first IPv4 resolver for each forwarded DNS request.
     static func systemNameServer() -> String? {
-        let settings = SCDynamicStoreCopyValue(nil, "State:/Network/Global/DNS" as CFString) as? [String: Any]
-        return (settings?["ServerAddresses"] as? [String])?.first
+        guard let text = try? String(contentsOfFile: "/etc/resolv.conf", encoding: .utf8) else { return nil }
+        return nameServer(in: text)
+    }
+
+    static func nameServer(in text: String) -> String? {
+        for line in text.split(separator: "\n") {
+            let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard words.count >= 2, words[0] == "nameserver" else { continue }
+            let parts = words[1].split(separator: ".", omittingEmptySubsequences: false)
+            let numbers = parts.compactMap { UInt8($0) }
+            if parts.count == 4, numbers.count == 4 { return numbers.map(String.init).joined(separator: ".") }
+        }
+        return nil
     }
 
     public func addService(port: UInt16, _ make: @escaping @Sendable () -> any GuestService) {
