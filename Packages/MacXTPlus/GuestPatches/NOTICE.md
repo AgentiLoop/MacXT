@@ -1,3 +1,0 @@
-# Moved source
-
-`BoardClock.swift` moved here from MacXTCore (`Packages/MacXTCore/Sources/MacXTCore/BoardClock.swift`, MacXT 3f04bd6), where it was an extension of the machine's bus. It is now a function over main memory that answers what to change; the bus keeps a short entry point and does the two stores. The bytes searched for and the outcome are unchanged. `HDScreen`, `StringTableFix`, `PVKernel` and `SSDKernelPatch` came from MacXTCore earlier (see the head of each file). All are MacXT's own and not from any manufacturer's manual; CLEANROOM_SPEC.md specifies each (Part 1 says where), and PROVENANCE.json names the file each came from. Original MIT copyright retained in LICENSE.

@@ -13,7 +13,7 @@ let package = Package(
         .package(path: "../../../MacXTChips"),
         .package(path: "../../../MacXTBoard"),
         .package(path: "../../../MacXTDimension"),
-        .package(path: "../MacXTPlus"),
+        .package(path: "../../../MacXTPlus"),
         .package(path: "../../../M68K")
     ],
     targets: [

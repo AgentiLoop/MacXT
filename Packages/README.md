@@ -17,7 +17,7 @@ MacXTBoard were never packages of their own and have no `EXTRACTION.json`). Each
 | [`MacXTBoard`](https://github.com/AgentiLoop/MacXTBoard) | NeXT's own board logic; a public repository of its own since 26 December 2026, checked out beside MacXT (`../../MacXTBoard`) | NeXTOpticalController, NeXTDMA, NeXTKMS, NeXTADB, NeXTHardclock, NeXTPrinterInterface, NeXTTurboMemoryController, NeXTInterfaceChip, NeXTSerial, NeXTDSP, NeXTBoardFacts, NeXTcube, NeXTstation | MacXTChips, MacXTHost, `../DSP` |
 | [`MacXTDimension`](https://github.com/AgentiLoop/MacXTDimension) | The NeXTdimension board; public sibling repository at `../../MacXTDimension` | NeXTdimension | MacXTChips, MacXTHost, `../i860Xp` |
 | [`MacXTServices`](MacXTServices/README.md) | The guest's private network | UserModeNetwork | MacXTChips |
-| [`MacXTPlus`](MacXTPlus/README.md) | MacXT's own additions to the machine | GuestBrowserHost, PostScriptPrinting, SystemInfoHost, GuestPatches, N11Clock, StartupDisk, NVStore, LANBridge, PVBlock | MacXTServices, MacXTChips, MacXTDimension, `../I860` |
+| [`MacXTPlus`](../../MacXTPlus/README.md) | MacXT's own additions; external sibling package | GuestBrowserHost, PostScriptPrinting, SharedClipboard, SharedFolder, SystemInfoHost, GuestPatches, N11Clock, StartupDisk, NVStore, LANBridge, PVBlock | — |
 
 Two more packages are built from these six:
 

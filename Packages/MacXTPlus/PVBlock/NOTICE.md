@@ -1,3 +1,0 @@
-# Moved source
-
-`PVBlockDevice.swift` and `PVTransferTests.swift` moved here from MacXTCore (`Packages/MacXTCore/Sources/MacXTCore/PVBlockDevice.swift` and `Packages/MacXTCore/Tests/MacXTCoreTests/PVTransferTests.swift`, MacXT 3f04bd6) so that the machine's bus no longer holds a feature no NeXT machine had. Behaviour is unchanged. Added: public access, `transformRead` (the guest patches the bus used to apply to PV reads itself), and `PVBlockDeviceTests.swift`, two of whose tests came from the root `Tests/MacXTTests/PVBlockTests.swift`. The device is MacXT's own; its register interface is defined in CLEANROOM_SPEC.md. Original MIT copyright retained in LICENSE.
