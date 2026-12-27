@@ -9,10 +9,10 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "MacXTMachine", targets: ["MacXTMachine"])],
     dependencies: [
-        .package(path: "../../../MacXTHost"),
-        .package(path: "../../../MacXTChips"),
-        .package(path: "../../../MacXTBoard"),
-        .package(path: "../../../MacXTDimension"),
+        .package(url: "https://github.com/AgentiLoop/MacXTHost.git", revision: "f95149a862475b8bea1664fb6bafc3e6b42b4b70"),
+        .package(url: "https://github.com/AgentiLoop/MacXTChips.git", revision: "fbeb829d8a9b5fd1697080293f1785f07a25deb6"),
+        .package(url: "https://github.com/AgentiLoop/MacXTBoard.git", revision: "59c40f8f0afc6351bdfc952bdaced6a3d50676a9"),
+        .package(url: "https://github.com/AgentiLoop/MacXTDimension.git", revision: "e0daefe8b0233c008cc1e6a58e92da1d2f557a57"),
         .package(url: "https://github.com/AgentiLoop/MacXTPlus.git", revision: "ad0de8eaf0ae44659d1802f0acf93f836f827cdd"),
         .package(path: "../../../M68K")
     ],
