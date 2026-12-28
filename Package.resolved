@@ -1,5 +1,5 @@
 {
-  "originHash" : "d4c70ff50ea907ad52f9f8e24561204f855ba3fb18fdf8aad1c95f561583095d",
+  "originHash" : "a6b99bf516f07afa5ffaa8c46c89f71b38aab0f5d194956ee751553d17383dee",
   "pins" : [
     {
       "identity" : "dsp56003",
@@ -31,14 +31,6 @@
       "location" : "https://github.com/AgentiLoop/MacXTBoard.git",
       "state" : {
         "revision" : "59c40f8f0afc6351bdfc952bdaced6a3d50676a9"
-      }
-    },
-    {
-      "identity" : "macxtchips",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/AgentiLoop/MacXTChips.git",
-      "state" : {
-        "revision" : "fbeb829d8a9b5fd1697080293f1785f07a25deb6"
       }
     },
     {

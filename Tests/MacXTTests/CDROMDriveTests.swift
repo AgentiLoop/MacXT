@@ -47,6 +47,9 @@ private func sense(_ target: inout SCSITarget) -> [UInt8] {
     // Another disc takes its place.
     try drive.insert(disc(blocks: 5))
     #expect(drive.blockCount == 5)
+    #expect(drive.execute([0, 0, 0, 0, 0, 0]).status == 2)
+    #expect(sense(&drive) == [6, 0x28])
+    #expect(drive.execute([0, 0, 0, 0, 0, 0]).status == 0)
     // START STOP UNIT with the eject bit, as NeXTSTEP sends for Disk > Eject.
     #expect(drive.execute([0x1B, 0, 0, 0, 2, 0]).status == 0)
     #expect(!drive.hasMedia && drive.execute([0, 0, 0, 0, 0, 0]).status == 2)

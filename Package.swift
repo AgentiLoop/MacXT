@@ -13,6 +13,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "MacXT", targets: ["MacXT"])],
     dependencies: [
+        .package(path: "../MacXTChips"),
         .package(url: "https://github.com/AgentiLoop/MacXTCore.git", revision: "43117e4283092a4b7ea739a07103cb9e71168ccd"),
         .package(url: "https://github.com/AgentiLoop/MacXTMachine.git", revision: "107295f2c44a6b1178b8b0fa62c093f9c0a3d1bf")
     ],
