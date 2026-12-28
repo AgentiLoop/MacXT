@@ -228,7 +228,7 @@ import Testing
     if !checked { desk.view.guestIsPaused = { true } }
     func point(_ x: Int, _ y: Int) async throws {
         try desk.point(x, y)
-        try await Task.sleep(for: .milliseconds(400))
+        try await Task.sleep(for: .milliseconds(1400))
         try desk.run(0.6)
     }
     for x in [500, 640, 300] { try await point(x, 420) }

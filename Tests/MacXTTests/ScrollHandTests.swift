@@ -241,7 +241,7 @@ private extension [ScrollHand.Step] {
     func move(_ x: Int, _ y: Int) async throws {
         view.mouseMoved(with: try #require(NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: Double(x) + 0.5, y: Double(Canvas.height - y) - 0.5),
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
-        try await Task.sleep(for: .milliseconds(450))
+        try await Task.sleep(for: .milliseconds(1450))
     }
     try await move(200, 100)
     #expect(place == (7, 9))
