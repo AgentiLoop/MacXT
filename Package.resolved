@@ -1,5 +1,5 @@
 {
-  "originHash" : "a6b99bf516f07afa5ffaa8c46c89f71b38aab0f5d194956ee751553d17383dee",
+  "originHash" : "71ec43cd022764d5159a1e2a4432b5c806a5f34f7ac30266253ded76ab1e0fbe",
   "pins" : [
     {
       "identity" : "dsp56003",
@@ -38,7 +38,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTCore.git",
       "state" : {
-        "revision" : "43117e4283092a4b7ea739a07103cb9e71168ccd"
+        "revision" : "5c03e7348085528bd71f08ce2161ea2a6e017cdf"
       }
     },
     {
