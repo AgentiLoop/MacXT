@@ -208,6 +208,8 @@ static int writeScript(void)
     if (!file) return 0;
     fprintf(file, "#!/bin/sh\n"
             "# loginwindow starts this in place of the Workspace Manager, which follows at once.\n"
+            "# Workspace must survive hangup long enough to return its shutdown exit code.\n"
+            "trap '' 1\n"
             "\"%s\" -serve < /dev/null > /dev/null 2>&1 &\n"
             "exec %s ${1+\"$@\"}\n", program, WORKSPACE);
     return !fclose(file) && !chmod(script, 0755);
