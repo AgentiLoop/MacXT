@@ -1,3 +1,10 @@
+// Origin credit: Previous NeXT Emulator (r1901, https://sourceforge.net/projects/previous/).
+// MacXT's first DHCP reply (4f9cee8, UserNetwork.swift:393-397) listed its options in the order of
+// src/slirp/bootp.c:233-268; MacXT commit b5331ce records that order as Previous's. That file is
+// headed "QEMU BOOTP/DHCP server", "Copyright (c) 2004 Fabrice Bellard" (lines 2-4).
+// This records where the code began; it has been rewritten since. Evidence and limits: MacXT's
+// Documentation/PREVIOUS_SOURCE_ATTRIBUTION_2026-12-29.md. Notices and references below still apply.
+//
 // What the gateway answers over UDP: BOOTP, RIP, NTP and the two local DNS names.
 // From CLEANROOM_II.md, sections 4.6–4.9.
 // Manual: RFC 951 (BOOTP) and RFC 1048 (its vendor area), RFC 1058 (RIP version 1), RFC 1305

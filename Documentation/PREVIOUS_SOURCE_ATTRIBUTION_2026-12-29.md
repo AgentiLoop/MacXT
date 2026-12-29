@@ -17,8 +17,7 @@ and specifically named upstream component authors.
 
 Previous trunk HEAD was queried through `svn info --xml` on 2026-12-29 at
 22:15 UTC, then exported with `svn export -r 1901`. The server reported r1901,
-committed by `andreas-g1` at 2026-12-29T16:39:47.824872Z. The SourceForge HEAD
-browser independently displayed r1901. This is the latest observed revision at
+committed by `andreas-g1` at 2026-12-29T16:39:47.824872Z. This is the latest observed revision at
 that check, not a promise about later upstream updates.
 
 Upstream repository: `https://svn.code.sf.net/p/previous/code/trunk`.
@@ -76,17 +75,7 @@ The source comments are additive; existing hardware references are retained.
 
 ## Additional inspected evidence — not a completed attribution finding
 
-- Historical MacXT `Sources/MacXT/TMC.swift:15` contains `0x0D17038F`, also
-  present in Previous r1901 `src/tmc.c:498`. Current remote MacXTBoard
-  `NeXTTurboMemoryController/Sources/NeXTTurboMemoryController/TMC.swift:14,85-86`
-  initializes/resets control to zero. No comment was added to the divergent local
-  Board branch: local HEAD `5b3b5cbe3961e1df9f5835dc4a1f91de87ca5c4b` differs from
-  remote main. Branch reconciliation was not authorized by this attribution task.
-- Historical MacXT `Sources/MacXT/KMS.swift:197-199` contains the keyboard magic
-  mask and reset/NMI words also present in Previous r1901 `src/kms.c:192-197`.
-  Current remote MacXTBoard `NeXTKMS/Sources/NeXTKMS/KMS.swift:214` dispatches a
-  `.reset` command. The command decoder was not traced in this pass; no claim of
-  current derivation or removal of every related value is made.
+- TMC and KMS, left open by the first pass, are credited in the second pass below.
 - MacXTDimension `NeXTdimension/Sources/NeXTdimension/Dimension.swift:54-75`
   and Previous r1901 `src/dimension/dimension.cpp:42-53` were compared for board
   storage; Previous `src/dimension/nd_mem.cpp:17-32` was also read. Shared memory
@@ -94,12 +83,47 @@ The source comments are additive; existing hardware references are retained.
   measurement claims (`Dimension.swift:1-9`) were not independently reproduced.
   No new per-file author or derivation claim was added.
 
+## Second pass
+
+Method: every identifier containing an underscore in the Swift files of historical
+MacXT `4f9cee8` was looked up in Previous r1901, and MacXT commit messages were
+searched for statements about Previous. Line numbers were checked by script against
+both trees before any comment was written. All paths under "Previous" are in `src/`.
+
+| Area (credited file) | Evidence in MacXT history | Previous r1901 | Credit |
+|---|---|---|---|
+| Clock (`RTCSerial.swift`) | Comments name `RTC_Reset` and `Timing_SetUnixTimeStruct` (`RTCSerial.swift:70,215`) | `rtcnvram.c:827,144` | Project |
+| ADB (`ADB.swift`) | Comment names `adb_check_interrupt` (`ADB.swift:55`) | `adb.c:245` | Project |
+| Hardclock (`Hardclock.swift`) | Comment names `Hardclock_Interrupt_Handler` (`Hardclock.swift:75`) | `sysReg.c:623` | Project |
+| DMA (`DMA.swift`) | Comments name `floppy_select` and `DMA_Reset` (`DMA.swift:158,557`); same receive steps (`:343-376`) | `dma.c:419,825-877`, `reset.c:69` | Project |
+| TMC (`TMC.swift`) | Same control, timing and identity values (`TMC.swift:15-29`) | `tmc.c:58,206-213,498` | Project |
+| KMS (`KMS.swift`) | Same key mask and reset/NMI words (`KMS.swift:197-199`) | `kms.c:193-197` | Project |
+| Sound box (`SoundBox.swift`) | Same order of tests (`KMS.swift:245-267`) | `snd.c:250-274,293-309` | Project |
+| RAMDAC (`Bt463.swift`) | Same ID and revision (`Bt463.swift:44-53`); commit `ee4b94a` | `ramdac.c:27-28` | Project |
+| Optical check bytes (`OpticalBlockCode.swift`) | Same order of steps (`Optical.swift:352-374`); commit `09ae4f1` | `rs.c:339-378`; author at `:10` | Olivier Galibert |
+| Shared folder (`FileTree.swift`) | Commit `1e6f3bf` | `slirp/rpc/vfs.c:323-335,378-381`; authors at `:4-5` | Simon Schubiger, Andreas Grabher |
+| NetInfo (`NetInfo.swift`) | Same directory order (`NetInfo.swift:55-64`) | `slirp/rpc/netinfo.c:485-533`; authors at `:4-5` | Simon Schubiger, Andreas Grabher |
+| DHCP (`GatewayServices.swift`) | Same option order (`UserNetwork.swift:393-397`); commit `b5331ce` | `slirp/bootp.c:233-268`; copyright at `:4` | Fabrice Bellard (QEMU) |
+| Network plan (`UserNetwork.swift`) | Same addresses (`UserNetwork.swift:23-43`); commit `517d8b7`, which notes QEMU has the same plan | `slirp/ctl.h:2-22`, `slirp/slirp.c:17-18,660` | Project |
+
+The same search strengthens two first-pass credits: comments in historical
+`BoardRegisters.swift:239` and `Floppy.swift:142,182` name Previous's
+`floppy_stat_read` and `floppy_start` (`floppy.c:893,169`).
+
+Commits: MacXTChips `21099a9`, MacXTPlus `b7394e3`, MacXTServices `ce3a32c`, and
+MacXTBoard `9a9bb6d` on branch `previous-credits`, made from `origin/main` because the
+local `main` there has diverged. The copies of the three network files kept in this
+repository carry the same credits. Release builds of these packages and of MacXT
+passed; only comment lines were added. MacXT's pinned dependency revisions are unchanged.
+
 ## Unfinished scope
 
-This pass does not exhaustively review DMA, KMS, TMC, RTC, Ethernet, SCSI, optical
-storage, audio, DSP56003, M68K, host integration, services, every i860 instruction,
-or every NeXTdimension register. It is not an automated whole-tree similarity
-scan or a semantic equivalence audit. The older audits contain leads, not proof
+No origin evidence was established, and no credit was added, for the SCSI
+controller and targets, Ethernet chip, optical controller and drive, printer,
+NextBus interface chip, DSP board logic, DSP56003, M68K, host integration,
+individual i860 routines or NeXTdimension registers. These were not
+exhaustively compared. This is not an automated whole-tree similarity scan or a
+semantic equivalence audit. The older audits contain leads, not proof
 that every historical observation still applies. Unedited areas are **not**
 certified independent. No legal conclusion or complete attribution-coverage
 claim is made.

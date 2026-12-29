@@ -1,3 +1,12 @@
+// Origin credit: Previous NeXT Emulator (r1901, https://sourceforge.net/projects/previous/).
+// MacXT's first network (4f9cee8, UserNetwork.swift:23-43) had the plan 10.0.2.0/24 with gateway .2,
+// name server .3 and guest .15, and gateway address 52:54:00:12:35:02, as src/slirp/ctl.h:2-22 and
+// src/slirp/slirp.c:17-18 and 660 have. MacXT commit 517d8b7 notes the plan is also QEMU's.
+// Previous's readme.previous.txt:588 names Andreas Grabher, Simon Schubiger and Gilles Fétis as
+// its authors; the code cited names no individual author, so this credit is to the project.
+// This records where the code began; it has been rewritten since. Evidence and limits: MacXT's
+// Documentation/PREVIOUS_SOURCE_ATTRIBUTION_2026-12-29.md. Notices and references below still apply.
+//
 // The guest's private network as the machine and the application see it: its plan, and the way
 // in and out for frames. What it does with them is Gateway.swift. From CLEANROOM_II.md, sections
 // 3 and 4.1.

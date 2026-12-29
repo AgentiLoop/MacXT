@@ -1,3 +1,11 @@
+// Origin credit: Previous NeXT Emulator (r1901, https://sourceforge.net/projects/previous/).
+// The directory in MacXT's first version (4f9cee8, NetInfo.swift:55-64) has the root properties and
+// the machines, mounts, locations, resolver and ntp entries of src/slirp/rpc/netinfo.c:485-533, in
+// that order. src/slirp/rpc/netinfo.c:4-5 says: "Created by Simon Schubiger on 09.01.2021",
+// "Rewritten in C by Andreas Grabher".
+// This records where the code began; it has been rewritten since. Evidence and limits: MacXT's
+// Documentation/PREVIOUS_SOURCE_ATTRIBUTION_2026-12-29.md. Notices and references below still apply.
+//
 // The fixed, read-only NetInfo domain the guest looks its network up in, over Sun RPC.
 // From CLEANROOM_II.md, section 4.12.
 // Manual: RFC 1057 (Sun RPC and its record marking). NeXT's own protocol files, netinfo/ni_prot.x
