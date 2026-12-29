@@ -32,6 +32,7 @@ cp .build/first-aid/nextufs "$app/Contents/MacOS/nextufs"
 cp .build/first-aid/nextufs-LICENSE.txt "$app/Contents/Resources/Licenses/nextufs-LICENSE.txt"
 cp Bundle/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
+cp NOTICE "$app/Contents/Resources/NOTICE"
 # The floppy disk with the applications for the guest (Disk > Insert MacXT Tools Disk).
 cp Guest/MacXTTools.img "$app/Contents/Resources/MacXTTools.img"
 # The licences of the three processor packages the binary contains.

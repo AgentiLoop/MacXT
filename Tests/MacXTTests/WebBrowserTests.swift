@@ -395,7 +395,7 @@ private func rectangles(_ update: [UInt8], depth: WebFrameEncoder.Depth) throws 
     }
     let readme = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/WebBrowser/ReadMe.txt")))
     #expect(try file("ReadMe.txt") == readme)
-    // Both apps' MIT License goes with them and with their sources.
+    // The guest tools' GPL license goes with them and with their sources.
     let license = [UInt8](try Data(contentsOf: root.appendingPathComponent("Guest/LICENSE.txt")))
     for path in ["LICENSE.txt", "Source/LICENSE.txt", "Source/SystemInfo/LICENSE.txt", "SystemInfo.app/LICENSE.txt", "WebBrowser.app/LICENSE.txt"] {
         #expect(try file(path) == license, "\(path)")

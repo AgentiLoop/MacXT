@@ -2,7 +2,7 @@ MacXT Tools
 
 WebBrowser.app, SystemInfo.app, WindowShade.app and SharedClipboard.app
 by Todd Bruss
-Copyright (c) 2026 AgentiLoop.ai. MIT License: see LICENSE.txt.
+Copyright (c) 2026 AgentiLoop.ai. GPL-2.0-or-later license: see LICENSE.txt.
 Written from scratch on macOS for NeXTSTEP 3.3 and OPENSTEP 4.2 on 68k,
 and designed to work with the MacXT emulator only. WebBrowser and
 SystemInfo talk to services that MacXT provides on its private network.
@@ -54,4 +54,4 @@ The Source folder has what it is built from, with the Developer tools:
     strip WebBrowser.app/WebBrowser
 
 WebBrowser was written by Todd Bruss.
-The Source folder's LICENSE.txt is the same MIT License.
+The Source folder's LICENSE.txt is the same GPL-2.0-or-later license.

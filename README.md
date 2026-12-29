@@ -2,7 +2,8 @@
 
 <img width="1986" height="1201" alt="OPENSTEP 4.2 on a NeXTstation Turbo Color in MacXT, browsing the web with WebBrowser from the MacXT Tools disk" src="https://macxt.xcf.ai/screenshot.jpg" />
 
-MacXT is a native macOS emulator of NeXT computers. It runs **NeXTSTEP 3.3** and
+MacXT is an open-source native macOS emulator of NeXT computers, based on
+**Previous NeXT Emulator**. It runs **NeXTSTEP 3.3** and
 **OPENSTEP 4.2** on a NeXTcube, a NeXTstation Color or either Turbo model, with a 68040 or a
 68060 and, on the NeXTcube, a NeXTdimension board. The machine uses the Mac's keyboard,
 mouse and trackpad, plays and records sound through the Mac, is on a network through the
@@ -18,19 +19,31 @@ MacXT ships no NeXT ROM and no operating system: you supply your own.
 
 ### Source
 
-MacXT is closed source. Its three processor cores are open, each a separate Swift package
-by Todd Bruss under the MIT License:
+MacXT and its Swift packages are open source under **GPL-2.0-or-later**,
+except **M68K**, which retains its existing **MIT** license unchanged.
 
-| Package | What it emulates |
-|---|---|
-| [M68K](https://github.com/AgentiLoop/M68K) | Motorola 68040 and 68060, the machine's processor |
-| [DSP56003](https://github.com/AgentiLoop/DSP56003) | The machine's DSP (a DSP56001, emulated in the package's DSP56001 mode) |
-| [i860Xp](https://github.com/AgentiLoop/i860Xp) | Intel i860 XP, the NeXTdimension board's processor |
+| Repository | Component | License |
+|---|---|---|
+| [MacXT](https://github.com/AgentiLoop/MacXT) | macOS application | GPL-2.0-or-later |
+| [MacXTCore](https://github.com/AgentiLoop/MacXTCore) | Application, session and input handling | GPL-2.0-or-later |
+| [MacXTMachine](https://github.com/AgentiLoop/MacXTMachine) | Machine integration | GPL-2.0-or-later |
+| [MacXTChips](https://github.com/AgentiLoop/MacXTChips) | Peripheral chips and SCSI | GPL-2.0-or-later |
+| [MacXTHost](https://github.com/AgentiLoop/MacXTHost) | Display, audio and media services | GPL-2.0-or-later |
+| [MacXTBoard](https://github.com/AgentiLoop/MacXTBoard) | NeXT board logic | GPL-2.0-or-later |
+| [MacXTDimension](https://github.com/AgentiLoop/MacXTDimension) | NeXTdimension graphics board | GPL-2.0-or-later |
+| [MacXTServices](https://github.com/AgentiLoop/MacXTServices) | Networking | GPL-2.0-or-later |
+| [MacXTPlus](https://github.com/AgentiLoop/MacXTPlus) | Host integrations and guest extensions | GPL-2.0-or-later |
+| [DSP56003](https://github.com/AgentiLoop/DSP56003) | Motorola DSP | GPL-2.0-or-later |
+| [i860Xp](https://github.com/AgentiLoop/i860Xp) | Intel i860 XP | GPL-2.0-or-later |
+| [M68K](https://github.com/AgentiLoop/M68K) | Motorola 68040 and 68060 | MIT (unchanged) |
 
-The [MacXTDimension](https://github.com/AgentiLoop/MacXTDimension) graphics-board package
-is also public under the MIT License. MacXT uses it from the sibling checkout
-`../MacXTDimension`; its `NeXTdimension` library is shared by MacXTMachine, MacXTPlus,
-and MacXTCore.
+Build from source with Swift 6 or later on macOS 14 or later:
+
+```sh
+git clone https://github.com/AgentiLoop/MacXT.git
+cd MacXT
+swift build -c release
+```
 
 ### Supported systems
 
@@ -100,22 +113,21 @@ Quadra 700).
 
 ### Credits
 
-MacXT by Todd Bruss. The [M68K](https://github.com/AgentiLoop/M68K),
-[DSP56003](https://github.com/AgentiLoop/DSP56003) and
-[i860Xp](https://github.com/AgentiLoop/i860Xp) Swift packages are by Todd Bruss.
+MacXT by Todd Bruss, **based on Previous NeXT Emulator**. Thanks to
+Andreas Grabher, Simon Schubiger, Gilles Fétis and all Previous contributors.
+See [Previous](https://previous.nextcommunity.net/) and its
+[source project](https://sourceforge.net/projects/previous/).
+Existing component credits and provenance records are retained.
 
 ### License
 
-Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company. All rights reserved.
+Copyright (c) 2026 AgentiLoop.ai, a Logos InkPen LLC company.
 
-MacXT is proprietary software distributed under the MacXT Software License Agreement:
-you may install and use it, in executable form, for your own personal or internal
-business use. You may not redistribute, resell, reverse engineer, or create derivative
-works of it. It is provided "as is", without warranty of any kind. The agreement comes
-with the app; see [LICENSE](LICENSE) for the full text.
-
-The M68K, DSP56003 and i860Xp processor packages are separate Swift packages, each
-distributed under the MIT License.
+MacXT and its packages are licensed under the GNU General Public License,
+version 2 or (at your option) any later version. See [LICENSE](LICENSE) and
+[NOTICE](NOTICE). The separate M68K package remains MIT-licensed and unchanged.
+Third-party components retain their notices and applicable terms.
+No NeXT ROM or operating system is included or licensed by MacXT.
 
 MacXT is not affiliated with or endorsed by Apple, NeXT, Motorola or Intel. Hardware names
 identify the systems being emulated.

@@ -5,7 +5,7 @@
 MacXTCore now lives in private `AgentiLoop/MacXTCore`, pinned by MacXT's root
 `Package.swift` to `43117e4283092a4b7ea739a07103cb9e71168ccd`. Its source and existing
 tests were copied unchanged from MacXT `d258b040c240dd8a0ecf9d75b84e1788cea31724`;
-the embedded package was removed. GitHub access to the private repository is required.
+the embedded package was removed. MacXTCore is now public; no private-repository access is required.
 
 The expanded report is `Documentation/COMPARISON.md` in that repository. It records
 source inspection of all 24 Core production Swift files against an actual SVN

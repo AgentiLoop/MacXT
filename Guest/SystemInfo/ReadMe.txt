@@ -1,6 +1,6 @@
 MacXT System Info
 by Todd Bruss
-Copyright (c) 2026 AgentiLoop.ai. MIT License: see LICENSE.txt.
+Copyright (c) 2026 AgentiLoop.ai. GPL-2.0-or-later license: see LICENSE.txt.
 Written from scratch on macOS. Supports NeXTSTEP 3.3 and OPENSTEP 4.2 on
 68k, and is designed to work with the MacXT emulator only.
 
