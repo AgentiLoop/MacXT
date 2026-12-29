@@ -22,7 +22,7 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <h1>Source Code</h1>
 <p>Explore MacXT and its Swift packages on GitHub.</p>
 <p><a href="https://previous.nextcommunity.net/">Based on Previous NeXT Emulator →</a></p>
-<p>MacXT and the packages below use <strong>GPL-2.0-or-later</strong>, except <strong>M68K</strong>, which retains its existing <strong>MIT</strong> license. See each repository for its license, notices and build instructions.</p>
+<p>MacXT and the packages below declare <strong>GPL-2.0-or-later</strong>, except <strong>M68K</strong>, which retains its existing <strong>MIT</strong> license. The original i860 emulator carries a separate upstream license notice, preserved below; the GPL declaration does not replace those terms. See each repository for its license, notices and build instructions.</p>
 <section aria-labelledby="repositories"><h2 id="repositories">GitHub repositories</h2>
 <div class="repo-table"><table><caption>The application and all eleven Swift-package dependencies</caption><thead><tr><th scope="col">Repository</th><th scope="col">What it contains</th><th scope="col">License</th></tr></thead><tbody>
 <tr><th scope="row"><a href="https://github.com/AgentiLoop/MacXT">MacXT ↗</a></th><td>The native macOS application and integration tests.</td><td>GPL-2.0-or-later</td></tr>
@@ -35,9 +35,22 @@ th{background:#000;color:#fff}code{font:14px/1.5 ui-monospace,SFMono-Regular,Men
 <tr><th scope="row"><a href="https://github.com/AgentiLoop/MacXTServices">MacXTServices ↗</a></th><td>User-mode networking services.</td><td>GPL-2.0-or-later</td></tr>
 <tr><th scope="row"><a href="https://github.com/AgentiLoop/MacXTPlus">MacXTPlus ↗</a></th><td>Host integrations, guest extensions and patches.</td><td>GPL-2.0-or-later</td></tr>
 <tr><th scope="row"><a href="https://github.com/AgentiLoop/DSP56003">DSP56003 ↗</a></th><td>The Motorola DSP processor package.</td><td>GPL-2.0-or-later</td></tr>
-<tr><th scope="row"><a href="https://github.com/AgentiLoop/i860Xp">i860Xp ↗</a></th><td>The Intel i860 XP processor package.</td><td>GPL-2.0-or-later</td></tr>
+<tr><th scope="row"><a href="https://github.com/AgentiLoop/i860Xp">i860Xp ↗</a></th><td>The Intel i860 XP processor package.</td><td>GPL-2.0-or-later; <a href="#i860-credit">original i860 notice</a></td></tr>
 <tr><th scope="row"><a href="https://github.com/AgentiLoop/M68K">M68K ↗</a></th><td>The Motorola 68040 and 68060 processor package; its MIT license is unchanged.</td><td>MIT (unchanged)</td></tr>
 </tbody></table></div></section>
+<section aria-labelledby="i860-credit"><h2 id="i860-credit">Original i860 emulator credit and license notice</h2>
+<p>The original Intel i860 emulator used by Previous was written by <strong>Jason Eckhardt</strong>. <strong>Simon Schubiger</strong> made the Previous/NeXTdimension changes. Thank you to both authors for their work.</p>
+<p>The following notice is reproduced from <a href="https://svn.code.sf.net/p/previous/code/!svn/bc/1899/trunk/src/dimension/i860.cpp">Previous’s i860 source, revision 1899</a>:</p>
+<pre>Copyright (C) 1995-present Jason Eckhardt (jle@rice.edu)
+Released for general non-commercial use under the MAME license
+with the additional requirement that you are free to use and
+redistribute this code in modified or unmodified form, provided
+you list me in the credits.
+Visit http://mamedev.org for licensing and usage restrictions.
+
+Changes for previous/NeXTdimension by Simon Schubiger (SC)</pre>
+<p>This is the original source’s license notice, not a GPL-only notice. Preserving it does not establish compatibility with GPL; the applicable licensing of derived portions requires separate review. The notice is also preserved in the <a href="https://github.com/AgentiLoop/MacXT/blob/main/NOTICE">MacXT NOTICE</a> and <a href="https://github.com/AgentiLoop/i860Xp/blob/main/NOTICE">i860Xp NOTICE</a>.</p>
+</section>
 <section aria-labelledby="build"><h2 id="build">Build MacXT</h2><p>Requires Swift 6 or later and macOS 14 or later.</p><pre><code>git clone https://github.com/AgentiLoop/MacXT.git
 cd MacXT
 swift build -c release</code></pre><p>MacXT includes no NeXT ROM or operating system. Supply your own ROM and disk images.</p></section>
