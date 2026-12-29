@@ -1,5 +1,5 @@
 {
-  "originHash" : "421add3e5c54c6a95240f4849375bf7ff27113d39eab13810cbe8661a6f89805",
+  "originHash" : "e0eb444c750e7ad90e5a7eb5f78bae7f2ec6002f040c4a8876d1561955c7d8d8",
   "pins" : [
     {
       "identity" : "dsp56003",
@@ -14,7 +14,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/i860Xp.git",
       "state" : {
-        "revision" : "bde1bb4319ad6b7426797573cda5495eb2b86a9f"
+        "revision" : "b95b2fa5ce7b9afb639c3eb7fbaa152f3131064f"
       }
     },
     {
@@ -30,7 +30,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTBoard.git",
       "state" : {
-        "revision" : "4455442c63a04528eebebd800ecf2ae0af9b6e2f"
+        "revision" : "604755464fbd047ac40c7132e5d8779d23277393"
       }
     },
     {
@@ -38,7 +38,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTChips.git",
       "state" : {
-        "revision" : "9f67dbe979aed545b72bc3b1c4bc6112a1505b03"
+        "revision" : "21099a9b45dc5a4ec9c67c86e97510945cb0aa22"
       }
     },
     {
@@ -46,7 +46,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTCore.git",
       "state" : {
-        "revision" : "f25c3b28259d7c685ca28cfad238c2402c550e38"
+        "revision" : "53a1782860070b47459be11a6171984fa8959396"
       }
     },
     {
@@ -54,7 +54,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTDimension.git",
       "state" : {
-        "revision" : "89126cc910b5f6627b3ba047b397c9381b7a3200"
+        "revision" : "4c555418fd32c9a6aaaab303b054a27e0848dd03"
       }
     },
     {
@@ -70,7 +70,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTMachine.git",
       "state" : {
-        "revision" : "46b211f808987ed53569350b4b88bb133884212d"
+        "revision" : "2a51816fdf65950ac0a24505c1bbee41f1fca074"
       }
     },
     {
@@ -78,7 +78,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTPlus.git",
       "state" : {
-        "revision" : "2c072d6b9e180c68f7149f4d961e13e42e4f88b8"
+        "revision" : "b7394e3abded18de4995ebdb851a7a0192920452"
       }
     },
     {
@@ -86,7 +86,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTServices.git",
       "state" : {
-        "revision" : "84dbea3a2dbaadf346681e57d17a87d6ae1e4260"
+        "revision" : "ce3a32ce51e57f9f8345d4c6fcb7a905b5fb6f33"
       }
     }
   ],
