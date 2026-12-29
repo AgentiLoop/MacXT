@@ -12,7 +12,7 @@ if [[ "$release" == "--release" && ( -z "$sign_id" || "$sign_id" == "-" ) ]]; th
 fi
 
 zsh Bundle/build-first-aid.sh
-swift test --filter webToolsImageMatchesGuestSource
+swift test -c release --filter webToolsImageMatchesGuestSource
 swift build -c release --product MacXT --arch arm64 --arch x86_64
 bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/MacXT"
 app=.build/MacXT.app
