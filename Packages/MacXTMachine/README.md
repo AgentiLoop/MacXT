@@ -1,5 +1,7 @@
 # MacXTMachine
 
+**Based on [Previous NeXT Emulator](https://previous.nextcommunity.net/).**
+
 The emulated NeXT machine itself: a 68040 (`../M68K`) on the bus of one of four boards, the
 board's registers and devices, device time, and the run loop. The MacXT app
 (`../MacXTCore`) builds a `NeXTMachine`, runs it and shows what it does; it does not reach

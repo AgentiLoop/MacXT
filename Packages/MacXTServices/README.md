@@ -1,5 +1,7 @@
 # MacXTServices
 
+**Based on [Previous NeXT Emulator](https://previous.nextcommunity.net/).**
+
 Mac-side network services on the guest's private network.
 
 One Swift package with one target and one library product per module. Every module keeps
