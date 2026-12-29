@@ -12,6 +12,26 @@ MacXTDimension, MacXTServices, MacXTPlus, DSP56003 and i860Xp.
 M68K is the exception: its existing MIT license remains unchanged.
 Existing third-party copyright and license notices remain applicable.
 
+Original i860 emulator: Jason Eckhardt.
+Changes for Previous/NeXTdimension: Simon Schubiger.
+The following upstream copyright and license notice is preserved verbatim from
+Previous's src/dimension/i860.cpp (SourceForge SVN revision 1899):
+https://svn.code.sf.net/p/previous/code/!svn/bc/1899/trunk/src/dimension/i860.cpp
+
+    Copyright (C) 1995-present Jason Eckhardt (jle@rice.edu)
+    Released for general non-commercial use under the MAME license
+    with the additional requirement that you are free to use and
+    redistribute this code in modified or unmodified form, provided
+    you list me in the credits.
+    Visit http://mamedev.org for licensing and usage restrictions.
+
+    Changes for previous/NeXTdimension by Simon Schubiger (SC)
+
+This is the original i860 source's license notice, not a GPL-only notice.
+The project's GPL declaration does not replace these upstream terms.
+This attribution does not establish compatibility between those terms and GPL;
+the applicable licensing of derived portions requires separate review.
+
 The following hardware and software references supplement the Previous attribution;
 they are not a claim of independent or clean-room origin:
 
