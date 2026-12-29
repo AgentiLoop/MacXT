@@ -1,3 +1,13 @@
+// Historical origin credit: Previous NeXT Emulator and its contributors. MacXT's
+// original board-register implementation carried Previous's Turbo mask 0xC22E7600
+// (MacXT 4f9cee8, Sources/MacXT/BoardRegisters.swift:158-160; Previous r1901,
+// src/sysReg.c:589-591). This records the device layer's history, not a claim that
+// this rewritten file still contains that mask or that shared hardware rules prove copying.
+// Previous's readme.previous.txt:588 (r1901) names Andreas Grabher, Simon Schubiger
+// and Gilles Fétis as project authors; these are project-level, not per-file credits.
+// Upstream: https://svn.code.sf.net/p/previous/code/!svn/bc/1901/trunk/src/sysReg.c
+// Existing license notices and the hardware references below remain applicable.
+//
 // NeXT motherboard state: on-board devices, interrupt status/mask and CPU level,
 // SCR1/SCR2, BMAP, device time and reset, written from CLEANROOM_SPEC.md (3.4).
 // Manual: for the interrupt bits and the level each belongs to, NeXT's m68k/intr.h (1991, on
