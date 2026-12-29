@@ -39,9 +39,8 @@ when reproducing the inspection from the pinned repository revision.
 MacXT pins i860Xp `bde1bb4319ad6b7426797573cda5495eb2b86a9f`, not the latest
 source revision above. `git diff` between that pin and the reviewed HEAD showed
 changes only in `LICENSE` and `NOTICE`; the reviewed processor code was unchanged.
-No dependency pins were advanced by this attribution task. Comments in sibling
-repositories therefore do not alter the source snapshot selected by MacXT's
-existing lockfile. The retained Machine copy is not its remote dependency.
+The first pass advanced no dependency pins; they were advanced after the second
+pass, as recorded there. The retained Machine copy is not its remote dependency.
 
 ## Author evidence and credit rules
 
@@ -114,7 +113,14 @@ Commits: MacXTChips `21099a9`, MacXTPlus `b7394e3`, MacXTServices `ce3a32c`, and
 MacXTBoard `9a9bb6d` on branch `previous-credits`, made from `origin/main` because the
 local `main` there has diverged. The copies of the three network files kept in this
 repository carry the same credits. Release builds of these packages and of MacXT
-passed; only comment lines were added. MacXT's pinned dependency revisions are unchanged.
+passed; only comment lines were added.
+
+The credits were then pushed to each package's `main` (MacXTBoard `6047554` contains
+`previous-credits`), and the pins in MacXTDimension, MacXTBoard, MacXTMachine,
+MacXTCore and MacXT were advanced to them. Between the old and new pins the Swift
+sources, manifests aside, differ only by added comment lines. MacXT's Release test
+run of 500 tests has four failing tests (nine issues), all of the keyboard and sound
+interface; the same four fail with the same nine issues at the old pins.
 
 ## Unfinished scope
 
