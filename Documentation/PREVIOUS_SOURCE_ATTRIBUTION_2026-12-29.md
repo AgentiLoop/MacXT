@@ -160,10 +160,27 @@ items in the preceding Unfinished scope section:
 
 Historical Swift paths are under `4f9cee8:Sources/MacXT/`; Previous paths are
 under r1901 `src/`. Comments distinguish historical models from replacements.
-No package pins were advanced and these commits were not pushed. Root's remote
-dependency graph therefore does not yet include the new package comments.
+At this checkpoint no package pins had been advanced and the commits had not
+been pushed. They were subsequently pushed to each repository's main branch.
 The retained Machine package built separately; no full root regression run or
-emulator boot was performed during this continuation.
+emulator boot was performed during that checkpoint.
+
+### Release integration — 0.1.30
+
+The release usage credits are consolidated in root `NOTICE`, including Previous's
+project authors, Jason Eckhardt and Simon Schubiger for i860, Olivier Galibert,
+and the shared-folder, NetInfo and QEMU DHCP author credits already evidenced above.
+All eleven resolved dependencies were checked against their published main tips,
+including every nested revision constraint. The newer printer, Ethernet, SCSI,
+optical, DSP-board, NeXTdimension and memory-write credits are now included in
+the resolved source graph, rather than merely linked as excluded future changes.
+Release builds passed for the updated Board, Dimension, Machine, Core and root.
+`Package.resolved` is the authoritative exact revision list.
+
+Packaging now copies license and notice files from those resolved checkouts,
+verifies their HEAD against the lockfile, and includes the lockfile plus links to
+all exact package revisions in the app. This completes the release usage-credit
+integration, not the full per-file provenance audit listed below.
 
 Remaining work:
 
