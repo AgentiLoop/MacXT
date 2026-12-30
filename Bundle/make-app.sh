@@ -35,11 +35,38 @@ cp LICENSE "$app/Contents/Resources/LICENSE"
 cp NOTICE "$app/Contents/Resources/NOTICE"
 # The floppy disk with the applications for the guest (Disk > Insert MacXT Tools Disk).
 cp Guest/MacXTTools.img "$app/Contents/Resources/MacXTTools.img"
-# The licences of the three processor packages the binary contains.
-cp ../M68K/LICENSE "$app/Contents/Resources/Licenses/M68K-LICENSE.txt"
-cp ../i860Xp/LICENSE "$app/Contents/Resources/Licenses/i860Xp-LICENSE.txt"
-cp ../i860Xp/NOTICE "$app/Contents/Resources/Licenses/i860Xp-NOTICE.txt"
-cp ../DSP56003/LICENSE "$app/Contents/Resources/Licenses/DSP56003-LICENSE.txt"
+# Bundle notices from the exact dependency revisions used by this build, not sibling checkouts.
+python3 - "$app/Contents/Resources/Licenses" <<'PY'
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+
+licenses = pathlib.Path(sys.argv[1])
+resolved = pathlib.Path('Package.resolved')
+shutil.copy2(resolved, licenses / 'Package.resolved')
+index = ['Swift packages included in this release', '']
+for pin in json.loads(resolved.read_text())['pins']:
+    identity = pin['identity']
+    revision = pin['state']['revision']
+    checkout = pathlib.Path('.build/checkouts') / identity
+    actual = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
+    if actual != revision:
+        raise SystemExit(f'{identity}: checkout {actual} differs from pin {revision}')
+    url = pin['location'].removesuffix('.git')
+    index.append(f'{identity}: {url}/tree/{revision}')
+    destination = licenses / identity
+    files = subprocess.check_output(['git', '-C', str(checkout), 'ls-files', '-z'], text=True).split('\0')
+    notices = [name for name in files if name and pathlib.Path(name).name.upper().startswith(('LICENSE', 'LICENCE', 'NOTICE', 'COPYING', 'AUTHORS'))]
+    if not notices:
+        raise SystemExit(f'{identity}: no license or notice files found')
+    for name in notices:
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(checkout / name, target)
+(licenses / 'Swift-Package-Sources.txt').write_text('\n'.join(index) + '\n')
+PY
 # Hardening (Documentation/APP_HARDENING.md): strip before signing so the code signature covers the stripped file.
 # strip -x keeps the 6 undefined imports (libSystem symbols the loader needs); everything else goes.
 if [[ -n "$sign_id" && "$sign_id" != "-" ]]; then
