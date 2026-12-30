@@ -12,6 +12,44 @@ MacXTDimension, MacXTServices, MacXTPlus, DSP56003 and i860Xp.
 M68K is the exception: its existing MIT license remains unchanged.
 Existing third-party copyright and license notices remain applicable.
 
+Usage credits
+-------------
+Previous's project authors are Andreas Grabher, Simon Schubiger and Gilles Fétis.
+The source-attribution review records Previous origins in the historical serial,
+floppy, clock, ADB, timer, DMA, keyboard/sound, Turbo memory controller, RAMDAC,
+printer, Ethernet, SCSI, optical controller, DSP board, NeXTdimension register
+and machine-memory implementations. These credits do not assert that every
+current implementation is unchanged, or that each project author wrote every file.
+
+Specific upstream credits recorded by that review:
+  - Jason Eckhardt: original i860 emulator; Simon Schubiger: Previous/NeXTdimension
+    changes. The original terms below remain applicable.
+  - Olivier Galibert: optical check-byte implementation in Previous's rs.c.
+  - Simon Schubiger and Andreas Grabher: Previous shared-folder and NetInfo code.
+  - Fabrice Bellard (QEMU): DHCP implementation used by Previous's networking code.
+
+See Documentation/PREVIOUS_SOURCE_ATTRIBUTION_2026-12-29.md for the bounded
+historical evidence. The full per-file provenance audit remains incomplete;
+these usage credits are not a claim of independent or clean-room development.
+
+Swift package source repositories
+---------------------------------
+https://github.com/AgentiLoop/MacXTCore
+https://github.com/AgentiLoop/MacXTMachine
+https://github.com/AgentiLoop/MacXTBoard
+https://github.com/AgentiLoop/MacXTChips
+https://github.com/AgentiLoop/MacXTDimension
+https://github.com/AgentiLoop/MacXTHost
+https://github.com/AgentiLoop/MacXTServices
+https://github.com/AgentiLoop/MacXTPlus
+https://github.com/AgentiLoop/M68K
+https://github.com/AgentiLoop/DSP56003
+https://github.com/AgentiLoop/i860Xp
+
+The release's Package.resolved identifies the exact revisions. The app bundles
+that lockfile and a package-source index alongside each resolved package's
+license and notice files under Resources/Licenses.
+
 Original i860 emulator: Jason Eckhardt.
 Changes for Previous/NeXTdimension: Simon Schubiger.
 The following upstream copyright and license notice is preserved verbatim from
