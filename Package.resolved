@@ -1,5 +1,5 @@
 {
-  "originHash" : "2d7a50cb82f880690a1d49d3f96c287f2f8a0099e51c3462d5d68fc4bd8cb17f",
+  "originHash" : "ad0f830a95b38aaea7cd5551df06f199dcbaf74ff06556566396c649cb3409b3",
   "pins" : [
     {
       "identity" : "dsp56003",
@@ -30,7 +30,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTBoard.git",
       "state" : {
-        "revision" : "200aa36f7c4d4cf3dcbd434030858223311766c8"
+        "revision" : "50795a25c065116fd7a43bc37a5abe755a9b9c9c"
       }
     },
     {
@@ -38,7 +38,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTChips.git",
       "state" : {
-        "revision" : "21099a9b45dc5a4ec9c67c86e97510945cb0aa22"
+        "revision" : "310a54cb5dced4cb7f7de6b69283eeab58f90305"
       }
     },
     {
@@ -46,7 +46,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTCore.git",
       "state" : {
-        "revision" : "b33db28ce79223ecd4c03ad7b082faf35d4f530b"
+        "revision" : "90a9176e973aa587d119aaca9ffe122a84900492"
       }
     },
     {
@@ -54,7 +54,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTDimension.git",
       "state" : {
-        "revision" : "4c555418fd32c9a6aaaab303b054a27e0848dd03"
+        "revision" : "f2dd912f62fdd68bf9949565dff553637410cea8"
       }
     },
     {
@@ -70,7 +70,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AgentiLoop/MacXTMachine.git",
       "state" : {
-        "revision" : "eec771331cea96f8936956a48a0c865de6e62fed"
+        "revision" : "b2f187602abb1098467303fc1ca142141244cb88"
       }
     },
     {
