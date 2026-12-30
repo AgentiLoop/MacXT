@@ -1,3 +1,13 @@
+// Historical source credit: Previous NeXT Emulator and its contributors.
+// MacXT 4f9cee8 Sources/MacXT/NeXTBus.swift:417-434 has the same four pixel
+// truth tables, in the same order, as Previous r1901 src/cpu/memory.c:560-586;
+// its alias-read rule (:456) matches memory.c:632-651. MacXT c18e218 removed
+// that read rule and b91ad85 changed the function ordering and product rounding.
+// This credits the earlier implementation, not the replacement rules below.
+// memory.c credits Bernd Schmidt (UAE), Thomas Huth (Hatari adaptation) and
+// Andreas Grabher (Previous adaptation), not separately the pixel routines.
+// Previous's source notice is GPL-2.0-or-later; see this package's NOTICE.md.
+//
 // Stateless bus helpers: undecoded window, BMAP mirror fold, absent device space,
 // memory-write functions and the way to the boards' video-to-RGBA conversions, written from
 // CLEANROOM_SPEC.md (3.2.2, 3.2.7) only.
