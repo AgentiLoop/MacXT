@@ -133,6 +133,58 @@ semantic equivalence audit. The older audits contain leads, not proof
 that every historical observation still applies. Unedited areas are **not**
 certified independent. No legal conclusion or complete attribution-coverage
 claim is made.
+## Continuation checkpoint — additional historical credits
+
+The audit remains **partial**. The continuation inventoried 772 tracked code,
+test, tool and manifest files at MacXT `6cbb3ba` and its 11 pinned packages,
+and ran candidate comparisons against the existing r1901 export. This was not
+complete manual review. Temporary artifacts: `/tmp/macxt-attribution-20261229`.
+Four guest `.iconheader` files and seven HTML files were additionally checked
+for coverage gaps.
+
+These additional historical-source comments were built in Release and committed
+locally, without runtime changes. They supersede the corresponding outstanding
+items in the preceding Unfinished scope section:
+
+| Repository / file | Commit | Evidence (historical MacXT / Previous r1901) |
+|---|---|---|
+| MacXTBoard / Printer.swift | `20fee7a` | Printer.swift:50-108 / printer.c:149-155,195-263,670-734 |
+| MacXTChips / Ethernet.swift | `98cfb8b` | Ethernet.swift:235-260 / ethernet.c:562-602 |
+| MacXTChips / ESP.swift | `80a2934` | ESP.swift:291-305 / esp.c:503-519 |
+| MacXTChips / SCSITarget.swift | `310a54c` | SCSITarget.swift:169-176,225-227 / scsi.c:355-410,189 |
+| MacXTBoard / Optical.swift | `0339daf` | Optical.swift:183-188,201-211,249-256 / mo.c:833-845,910-927,982-998 |
+| MacXTBoard / DSPBoard.swift | `22d3250` | DSPBoard.swift:174-204 / dsp/dsp.c:139-170 |
+| MacXTDimension / Dimension.swift | `a19e2bf` | Dimension.swift:407-408,439,452 / dimension/nd_devs.cpp:263-271,363-374,441-444,490-497 |
+| MacXTMachine / BusMemory.swift | `739ab25` | NeXTBus.swift:417-434,456 / cpu/memory.c:560-586,632-651 |
+| MacXT / retained Machine BusMemory.swift | `e8d9763` | Same historical memory-write credit |
+
+Historical Swift paths are under `4f9cee8:Sources/MacXT/`; Previous paths are
+under r1901 `src/`. Comments distinguish historical models from replacements.
+No package pins were advanced and these commits were not pushed. Root's remote
+dependency graph therefore does not yet include the new package comments.
+The retained Machine package built separately; no full root regression run or
+emulator boot was performed during this continuation.
+
+Remaining work:
+
+- Preserve the frozen manifest/scanner and meaningful per-file outcomes in the
+  repository. Automated-only coverage must not be called manual review.
+- Finish processor, network, browser/guest, test and helper review. CPU-board
+  NBIC and later optical-drive provenance remain unresolved.
+- Verify the M68K historical MAME `test_condition` reference in `34beb05` and
+  comment-only replacement in `6cf38e8`; do not infer Previous origin from the
+  shared predicate equations or change licensing without evidence.
+- Extend historical turbo/reserved-floppy register, optical DMA and Dimension
+  scheduling credits where justified.
+- Correct SharedFolder's historical comparison: MacXT folded inode bits by 31
+  versus Previous's 32 and restored permissions at a different time. Review the
+  removed `$FFFF` mode sentinel recorded by MacXT `1e6f3bf`.
+- Review inconsistent module NOTICE license descriptions; no legal compatibility
+  conclusion has been made.
+- Reconcile the historical failed-test paragraph above with the later restored
+  Board rules and perform final validation before declaring completion.
+
+
 
 ## Reproduction and upstream file fingerprints
 
